@@ -79,7 +79,7 @@ const groups = () => [
 ];
 
 test.describe("Contracts totals removed names (QA)", () => {
-  test("removed safra and products read as labels, no empty heading, no position link, axe clean", async ({ page }) => {
+  test("removed safra and products read as labels, no empty heading, no position link, axe clean", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos", () => ({ groups: groups() }));
     await expect(page.getByRole("heading", { level: 3, name: "Safra removida" })).toBeVisible();
     for (const trigger of await page.getByRole("heading", { level: 3 }).all()) {

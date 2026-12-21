@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aPartner, errorBody } from "@/test/factories";
+import { errorBody, aPartnerDetail } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -119,7 +119,7 @@ describe("TicketsPage", () => {
   it("offers the role once a partner is chosen", async () => {
     const served = serveTickets(() => [posted]);
     server.use(
-      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartner({ id: "p1" }) })),
+      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail({ id: "p1" }) })),
     );
     renderPage(<TicketsPage />, { searchParams: "?parceiro=p1&papel=carrier" });
 

@@ -2,4 +2,8 @@ pub mod discount_alias;
 pub mod participant_alias;
 pub mod product_alias;
 pub mod scale;
+pub mod scale_change;
+pub mod scale_redo;
+pub mod scale_removal;
 pub mod ticket;
+pub mod ticket_change;

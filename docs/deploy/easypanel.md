@@ -69,7 +69,7 @@ Todas ficam só na aba Environment do EasyPanel. Nada disso vai para o Git, para
 | `TRUSTED_PROXY_HOPS` | `1` (padrão): só o Traefik do EasyPanel está na frente. |
 | `CLIENT_IP_HEADER`, `CLOUDFLARE_IP_RANGES` | só se o Cloudflare estiver na frente (nuvem laranja): `CLIENT_IP_HEADER=cf-connecting-ip` e as faixas publicadas em cloudflare.com/ips, separadas por vírgula. |
 | `ASSISTANT_MULTI_COMPANY` | opcional, `false` por padrão. `true` para conectar o assistente a várias empresas. |
-| `SCALE_APP_DOWNLOAD_BASE_URL` | opcional, vazio por padrão. `https://github.com/LvDias/scvc-balanca-releases/releases` para o botão de download do app da balança. |
+| `SCALE_APP_DOWNLOAD_BASE_URL` | opcional, vazio por padrão. `https://github.com/Soul-Tech-Agency/scvc-system/releases` para o botão de download do app da balança. |
 | `AWAITING_ALERT_MODE` | opcional, `hourly` (padrão) ou `immediate`. Só é lido a partir da int-wave2; antes disso é ignorado. |
 | `BACKUP_S3_ENDPOINT` | endpoint S3 da conta do R2: `https://<id da conta>.r2.cloudflarestorage.com` (veja "Backups"). |
 | `BACKUP_S3_BUCKET` | o bucket **privado** só de backups no R2, por exemplo `scvc-backups` (não use o bucket de arquivos da API). |

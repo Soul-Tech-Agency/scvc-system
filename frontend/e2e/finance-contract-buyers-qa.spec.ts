@@ -163,7 +163,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     expect(sent).toEqual([]);
   });
 
-  test("contract_buyer_in_use: alert with Recarregar compradores restores the saved list; axe clean", async ({ page }) => {
+  test("contract_buyer_in_use: alert with Recarregar compradores restores the saved list; axe clean", { tag: "@visual" }, async ({ page }) => {
     await open(page, PAGE, fixedSale(), {
       "PATCH /contracts/*": () => ({ status: 422, body: errorBody("contract_buyer_in_use", "Este comprador já tem entregas neste contrato.") }),
     });
@@ -226,7 +226,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await expect(dialog.getByRole("button", { name: "Remover Outro Grupo Ltda" })).toHaveCount(0);
   });
 
-  test("nine other buyers: picker disabled with the limit text; removing one enables it", async ({ page }) => {
+  test("nine other buyers: picker disabled with the limit text; removing one enables it", { tag: "@visual" }, async ({ page }) => {
     const many = Array.from({ length: 9 }, (_, index) =>
       buyer(`01960000-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`, `Filial ${index + 1}`, `12345678000${String(100 + index)}`),
     );
@@ -242,7 +242,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
 });
 
 test.describe("Contract buyers, states and permissions", () => {
-  test("no partner:read: no picker, permission text, names plain text, document hidden (null)", async ({ page }) => {
+  test("no partner:read: no picker, permission text, names plain text, document hidden (null)", { tag: "@visual" }, async ({ page }) => {
     const member = aCompany({
       id: "c9",
       membership: { member_id: "m9", role: "restricted", permissions: ["contract:read", "contract:update"], effective_permissions: ["contract:read", "contract:update"] },
@@ -262,7 +262,7 @@ test.describe("Contract buyers, states and permissions", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("a removed partner (null name) shows the removed label and does not crash", async ({ page }) => {
+  test("a removed partner (null name) shows the removed label and does not crash", { tag: "@visual" }, async ({ page }) => {
     const removed = fixedSale({ buyers: [two[0]!, buyer(FILIAL_ID, null, null)], additional_buyers_count: 1 });
     await open(page, PAGE, removed);
     await expect(page.getByRole("heading", { name: /004\/2026/ })).toBeVisible();
@@ -295,7 +295,7 @@ test.describe("Contract buyers, states and permissions", () => {
     await expect(page.getByRole("button", { name: "Mudar os compradores" })).toHaveCount(0);
   });
 
-  test("list filter by partner shows the explanation and Inclui line", async ({ page }) => {
+  test("list filter by partner shows the explanation and Inclui line", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos?parceiro=${FILIAL_ID}`, fixedSale());
     await expect(page.getByText("Mostra os contratos em que Empresa B Filial 2 é o comprador ou um dos outros compradores.")).toBeVisible();
     await expect(page.getByText("Inclui Empresa B Filial 2").filter({ visible: true }).first()).toBeVisible();
@@ -311,7 +311,7 @@ test.describe("Contract buyers, states and permissions", () => {
 });
 
 test.describe("Contract form group", () => {
-  test("new sale: group closed until a buyer is chosen; edit of a fixed sale opens it; purchase-only hides", async ({ page }) => {
+  test("new sale: group closed until a buyer is chosen; edit of a fixed sale opens it; purchase-only hides", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${PAGE}/editar`, fixedSale());
     const trigger = page.getByRole("button", { name: /Outros compradores \(2\)|Outros compradores/ }).first();
     await expect(trigger).toBeVisible();
@@ -321,7 +321,7 @@ test.describe("Contract form group", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("M1: turning an edited sale to 'A fixar' keeps the buyers visible and removable, no picker, and the PATCH carries the removal", async ({ page }) => {
+  test("M1: turning an edited sale to 'A fixar' keeps the buyers visible and removable, no picker, and the PATCH carries the removal", { tag: "@visual" }, async ({ page }) => {
     const sent: unknown[] = [];
     await open(page, `${PAGE}/editar`, fixedSale(), {
       "PATCH /contracts/*": (request: { postDataJSON: () => unknown }) => {

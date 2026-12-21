@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use shared_kernel::RepositoryError;
+use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -62,6 +63,38 @@ pub async fn find_partners(
             })
         })
         .collect()
+}
+
+pub async fn search_partner_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+    term: &str,
+    limit: u32,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let term = normalize_for_search(term);
+    if term.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM party.partners
+         WHERE company_id = $1 AND normalized_name LIKE $2 ESCAPE '\\'
+         ORDER BY normalized_name, id
+         LIMIT $3",
+    )
+    .bind(company_id)
+    .bind(contains_pattern(&term))
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+fn contains_pattern(term: &str) -> String {
+    let escaped = term
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
 }
 
 pub async fn find_partners_by_document(
@@ -503,6 +536,20 @@ pub async fn find_owner_contacts(
             },
         )
         .collect()
+}
+
+pub async fn count_owners(pool: &PgPool, company_id: Uuid) -> Result<u32, RepositoryError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*)
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         WHERE m.company_id = $1 AND m.role = 'owner'
+           AND m.deleted_at IS NULL AND u.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]
@@ -1274,6 +1321,21 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn count_owners_counts_an_owner_whose_stored_contact_is_invalid(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        sqlx::query("UPDATE party.users SET email = 'invalid', phone = 'invalid' WHERE id = $1")
+            .bind(f.owner.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(find_owner_contacts(&pool, f.company.id()).await.is_err());
+        assert_eq!(count_owners(&pool, f.company.id()).await.unwrap(), 1);
+        assert_eq!(count_owners(&pool, Uuid::now_v7()).await.unwrap(), 0);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn find_company_document_answers_only_for_the_company_asked(pool: PgPool) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
@@ -1393,5 +1455,138 @@ mod tests {
                 document: None,
             }]
         );
+    }
+
+    async fn register_partners(
+        pool: &PgPool,
+        partners: &[&crate::enterprise::entities::partner::Partner],
+    ) {
+        let repository = PgPartnerRepository::new(pool.clone());
+        for partner in partners {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_finds_a_name_part_removed_ones_included(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let live = partner(f.company.id(), "João da Silva", "52998224725");
+        let mut gone = partner(f.company.id(), "Joana Silveira", "11144477735");
+        let other = partner(f.company.id(), "Maria Souza", "12345678909");
+        register_partners(&pool, &[&live, &gone, &other]).await;
+        gone.remove();
+        PgPartnerRepository::new(pool.clone())
+            .save(&gone, &action(gone.id()))
+            .await
+            .unwrap();
+
+        let found = search_partner_ids(&pool, f.company.id(), "SILV", 200)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [gone.id(), live.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_matches_neither_a_document_nor_a_phone(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let joao = partner(f.company.id(), "João", "52998224725");
+        register_partners(&pool, &[&joao]).await;
+
+        for term in [
+            "52998224725",
+            "529.982.247-25",
+            "14966666666",
+            "+55 14 96666-6666",
+        ] {
+            let found = search_partner_ids(&pool, f.company.id(), term, 200)
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "{term}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_answers_nothing_for_a_blank_or_punctuation_only_term(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let joao = partner(f.company.id(), "João", "52998224725");
+        register_partners(&pool, &[&joao]).await;
+
+        for term in ["", "   ", " .-/ ", "%", "_", "\\", "%%__"] {
+            let found = search_partner_ids(&pool, f.company.id(), term, 200)
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "{term:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_never_treats_percent_or_underscore_as_wildcards(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let joao = partner(f.company.id(), "João", "52998224725");
+        register_partners(&pool, &[&joao]).await;
+
+        for term in ["j_ao", "j%a", "jo_o", "o%j"] {
+            let found = search_partner_ids(&pool, f.company.id(), term, 200)
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "{term}");
+        }
+        assert_eq!(contains_pattern("a%b_c\\d"), "%a\\%b\\_c\\\\d%".to_string());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_never_returns_another_companys_partner(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let other = Company::new(
+            "Outra",
+            Document::new("12ABC34501DE35").unwrap(),
+            CompanyKind::Farm,
+            f.ana.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let foreign = partner(other.id(), "João", "52998224725");
+        register_partners(&pool, &[&foreign]).await;
+
+        let found = search_partner_ids(&pool, f.company.id(), "joao", 200)
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn search_partner_ids_keeps_the_first_by_normalized_name_then_id_at_the_limit(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let carlos = partner(f.company.id(), "Silva Carlos", "52998224725");
+        let first_ana = partner(f.company.id(), "Silva Ana", "11144477735");
+        let second_ana = partner(f.company.id(), "SILVA ANA", "12345678909");
+        register_partners(&pool, &[&carlos, &second_ana, &first_ana]).await;
+        let (low, high) = if first_ana.id() < second_ana.id() {
+            (first_ana.id(), second_ana.id())
+        } else {
+            (second_ana.id(), first_ana.id())
+        };
+
+        let found = search_partner_ids(&pool, f.company.id(), "silva", 2)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [low, high]);
     }
 }

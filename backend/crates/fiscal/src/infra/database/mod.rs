@@ -30,6 +30,19 @@ pub(crate) mod testing {
     use sqlx::PgPool;
     use uuid::Uuid;
 
+    pub async fn version_rules(pool: &PgPool) {
+        sqlx::query(
+            "INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, additional_info, created_at)
+             SELECT id, company_id, id, nature, cfop, taxes, additional_info, created_at
+             FROM fiscal.tax_rules r
+             WHERE NOT EXISTS (SELECT 1 FROM fiscal.tax_rule_versions v WHERE v.id = r.id)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     pub async fn migrate(pool: &PgPool) {
         let mut outbox = sqlx::migrate!("../../app/migrations");
         outbox.dangerous_set_table_name("outbox._sqlx_migrations");

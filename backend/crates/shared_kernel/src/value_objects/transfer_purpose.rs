@@ -7,12 +7,14 @@ pub enum TransferPurpose {
     Purchase,
     Sale,
     Correction,
+    DebtWaived,
 }
 
 text_enum!(TransferPurpose, "transfer_purpose", "Finalidade da transferência inválida.", {
     Purchase => "purchase",
     Sale => "sale",
     Correction => "correction",
+    DebtWaived => "debt_waived",
 });
 
 #[cfg(test)]

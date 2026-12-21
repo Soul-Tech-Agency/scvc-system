@@ -12,7 +12,9 @@ The home of the Balança group. Every truck the scale finishes weighing arrives 
 2. "Which tickets are stuck, and why?" (the clerk: waiting for a link, or refused by the stock)
 3. "How much did we weigh, for whom?" (the owner)
 
-A ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip that says which tickets need a person, and the quickest way into each one.
+**Manual tickets (#132, S1).** The list also shows the tickets a person typed (number `M-{n}`, mark "Manual" in place of the scale's name), has the filter "Origem", the search by the document number, and the button "Novo ticket manual" for who may create one: all in `ticket-manual.md`, section 1, which wins over the text below for a manual ticket.
+
+A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip that says which tickets need a person, and the quickest way into each one.
 
 ## Layout
 

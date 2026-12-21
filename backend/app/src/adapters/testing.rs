@@ -206,3 +206,54 @@ pub fn text_of(batch: &data_export::ExportBatch, path: &str) -> String {
         .map(|entry| String::from_utf8_lossy(entry.bytes()).into_owned())
         .unwrap_or_default()
 }
+
+pub async fn statement_of(
+    pool: &PgPool,
+    company_id: Uuid,
+    month: chrono::NaiveDate,
+    retain_until: chrono::NaiveDate,
+) -> Uuid {
+    let account_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, created_at)
+         VALUES ($1, $2, $3, 'cash', 0, DATE '2019-01-01', now())",
+    )
+    .bind(account_id)
+    .bind(company_id)
+    .bind(format!("Conta {account_id}"))
+    .execute(pool)
+    .await
+    .unwrap();
+    let file_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+         VALUES ($1, $2, $3, $4, 3)",
+    )
+    .bind(file_id)
+    .bind(company_id)
+    .bind(b"OFX".to_vec())
+    .bind(vec![7u8; 32])
+    .execute(pool)
+    .await
+    .unwrap();
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.bank_statements
+           (id, company_id, account_id, month, format, file_id, period_start, period_end,
+            line_count_file, uploaded_by, uploaded_at, retain_until)
+         VALUES ($1, $2, $3, $4, 'ofx', $5, $4, ($4 + INTERVAL '1 month' - INTERVAL '1 day')::date,
+                 0, $6, now(), $7)",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(account_id)
+    .bind(month)
+    .bind(file_id)
+    .bind(Uuid::now_v7())
+    .bind(retain_until)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}

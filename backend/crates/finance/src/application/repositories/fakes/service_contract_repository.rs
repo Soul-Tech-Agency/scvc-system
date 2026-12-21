@@ -463,6 +463,24 @@ impl ServiceContractRepository for FakeFinance {
             .map(|contract| (contract.id(), contract.number().as_str().to_string()))
             .collect())
     }
+
+    async fn open_client_products(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
+        let mut pairs: Vec<(Uuid, Uuid)> = self
+            .state()
+            .service_contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id && contract.is_open() && !contract.is_removed()
+            })
+            .map(|contract| (contract.partner_id(), contract.product_id()))
+            .collect();
+        pairs.sort();
+        pairs.dedup();
+        Ok(pairs)
+    }
 }
 
 pub struct FakeServiceAttachments(pub Arc<FakeFinance>);

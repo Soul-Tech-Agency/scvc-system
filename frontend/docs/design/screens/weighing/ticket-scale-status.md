@@ -151,8 +151,8 @@ The icon of every entry that comes from the scale ("Alterado na balança", "Tran
 | returned | "Voltou na balança em {data hora}; relançado no estoque automaticamente." or "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | `RotateCcw` |
 | reason set | "Motivo da exclusão definido por {nome}: {motivo}." (a change: "Motivo da exclusão alterado por {nome}: de {antes} para {depois}.") | `MessageSquareText` |
 | reason set by the system | "Motivo da exclusão definido pelo sistema: Refeito no ticket {código}." | `Replace` |
-| pair linked | "Ligado ao ticket {código}: substitui este ticket." (old) or "Substitui o ticket {código}." (new), by the system or by {nome} | `Replace` |
-| pair rejected | "Ligação com o ticket {código} desfeita por {nome}." | `Replace` |
+| pair linked | "Ligado ao ticket {código}: substitui este ticket." (old) or "Substitui o ticket {código}." (new), followed by the suffix "Pelo sistema." or "Por {nome}." (Maestro-approved 2026-12-13) | `Replace` |
+| pair rejected | "Ligação com o ticket {código} desfeita por {nome}." (by a person); "Ligação com o ticket {código} desfeita pelo sistema." (rejected by the system, e.g., when a person pairs the ticket by hand to another); "Ligação com o ticket {código} desfeita por um ex-membro." (the user is no longer a member) (Maestro-approved 2026-12-13) | `Replace` |
 
 "Ex-membro" and "um ex-membro" follow `ticket.md` where a name is `null`. The audit link under the section stays: "Ver o histórico deste ticket" (`change_record:read`).
 
@@ -176,7 +176,7 @@ Personal data (AC-84): the driver's name and the plates are shown on this page a
 ## 6. In the tickets list (`tickets.md`)
 
 - **Marks in "Situação"**, beside the situation badge, wrapping: the scale badge of section 1 (short form: "Excluído na balança", "Mantido no sistema", "Alteração para revisar"), "Motivo pendente", and the redo mark: "Substitui {código}" or "Substituído por {código}" (`outline` neutral, `Replace`; the code is part of the word, no tooltip).
-- **Filter "Na balança"** (a main filter of 6.26's bar): "Na balança: Todos", "Excluídos na balança", "Para revisar", "Mantidos no sistema", "Motivo pendente"; URL `balanca_status` (`excluidos`, `revisar`, `mantidos`, `sem-motivo`); API `removed_at_scale=true`, `scale_review=removal`, `scale_kept=true`, `scale_review=reason_pending` (ADR 0008 §R16; the list keeps its usual order unless a `scale_review` filter is on). A ticket "Excluído na balança" stays in the list (it is not removed), with the badge.
+- **Filter "Na balança"** (in "Mais filtros", first, with its chip "Na balança: {opção}" when active; the bar keeps Período, Situação and Sentido as its main filters, on one line; user decision of 2026-12-15): "Na balança: Todos", "Excluídos na balança", "Para revisar", "Mantidos no sistema", "Motivo pendente"; URL `balanca_status` (`excluidos`, `revisar`, `mantidos`, `sem-motivo`); API `removed_at_scale=true`, `scale_review=removal`, `scale_kept=true`, `scale_review=reason_pending` (ADR 0008 §R16; the list keeps its usual order unless a `scale_review` filter is on). A ticket "Excluído na balança" stays in the list (it is not removed), with the badge.
 - **Driver:** the cell "Placa" shows the driver's name under the plate (`text-muted-foreground`, `text-sm`, truncated at one line with the full name in `title` and in the ticket page), instead of the extra hidden-by-default column of the proposal (AC-83), because the system has no column chooser; from 1024 px. The search already finds a driver's name and a plate (`tickets.md`).
 - **Row menu:** the item "Informar motivo da exclusão" (or "Alterar motivo") for a ticket "Excluído na balança", owner or `ticket:update`; opens the dialog of `scale-removal-reason.md`. "Relançar no estoque" and "Desfazer lançamento" are not offered for a ticket in the states `open`, `reverting`, `in_review`, `excluded`.
 

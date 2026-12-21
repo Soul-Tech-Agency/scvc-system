@@ -22,6 +22,7 @@ import { aHarvest, aPartner, aProduct, pageOf } from "@/test/factories";
 import { continueTo } from "./finance-brokerage-world";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { waitForContent } from "./support/loading";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const COMPANY = "Cooperativa Agropecuária dos Produtores Rurais de Marília";
@@ -135,7 +136,7 @@ async function expectInsideViewport(page: Page, role: "dialog" | "menu" | "alert
 
 for (const dataset of DATASETS) {
   test.describe(`Comercial with ${dataset.name}`, () => {
-    test("shows the lousa and posts a price", async ({ page }) => {
+    test("shows the lousa and posts a price", { tag: "@visual" }, async ({ page }) => {
       let posted: unknown = null;
       await open(page, "/comercial/lousa", dataset, {
         "POST /board-prices": (request) => {
@@ -162,7 +163,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByText("Lousa lançada.")).toBeVisible();
     });
 
-    test("lists the contracts and keeps the row menu inside the screen", async ({ page }) => {
+    test("lists the contracts and keeps the row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/contratos", dataset);
       await expect(page).toHaveTitle("Contratos · SCVC Sistemas");
       await expect(page.getByText("3 contratos", { exact: true })).toBeVisible();
@@ -172,8 +173,10 @@ for (const dataset of DATASETS) {
       await expectInsideViewport(page, "menu");
     });
 
-    test("shows a sale contract a fixar with its sections", async ({ page }) => {
+    test("shows a sale contract a fixar with its sections", { tag: "@visual" }, async ({ page }) => {
+      test.slow();
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset);
+      await waitForContent(page);
       await expect(page.getByRole("heading", { level: 1, name: `Contrato de venda · ${dataset.partner}` })).toBeVisible();
       await expect(page).toHaveTitle(`Contrato de venda · ${dataset.partner} · SCVC Sistemas`);
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();
@@ -195,7 +198,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("button", { name: "Registrar fixação" }).first()).toBeFocused();
     });
 
-    test("links a purchase contract to a sale contract", async ({ page }) => {
+    test("links a purchase contract to a sale contract", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await open(page, `/comercial/contratos/${CONTRACT_ID}`, dataset, {
         "GET /contract-links": () => ({ status: 200, body: pageOf([]) }),
@@ -235,7 +238,7 @@ for (const dataset of DATASETS) {
       expect(body).toEqual({ sale_contract_id: SALE_CONTRACT_ID, purchase_contract_id: CONTRACT_ID, quantity: sacks(500) });
     });
 
-    test("registers a contract with the payment sentence", async ({ page }) => {
+    test("registers a contract with the payment sentence", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await open(page, `/comercial/contratos/novo?tipo=purchase&produto=${SOY_ID}&safra=${HARVEST_ID}`, dataset, {
         "POST /contracts": (request) => {
@@ -272,7 +275,7 @@ for (const dataset of DATASETS) {
       expect(body).not.toHaveProperty("number");
     });
 
-    test("edits a contract with the locked parts explained", async ({ page }) => {
+    test("edits a contract with the locked parts explained", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`, dataset);
       await expect(page.getByRole("heading", { level: 1, name: `Contrato de venda · ${dataset.partner}` })).toBeVisible();
       await expect(page.getByText("Não podem mudar depois do cadastro.")).toBeVisible();

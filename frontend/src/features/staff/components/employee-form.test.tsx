@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -44,7 +44,7 @@ function servePartnerFlow({
   server.use(
     http.get("/partners", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
-      return response(200).json({ data: found, meta: { page: 1, per_page: Number(query.get("per_page")), total: found.length } });
+      return response(200).json({ data: found.map(aPartnerListItem), meta: { page: 1, per_page: Number(query.get("per_page")), total: found.length } });
     }),
     http.post("/partners", async ({ request, response }) => {
       calls.partners.push(await jsonOf(request));

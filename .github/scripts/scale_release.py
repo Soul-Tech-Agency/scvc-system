@@ -1,10 +1,10 @@
-"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1 and Amendment 1).
+"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1 and Amendments 1 and 2).
 
 The output is the set of assets of one GitHub release, in one folder named as the tag:
 
     <dist>/scale-app-v<version>/<installer>, <installer>.sig, SHA256SUMS, download.json, latest.json
 
-The base URL is the public repository's releases URL (https://github.com/LvDias/scvc-balanca-releases/releases);
+The base URL is the public repository's releases URL (https://github.com/Soul-Tech-Agency/scvc-system/releases);
 every asset URL is <base>/download/scale-app-v<version>/<file>. Publishing uploads the five files in that
 order (latest.json last) to a draft release and publishes it afterwards.
 """

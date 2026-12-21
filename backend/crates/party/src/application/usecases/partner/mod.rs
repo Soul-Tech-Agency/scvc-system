@@ -118,21 +118,23 @@ fn phones(
     Ok(Some(phones))
 }
 
-fn document(input: Option<&str>) -> Result<Option<Document>, DomainError> {
+pub(crate) fn document(input: Option<&str>) -> Result<Option<Document>, DomainError> {
     input
         .filter(|value| !value.trim().is_empty())
         .map(Document::new)
         .transpose()
 }
 
-fn state_registration(input: Option<&str>) -> Result<Option<StateRegistration>, DomainError> {
+pub(crate) fn state_registration(
+    input: Option<&str>,
+) -> Result<Option<StateRegistration>, DomainError> {
     input
         .filter(|value| !value.trim().is_empty())
         .map(StateRegistration::new)
         .transpose()
 }
 
-fn address(input: Option<AddressFields>) -> Result<Option<Address>, DomainError> {
+pub(crate) fn address(input: Option<AddressFields>) -> Result<Option<Address>, DomainError> {
     input.map(Address::new).transpose()
 }
 

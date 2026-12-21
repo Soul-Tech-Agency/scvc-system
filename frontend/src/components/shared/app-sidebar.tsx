@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { Brand } from "@/components/shared/brand-mark";
+import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
   SidebarContent,
@@ -12,6 +13,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -29,6 +31,13 @@ import {
 } from "@/lib/navigation";
 import { useNavCatalog } from "@/lib/permission-catalog";
 import type { Membership } from "@/lib/permissions";
+import {
+  SCALE_REVIEW_HREF,
+  canSeeScaleReviewCounter,
+  scaleReviewCount,
+  scaleReviewCountLabel,
+  useScaleReviewSummaryQuery,
+} from "@/lib/records/scale-review-summary";
 
 const MENU_BUTTON_CLASSES =
   "relative max-md:h-11 [&_svg]:size-5 group-data-[collapsible=icon]:p-1.5! data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-1 data-active:before:bg-sidebar-primary data-[active=true]:font-semibold";
@@ -48,6 +57,11 @@ export function AppSidebar({
   const { isEmployee } = useEmployeeLink(companyId, needsEmployeeLink(items));
   const { catalog } = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
   const sections = visibleNavigation(kind, membership, items, { isEmployee, catalog });
+  const showsReviewEntry =
+    canSeeScaleReviewCounter(kind, membership) &&
+    sections.some((section) => section.items.some((item) => item.href === SCALE_REVIEW_HREF));
+  const reviewSummary = useScaleReviewSummaryQuery(showsReviewEntry);
+  const reviewCount = showsReviewEntry ? scaleReviewCount(reviewSummary.data) : 0;
   const activeHref = activeNavHref(
     pathname,
     sections.flatMap((section) => section.items),
@@ -79,6 +93,7 @@ export function AppSidebar({
                     {section.items.map((item) => {
                       const isActive = item.href === activeHref;
                       const Icon = item.icon;
+                      const count = item.href === SCALE_REVIEW_HREF ? reviewCount : 0;
                       return (
                         <SidebarMenuItem key={item.href}>
                           <SidebarMenuButton
@@ -94,8 +109,23 @@ export function AppSidebar({
                             >
                               <Icon aria-hidden="true" />
                               <span>{item.label}</span>
+                              {count > 0 ? (
+                                <>
+                                  <span className="sr-only">, {count} para revisar</span>
+                                  <span
+                                    aria-hidden="true"
+                                    data-testid="nav-review-dot"
+                                    className="absolute top-1 right-1 hidden size-2 rounded-full bg-sidebar-primary group-data-[collapsible=icon]:block"
+                                  />
+                                </>
+                              ) : null}
                             </Link>
                           </SidebarMenuButton>
+                          {count > 0 ? (
+                            <SidebarMenuBadge aria-hidden="true">
+                              <Badge variant="outline">{scaleReviewCountLabel(count)}</Badge>
+                            </SidebarMenuBadge>
+                          ) : null}
                         </SidebarMenuItem>
                       );
                     })}

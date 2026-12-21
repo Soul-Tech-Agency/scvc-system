@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -9,6 +11,7 @@ use crate::application::ports::harvest_catalog::HarvestCatalog;
 #[derive(Default)]
 pub struct FakeHarvestCatalog {
     harvests: HashMap<(Uuid, Uuid), String>,
+    by_date: Mutex<Option<Option<Uuid>>>,
 }
 
 impl FakeHarvestCatalog {
@@ -16,6 +19,10 @@ impl FakeHarvestCatalog {
         self.harvests
             .insert((company_id, harvest_id), name.to_string());
         self
+    }
+
+    pub fn answer_dates_with(&self, harvest: Option<Option<Uuid>>) {
+        *self.by_date.lock().unwrap() = harvest;
     }
 }
 
@@ -38,5 +45,14 @@ impl HarvestCatalog for FakeHarvestCatalog {
                     .map(|name| (*id, name.clone()))
             })
             .collect())
+    }
+
+    async fn harvest_at(
+        &self,
+        _company_id: Uuid,
+        _product_id: Uuid,
+        _at: DateTime<Utc>,
+    ) -> Result<Option<Option<Uuid>>, UseCaseError> {
+        Ok(*self.by_date.lock().unwrap())
     }
 }

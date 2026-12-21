@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { addDays, todayInBrasilia } from "@/lib/period";
-import { aPartner, aProduct, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, aProduct, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -119,7 +119,7 @@ describe("InputPurchaseFormPage: API failures", () => {
       ),
       http.get("/partners", ({ response }) => {
         partnerReads += 1;
-        return response(200).json({ data: [posto], meta: { page: 1, per_page: 20, total: 1 } });
+        return response(200).json({ data: [posto].map(aPartnerListItem), meta: { page: 1, per_page: 20, total: 1 } });
       }),
     );
     renderPage(<InputPurchaseFormPage />);

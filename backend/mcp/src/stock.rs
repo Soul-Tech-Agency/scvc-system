@@ -18,6 +18,8 @@ pub const CONTENTION: &str =
 pub const UNAVAILABLE: &str =
     "Não foi possível conferir os movimentos agora. Tente de novo em instantes.";
 pub const MOVED: &str = "Os saldos mudaram. Gere uma nova prévia.";
+pub const SETTINGS_PATH: &str = "/finance/settings";
+pub const SHAREHOLDER_FEE_FREE: &str = "Retirada de sócio: sem taxa de secagem e limpeza.";
 pub const SWAP: &str = "Isso parece uma troca entre parceiros. Uma transferência de correção registra a troca num só movimento.";
 
 /// AC-14: the answer of an item the undone batch did not write.
@@ -146,6 +148,32 @@ pub fn takes_from_partner(body: &Value) -> Option<&str> {
     body["lines"][0]["owner_id"].as_str()
 }
 
+/// ADR 0039 D7 (AC-14): the manual exits that take from a sócio's balance
+/// while the company's Settings (`GET /finance/settings`) has
+/// `shareholder_withdrawals_fee_free` on; a forecast, the withdrawal follows
+/// the Settings when it is created.
+pub fn shareholder_exits(bodies: &[Value], settings: &Value) -> Vec<usize> {
+    if settings["shareholder_withdrawals_fee_free"] != true {
+        return Vec::new();
+    }
+    let shareholders: Vec<&str> = settings["shareholders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|shareholder| shareholder["partner_id"].as_str())
+        .collect();
+    bodies
+        .iter()
+        .enumerate()
+        .filter(|(_, body)| body["kind"] == "exit")
+        .filter(|(_, body)| {
+            takes_from_partner(body)
+                .is_some_and(|owner| shareholders.iter().any(|id| id.eq_ignore_ascii_case(owner)))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn adjustment_key(body: &Value) -> Option<(&str, &str, Value, Value, Value)> {
     if body["kind"] != "adjustment" {
         return None;
@@ -226,6 +254,24 @@ mod tests {
             quantity(i64::MIN, "kilogram"),
             "-9.223.372.036.854.775,81 kg"
         );
+    }
+
+    #[test]
+    fn only_a_shareholders_exit_with_the_switch_on_is_told_fee_free() {
+        let exit = |kind: &str, owner: Option<&str>| json!({ "kind": kind, "lines": [{ "owner_id": owner, "product_id": "p", "quantity": 5 }] });
+        let bodies = [
+            exit("exit", Some("a")),
+            exit("exit", Some("b")),
+            exit("loss", Some("a")),
+            exit("exit", None),
+            exit("entry", Some("a")),
+        ];
+        let settings = |on: Value| json!({ "shareholder_withdrawals_fee_free": on, "shareholders": [{ "partner_id": "a", "partner_name": null }] });
+
+        assert_eq!(shareholder_exits(&bodies, &settings(json!(true))), [0]);
+        assert!(shareholder_exits(&bodies, &settings(json!(false))).is_empty());
+        assert!(shareholder_exits(&bodies, &settings(Value::Null)).is_empty());
+        assert!(shareholder_exits(&bodies, &Value::Null).is_empty());
     }
 
     #[test]

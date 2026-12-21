@@ -8,6 +8,34 @@ type TicketDiscountData = components["schemas"]["TicketDiscountData"];
 type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
+type ScaleRemovalData = components["schemas"]["ScaleRemovalData"];
+type TicketCorrectionData = components["schemas"]["TicketCorrectionData"];
+
+export type CorrectionFixture = Omit<TicketCorrectionData, "source" | "changes" | "scale_change_id"> &
+  Partial<Pick<TicketCorrectionData, "source" | "changes" | "scale_change_id">>;
+
+export type TicketFixture = Omit<Partial<TicketData>, "corrections"> & {
+  corrections?: CorrectionFixture[];
+};
+
+export function aCorrection(correction: CorrectionFixture): TicketCorrectionData {
+  return {
+    source: correction.user_id === null ? "scale" : "user",
+    changes: null,
+    scale_change_id: null,
+    ...correction,
+  };
+}
+
+export type ScaleRemovalFixture = Omit<ScaleRemovalData, "reasons" | "links"> & {
+  reasons: string[];
+  links?: {
+    kind: string;
+    reference: string | null;
+    record_id: string | null;
+    detail: Record<string, unknown> | null;
+  }[];
+};
 
 export const SCALE_ID = "01960000-0000-7000-8000-000000000b01";
 export const TICKET_ID = "01960000-0000-7000-8000-000000000e01";
@@ -22,6 +50,14 @@ export function aScale(overrides: Partial<ScaleData> = {}): ScaleData {
     last_ticket_at: "2026-10-14T12:12:00Z",
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
+    auto_reversal: {
+      enabled: false,
+      daily_cap: 3,
+      used_last_24h: 0,
+      since: null,
+      enabled_by_user_id: null,
+      enabled_by_name: null,
+    },
     ...overrides,
   };
 }
@@ -65,9 +101,11 @@ export function aTicketDiscount(overrides: Partial<TicketDiscountData> = {}): Ti
   };
 }
 
-export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
+export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}): TicketData {
   return {
     stock_negative_balance: null,
+    scale_removal: null,
+    scale_change: null,
     id: TICKET_ID,
     scale_id: SCALE_ID,
     scale_name: "Balança da matriz",
@@ -87,7 +125,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     trailer_plates: ["DEF2G34", "HIJ3K45"],
     third_party: false,
     corrected: false,
-    corrections: [],
+    corrections: corrections.map(aCorrection),
     stock_status: "posted",
     stock_weight_kg: "17460",
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
@@ -100,6 +138,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     discounts: [aTicketDiscount()],
     created_at: "2026-10-14T12:13:00Z",
     deleted_at: null,
+    origin: "scale",
+    manual: null,
     ...overrides,
   };
 }
@@ -149,4 +189,31 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };
+}
+
+export function aScaleRemoval(overrides: Partial<ScaleRemovalFixture> = {}): ScaleRemovalData {
+  const removal: ScaleRemovalFixture = {
+    id: "01960000-0000-7000-8000-000000000e91",
+    status: "in_review",
+    origin: "app_report",
+    outcome: "pending",
+    automatic: false,
+    detected_at: "2026-12-03T13:50:00Z",
+    removed_at_scale_at: "2026-12-03T13:47:00Z",
+    removed_by_scale_user: "Operador Teste",
+    reasons: ["linked"],
+    links: [],
+    reason: null,
+    reason_note: null,
+    reason_set_at: null,
+    reason_set_by: null,
+    resolved_at: null,
+    resolved_by: null,
+    reversed_at: null,
+    returned_at: null,
+    reposted_at: null,
+    events: [],
+    ...overrides,
+  };
+  return removal as unknown as ScaleRemovalData;
 }

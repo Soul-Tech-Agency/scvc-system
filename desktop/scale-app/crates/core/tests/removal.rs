@@ -509,6 +509,7 @@ async fn a_server_without_the_route_is_retried_every_hour() {
     for (status, code) in [
         (404, None),
         (404, Some("not_found")),
+        (404, Some("route_not_found")),
         (405, None),
         (405, Some("method_not_allowed")),
     ] {
@@ -570,6 +571,40 @@ async fn a_presence_not_found_holds_the_reports_but_the_import_pauses_on_it() {
         e.store().sender_state().unwrap().pause_cause,
         Some(PauseCause::ScaleNotFound)
     );
+}
+
+#[tokio::test]
+async fn an_unknown_route_report_lifts_a_server_error_pause_and_sends_each_waiting_ticket_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    for id in 2..=4 {
+        source.put(id, finished(ticket(id, brt(2026, 10, 29, 9, 40 + id))));
+    }
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(60)).await.unwrap();
+    e.store()
+        .set_pause(Some(PauseCause::ServerError), Some(later(65)), 6)
+        .unwrap();
+    assert_eq!(e.send_next(later(61)).await.unwrap(), SendStep::Paused);
+
+    api.presence_status(404, Some("route_not_found"), None);
+    drain(&mut e, later(66)).await;
+
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(api.presence().len(), 1, "the report is held for an hour");
+    let sent = api.event_ids();
+    assert_eq!(sent.len(), 4);
+    let mut unique = sent.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "each ticket once");
+    assert_eq!(removal_status_of(e.store()).unwrap().counts.pending, 1);
+
+    assert_eq!(drain(&mut e, later(90)).await, vec![SendStep::Idle]);
+    assert_eq!(api.event_ids().len(), 4, "nothing is sent again");
 }
 
 #[tokio::test]
@@ -1101,4 +1136,128 @@ async fn an_id_the_server_would_refuse_fails_locally_before_it_is_sent() {
     }
     let ok = "ç/%. x".to_string() + &"9".repeat(194);
     assert!(scale_core::presence::external_id_ok(&ok));
+}
+
+fn queue_waiting_tickets(source: &FakeSource, ids: std::ops::RangeInclusive<u32>) {
+    for id in ids {
+        source.put(id, finished(ticket(id, brt(2026, 10, 29, 9, 40 + id))));
+    }
+}
+
+fn file_engine(db: &std::path::Path, source: &FakeSource, api: &FakeApi) -> Engine {
+    let mut config = EngineConfig::new(scale_id(), start(2026, 10, 1));
+    config.page_size = 2;
+    Engine::new(
+        Store::open(db).unwrap(),
+        Box::new(source.clone()),
+        Box::new(api.clone()),
+        config,
+    )
+}
+
+fn event_ids_by_ticket(
+    api: &FakeApi,
+) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+    let mut by_ticket: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        Default::default();
+    for body in api.received() {
+        by_ticket
+            .entry(body["external_id"].as_str().unwrap().to_string())
+            .or_default()
+            .insert(body["event_id"].as_str().unwrap().to_string());
+    }
+    by_ticket
+}
+
+#[tokio::test]
+async fn waiting_tickets_are_sent_while_the_notice_answers_a_route_not_found() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    queue_waiting_tickets(&source, 2..=4);
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(60)).await.unwrap();
+    for _ in 0..20 {
+        api.presence_status(404, Some("route_not_found"), None);
+    }
+    for minute in 61..=61 + 6 * 60 {
+        drain(&mut e, later(minute)).await;
+    }
+
+    assert_eq!(api.received().len(), 4);
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(api.presence().len(), 7);
+}
+
+#[tokio::test]
+async fn tickets_held_by_a_saved_server_error_pause_are_sent_once_after_the_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("scale.db");
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = file_engine(&db, &source, &api);
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    log(&source, vec![]);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    queue_waiting_tickets(&source, 2..=4);
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(60)).await.unwrap();
+    for _ in 0..400 {
+        api.presence_status(404, Some("scale_gone"), None);
+    }
+    for minute in 61..=61 + 6 * 60 {
+        if minute == 120 {
+            queue_waiting_tickets(&source, 5..=7);
+            e.read_cycle(later(minute)).await.unwrap();
+            e.read_cycle(later(minute)).await.unwrap();
+        }
+        e.send_next(later(minute)).await.unwrap();
+    }
+    assert_eq!(
+        e.store().sender_state().unwrap().pause_cause,
+        Some(PauseCause::ServerError)
+    );
+    assert_eq!(api.received().len(), 1);
+    drop(e);
+
+    api.0.lock().unwrap().presence_script.clear();
+    api.presence_status(404, Some("route_not_found"), None);
+    let mut e = file_engine(&db, &source, &api);
+    let resume = later(61 + 6 * 60 + 11);
+    drain(&mut e, resume).await;
+
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    let by_ticket = event_ids_by_ticket(&api);
+    assert_eq!(api.received().len(), 7);
+    assert_eq!(by_ticket.len(), 7);
+    assert!(by_ticket.values().all(|ids| ids.len() == 1));
+    assert_eq!(
+        drain(&mut e, resume + Duration::minutes(30)).await,
+        vec![SendStep::Idle]
+    );
+    assert_eq!(api.received().len(), 7);
+}
+
+#[tokio::test]
+async fn a_ticket_already_in_stock_is_blocked_while_the_notice_waits_for_the_route() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    queue_waiting_tickets(&source, 2..=3);
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(60)).await.unwrap();
+    api.presence_status(404, Some("route_not_found"), None);
+    api.status(409, Some("ticket_in_stock"));
+    drain(&mut e, later(61)).await;
+
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(api.received().len(), 3, "the other ticket still goes");
+    assert_eq!(api.presence().len(), 1);
 }

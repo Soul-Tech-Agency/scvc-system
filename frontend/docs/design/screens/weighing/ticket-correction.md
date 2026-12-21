@@ -16,6 +16,10 @@ One job, one page. It is long because a ticket has many parts, but the person co
 
 The scale never corrects a ticket (a resend never changes one): this page is the only way.
 
+## A manual ticket (extension, #132 S1)
+
+A manual ticket (number `M-{n}`) is corrected on this same page, with the same reason, locking, and "Corrigido" mark. The product and the participants are chosen from the company's records, not from scale codes; there is no code field, no "Pesagem avulsa", and (in S1) no discounts; and the weight limits (refused above 100.000 kg, confirmed from 60.000 kg) apply. All of it is in `ticket-manual.md`, section 3, which wins over the text below for a manual ticket.
+
 ## Flow
 
 The path depends on where the ticket stands in the stock:

@@ -22,6 +22,7 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 - Entities and value objects return `DomainError`, repositories `RepositoryError`, and usecases `UseCaseError`; `?` converts.
 - The authentication layer answers one code of its own, outside the table: 400 `assistant_company_required` ("Informe a empresa desta solicitação."), when an assistant request doesn't name its company with `X-Company-Id` and the connection needs it (see item 10 in `app/docs/middleware.md`).
 - The router answers a route it doesn't serve (unknown, or not mounted because a feature flag is off or a gateway is missing) with 404 `route_not_found` ("Endereço não encontrado."), never `not_found`, which stays for records (see `app/docs/middleware.md`).
+- The scale app (`desktop/scale-app`) depends on that answer: on its presence route it reads 404 `route_not_found` (and 404 `not_found`, 405) as "no route yet" and keeps importing (ADR 0008, amendment 2026-12-10). Any change to the router's fallback status or code is checked against `desktop/scale-app/crates/core/src/answer.rs` first.
 - A repository returns `Option` when the record may not exist, and the usecase turns `None` into `NotFound`.
 - In `infra/database`, a unique or foreign key violation becomes `RepositoryError::Conflict`, and any other sqlx error becomes `Unexpected`, keeping it as the source.
 - `message` is shown to users, so it is in pt-BR (`"Saldo insuficiente."`); `code` and `field` are English snake_case.

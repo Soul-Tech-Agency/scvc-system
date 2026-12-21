@@ -7,11 +7,12 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    PartnerFilter, TicketFilter, TicketRepository, TicketSearch,
+    OriginFilter, PartnerFilter, RedoView, TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::scale_review::ScaleReview;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::{SCALE_CODE, SEARCH};
 
@@ -34,12 +35,18 @@ pub struct ListTicketsRequest {
     pub partner_type: Option<String>,
     pub search: Option<String>,
     pub negative_balance: Option<bool>,
+    pub removed_at_scale: Option<bool>,
+    pub scale_review: Option<String>,
+    pub scale_kept: Option<bool>,
+    pub scale_redo_target: Option<bool>,
+    pub origin: Option<String>,
 }
 
 pub struct ListTicketsResponse {
     pub data: Vec<Ticket>,
     pub labels: TicketLabels,
     pub meta: PageMeta,
+    pub redos: Vec<RedoView>,
 }
 
 pub struct ListTicketsUseCase {
@@ -90,8 +97,30 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .optional(request.search.as_deref())?
             .map(|text| TicketSearch::new(&text)),
         negative_balance: request.negative_balance,
+        removed_at_scale: request.removed_at_scale,
+        scale_review: request
+            .scale_review
+            .as_deref()
+            .map(str::parse::<ScaleReview>)
+            .transpose()?,
+        scale_kept: request.scale_kept,
+        scale_redo_target: request.scale_redo_target,
+        origin: request.origin.as_deref().map(origin).transpose()?,
     })
 }
+
+fn origin(value: &str) -> Result<OriginFilter, DomainError> {
+    match value {
+        "scale" => Ok(OriginFilter::Scale),
+        "manual" => Ok(OriginFilter::Manual),
+        _ => Err(DomainError::Invalid {
+            field: "origin",
+            message: "Origem inválida. Use scale (balança) ou manual.".to_string(),
+        }),
+    }
+}
+
+pub const MANUAL_SEARCH_LIMIT: u32 = 200;
 
 impl ListTicketsUseCase {
     pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
@@ -108,20 +137,55 @@ impl ListTicketsUseCase {
     ) -> Result<ListTicketsResponse, UseCaseError> {
         actor.require("ticket:read")?;
         let page = PageRequest::new(request.page, request.per_page)?;
-        let filter = filter(request)?;
+        let mut filter = filter(request)?;
+        self.search_registries(actor.company_id(), &mut filter)
+            .await?;
 
         let tickets = self
             .ticket_repository
             .list(actor.company_id(), &filter, &page)
             .await?;
         let references: Vec<&Ticket> = tickets.items.iter().collect();
-        let labels = TicketLabels::load(&self.sources, actor.company_id(), &references).await?;
+        let mut labels = TicketLabels::load(&self.sources, actor.company_id(), &references).await?;
+        let ids: Vec<Uuid> = tickets.items.iter().map(Ticket::id).collect();
+        let redos = self
+            .ticket_repository
+            .find_open_redos(actor.company_id(), &ids)
+            .await?;
+        labels
+            .load_redo_users(&self.sources, actor.company_id(), &redos)
+            .await?;
 
         Ok(ListTicketsResponse {
             data: tickets.items,
             labels,
             meta: PageMeta::new(&page, tickets.total),
+            redos,
         })
+    }
+
+    async fn search_registries(
+        &self,
+        company_id: Uuid,
+        filter: &mut TicketFilter,
+    ) -> Result<(), UseCaseError> {
+        let Some(search) = filter.search.as_mut() else {
+            return Ok(());
+        };
+        if self.sources.scales.manual(company_id).await?.is_none() {
+            return Ok(());
+        }
+        search.partner_ids = self
+            .sources
+            .partners
+            .search_ids(company_id, &search.text, MANUAL_SEARCH_LIMIT)
+            .await?;
+        search.product_ids = self
+            .sources
+            .products
+            .search_ids(company_id, &search.text, MANUAL_SEARCH_LIMIT)
+            .await?;
+        Ok(())
     }
 }
 

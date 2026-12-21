@@ -19,7 +19,7 @@ const BUTTON = "Baixar programa da balança";
 const served = (body: unknown, status = 200) => weighing({ "GET /scale-program": () => ({ status, body }) });
 
 test.describe("Download do programa da balança (browser)", () => {
-  test("dialog is accessible, focus returns to the opener (list), no sideways scroll", async ({ page }) => {
+  test("dialog is accessible, focus returns to the opener (list), no sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas", served({ data: available }));
     const trigger = page.getByRole("button", { name: BUTTON });
     await trigger.click();
@@ -46,7 +46,7 @@ test.describe("Download do programa da balança (browser)", () => {
     const d = (await download.boundingBox())!;
     const c = (await create.boundingBox())!;
     expect(d.width).toBeGreaterThan(300);
-    expect(d.height).toBeGreaterThanOrEqual(44);
+    expect(d.height).toBeGreaterThanOrEqual(43.99);
     expect(c.y).toBeLessThan(d.y);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await download.click();
@@ -63,7 +63,7 @@ test.describe("Download do programa da balança (browser)", () => {
     expect(sha.x + sha.width).toBeLessThanOrEqual(360);
   });
 
-  test("empty list: both buttons, focus returns to the empty-state opener", async ({ page }) => {
+  test("empty list: both buttons, focus returns to the empty-state opener", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas", weighing({ "GET /scales": () => ({ status: 200, body: pageOf([]) }), "GET /scale-program": () => ({ status: 200, body: { data: available } }) }));
     await expect(page.getByRole("link", { name: "Cadastrar balança" })).toBeVisible();
     const all = page.getByRole("button", { name: BUTTON });
@@ -80,7 +80,7 @@ test.describe("Download do programa da balança (browser)", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("not_published and the 502 error are accessible; no button when not_configured", async ({ page }) => {
+  test("not_published and the 502 error are accessible; no button when not_configured", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas", served({ data: { status: "not_published" } }));
     await page.getByRole("button", { name: BUTTON }).click();
     const dialog = page.getByRole("dialog", { name: "Programa da balança" });

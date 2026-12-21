@@ -60,7 +60,7 @@ const texts = (groups: Group[], name: string) =>
   groups.find((group) => group.name === name)?.links.map((link) => link.text) ?? [];
 
 test.describe("Menu and home by kind of company and permission", () => {
-  test("gives a grain merchant owner every group, with Geral and Balança first, and starts at the Resumo", async ({
+  test("gives a grain merchant owner every group, with Geral and Balança first, and starts at the Resumo", { tag: "@visual" }, async ({
     page,
   }) => {
     await enter(page, merchantOwner, "/");
@@ -84,13 +84,14 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Auditoria",
     ]);
     expect(texts(groups, "Geral")).toEqual(["Resumo"]);
-    expect(texts(groups, "Balança")).toEqual(["Tickets", "Códigos da balança", "Balanças"]);
+    expect(texts(groups, "Balança")).toEqual(["Tickets", "Para revisar", "Códigos da balança", "Balanças"]);
     expect(texts(groups, "Fiscal")).toContain("Perfil fiscal");
     expect(texts(groups, "Financeiro")).toEqual([
       "Contas a pagar",
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",
@@ -99,6 +100,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Categorias",
       "Resumo por categoria",
       "Relatório de gastos",
+      "Posição dos sócios",
       "Configurações",
     ]);
     expect(await wcagViolations(page)).toEqual([]);
@@ -129,7 +131,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"]);
   });
 
-  test("tells a farm that the weighing pages are not available, by the address too, and leads it home", async ({
+  test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
     page,
   }) => {
     await enter(page, farmOwner, "/balanca/tickets");
@@ -149,7 +151,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   });
 
-  test("changes the menu and the page when the person switches from a grain merchant to a farm", async ({
+  test("changes the menu and the page when the person switches from a grain merchant to a farm", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, merchantOwner.id);

@@ -1,16 +1,48 @@
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     InstallmentInput, TitleView, capped_installments, check_version, drafts, label_ids, title_json,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
+use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub const FORGIVEN_MOVED_MESSAGE: &str =
+    "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleUpdateWarningCode {
+    ForgivenMovedToWithheldTax,
+    ForgivenMovedToPayroll,
+}
+
+impl TitleUpdateWarningCode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TitleUpdateWarningCode::ForgivenMovedToWithheldTax => "forgiven_moved_to_withheld_tax",
+            TitleUpdateWarningCode::ForgivenMovedToPayroll => "forgiven_moved_to_payroll",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleUpdateWarning {
+    pub code: TitleUpdateWarningCode,
+    pub amount: i64,
+    pub category_id: Uuid,
+    pub category_name: String,
+    pub message: String,
+}
 
 pub struct UpdateTitleRequest {
     pub id: Uuid,
@@ -39,6 +71,7 @@ fn changes_installments(title: &Title, drafts: &[InstallmentDraft]) -> bool {
 pub struct UpdateTitleResponse {
     pub data: TitleView,
     pub labels: Labels,
+    pub warnings: Vec<TitleUpdateWarning>,
 }
 
 pub struct UpdateTitleUseCase {
@@ -70,6 +103,7 @@ impl UpdateTitleUseCase {
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&stored, request.version)?;
         let mut title = stored.clone();
+        let mut moved_into = None;
         if let Some(description) = &request.description {
             title.describe(description)?;
         }
@@ -93,6 +127,7 @@ impl UpdateTitleUseCase {
                 .ok_or(UseCaseError::NotFound("category"))?;
             title.kind().check_category(category.kind())?;
             title.categorize(category.id());
+            moved_into = Some(category);
         }
         if let Some(planting_id) = request.planting_id
             && planting_id != title.planting_id()
@@ -110,7 +145,14 @@ impl UpdateTitleUseCase {
                     "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
                 ));
             }
-            title.replace_installments(drafts)?;
+            let replaced = title.replace_installments(drafts);
+            crate::application::usecases::not_charged::origin_guard::checked(
+                &self.repositories,
+                actor.company_id(),
+                &[title.id()],
+                replaced,
+            )
+            .await?;
         }
 
         if title != stored {
@@ -126,8 +168,38 @@ impl UpdateTitleUseCase {
                 .personal_fields(["/description"])
                 .subject_ids(subjects);
             let mut changes = Changes::audited(action);
+            if title.category_id() != stored.category_id()
+                || title.planting_id() != stored.planting_id()
+            {
+                changes.periods = self
+                    .repositories
+                    .settlements
+                    .of_title(actor.company_id(), title.id())
+                    .await?
+                    .iter()
+                    .filter(|settlement| settlement.deleted_at().is_none())
+                    .filter_map(|settlement| match settlement.account_id() {
+                        Some(account_id) => Some(PeriodTouch::account(
+                            actor.company_id(),
+                            account_id,
+                            settlement.settled_on(),
+                        )),
+                        None => settlement.intercompany_payment_id().map(|_| {
+                            PeriodTouch::month(actor.company_id(), settlement.settled_on())
+                        }),
+                    })
+                    .collect();
+            }
             changes.titles.push(Stored::Changed(title.clone()));
-            self.repositories.unit_of_work.commit(changes).await?;
+            let owner = actor.caller().user_id().is_some() && actor.is_owner();
+            match period_lock::commit(&self.repositories, changes).await {
+                Err(UseCaseError::PeriodClosed {
+                    scope: PeriodScope::Month,
+                    month,
+                    ..
+                }) => return Err(period_lock::title_month_closed(month, owner)),
+                other => other?,
+            };
         }
 
         let title = self
@@ -145,13 +217,71 @@ impl UpdateTitleUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&title), &settlements),
+            if actor.has("title:read") {
+                super::with_not_charged_history(
+                    label_ids(std::iter::once(&title), &settlements),
+                    &title,
+                )
+            } else {
+                label_ids(std::iter::once(&title), &settlements)
+            },
         )
         .await?;
+        let warnings = match moved_into {
+            Some(category) => self.forgiven_warnings(actor, &stored, &category).await?,
+            None => Vec::new(),
+        };
         Ok(UpdateTitleResponse {
             data: TitleView { title, settlements },
             labels,
+            warnings,
         })
+    }
+
+    async fn forgiven_warnings(
+        &self,
+        actor: &Actor,
+        stored: &Title,
+        category: &Category,
+    ) -> Result<Vec<TitleUpdateWarning>, UseCaseError> {
+        if stored.kind() != TitleKind::Payable {
+            return Ok(Vec::new());
+        }
+        let old = self
+            .repositories
+            .categories
+            .find(actor.company_id(), stored.category_id())
+            .await?;
+        let withheld =
+            |category: &Category| category.system_key() == Some(SystemCategory::WithheldTax);
+        let mut codes = Vec::new();
+        if withheld(category) && !old.as_ref().is_some_and(withheld) {
+            codes.push(TitleUpdateWarningCode::ForgivenMovedToWithheldTax);
+        }
+        if category.is_payroll() && !old.as_ref().is_some_and(Category::is_payroll) {
+            codes.push(TitleUpdateWarningCode::ForgivenMovedToPayroll);
+        }
+        if codes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let amount = self
+            .repositories
+            .settlements
+            .live_not_charged_amount(actor.company_id(), stored.id())
+            .await?;
+        if amount <= 0 {
+            return Ok(Vec::new());
+        }
+        Ok(codes
+            .into_iter()
+            .map(|code| TitleUpdateWarning {
+                code,
+                amount,
+                category_id: category.id(),
+                category_name: category.name().to_string(),
+                message: FORGIVEN_MOVED_MESSAGE.to_string(),
+            })
+            .collect())
     }
 }
 
@@ -786,5 +916,234 @@ mod tests {
             response.labels.planting(planting).as_deref(),
             Some("Talhão A · Soja 2025/26")
         );
+    }
+
+    mod forgiven {
+        use super::*;
+        use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
+        use crate::application::usecases::not_charged::reverse::{
+            ReverseOffsetRequest, ReverseOffsetUseCase,
+        };
+        use crate::enterprise::entities::category::Category;
+
+        fn payroll(kit: &Kit, name: &str) -> Category {
+            let category = kit.category(name);
+            kit.store.seed(|state| {
+                for stored in &mut state.categories {
+                    if stored.id() == category.id() {
+                        stored.mark_payroll(true).unwrap();
+                    }
+                }
+            });
+            kit.category(name)
+        }
+
+        async fn move_to(kit: &Kit, title: &Title, category: &Category) -> UpdateTitleResponse {
+            UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["title:update"]),
+                    UpdateTitleRequest {
+                        category_id: Some(category.id()),
+                        ..request(title.id())
+                    },
+                )
+                .await
+                .unwrap()
+        }
+
+        async fn forgiven_payable(kit: &Kit, forgiven: i64) -> Title {
+            let title = kit.manual_title(TitleKind::Payable, "2026-12-31", 1_000);
+            not_charge(kit, &title, forgiven).await
+        }
+
+        #[tokio::test]
+        async fn a_forgiven_payable_moved_into_withheld_taxes_warns_with_the_live_amount() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let taxes = kit.category("Impostos retidos");
+
+            let response = move_to(&kit, &title, &taxes).await;
+
+            assert_eq!(
+                response.warnings,
+                vec![TitleUpdateWarning {
+                    code: TitleUpdateWarningCode::ForgivenMovedToWithheldTax,
+                    amount: 600,
+                    category_id: taxes.id(),
+                    category_name: "Impostos retidos".to_string(),
+                    message: FORGIVEN_MOVED_MESSAGE.to_string(),
+                }]
+            );
+            assert_eq!(response.data.title.category_id(), taxes.id());
+            assert_eq!(response.data.title.open_amount(), 400);
+        }
+
+        #[tokio::test]
+        async fn a_forgiven_payable_moved_into_payroll_warns_with_the_live_amount() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 1_000).await;
+            let wages = payroll(&kit, "Manutenção");
+
+            let response = move_to(&kit, &title, &wages).await;
+
+            assert_eq!(
+                response.warnings,
+                vec![TitleUpdateWarning {
+                    code: TitleUpdateWarningCode::ForgivenMovedToPayroll,
+                    amount: 1_000,
+                    category_id: wages.id(),
+                    category_name: "Manutenção".to_string(),
+                    message: FORGIVEN_MOVED_MESSAGE.to_string(),
+                }]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_fully_reversed_forgiveness_moves_with_no_warning() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let offset_id = kit.store.state().offsets[0].id();
+            let title = ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ReverseOffsetRequest {
+                        id: offset_id,
+                        reason: "Lançado por engano.".to_string(),
+                        version: title.version(),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .title;
+
+            let response = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+
+            assert!(response.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_move_out_a_move_between_others_or_no_move_gives_no_warning() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let into = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+            assert_eq!(into.warnings.len(), 1);
+
+            let out = move_to(&kit, &into.data.title, &kit.category("Combustível")).await;
+            let between = move_to(&kit, &out.data.title, &kit.category("Manutenção")).await;
+            let same = move_to(&kit, &between.data.title, &kit.category("Manutenção")).await;
+            let described = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateTitleRequest {
+                        description: Some("Peças do trator".to_string()),
+                        ..request(title.id())
+                    },
+                )
+                .await
+                .unwrap();
+
+            for response in [out, between, same, described] {
+                assert!(response.warnings.is_empty());
+            }
+        }
+
+        #[tokio::test]
+        async fn a_move_from_payroll_to_payroll_or_out_of_it_gives_no_warning() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let first = payroll(&kit, "Manutenção");
+            let second = payroll(&kit, "Combustível");
+            let into = move_to(&kit, &title, &first).await;
+            assert_eq!(into.warnings.len(), 1);
+
+            let between = move_to(&kit, &into.data.title, &second).await;
+            let out = move_to(&kit, &between.data.title, &kit.expense()).await;
+
+            assert!(between.warnings.is_empty());
+            assert!(out.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn two_live_forgivenesses_of_one_payable_add_up_in_the_warning() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 300).await;
+            let title = not_charge(&kit, &title, 200).await;
+
+            let response = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+
+            assert_eq!(response.warnings.len(), 1);
+            assert_eq!(response.warnings[0].amount, 500);
+        }
+
+        #[tokio::test]
+        async fn a_payable_with_no_forgiveness_moves_into_both_categories_with_no_warning() {
+            let kit = Kit::new();
+            let title = kit.manual_title(TitleKind::Payable, "2026-12-31", 1_000);
+            let wages = payroll(&kit, "Manutenção");
+
+            let taxes = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+            let payroll = move_to(&kit, &taxes.data.title, &wages).await;
+
+            assert!(taxes.warnings.is_empty());
+            assert!(payroll.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn the_title_of_another_company_is_not_found_and_warns_nothing() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let taxes = kit.category("Impostos retidos");
+
+            let result = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &Kit::new().owner(),
+                    UpdateTitleRequest {
+                        category_id: Some(taxes.id()),
+                        ..request(title.id())
+                    },
+                )
+                .await;
+
+            assert!(matches!(result, Err(UseCaseError::NotFound(_))));
+        }
+
+        #[tokio::test]
+        async fn a_receivable_never_gets_the_warning() {
+            let kit = Kit::new();
+            let title = kit.manual_title(TitleKind::Receivable, "2026-12-31", 1_000);
+            let title = not_charge(&kit, &title, 600).await;
+
+            let response = move_to(&kit, &title, &kit.category("Venda de grão")).await;
+
+            assert!(response.warnings.is_empty());
+        }
+
+        #[tokio::test]
+        async fn the_warned_move_keeps_the_forgiveness_and_audits_as_any_update() {
+            let kit = Kit::new();
+            let title = forgiven_payable(&kit, 600).await;
+            let actions = kit.store.actions().len();
+
+            let response = move_to(&kit, &title, &kit.category("Impostos retidos")).await;
+
+            assert!(
+                kit.store
+                    .state()
+                    .offsets
+                    .iter()
+                    .all(|offset| !offset.is_removed())
+            );
+            let audited = &kit.store.actions()[actions..];
+            assert_eq!(audited.len(), 1);
+            assert_eq!(audited[0].action, "finance.title.update");
+            let after = audited[0].after.clone().unwrap();
+            assert_eq!(
+                after["category_id"],
+                serde_json::json!(response.data.title.category_id())
+            );
+            assert!(after.get("warnings").is_none());
+            assert_eq!(response.data.title.settled(), title.settled());
+        }
     }
 }

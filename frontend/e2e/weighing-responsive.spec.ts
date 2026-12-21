@@ -241,7 +241,7 @@ test.describe("Um ticket at every width", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Ticket 48213" })).toBeVisible();
     if (isPhone(page)) {
-      for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket", "Correções do ticket"]) {
+      for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket"]) {
         await expect(page.getByRole("list", { name })).toBeVisible();
         await expect(page.getByRole("table", { name })).toHaveCount(0);
       }
@@ -250,10 +250,11 @@ test.describe("Um ticket at every width", () => {
       await expect(liquid).toContainText("18.000 kg");
       await expect(liquid).toContainText("300,00 sc");
     } else {
-      for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket", "Correções do ticket"]) {
+      for (const name of ["Pesos do ticket", "Descontos do ticket", "Produto e participantes do ticket"]) {
         await expect(page.getByRole("table", { name })).toBeVisible();
       }
     }
+    await expect(page.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" })).toBeVisible();
     await noSidewaysScroll(page);
   });
 
@@ -453,7 +454,7 @@ test.describe("Códigos da balança at every width", () => {
     await noSidewaysScroll(page);
   });
 
-  test("shows the discounts as list items on a phone", async ({ page }) => {
+  test("shows the discounts as list items on a phone", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/descontos");
 
     if (isPhone(page)) {

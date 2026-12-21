@@ -72,6 +72,7 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 | Removing an inter-company title | 422 `title_generated` |
 | Barter offset (`Offset::plan`) | inter-company titles are left out of the candidates by origin |
 | `POST /accounts/{id}/transfer`, `POST /settlements` with A's account in B | 404 (single-company lookup) |
+| `POST /shareholder-bill-marks` ("Pago em nome do sócio", ADR 0042 D8.4) on an inter-company title | 422 `shareholder_bill_not_payable` (an `intercompany_payable` by its origin; an `intercompany_receivable` is not a payable); see `docs/shareholder-position.md` |
 
 ## Reports (AC-18, AC-19)
 
@@ -96,4 +97,4 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 
 ## Not here
 
-The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) do not exist.
+The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`).

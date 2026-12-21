@@ -41,6 +41,8 @@ export const ORIGIN_LABELS: Readonly<Record<MovementOrigin, string>> = {
   harvest_closing: "Fechamento de safra",
   field_application: "Aplicação na lavoura",
   reversal: "Estorno",
+  grain_debt: "Dívida de grão",
+  ticket_residue: "Resíduo da limpeza",
 };
 
 export const MOVEMENT_ORIGINS: readonly MovementOrigin[] = [
@@ -57,6 +59,7 @@ export const TRANSFER_PURPOSE_LABELS: Readonly<Record<TransferPurpose, string>> 
   purchase: "Compra",
   sale: "Venda",
   correction: "Correção",
+  debt_waived: "Dívida de grão não cobrada",
 };
 
 export const UNIT_NAMES: Readonly<Record<ProductUnit, string>> = {

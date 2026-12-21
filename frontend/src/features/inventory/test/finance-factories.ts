@@ -131,6 +131,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     ticket_scale_code: null,
     unpriced_quantity: 0,
     value: 675_000,
+    allocations: [],
+    unallocated_quantity: 0,
     ...overrides,
   };
 }
@@ -163,17 +165,21 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     version: 1,
     settlements: [],
     partner_payment_account: null,
+    shareholder_mark: null,
     counterpart_company_name: null,
     documents_count: null,
     documents_restricted: false,
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
     payroll: false,
+    not_charged_amount: 0,
+    not_charged: [],
     ...overrides,
   };
 }
 
 export function financeSettings(overrides: Partial<SettingsData> = {}): SettingsData {
   return {
+    shareholder_withdrawals_fee_free: false,
     drying_cleaning_fee_per_sack: null,
     withdrawal_markup_per_sack: 1_000,
     shareholders: [],

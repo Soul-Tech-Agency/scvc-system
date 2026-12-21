@@ -1,5 +1,6 @@
 pub mod account;
 pub mod attach_target;
+pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
 pub mod brokerage;
@@ -23,7 +24,12 @@ pub mod harvest_position;
 pub mod input_purchase;
 pub mod intercompany;
 pub mod movement;
+pub mod not_charged;
 pub mod partner_contract;
+pub mod period_close;
+pub mod period_lock;
+#[cfg(test)]
+mod period_lock_tests;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
@@ -34,6 +40,7 @@ pub mod service_contract;
 pub mod service_statement;
 pub mod settings;
 pub mod settlement;
+pub mod shareholder;
 pub mod sharing;
 pub mod shortfall_charge;
 pub mod title;
@@ -82,7 +89,10 @@ use crate::application::repositories::traits::quality_standard_repository::Quali
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::service_contract_repository::ServiceContractRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
-use crate::application::repositories::traits::settlement_repository::SettlementRepository;
+use crate::application::repositories::traits::settlement_repository::{
+    NotChargedOfTitles, SettlementRepository,
+};
+use crate::application::repositories::traits::shareholder_repository::ShareholderRepository;
 use crate::application::repositories::traits::sharing_repository::{
     PaymentView, SharingRepository,
 };
@@ -98,6 +108,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -136,6 +147,7 @@ pub struct Repositories {
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
     pub sharing: Arc<dyn SharingRepository>,
+    pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
@@ -171,6 +183,20 @@ pub fn invalid(field: &'static str, message: &str) -> UseCaseError {
         field,
         message: message.to_string(),
     })
+}
+
+pub fn brl(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let cents = cents.unsigned_abs();
+    let digits = (cents / 100).to_string();
+    let mut reais = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            reais.push('.');
+        }
+        reais.push(digit);
+    }
+    format!("{sign}R$ {reais},{:02}", cents % 100)
 }
 
 pub fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
@@ -411,6 +437,7 @@ pub struct Labels {
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
+    delivered: HashMap<Uuid, i64>,
     fixations: HashMap<Uuid, Fixation>,
     board_prices: HashMap<Uuid, BoardPrice>,
     titles: HashMap<Uuid, Title>,
@@ -424,9 +451,29 @@ pub struct Labels {
     partner_contracts: HashMap<Uuid, String>,
     service_contracts: HashMap<Uuid, String>,
     open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
+    not_charged: HashMap<Uuid, Vec<NotChargedOfTitles>>,
+    not_charged_shares: HashMap<(Uuid, i16), i64>,
 }
 
 impl Labels {
+    /// #140 A2.6: the title's "Não cobrar" offsets, live and reversed, each with only its
+    /// settlements on this title.
+    pub fn not_charged_of(&self, title_id: Uuid) -> &[NotChargedOfTitles] {
+        self.not_charged.get(&title_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The live "Não cobrar" share of the title's installment (or of the whole title with
+    /// `None`); amounts only, loaded for every title the labels carry.
+    pub fn not_charged_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
+        self.not_charged_shares
+            .iter()
+            .filter(|((title, installment), _)| {
+                *title == title_id && number.is_none_or(|number| *installment == number)
+            })
+            .map(|(_, amount)| amount)
+            .sum()
+    }
+
     /// Whether the producer is the seller of an open contract of the product; `None` when the
     /// read did not ask for it.
     pub fn has_open_partner_contract(&self, producer_id: Uuid, product_id: Uuid) -> Option<bool> {
@@ -469,6 +516,12 @@ impl Labels {
 
     pub fn contract(&self, id: Uuid) -> Option<&Contract> {
         self.contracts.get(&id)
+    }
+
+    pub fn contract_over_delivered(&self, id: Uuid) -> Option<bool> {
+        let contract = self.contracts.get(&id)?;
+        let delivered = self.delivered.get(&id)?;
+        Some(*delivered > contract.quantity())
     }
 
     pub fn fixation(&self, id: Uuid) -> Option<&Fixation> {
@@ -524,6 +577,7 @@ pub struct LabelIds {
     pub categories: Vec<Uuid>,
     pub tickets: Vec<Uuid>,
     pub contracts: Vec<Uuid>,
+    pub contract_deliveries: Vec<Uuid>,
     pub fixations: Vec<Uuid>,
     pub board_prices: Vec<Uuid>,
     pub titles: Vec<TitleOrigin>,
@@ -536,6 +590,11 @@ pub struct LabelIds {
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
     pub service_contracts: Vec<Uuid>,
+    /// The titles whose "Não cobrar" history (reasons and authors) is wanted (#140 A2.6): only
+    /// for a caller who reads the title.
+    pub not_charged_titles: Vec<Uuid>,
+    /// The titles whose live "Não cobrar" amounts are wanted (no reason, no author).
+    pub not_charged_amounts: Vec<Uuid>,
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
@@ -572,6 +631,16 @@ pub async fn load_labels(
             harvests.push(contract.harvest_id());
             labels.contracts.insert(contract.id(), contract);
         }
+    }
+    let delivery_ids = unique(ids.contract_deliveries);
+    if !delivery_ids.is_empty() {
+        labels.delivered = repositories
+            .contracts
+            .totals(company_id, &delivery_ids)
+            .await?
+            .into_iter()
+            .map(|(id, totals)| (id, totals.delivered))
+            .collect();
     }
     let partner_contract_ids = unique(ids.partner_contracts);
     if !partner_contract_ids.is_empty() {
@@ -747,7 +816,49 @@ pub async fn load_labels(
             labels.intercompany.insert(view.id, view);
         }
     }
-    let member_ids = unique(ids.members);
+    let mut members = ids.members;
+    let mut share_ids = ids.not_charged_amounts;
+    share_ids.extend(ids.not_charged_titles.iter().copied());
+    share_ids.extend(labels.titles.values().map(Title::id));
+    let share_ids = unique(share_ids);
+    if !share_ids.is_empty() {
+        labels.not_charged_shares = repositories
+            .settlements
+            .not_charged_shares(company_id, &share_ids)
+            .await?
+            .into_iter()
+            .map(|share| ((share.title_id, share.installment_number), share.amount))
+            .collect();
+    }
+    let not_charged_ids = unique(ids.not_charged_titles);
+    if !not_charged_ids.is_empty() {
+        for entry in repositories
+            .settlements
+            .not_charged_of_titles(company_id, &not_charged_ids)
+            .await?
+        {
+            members.extend(entry.offset.created_by());
+            members.extend(entry.offset.reversed_by());
+            let mut by_title: HashMap<Uuid, Vec<Settlement>> = HashMap::new();
+            for settlement in &entry.settlements {
+                by_title
+                    .entry(settlement.title_id())
+                    .or_default()
+                    .push(settlement.clone());
+            }
+            for (title_id, settlements) in by_title {
+                labels
+                    .not_charged
+                    .entry(title_id)
+                    .or_default()
+                    .push(NotChargedOfTitles {
+                        offset: entry.offset.clone(),
+                        settlements,
+                    });
+            }
+        }
+    }
+    let member_ids = unique(members);
     if !member_ids.is_empty() {
         labels.members = ports.members.names(company_id, &member_ids).await?;
     }

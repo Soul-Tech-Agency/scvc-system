@@ -1,4 +1,5 @@
 pub mod account_repository;
+pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;
@@ -17,9 +18,11 @@ pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
+pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
+pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
@@ -27,7 +30,9 @@ pub mod sale_repository;
 pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod shareholder_repository;
 pub mod sharing_repository;
+pub mod statement_retention_repository;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -69,8 +74,19 @@ use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FakeClose {
+    pub company_id: Uuid,
+    pub account_id: Uuid,
+    pub month: chrono::NaiveDate,
+}
+
 #[derive(Default)]
 pub struct State {
+    /// ADR 0045: the live account closes.
+    pub period_closes: Vec<FakeClose>,
+    /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
+    pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
     pub accounts: Vec<Account>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
@@ -114,6 +130,10 @@ pub struct State {
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:
         Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
+    pub shareholder_prices:
+        Vec<crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice>,
+    pub shareholder_marks:
+        Vec<crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark>,
     pub competence_sources: std::collections::HashMap<
         Uuid,
         (
@@ -165,6 +185,21 @@ impl FakeFinance {
 
     pub fn titles(&self) -> Vec<Title> {
         self.state().titles.clone()
+    }
+
+    pub fn close_period(&self, company_id: Uuid, account_id: Uuid, month: chrono::NaiveDate) {
+        self.state().period_closes.push(FakeClose {
+            company_id,
+            account_id,
+            month: crate::enterprise::value_objects::calendar::first_of_month(month),
+        });
+    }
+
+    pub fn close_month(&self, company_id: Uuid, month: chrono::NaiveDate) {
+        self.state().month_closes.push((
+            company_id,
+            crate::enterprise::value_objects::calendar::first_of_month(month),
+        ));
     }
 
     pub fn live_titles(&self) -> Vec<Title> {

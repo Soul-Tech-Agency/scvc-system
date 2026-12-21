@@ -16,6 +16,10 @@ pub enum Template {
     TicketsAwaitingStock,
     TicketAwaitingLink,
     TicketsAwaitingLinkSummary,
+    TicketRemovedAtScale,
+    TicketChangedAtScale,
+    ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummary,
     CertificateExpiring,
     MemberAdded,
     CompanyPurgeScheduled,
@@ -24,6 +28,7 @@ pub enum Template {
     CompanyPurgedNotice,
     PaymentAccountChanged,
     WithholdingTaxPaymentChanged,
+    AccountPeriodReopened,
 }
 
 impl Template {
@@ -35,6 +40,10 @@ impl Template {
         Template::TicketsAwaitingStock,
         Template::TicketAwaitingLink,
         Template::TicketsAwaitingLinkSummary,
+        Template::TicketRemovedAtScale,
+        Template::TicketChangedAtScale,
+        Template::ScaleAutoReversalCapReached,
+        Template::ScaleAutoReversalsSummary,
         Template::CertificateExpiring,
         Template::MemberAdded,
         Template::CompanyPurgeScheduled,
@@ -43,6 +52,7 @@ impl Template {
         Template::CompanyPurgedNotice,
         Template::PaymentAccountChanged,
         Template::WithholdingTaxPaymentChanged,
+        Template::AccountPeriodReopened,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -54,6 +64,10 @@ impl Template {
             Template::TicketsAwaitingStock => "tickets_awaiting_stock",
             Template::TicketAwaitingLink => "ticket_awaiting_link",
             Template::TicketsAwaitingLinkSummary => "tickets_awaiting_link_summary",
+            Template::TicketRemovedAtScale => "ticket_removed_at_scale",
+            Template::TicketChangedAtScale => "ticket_changed_at_scale",
+            Template::ScaleAutoReversalCapReached => "scale_auto_reversal_cap_reached",
+            Template::ScaleAutoReversalsSummary => "scale_auto_reversals_summary",
             Template::CertificateExpiring => "certificate_expiring",
             Template::MemberAdded => "member_added",
             Template::CompanyPurgeScheduled => "company_purge_scheduled",
@@ -62,6 +76,7 @@ impl Template {
             Template::CompanyPurgedNotice => "company_purged_notice",
             Template::PaymentAccountChanged => "payment_account_changed",
             Template::WithholdingTaxPaymentChanged => "withholding_tax_payment_changed",
+            Template::AccountPeriodReopened => "account_period_reopened",
         }
     }
 
@@ -69,7 +84,11 @@ impl Template {
         match self {
             Template::TicketsAwaitingStock
             | Template::TicketAwaitingLink
-            | Template::TicketsAwaitingLinkSummary => WHATSAPP_ONLY,
+            | Template::TicketsAwaitingLinkSummary
+            | Template::TicketRemovedAtScale
+            | Template::TicketChangedAtScale
+            | Template::ScaleAutoReversalCapReached
+            | Template::ScaleAutoReversalsSummary => WHATSAPP_ONLY,
             _ => EMAIL_AND_WHATSAPP,
         }
     }
@@ -118,6 +137,10 @@ mod tests {
                 "tickets_awaiting_stock",
                 "ticket_awaiting_link",
                 "tickets_awaiting_link_summary",
+                "ticket_removed_at_scale",
+                "ticket_changed_at_scale",
+                "scale_auto_reversal_cap_reached",
+                "scale_auto_reversals_summary",
                 "certificate_expiring",
                 "member_added",
                 "company_purge_scheduled",
@@ -126,6 +149,7 @@ mod tests {
                 "company_purged_notice",
                 "payment_account_changed",
                 "withholding_tax_payment_changed",
+                "account_period_reopened",
             ]
         );
     }
@@ -157,6 +181,10 @@ mod tests {
             Template::TicketsAwaitingStock,
             Template::TicketAwaitingLink,
             Template::TicketsAwaitingLinkSummary,
+            Template::TicketRemovedAtScale,
+            Template::TicketChangedAtScale,
+            Template::ScaleAutoReversalCapReached,
+            Template::ScaleAutoReversalsSummary,
         ] {
             assert!(template.supports(Channel::WhatsApp), "{template}");
             assert!(!template.supports(Channel::Email), "{template}");
@@ -171,6 +199,10 @@ mod tests {
                 Template::TicketsAwaitingStock
                     | Template::TicketAwaitingLink
                     | Template::TicketsAwaitingLinkSummary
+                    | Template::TicketRemovedAtScale
+                    | Template::TicketChangedAtScale
+                    | Template::ScaleAutoReversalCapReached
+                    | Template::ScaleAutoReversalsSummary
             )
         }) {
             assert!(template.supports(Channel::Email), "{template}");

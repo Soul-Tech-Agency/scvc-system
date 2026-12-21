@@ -23,7 +23,7 @@ async function continueTo(page: Page, step: string | RegExp) {
 }
 
 test.describe("Contratos de serviço: jornadas", () => {
-  test("registers a service contract step by step with typed prices and the waiver line", async ({ page }) => {
+  test("registers a service contract step by step with typed prices and the waiver line", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     const state = serviceState();
     await openService(page, `${BASE}/novo`, state);
@@ -87,7 +87,8 @@ test.describe("Contratos de serviço: jornadas", () => {
     }
   });
 
-  test("suggests the client's tickets and links the chosen ones", async ({ page }) => {
+  test("suggests the client's tickets and links the chosen ones", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     const state = serviceState();
     await openService(page, `${BASE}/${CONTRACT_ID}`, state);
     await expect(page.getByRole("heading", { level: 2, name: "Tickets vinculados (0)" })).toBeVisible();
@@ -114,7 +115,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expectAccessible(page);
   });
 
-  test("previews a statement, shows the ticket left out, and confirms exactly the preview", async ({ page }) => {
+  test("previews a statement, shows the ticket left out, and confirms exactly the preview", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     const state = serviceState({ links: [aLink({ ticket: T1 }), aLink({ ticket: T2 })] });
     await openService(page, `${BASE}/${CONTRACT_ID}/medicoes/nova`, state);
@@ -152,7 +153,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     expect(confirm).not.toHaveProperty("until");
   });
 
-  test("reverses a statement after the confirmation and frees its tickets", async ({ page }) => {
+  test("reverses a statement after the confirmation and frees its tickets", { tag: "@visual" }, async ({ page }) => {
     const state = serviceState({ links: billedLinks(), statements: [aStatement()] });
     await openService(page, `${BASE}/${CONTRACT_ID}/medicoes/${STATEMENT_ID}`, state);
     await expect(page.getByRole("heading", { level: 1, name: "Medição de 24/11/2026 · Contrato de serviço 001/2026 · Porto Cereais" })).toBeVisible();
@@ -177,7 +178,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expectAccessible(page);
   });
 
-  test("closes and reopens a contract from its page", async ({ page }) => {
+  test("closes and reopens a contract from its page", { tag: "@visual" }, async ({ page }) => {
     const state = serviceState();
     await openService(page, `${BASE}/${CONTRACT_ID}`, state);
     await page.getByRole("button", { name: "Mais ações" }).click();
@@ -208,7 +209,7 @@ test.describe("Contratos de serviço: uma fazenda", () => {
     `${BASE}/${CONTRACT_ID}/medicoes/nova`,
     `${BASE}/${CONTRACT_ID}/medicoes/${STATEMENT_ID}`,
   ]) {
-    test(`shows NotAvailableState at ${path.replace(BASE, "…")} without calling the service API`, async ({ page }) => {
+    test(`shows NotAvailableState at ${path.replace(BASE, "…")} without calling the service API`, { tag: "@visual" }, async ({ page }) => {
       const { calls } = await openService(page, path, serviceState(), { company: farm });
       await expect(page.getByText("Esta área não existe para a sua companhia")).toBeVisible();
       expect(calls.filter((call) => /service-/.test(call))).toEqual([]);
@@ -224,7 +225,7 @@ test.describe("Contratos de serviço: uma fazenda", () => {
 });
 
 test.describe("Contratos de serviço: a aba e a lista", () => {
-  test("draws the Contratos tab bar on the sale contracts and on the service list", async ({ page }) => {
+  test("draws the Contratos tab bar on the sale contracts and on the service list", { tag: "@visual" }, async ({ page }) => {
     const state = serviceState();
     await openService(page, "/comercial/contratos", state);
     const tabs = page.getByRole("navigation", { name: "Contratos" });
@@ -247,7 +248,7 @@ test.describe("Contratos de serviço: a aba e a lista", () => {
     await expect(page.getByRole("navigation", { name: "Contratos" })).toHaveCount(0);
   });
 
-  test("keeps the service list, the contract and the statement inside a phone screen", async ({ page }) => {
+  test("keeps the service list, the contract and the statement inside a phone screen", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     const state = serviceState({ links: billedLinks(), statements: [aStatement()] });
     await openService(page, BASE, state);

@@ -4,6 +4,7 @@ import { aMovement, aProduct, aStockBalance, errorBody, pageOf } from "@/test/fa
 
 import { DATASETS, expectAccessible, expectReachable, id, open } from "./finance-commerce-world";
 import { waitForAnimations, wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const MESSAGE = "O saldo do produtor ficaria negativo em 150,00 sc.";
@@ -12,10 +13,8 @@ const DIALOG = "O saldo do produtor vai ficar negativo";
 type Sent = Record<string, unknown>;
 
 async function fillPurchase(page: Page) {
-  await page.getByRole("combobox", { name: "Produtor" }).click();
-  await page.getByRole("option").first().click();
-  await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await page.getByRole("option").first().click();
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).not.toContainText("Selecione");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
   await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
@@ -37,7 +36,7 @@ function refuseOnce(sent: Sent[], world: { pendingPurchase: unknown }): Handlers
 
 for (const dataset of DATASETS) {
   test.describe(`H4 purchase form, negative balance confirm, with ${dataset.name}`, () => {
-    test("AC-3: shows the API message, 'Lançar assim' resends the same body with the flag and saves", async ({ page }) => {
+    test("AC-3: shows the API message, 'Lançar assim' resends the same body with the flag and saves", { tag: "@visual" }, async ({ page }) => {
       const sent: Sent[] = [];
       await open(page, "/comercial/compras/nova", dataset, (world) => refuseOnce(sent, world));
       await fillPurchase(page);
@@ -64,7 +63,7 @@ for (const dataset of DATASETS) {
       expect(resent).toEqual(sent[0]);
     });
 
-    test("AC-3a: 'Voltar' saves nothing and returns the focus to Quantidade, value kept, no error", async ({ page }) => {
+    test("AC-3a: 'Voltar' saves nothing and returns the focus to Quantidade, value kept, no error", { tag: "@visual" }, async ({ page }) => {
       const sent: Sent[] = [];
       await open(page, "/comercial/compras/nova", dataset, (world) => refuseOnce(sent, world));
       await fillPurchase(page);
@@ -120,7 +119,7 @@ for (const dataset of DATASETS) {
       expect(sent[2]).toMatchObject({ confirm_negative_balance: true });
     });
 
-    test("Peneira Low 2: 'Registrar e adicionar outra' confirmed in the dialog clears the form, stays on the page and the next purchase starts without the flag", async ({ page }) => {
+    test("Peneira Low 2: 'Registrar e adicionar outra' confirmed in the dialog clears the form, stays on the page and the next purchase starts without the flag", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       const sent: Sent[] = [];
       await open(page, "/comercial/compras/nova", dataset, (world) => refuseOnce(sent, world));
@@ -257,7 +256,7 @@ test.describe("H4: movement form dialog unchanged after the move", () => {
     await page.getByRole("textbox", { name: "Quantidade" }).fill("5000");
   }
 
-  test("Voltar returns to Quantidade and 'Lançar assim' resends with the flag", async ({ page }) => {
+  test("Voltar returns to Quantidade and 'Lançar assim' resends with the flag", { tag: "@visual" }, async ({ page }) => {
     const sent: Sent[] = [];
     await openMovement(page, sent);
     await page.getByRole("button", { name: "Registrar saída" }).click();

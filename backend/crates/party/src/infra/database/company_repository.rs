@@ -587,6 +587,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM party.partner_documents WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1307,6 +1311,102 @@ mod tests {
             Err(RepositoryError::Conflict(_))
         ));
         assert!(repository.find_by_id(company.id()).await.unwrap().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_partner_documents_and_their_addresses(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let other = Company::new(
+            "Fazenda Vizinha",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            owner.id(),
+        )
+        .unwrap();
+        repository
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let mut documents = Vec::new();
+        for company_id in [company.id(), other.id()] {
+            let partner =
+                crate::application::usecases::fixtures::partner(company_id, "João", "52998224725");
+            crate::application::repositories::traits::partner_repository::PartnerRepository::register(
+                &crate::infra::database::partner_repository::PgPartnerRepository::new(pool.clone()),
+                &partner,
+                &action(partner.id()),
+            )
+            .await
+            .unwrap();
+            let document_id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO party.partner_documents
+                   (id, company_id, partner_id, document, state_registration, created_at)
+                 VALUES ($1, $2, $3, '52998224725', '123', now())",
+            )
+            .bind(document_id)
+            .bind(company_id)
+            .bind(partner.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO party.partner_document_addresses
+                   (document_id, company_id, street, number, district, city, city_code, state, zip)
+                 VALUES ($1, $2, 'Rua', '1', 'Centro', 'Bauru', '3506003', 'SP', '17010000')",
+            )
+            .bind(document_id)
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            documents.push(document_id);
+        }
+        let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+        let request_id = loaded
+            .request_purge(owner.id(), Channel::Email)
+            .unwrap()
+            .id();
+        loaded
+            .confirm_purge(request_id, owner.id(), Utc::now() - TimeDelta::hours(25))
+            .unwrap();
+        loaded.start_purge(Utc::now()).unwrap();
+        repository
+            .save(&loaded, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let purging = repository.find_any(company.id()).await.unwrap().unwrap();
+
+        assert!(
+            repository
+                .purge(&purging, &action(company.id()), &[], &inbox_entry())
+                .await
+                .unwrap()
+        );
+
+        let left: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT 'documents', count(*) FROM party.partner_documents WHERE id = ANY($1)
+             UNION ALL
+             SELECT 'addresses', count(*) FROM party.partner_document_addresses WHERE document_id = ANY($1)",
+        )
+        .bind(&documents)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            left,
+            [("documents".to_string(), 1), ("addresses".to_string(), 1)]
+        );
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partner_documents WHERE company_id = $1",
+        )
+        .bind(other.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 2);
     }
 
     #[sqlx::test(migrations = false)]

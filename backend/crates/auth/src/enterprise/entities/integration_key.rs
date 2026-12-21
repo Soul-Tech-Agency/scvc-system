@@ -2,9 +2,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{
-    KEY_FORBIDDEN_PERMISSION_PREFIXES, OWNER_GRANTED_PERMISSIONS, Permission,
-};
+use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission, key_forbidden_message};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
@@ -189,6 +187,8 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
     Ok(())
 }
 
+const SHAREHOLDER_ACCOUNT_PREFIX: &str = "shareholder_account:";
+
 fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
     check_permissions(permissions)?;
     if permissions
@@ -200,23 +200,28 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
             message: "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string(),
         });
     }
-    if permissions
+    if let Some(message) = permissions
         .iter()
-        .any(|permission| OWNER_GRANTED_PERMISSIONS.contains(&permission.as_str()))
+        .find_map(|permission| key_forbidden_message(permission.as_str()))
     {
         return Err(DomainError::Invalid {
             field: "permissions",
-            message: "Chaves de integração não usam conta de outra companhia.".to_string(),
+            message: message.to_string(),
         });
     }
-    if permissions.iter().any(|permission| {
-        KEY_FORBIDDEN_PERMISSION_PREFIXES
-            .iter()
-            .any(|prefix| permission.as_str().starts_with(prefix))
-    }) {
+    if let Some(permission) = permissions
+        .iter()
+        .map(Permission::as_str)
+        .find(|permission| OWNER_GRANTED_PERMISSIONS.contains(permission))
+    {
+        let message = if permission.starts_with(SHAREHOLDER_ACCOUNT_PREFIX) {
+            "Chaves de integração não acessam a conta corrente de sócios."
+        } else {
+            "Chaves de integração não usam conta de outra companhia."
+        };
         return Err(DomainError::Invalid {
             field: "permissions",
-            message: "Chaves de integração não acessam câmeras nem gravações.".to_string(),
+            message: message.to_string(),
         });
     }
     Ok(())
@@ -238,6 +243,8 @@ mod tests {
         "partner_payment_account:update",
         "partner_payment_account:delete",
         "shared_account:use",
+        "shareholder_account:read",
+        "shareholder_account:post",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -246,6 +253,9 @@ mod tests {
         "camera_recording:read",
         "camera_recording:delete",
         "cameraman:read",
+        "manual_ticket:create",
+        "bank_statement:create",
+        "bank_statement:reconcile",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -365,6 +375,34 @@ mod tests {
     }
 
     #[test]
+    fn can_never_hold_the_shareholder_account() {
+        for code in ["shareholder_account:read", "shareholder_account:post"] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", code])),
+                (
+                    "permissions",
+                    "Chaves de integração não acessam a conta corrente de sócios.".to_string()
+                ),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_shared_account_keeps_its_own_message_beside_a_shareholder_account_permission() {
+        assert_eq!(
+            invalid_field(new_key(
+                "ERP",
+                &["shared_account:use", "shareholder_account:read"]
+            )),
+            (
+                "permissions",
+                "Chaves de integração não usam conta de outra companhia.".to_string()
+            )
+        );
+    }
+
+    #[test]
     fn can_never_create_update_or_delete_partner_payment_accounts() {
         for permission in [
             "partner_payment_account:create",
@@ -419,6 +457,62 @@ mod tests {
                 }
                 other => panic!("{permission} should be invalid, got {other:?}"),
             }
+        }
+        assert_eq!(key.permissions(), &permissions(&["partner:read"]));
+    }
+
+    #[test]
+    fn can_never_carry_the_manual_ticket_permission() {
+        assert_eq!(
+            invalid_field(new_key("ERP", &["ticket:create", "manual_ticket:create"])),
+            (
+                "permissions",
+                "Chaves de integração não criam ticket manual.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn change_permissions_refuses_the_manual_ticket_permission_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["ticket:create"]).unwrap();
+
+        match key.change_permissions(permissions(&["ticket:create", "manual_ticket:create"])) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "permissions");
+                assert_eq!(message, "Chaves de integração não criam ticket manual.");
+            }
+            other => panic!("should be invalid, got {other:?}"),
+        }
+        assert_eq!(key.permissions(), &permissions(&["ticket:create"]));
+    }
+
+    #[test]
+    fn can_never_carry_a_bank_statement_permission() {
+        for permission in ["bank_statement:create", "bank_statement:reconcile"] {
+            assert_eq!(
+                invalid_field(new_key("ERP", &["partner:read", permission])),
+                (
+                    "permissions",
+                    "Chaves de integração não enviam nem conciliam extratos.".to_string()
+                ),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn change_permissions_refuses_a_bank_statement_permission_and_keeps_the_old_ones() {
+        let mut key = new_key("ERP", &["partner:read"]).unwrap();
+
+        match key.change_permissions(permissions(&["partner:read", "bank_statement:reconcile"])) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "permissions");
+                assert_eq!(
+                    message,
+                    "Chaves de integração não enviam nem conciliam extratos."
+                );
+            }
+            other => panic!("should be invalid, got {other:?}"),
         }
         assert_eq!(key.permissions(), &permissions(&["partner:read"]));
     }

@@ -98,7 +98,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Contas e caixa", () => {
-  test("lists the accounts with the total and opens the removal dialog", async ({ page }) => {
+  test("lists the accounts with the total and opens the removal dialog", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/contas");
 
     await expect(page).toHaveTitle("Contas e caixa · SCVC Sistemas");
@@ -112,7 +112,7 @@ test.describe("Contas e caixa", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("registers a caixa", async ({ page }) => {
+  test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -140,7 +140,7 @@ test.describe("Contas e caixa", () => {
     expect(body).toMatchObject({ name: "Caixa da balança", kind: "cash", opening_balance: 0 });
   });
 
-  test("shows a used account with its type locked and its opening correctable by the owner", async ({ page }) => {
+  test("shows a used account with its type locked and its opening correctable by the owner", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/financeiro/contas/${ACCOUNT_ID}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Sicredi Principal" })).toBeVisible();
@@ -151,7 +151,7 @@ test.describe("Contas e caixa", () => {
 });
 
 test.describe("Lançamentos", () => {
-  test("shows the extrato of the month and of one account", async ({ page }) => {
+  test("shows the extrato of the month and of one account", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/lancamentos");
 
     await expect(page).toHaveTitle("Lançamentos · SCVC Sistemas");
@@ -165,7 +165,7 @@ test.describe("Lançamentos", () => {
     await expectAccessible(page);
   });
 
-  test("registers a saída in an account", async ({ page }) => {
+  test("registers a saída in an account", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -198,7 +198,7 @@ test.describe("Lançamentos", () => {
     });
   });
 
-  test("shows the transfer fields", async ({ page }) => {
+  test("shows the transfer fields", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, `/financeiro/lancamentos/novo?tipo=transferencia&conta=${ACCOUNT_ID}`);
 
     await expect(page.getByRole("combobox", { name: "Sai da conta" })).toContainText("Sicredi Principal");
@@ -208,7 +208,7 @@ test.describe("Lançamentos", () => {
 });
 
 test.describe("Categorias", () => {
-  test("lists the categories and opens the dialog of a new one", async ({ page }) => {
+  test("lists the categories and opens the dialog of a new one", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/categorias");
 
     await expect(page).toHaveTitle("Categorias · SCVC Sistemas");
@@ -226,7 +226,7 @@ test.describe("Categorias", () => {
 });
 
 test.describe("Resumo por categoria", () => {
-  test("shows the despesas and receitas of the month", async ({ page }) => {
+  test("shows the despesas and receitas of the month", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/financeiro/resumo-por-categoria");
 
     await expect(page).toHaveTitle("Resumo por categoria · SCVC Sistemas");
@@ -237,7 +237,7 @@ test.describe("Resumo por categoria", () => {
 });
 
 test.describe("Configurações do financeiro", () => {
-  test("asks before setting the fee while retiradas wait", async ({ page }) => {
+  test("asks before setting the fee while retiradas wait", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,

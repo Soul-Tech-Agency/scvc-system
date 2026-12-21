@@ -40,7 +40,7 @@ function api(sent: unknown[], partner = maria) {
 }
 
 test.describe("Partner phones", () => {
-  test("the list shows the principal with +N and no sideways scroll", async ({ page }) => {
+  test("the list shows the principal with +N and no sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, api([]));
     await page.goto("/parceiros");
@@ -51,7 +51,7 @@ test.describe("Partner phones", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the form edits the phones, chooses the principal and stays accessible", async ({ page }) => {
+  test("the form edits the phones, chooses the principal and stays accessible", { tag: "@visual" }, async ({ page }) => {
     const sent: unknown[] = [];
     await storeActiveCompany(page, owner.id);
     await mockApi(page, api(sent));
@@ -81,7 +81,7 @@ test.describe("Partner phones", () => {
     ]);
   });
 
-  test("removing the principal asks to choose one, accessibly", async ({ page }) => {
+  test("removing the principal asks to choose one, accessibly", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, api([], trio));
     await page.goto("/parceiros/p8");
@@ -92,7 +92,7 @@ test.describe("Partner phones", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("a new partner needs no phone: empty line, optional legend, accessible", async ({ page }) => {
+  test("a new partner needs no phone: empty line, optional legend, accessible", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, api([]));
     await page.goto("/parceiros/novo");

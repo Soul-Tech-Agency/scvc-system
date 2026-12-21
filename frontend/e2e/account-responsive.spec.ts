@@ -30,7 +30,7 @@ test.describe("Public screens at every width", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("draws the card with an edge from 640 px, and without edge or background below it", async ({ page }) => {
+  test("draws the card with an edge from 640 px, and without edge or background below it", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedOut);
     await page.goto("/entrar");
     await expect(page.getByRole("heading", { level: 1, name: "Entrar" })).toBeVisible();

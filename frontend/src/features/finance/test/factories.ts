@@ -114,6 +114,10 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
     has_transactions: true,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
+    statement_mode: "with_statement",
+    first_close_month: null,
+    last_closed_month: null,
+    close_settings_version: 0,
     ...overrides,
   };
 }
@@ -201,12 +205,14 @@ export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): Ca
     system_key: null,
     due: 184_000,
     done: 0,
+    not_charged: 0,
     ...overrides,
   };
 }
 
 export function someSettings(overrides: Partial<SettingsData> = {}): SettingsData {
   return {
+    shareholder_withdrawals_fee_free: false,
     drying_cleaning_fee_per_sack: 300,
     withdrawal_markup_per_sack: 1_000,
     shareholders: [],
@@ -235,6 +241,8 @@ export function anInstallment(overrides: Partial<InstallmentData> = {}): Install
     open: 184_000,
     status: "open",
     overdue: false,
+    settled_money: 0,
+    not_charged: 0,
     ...overrides,
   };
 }
@@ -271,7 +279,10 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
     payroll: false,
     partner_payment_account: null,
+    shareholder_mark: null,
     counterpart_company_name: null,
+    not_charged_amount: 0,
+    not_charged: [],
     ...overrides,
   };
 }
@@ -293,6 +304,9 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     kind: "payment",
     offset: null,
     intercompany: null,
+    not_charged: false,
+    offset_id: null,
+    offset_purpose: null,
     ...overrides,
   };
 }
@@ -377,6 +391,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
 export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
   return {
     stock_negative_balance: null,
+    scale_removal: null,
+    scale_change: null,
     id: TICKET_ID,
     alerted_at: null,
     corrected: false,
@@ -428,6 +444,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     third_party: false,
     tractor_plate: null,
     trailer_plates: [],
+    origin: "scale",
+    manual: null,
     ...overrides,
   };
 }
@@ -509,6 +527,8 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     signed: false,
     attachments: [],
     additional_buyers_count: 0,
+    complete: false,
+    over_delivered: false,
     ...overrides,
   };
 }
@@ -698,6 +718,8 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     ticket_id: null,
     ticket_scale_code: null,
     created_at: "2026-03-12T12:00:00Z",
+    allocations: [],
+    unallocated_quantity: 0,
     ...overrides,
   };
 }
@@ -705,6 +727,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
 export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): WithdrawalData {
   return {
     ...NO_TITLE,
+    fee_exemption: null,
     id: WITHDRAWAL_ID,
     movement_id: MOVEMENT_ID,
     ticket_id: TICKET_ID,

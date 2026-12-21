@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
 import { partnerKeys } from "@/lib/records/partners";
-import { aPartner, errorBody, pageOf } from "@/test/factories";
+import { aPartner, aPartnerDetail, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
@@ -34,7 +34,7 @@ describe("partner hooks", () => {
     server.use(
       http.get("/partners", ({ request, response }) => {
         query = new URL(request.url).search;
-        return response(200).json(pageOf([aPartner()], 20));
+        return response(200).json(pageOf([aPartnerListItem()], 20));
       }),
     );
     const { wrapper } = setup();
@@ -51,7 +51,7 @@ describe("partner hooks", () => {
   it("reads one partner", async () => {
     server.use(
       http.get("/partners/{id}", ({ params, response }) =>
-        response(200).json({ data: aPartner({ id: params.id }) }),
+        response(200).json({ data: aPartnerDetail({ id: params.id }) }),
       ),
     );
     const { wrapper } = setup();

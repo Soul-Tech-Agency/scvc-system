@@ -29,7 +29,7 @@ const FORMAT_CHARACTERS: [(char, char); 21] = [
     ('\u{E0020}', '\u{E007F}'),
 ];
 
-fn is_format(character: char) -> bool {
+pub(crate) fn is_format(character: char) -> bool {
     FORMAT_CHARACTERS
         .iter()
         .any(|(first, last)| (*first..=*last).contains(&character))

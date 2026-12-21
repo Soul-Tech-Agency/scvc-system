@@ -12,13 +12,17 @@ use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
     WAIVER_LEVELING_CHANGED,
 };
+use crate::application::repositories::traits::shareholder_repository::{
+    LIVE_MARK_KEY, ShareholderChanges, TITLE_HAS_SHAREHOLDER_MARK,
+};
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
+    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
@@ -26,6 +30,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
@@ -464,6 +469,70 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
     Ok(())
 }
 
+fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for title in &changes.purged_titles {
+        let marks: Vec<_> = state
+            .shareholder_marks
+            .iter()
+            .filter(|mark| mark.title_id() == title.id() && mark.company_id() == title.company_id())
+            .collect();
+        if marks.iter().any(|mark| mark.is_live()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_SHAREHOLDER_MARK.to_string(),
+            ));
+        }
+        if marks
+            .iter()
+            .any(|mark| !changes.purged_title_marks.contains(&mark.id()))
+        {
+            return Err(RepositoryError::Conflict(
+                "finance.shareholder_bill_marks".to_string(),
+            ));
+        }
+        if super::settlement_repository::has_offset_history(state, title.company_id(), title.id()) {
+            return Err(RepositoryError::Conflict(
+                TITLE_HAS_OFFSET_HISTORY.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_shareholder(state: &State, changes: &ShareholderChanges) -> Result<(), RepositoryError> {
+    for change in &changes.bill_marks {
+        match change {
+            Stored::New(mark) => {
+                if !state.titles.iter().any(|title| {
+                    title.id() == mark.title_id() && title.company_id() == mark.company_id()
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "shareholder_bill_marks_title_fkey".to_string(),
+                    ));
+                }
+                if state
+                    .shareholder_marks
+                    .iter()
+                    .any(|stored| stored.title_id() == mark.title_id() && stored.is_live())
+                {
+                    return Err(RepositoryError::Conflict(LIVE_MARK_KEY.to_string()));
+                }
+            }
+            Stored::Changed(mark) => {
+                if !state.shareholder_marks.iter().any(|stored| {
+                    stored.id() == mark.id()
+                        && stored.company_id() == mark.company_id()
+                        && stored.is_live()
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "finance.shareholder_bill_marks".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<ActionPerformed>) {
     let ServiceChanges {
         contracts,
@@ -574,6 +643,108 @@ fn apply_service(state: &mut State, service: ServiceChanges, actions: &mut Vec<A
     }
 }
 
+fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
+    for change in &changes.accounts {
+        if let Stored::Changed(account) = change
+            && let Some(stored) = state
+                .accounts
+                .iter()
+                .find(|stored| stored.id() == account.id())
+            && (stored.opening_balance() != account.opening_balance()
+                || stored.opening_on() != account.opening_on())
+            && let Some(close) = state
+                .period_closes
+                .iter()
+                .filter(|close| close.account_id == account.id())
+                .max_by_key(|close| close.month)
+        {
+            return Some(ClosedPeriod::Account {
+                account_id: account.id(),
+                month: close.month,
+            });
+        }
+    }
+    let mut touches: Vec<PeriodTouch> = changes.periods.clone();
+    for change in &changes.transactions {
+        let transaction = change.entity();
+        touches.push(PeriodTouch::account(
+            transaction.company_id(),
+            transaction.account_id(),
+            transaction.occurred_on(),
+        ));
+        if let Stored::Changed(_) = change
+            && let Some(stored) = state.transactions.iter().find(|stored| {
+                stored.id() == transaction.id() && stored.company_id() == transaction.company_id()
+            })
+        {
+            touches.push(PeriodTouch::account(
+                stored.company_id(),
+                stored.account_id(),
+                stored.occurred_on(),
+            ));
+        }
+    }
+    touches.sort_by_key(|touch| (touch.month, touch.account_id));
+    for touch in &touches {
+        if let Some(account_id) = touch.account_id
+            && state.period_closes.iter().any(|close| {
+                close.company_id == touch.company_id
+                    && close.account_id == account_id
+                    && close.month >= touch.month
+            })
+        {
+            return Some(ClosedPeriod::Account {
+                account_id,
+                month: touch.month,
+            });
+        }
+    }
+    if let Some(month) = touches
+        .iter()
+        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| {
+            state
+                .month_closes
+                .contains(&(touch.company_id, touch.month))
+        })
+        .map(|touch| touch.month)
+        .min()
+    {
+        return Some(ClosedPeriod::Month { month });
+    }
+    touches
+        .iter()
+        .filter(|touch| touch.from_month)
+        .flat_map(|touch| {
+            state
+                .month_closes
+                .iter()
+                .filter(move |(company_id, month)| {
+                    *company_id == touch.company_id && *month >= touch.month
+                })
+                .map(|(_, month)| *month)
+        })
+        .max()
+        .map(|month| ClosedPeriod::Month { month })
+}
+
+fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let Some(closed) = closed_period(state, changes) else {
+        return Ok(());
+    };
+    let name = match closed {
+        ClosedPeriod::Account { account_id, .. } => state
+            .accounts
+            .iter()
+            .find(|account| {
+                account.id() == account_id && changes.companies().contains(&account.company_id())
+            })
+            .map(|account| account.name().to_string()),
+        ClosedPeriod::Month { .. } => None,
+    };
+    Err(refusal_of(closed, name.as_deref()))
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
@@ -588,6 +759,17 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                 .any(|stored| stored.id() == transaction.id() && stored.is_removed())
         {
             return Err(conflict("transactions"));
+        }
+    }
+    for change in &changes.offsets {
+        if let Stored::Changed(offset) = change
+            && !state.offsets.iter().any(|stored| {
+                stored.id() == offset.id()
+                    && stored.company_id() == offset.company_id()
+                    && stored.deleted_at().is_none()
+            })
+        {
+            return Err(conflict("offsets"));
         }
     }
     check_versions!(state.contracts, &changes.contracts, "contracts");
@@ -901,6 +1083,7 @@ impl UnitOfWork for FakeFinance {
             return Ok(false);
         }
         changes.check_salary_month_disjoint()?;
+        check_periods(&state, &changes)?;
         if changes
             .service
             .contracts
@@ -914,6 +1097,8 @@ impl UnitOfWork for FakeFinance {
             check_salary_month(&mut state, guard, &changes)?;
         }
         check(&state, &changes)?;
+        check_shareholder(&state, &changes.shareholder)?;
+        check_purged_marks(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -956,6 +1141,8 @@ impl UnitOfWork for FakeFinance {
             || !changes.harvest_closings.is_empty()
             || !changes.partner_contracts.is_empty()
             || !changes.service.is_empty()
+            || !changes.shareholder.reference_prices.is_empty()
+            || !changes.shareholder.bill_marks.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -966,6 +1153,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            periods: _,
             sharing_links,
             account_offers,
             offer_uses: _,
@@ -977,6 +1165,7 @@ impl UnitOfWork for FakeFinance {
             titles,
             purged_titles,
             purged_title_links: _,
+            purged_title_marks,
             settlements,
             offsets,
             board_prices,
@@ -1014,11 +1203,30 @@ impl UnitOfWork for FakeFinance {
             partner_contracts,
             suggested_partner_numbers: _,
             service,
+            shareholder,
             mut actions,
             events,
             inbox,
             salary_month: _,
         } = changes;
+
+        state
+            .shareholder_prices
+            .extend(shareholder.reference_prices);
+        for change in shareholder.bill_marks {
+            match change {
+                Stored::New(mark) => state.shareholder_marks.push(mark),
+                Stored::Changed(mark) => {
+                    if let Some(stored) = state
+                        .shareholder_marks
+                        .iter_mut()
+                        .find(|stored| stored.id() == mark.id())
+                    {
+                        *stored = mark;
+                    }
+                }
+            }
+        }
 
         for change in &withholding_taxes {
             let tax = change.entity();
@@ -1103,6 +1311,9 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        state
+            .shareholder_marks
+            .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.board_prices.extend(board_prices);
@@ -1155,6 +1366,13 @@ impl UnitOfWork for FakeFinance {
                 current
                     .set_shortfall_charge_term(change.after.shortfall_charge_term_business_days())
                     .unwrap();
+            }
+            if change.before.shareholder_withdrawals_fee_free()
+                != change.after.shareholder_withdrawals_fee_free()
+            {
+                current.set_shareholder_withdrawals_fee_free(
+                    change.after.shareholder_withdrawals_fee_free(),
+                );
             }
             state
                 .settings

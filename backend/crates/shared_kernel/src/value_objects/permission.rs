@@ -2,15 +2,55 @@ use std::collections::BTreeSet;
 
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 6] = ["create", "read", "update", "delete", "use", "watch"];
+const ACTIONS: [&str; 8] = [
+    "create",
+    "read",
+    "update",
+    "delete",
+    "use",
+    "watch",
+    "post",
+    "reconcile",
+];
 
-/// Permissions only an owner may grant to a member (ADR 0025 D1.2). Integration keys never carry
-/// them. Removing one stays open to whoever may update the member, since it narrows access.
-pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &["shared_account:use"];
+/// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
+/// ADR 0045 R4.3 Q-32).
+/// Integration keys never carry them. Removing one stays open to whoever may update the member,
+/// since it narrows access.
+pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
+    "shared_account:use",
+    "shareholder_account:read",
+    "shareholder_account:post",
+    "manual_ticket:create",
+    "bank_statement:create",
+    "bank_statement:reconcile",
+];
 
-/// Permission prefixes an integration key never holds (ADR 0033 D8.1, B11): cameras and their
-/// recordings are reached only by members.
-pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[&str] = &["camera:", "camera_recording:"];
+const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
+
+/// Permission prefixes an integration key never holds, each with the text that refuses it (ADR
+/// 0033 D8.1, ADR 0049 D5, ADR 0045 R2.9 F9, B11): cameras and their recordings, the manual
+/// ticket, and the bank statements are reached only by members.
+pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
+    ("camera:", NO_CAMERAS),
+    ("camera_recording:", NO_CAMERAS),
+    (
+        "manual_ticket:",
+        "Chaves de integração não criam ticket manual.",
+    ),
+    (
+        "bank_statement:",
+        "Chaves de integração não enviam nem conciliam extratos.",
+    ),
+];
+
+/// The refusal text of the first key-forbidden prefix the permission starts with.
+pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
+    KEY_FORBIDDEN_PERMISSION_PREFIXES
+        .iter()
+        .find(|(prefix, _)| permission.starts_with(prefix))
+        .map(|(_, message)| *message)
+}
 
 pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[("camera:watch", &["camera:read"])];
 
@@ -218,6 +258,19 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_post_action_of_the_shareholder_account() {
+        let catalog = ["shareholder_account:post"];
+
+        assert_eq!(
+            Permission::new("shareholder_account:post", &catalog)
+                .unwrap()
+                .as_str(),
+            "shareholder_account:post"
+        );
+        assert_invalid("shareholder_account:post", "Permissão desconhecida.");
+    }
+
+    #[test]
     fn the_watch_action_is_only_valid_for_what_the_catalog_lists() {
         assert_invalid("camera:watch", "Permissão desconhecida.");
         assert_invalid("camera: watch", "Permissão inválida.");
@@ -232,11 +285,58 @@ mod tests {
             assert!(Permission::new(value, &[value]).is_err(), "{value}");
         }
         let accepted = Permission::new("cameraman:read", &["cameraman:read"]).unwrap();
-        assert!(
-            !KEY_FORBIDDEN_PERMISSION_PREFIXES
-                .iter()
-                .any(|prefix| accepted.as_str().starts_with(prefix))
+        assert_eq!(key_forbidden_message(accepted.as_str()), None);
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_shareholder_account() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"shareholder_account:read"));
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"shareholder_account:post"));
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_manual_ticket() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"manual_ticket:create"));
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_bank_statement_permissions() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:create"));
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:reconcile"));
+    }
+
+    #[test]
+    fn reconcile_is_an_action_of_the_catalog_format() {
+        assert!(Permission::new("bank_statement:reconcile", &["bank_statement:reconcile"]).is_ok());
+    }
+
+    #[test]
+    fn a_key_never_holds_a_bank_statement_permission() {
+        for permission in ["bank_statement:create", "bank_statement:reconcile"] {
+            assert_eq!(
+                key_forbidden_message(permission),
+                Some("Chaves de integração não enviam nem conciliam extratos."),
+                "{permission}"
+            );
+        }
+        assert_eq!(key_forbidden_message("bank_account:read"), None);
+    }
+
+    #[test]
+    fn each_key_forbidden_prefix_answers_its_own_text() {
+        assert_eq!(
+            key_forbidden_message("manual_ticket:create"),
+            Some("Chaves de integração não criam ticket manual.")
         );
+        assert_eq!(
+            key_forbidden_message("camera:watch"),
+            Some("Chaves de integração não acessam câmeras nem gravações.")
+        );
+        assert_eq!(
+            key_forbidden_message("camera_recording:read"),
+            Some("Chaves de integração não acessam câmeras nem gravações.")
+        );
+        assert_eq!(key_forbidden_message("ticket:create"), None);
     }
 
     #[test]
@@ -248,7 +348,7 @@ mod tests {
 
     #[test]
     fn the_key_forbidden_prefixes_are_resources_of_the_catalog_format() {
-        for prefix in KEY_FORBIDDEN_PERMISSION_PREFIXES {
+        for (prefix, _) in KEY_FORBIDDEN_PERMISSION_PREFIXES {
             let permission = format!("{prefix}read");
             assert!(Permission::new(&permission, &[permission.as_str()]).is_ok());
         }
@@ -314,11 +414,7 @@ mod tests {
     #[test]
     fn an_implication_never_reaches_what_its_implier_is_refused() {
         let owner_granted = |code: &str| OWNER_GRANTED_PERMISSIONS.contains(&code);
-        let key_forbidden = |code: &str| {
-            KEY_FORBIDDEN_PERMISSION_PREFIXES
-                .iter()
-                .any(|prefix| code.starts_with(prefix))
-        };
+        let key_forbidden = |code: &str| key_forbidden_message(code).is_some();
         for (implier, implied) in IMPLIED_PERMISSIONS {
             for code in *implied {
                 assert!(

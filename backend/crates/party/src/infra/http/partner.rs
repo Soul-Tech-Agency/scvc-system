@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::PartyState;
 use super::common::present;
+use super::partner_document::PartnerDocumentData;
 use crate::application::usecases::partner::PartnerPhoneInput as PhoneInput;
 use crate::application::usecases::partner::get::GetPartnerRequest;
 use crate::application::usecases::partner::list::ListPartnersRequest;
@@ -303,8 +304,41 @@ impl From<&Partner> for PartnerBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerDetailData {
+    #[serde(flatten)]
+    partner: PartnerData,
+    /// The partner's active fiscal documents, all equal (none is principal), by unit name (unnamed last) then document; `document` and `state_registration` above stay as the old single fields.
+    documents: Vec<PartnerDocumentData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerDetailBody {
+    data: PartnerDetailData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MatchedDocumentData {
+    id: Uuid,
+    #[schema(required = true)]
+    unit_name: Option<String>,
+    #[schema(example = "11.222.***/0001-**")]
+    masked: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerListItemData {
+    #[serde(flatten)]
+    partner: PartnerData,
+    /// How many active fiscal documents the partner has.
+    documents_count: i64,
+    /// The document the `search` matched, when it matched one; `null` otherwise.
+    #[schema(required = true)]
+    matched_document: Option<MatchedDocumentData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerListBody {
-    data: Vec<PartnerData>,
+    data: Vec<PartnerListItemData>,
     meta: PageMeta,
 }
 
@@ -377,7 +411,7 @@ pub async fn register(
         PartnerListQuery,
     ),
     responses(
-        (status = 200, description = "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones", body = PartnerListBody),
+        (status = 200, description = "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document or of any active fiscal document (`matched_document` says which); `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones", body = PartnerListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner:read` (`forbidden`)", body = ErrorBody),
@@ -406,7 +440,24 @@ pub async fn list(
         .await?;
 
     Ok(Json(PartnerListBody {
-        data: response.data.iter().map(PartnerData::from).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|partner| {
+                let summary = response.documents.get(&partner.id());
+                PartnerListItemData {
+                    partner: PartnerData::from(partner),
+                    documents_count: summary.map_or(0, |summary| summary.count),
+                    matched_document: summary.and_then(|summary| summary.matched.as_ref()).map(
+                        |document| MatchedDocumentData {
+                            id: document.id(),
+                            unit_name: document.unit_name().map(str::to_string),
+                            masked: document.masked(),
+                        },
+                    ),
+                }
+            })
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -421,7 +472,7 @@ pub async fn list(
         ("id" = Uuid, Path, description = "The partner's id"),
     ),
     responses(
-        (status = 200, description = "The partner", body = PartnerBody),
+        (status = 200, description = "The partner with its active fiscal documents", body = PartnerDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner:read` (`forbidden`)", body = ErrorBody),
@@ -433,12 +484,21 @@ pub async fn get(
     State(usecases): PartyState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<PartnerBody>, UseCaseError> {
+) -> Result<Json<PartnerDetailBody>, UseCaseError> {
     let response = usecases
         .get_partner
         .handle(&actor, GetPartnerRequest { id })
         .await?;
-    Ok(Json(PartnerBody::from(&response.data)))
+    Ok(Json(PartnerDetailBody {
+        data: PartnerDetailData {
+            partner: PartnerData::from(&response.data),
+            documents: response
+                .documents
+                .iter()
+                .map(PartnerDocumentData::from)
+                .collect(),
+        },
+    }))
 }
 
 #[utoipa::path(
@@ -461,7 +521,7 @@ pub async fn get(
         (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another partner of the company has this document (`partner_document_in_use`), or the partner was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

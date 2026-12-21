@@ -35,7 +35,7 @@ async function pollUntil(page: Page, reads: () => number, target: number) {
 }
 
 test.describe("company data exports, waiting for the file", () => {
-  test("asks again by itself, announces the file when it is ready, and stops asking", async ({ page }) => {
+  test("asks again by itself, announces the file when it is ready, and stops asking", { tag: "@visual" }, async ({ page }) => {
     const { listReads } = await openExports(page, {
       clock: "installed",
       list: [
@@ -64,7 +64,7 @@ test.describe("company data exports, waiting for the file", () => {
     expect(listReads()).toBe(settled);
   });
 
-  test("does not offer Atualizar before the 10 minutes, then offers it with the module's promise", async ({ page }) => {
+  test("does not offer Atualizar before the 10 minutes, then offers it with the module's promise", { tag: "@visual" }, async ({ page }) => {
     const { listReads } = await openExports(page, {
       clock: "installed",
       list: reply(exportsPage([building])),
@@ -88,7 +88,7 @@ test.describe("company data exports, waiting for the file", () => {
     expect(listReads()).toBe(stopped);
   });
 
-  test("asks once more on Atualizar without restarting the window, and moves the focus to the title when the file is ready", async ({
+  test("asks once more on Atualizar without restarting the window, and moves the focus to the title when the file is ready", { tag: "@visual" }, async ({
     page,
   }) => {
     let finished = false;
@@ -121,7 +121,7 @@ test.describe("company data exports, waiting for the file", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the rows and shows the error above them when a poll fails, then recovers", async ({ page }) => {
+  test("keeps the rows and shows the error above them when a poll fails, then recovers", { tag: "@visual" }, async ({ page }) => {
     const { listReads } = await openExports(page, {
       clock: "installed",
       list: [

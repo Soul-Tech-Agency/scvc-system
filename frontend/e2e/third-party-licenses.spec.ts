@@ -5,7 +5,7 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, signedOut, storeActiveCompany } from "./support/mock-api";
 
 test.describe("Licenças de terceiros", () => {
-  test("shows the HEIC converter's libraries and both license texts, accessible and without sideways scroll", async ({ page }) => {
+  test("shows the HEIC converter's libraries and both license texts, accessible and without sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedOut);
     await page.goto("/licencas");
     await waitForHydration(page);

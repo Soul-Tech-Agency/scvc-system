@@ -293,6 +293,7 @@ mod tests {
 
             fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
                 TicketStockRequested {
+                    impurity_grams: None,
                     ticket_id: Uuid::now_v7(),
                     company_id: self.company_id,
                     kind,
@@ -415,6 +416,7 @@ mod tests {
             world.deliver(&entry).await;
             let posted = world.published::<TicketStockPosted>().await.remove(0);
             let reverse = TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: entry.ticket_id,
                 company_id: world.company_id,
                 movement_id: posted.movement_id,
@@ -451,6 +453,7 @@ mod tests {
 
             world
                 .deliver(&TicketStockReversalRequested {
+                    residue_movement_id: None,
                     ticket_id: entry.ticket_id,
                     company_id: world.company_id,
                     movement_id: posted.movement_id,
@@ -1037,6 +1040,7 @@ mod tests {
                 .await;
             let posted = world.published::<TicketStockPosted>().await;
             let reverse = TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: exit.ticket_id,
                 company_id: world.company_id,
                 movement_id: posted

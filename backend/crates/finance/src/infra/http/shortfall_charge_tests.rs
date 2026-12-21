@@ -91,6 +91,13 @@ impl Http {
 
     async fn exit(&self, grams: i64) {
         let exit = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,
@@ -658,7 +665,7 @@ async fn a_relink_reduces_then_cancels_the_charge_and_the_export_has_them(pool: 
     let withdrawals = file("financeiro/retiradas.csv");
     let withdrawal: Vec<&str> = withdrawals.lines().nth(1).unwrap().split(';').collect();
     assert_eq!(
-        withdrawal[withdrawal.len() - 3..],
-        [id.as_str(), "29400", "0"]
+        withdrawal[withdrawal.len() - 4..],
+        [id.as_str(), "29400", "0", ""]
     );
 }

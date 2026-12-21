@@ -13,7 +13,7 @@ const categories = pageOf([
   { id: CATEGORY, name: "Salários", kind: "expense", system_key: null, created_at: "2026-10-01T12:00:00Z", deleted_at: null },
 ]);
 
-test("the employee page lists the launched months and has no horizontal scroll", async ({ page }) => {
+test("the employee page lists the launched months and has no horizontal scroll", { tag: "@visual" }, async ({ page }) => {
   const employee = anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" });
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
@@ -38,7 +38,7 @@ test("the employee page lists the launched months and has no horizontal scroll",
   expect(await wcagViolations(page)).toEqual([]);
 });
 
-test("the form takes a PJ through the salary step", async ({ page }) => {
+test("the form takes a PJ through the salary step", { tag: "@visual" }, async ({ page }) => {
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn(),

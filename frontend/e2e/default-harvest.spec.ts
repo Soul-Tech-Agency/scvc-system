@@ -77,7 +77,7 @@ async function switchTo(page: Page, from: string, to: string) {
 }
 
 test.describe("Default harvest", () => {
-  test("chosen next to the company, it preselects the safra filter on every list", async ({ page }) => {
+  test("chosen next to the company, it preselects the safra filter on every list", { tag: "@visual" }, async ({ page }) => {
     await start(page);
     await expect.poll(() => lastHarvestOf(page, "/contracts"), { timeout: 15_000 }).toBeNull();
 

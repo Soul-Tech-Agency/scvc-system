@@ -52,7 +52,7 @@ async function setup(page: Page, available: number, withNumbers: boolean, sent: 
 }
 
 test.describe("QA #82 S1 — manual movement confirmation", () => {
-  test("positive balance going negative: warns, dialog says 'vai ficar negativo' with both balances, confirm saves", async ({ page }) => {
+  test("positive balance going negative: warns, dialog says 'vai ficar negativo' with both balances, confirm saves", { tag: "@visual" }, async ({ page }) => {
     const sent: Sent[] = [];
     await setup(page, 1_000_000, true, sent);
     await expect(page.getByText("Disponível: 1.000 L")).toBeVisible();
@@ -72,7 +72,7 @@ test.describe("QA #82 S1 — manual movement confirmation", () => {
     expect(sent[1]).toEqual({ ...sent[0], confirm_negative_balance: true });
   });
 
-  test("without stock_balance:read: dialog has no numbers, keeps the API message, Voltar writes nothing", async ({ page }) => {
+  test("without stock_balance:read: dialog has no numbers, keeps the API message, Voltar writes nothing", { tag: "@visual" }, async ({ page }) => {
     const sent: Sent[] = [];
     await setup(page, 1_000_000, false, sent);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1500");

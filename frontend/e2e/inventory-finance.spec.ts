@@ -35,7 +35,7 @@ const dieselForm = {
 };
 
 test.describe("Estorno com conta baixada", () => {
-  test("warns about the baixa of the purchase's conta inside the dialog, accessible at every width", async ({ page }) => {
+  test("warns about the baixa of the purchase's conta inside the dialog, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     const calls = await open(page, "/estoque/movimentos/m1");
 
     await page.getByRole("button", { name: "Estornar" }).click();
@@ -52,7 +52,7 @@ test.describe("Estorno com conta baixada", () => {
     await expectAccessible(page);
   });
 
-  test("warns about the baixa of the sale's conta a receber", async ({ page }) => {
+  test("warns about the baixa of the sale's conta a receber", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/m4");
 
     await page.getByRole("button", { name: "Estornar" }).click();
@@ -64,7 +64,7 @@ test.describe("Estorno com conta baixada", () => {
 });
 
 test.describe("Venda no registro de movimento", () => {
-  test("shows the price line with the acréscimo under the buyer, accessible at every width", async ({ page }) => {
+  test("shows the price line with the acréscimo under the buyer, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=transfer", dieselForm);
 
     await chooseSaleAndReachTheBuyer(page);
@@ -79,7 +79,7 @@ test.describe("Venda no registro de movimento", () => {
     await expectAccessible(page);
   });
 
-  test("leaves the price line out when the settings can not be read", async ({ page }) => {
+  test("leaves the price line out when the settings can not be read", { tag: "@visual" }, async ({ page }) => {
     let reads = 0;
     await open(page, "/estoque/movimentos/novo?tipo=transfer", {
       ...dieselForm,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, FileSignature, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, Clock, FileSignature, Undo2, UserRound } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -30,6 +30,7 @@ import {
   sortedAllocations,
 } from "../lib/withdrawal-waiver";
 import { serviceContractPath } from "../service-contracts/lib/names";
+import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -43,7 +44,7 @@ import {
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
 import { TitleSkeleton } from "./detail-parts";
-import { CommercialStatusBadge, commercialStatusLabel } from "./finance-badges";
+import { CommercialStatusBadge, ShareholderBadge, commercialStatusLabel } from "./finance-badges";
 import {
   DetailSection,
   HarvestValue,
@@ -141,6 +142,20 @@ function WaivedValue({ withdrawal }: { withdrawal: Withdrawal }) {
   );
 }
 
+function FeeValue({ withdrawal }: { withdrawal: Withdrawal }) {
+  const shareholder = shareholderCase(withdrawal);
+  const fee = <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />;
+  if (shareholder === null) return fee;
+  return (
+    <span className="flex flex-col">
+      {fee}
+      <span className="text-sm text-muted-foreground">
+        {shareholder === "manual" ? SHAREHOLDER_TEXTS.manualFeeNote : SHAREHOLDER_TEXTS.feeFreeFeeNote}
+      </span>
+    </span>
+  );
+}
+
 function isOpen(withdrawal: Withdrawal): boolean {
   return withdrawal.status === "pending" || withdrawal.status === "priced";
 }
@@ -164,6 +179,19 @@ function WithdrawalStatus({
       ? [{ href: titleHref(withdrawal.title_id, "receivable"), label: WITHDRAWAL_TEXTS.seeTitle }]
       : [];
 
+  const shareholder = shareholderCase(withdrawal);
+  if (shareholder === "fee-free" && withdrawal.status === "priced") {
+    return (
+      <StatusBlock variant="info" icon={UserRound} title={SHAREHOLDER_TEXTS.feeFreeBadge} headingRef={headingRef}>
+        <p>{SHAREHOLDER_TEXTS.feeFreeSentence}</p>
+        {canUpdate ? (
+          <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:h-11 max-sm:w-full">
+            {WITHDRAWAL_TEXTS.define}
+          </Button>
+        ) : null}
+      </StatusBlock>
+    );
+  }
   if (isFullyWaived(withdrawal) && (withdrawal.status === "pending" || withdrawal.status === "priced")) {
     const first = sortedAllocations(withdrawal).find((allocation) => allocation.number !== null);
     return (
@@ -211,6 +239,7 @@ function WithdrawalStatus({
     return (
       <StatusBlock variant="success" icon={CircleCheck} title={commercialStatusLabel("priced", "withdrawal")} headingRef={headingRef}>
         <p>{zero ? WITHDRAWAL_TEXTS.zeroText : withdrawalPricedSentence(withdrawal)}</p>
+        {shareholder === "manual" ? <p>{SHAREHOLDER_TEXTS.manualSentence}</p> : null}
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <StatusLinks links={zero ? [] : titleLinks} />
           {canUpdate && !settled ? (
@@ -249,6 +278,7 @@ function MoneyAndStock({ withdrawal }: { withdrawal: Withdrawal }) {
   const canOpenTickets = useTicketLinks();
   let title: ReactNode = null;
   if (withdrawal.status === "canceled") title = WITHDRAWAL_TEXTS.removed;
+  else if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") title = SHAREHOLDER_TEXTS.noTitle;
   else if (withdrawal.title_id) {
     title = <TitleSummary record={withdrawal} kind="receivable" reverted={withdrawal.status === "reverted"} />;
   } else if (withdrawal.status === "pending") title = WITHDRAWAL_TEXTS.noTitleYet;
@@ -291,6 +321,7 @@ function FixSection({
   const canMove = useCan("movement:create");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
+  const canSeeHistory = useCan("change_record:read");
   const settled = withdrawal.title_has_settlements === true;
   const titleLink =
     canSeeTitles && withdrawal.title_id ? (
@@ -329,7 +360,26 @@ function FixSection({
     </div>
   );
   let body: ReactNode;
-  if (withdrawal.status === "pending") {
+  if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") {
+    body = (
+      <>
+        <p className="max-w-prose text-sm">{SHAREHOLDER_TEXTS.fixFeeFree}</p>
+        {canUpdate || canSeeHistory ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {canUpdate ? (
+              <Button type="button" variant="outline" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+                {WITHDRAWAL_TEXTS.define}
+              </Button>
+            ) : null}
+            {canSeeHistory ? (
+              <TextLink href={historyPath("withdrawal", withdrawal.id)}>{SHAREHOLDER_TEXTS.seeHistory}</TextLink>
+            ) : null}
+          </div>
+        ) : null}
+        {origin}
+      </>
+    );
+  } else if (withdrawal.status === "pending") {
     body = (
       <>
         <p className="max-w-prose text-sm">{WITHDRAWAL_TEXTS.fixPending}</p>
@@ -437,7 +487,12 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
       <PageHeader
         className="pb-0"
         title={title}
-        badges={<CommercialStatusBadge status={withdrawal.status} record="withdrawal" />}
+        badges={
+          <>
+            <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+            <ShareholderBadge withdrawal={withdrawal} />
+          </>
+        }
         description={<span className="wrap-anywhere">{description}</span>}
         breadcrumb={
           <PageBreadcrumb trail={[{ label: WITHDRAWAL_TEXTS.list, href: COMMERCIAL_PATHS.withdrawals }]} current={title} />
@@ -463,7 +518,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
             </>
           ) : null}
           <LabeledValue label="Data" value={<DateTime value={withdrawal.withdrawn_on} format="date" />} />
-          <LabeledValue label="Taxa" value={<Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />} />
+          <LabeledValue label="Taxa" value={<FeeValue withdrawal={withdrawal} />} />
           <LabeledValue label="Valor" value={<Money value={withdrawal.charge?.value ?? null} />} />
           <LabeledValue label="Origem" value={<OriginValue withdrawal={withdrawal} />} />
           <PartnerContractLinkRow withdrawal={withdrawal} />

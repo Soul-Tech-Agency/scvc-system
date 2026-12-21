@@ -103,6 +103,7 @@ function LaudoPicker({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const added = useRef(false);
   const taken = (suggestion: LaudoSuggestion) => rows.some((row) => sameItemName(row.name, suggestion.name));
   const query = normalizeSearch(search);
   const listed = LAUDO_SUGGESTIONS.filter((suggestion) => normalizeSearch(suggestion.label).includes(query));
@@ -125,8 +126,15 @@ function LaudoPicker({
 
   const confirm = () => {
     const chosen = LAUDO_SUGGESTIONS.filter((suggestion) => picked.has(suggestion.label) && !taken(suggestion));
+    added.current = chosen.length > 0;
     changeOpen(false);
     if (chosen.length > 0) onAdd(chosen);
+  };
+
+  const keepFocusOnAddedItem = (event: Event) => {
+    if (!added.current) return;
+    added.current = false;
+    event.preventDefault();
   };
 
   const trigger = (
@@ -192,7 +200,7 @@ function LaudoPicker({
     return (
       <Sheet open={open} onOpenChange={changeOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent side="bottom" className="max-h-svh">
+        <SheetContent side="bottom" className="max-h-svh" onCloseAutoFocus={keepFocusOnAddedItem}>
           <SheetHeader>
             <SheetTitle>{QUALITY_FIELD_TEXTS.fromLaudo}</SheetTitle>
             <SheetDescription className="sr-only">{QUALITY_FIELD_TEXTS.laudoDescription}</SheetDescription>
@@ -210,6 +218,7 @@ function LaudoPicker({
         className="max-h-(--radix-popover-content-available-height) w-96 p-2"
         aria-label={QUALITY_FIELD_TEXTS.fromLaudo}
         aria-describedby={undefined}
+        onCloseAutoFocus={keepFocusOnAddedItem}
       >
         <p className="px-1 pb-1 font-medium">{QUALITY_FIELD_TEXTS.fromLaudo}</p>
         <p className="sr-only">{QUALITY_FIELD_TEXTS.laudoDescription}</p>

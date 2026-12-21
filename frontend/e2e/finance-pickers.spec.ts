@@ -58,7 +58,7 @@ function isPhone(page: Page): boolean {
 }
 
 test.describe("Finance pickers", () => {
-  test("lists each account with its bank or Caixa and its balance in the account select", async ({ page }) => {
+  test("lists each account with its bank or Caixa and its balance in the account select", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos/novo?tipo=entrada");
 
     await page.getByRole("combobox", { name: "Conta" }).click();
@@ -76,7 +76,7 @@ test.describe("Finance pickers", () => {
     await expect(page.getByRole("combobox", { name: "Conta" })).toBeFocused();
   });
 
-  test("lists the categories of the kind of the form, marks the system ones, and ends with the register link", async ({
+  test("lists the categories of the kind of the form, marks the system ones, and ends with the register link", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(page, "/financeiro/lancamentos/novo?tipo=saida");
@@ -93,7 +93,7 @@ test.describe("Finance pickers", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("opens the new category dialog from the picker and chooses the new category", async ({ page }) => {
+  test("opens the new category dialog from the picker and chooses the new category", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos/novo?tipo=saida", {
       "POST /categories": (request) => {
         const body = request.postDataJSON() as { name: string; kind: string };
@@ -114,7 +114,7 @@ test.describe("Finance pickers", () => {
     await expect(page.getByRole("combobox", { name: "Categoria" })).toBeFocused();
   });
 
-  test("searches the partners from the picker, as a sheet on a phone", async ({ page }) => {
+  test("searches the partners from the picker, as a sheet on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar/nova");
 
     await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
@@ -140,7 +140,7 @@ test.describe("Finance pickers", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("says when no partner is found and offers to register one", async ({ page }) => {
+  test("says when no partner is found and offers to register one", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar/nova");
 
     await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
@@ -167,7 +167,7 @@ test.describe("Finance pickers", () => {
     await expect(page.getByRole("option", { name: /Posto Boa Estrada/ })).toBeVisible();
   });
 
-  test("lists the products of the purchase with their category and unit and refuses the grain", async ({ page }) => {
+  test("lists the products of the purchase with their category and unit and refuses the grain", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos/nova");
 
     await page.getByRole("combobox", { name: "Produto do item 1" }).click();

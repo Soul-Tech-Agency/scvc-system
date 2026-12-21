@@ -11,9 +11,11 @@ mod tests;
 use shared_kernel::{RepositoryError, UseCaseError};
 
 use crate::application::repositories::traits::unit_of_work::{
-    OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED,
+    OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED, closed_period_of,
 };
+use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
 use crate::application::usecases::{invalid, rule};
+use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
 pub const ACCOUNT_NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 pub const PAYABLE_ONLY: &str = "Só contas a pagar podem ser pagas com a conta de outra companhia.";
@@ -63,6 +65,50 @@ pub fn transaction_from_payment() -> UseCaseError {
 
 fn is_conflict(error: &RepositoryError, name: &str) -> bool {
     matches!(error, RepositoryError::Conflict(found) if found == name)
+}
+
+/// The two companies of a payment as the flow resolved them, for the period refusal (R8.4): only
+/// these names are ever shown, never one looked up from the refused account.
+pub(crate) struct Counterparties<'a> {
+    pub account_company_id: uuid::Uuid,
+    pub account_company_name: &'a str,
+    pub expense_company_name: &'a str,
+}
+
+impl Counterparties<'_> {
+    fn refusal(&self, closed: ClosedPeriod) -> UseCaseError {
+        match closed {
+            ClosedPeriod::Account { month, .. } => {
+                intercompany_closed(self.account_company_name, month)
+            }
+            ClosedPeriod::Month { month } => intercompany_closed(self.expense_company_name, month),
+        }
+    }
+
+    /// The pre-check, last of every check of the flow (R8.4 b).
+    pub(crate) async fn check(
+        &self,
+        repositories: &crate::application::usecases::Repositories,
+        changes: &crate::application::repositories::traits::unit_of_work::Changes,
+    ) -> Result<(), UseCaseError> {
+        match first_closed(repositories, changes).await? {
+            Some((company_id, closed)) if company_id == self.account_company_id => {
+                Err(self.refusal(closed))
+            }
+            Some((_, closed)) => Err(intercompany_closed(
+                self.expense_company_name,
+                closed.month(),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn commit_error(&self, error: RepositoryError) -> UseCaseError {
+        match closed_period_of(&error) {
+            Some(closed) => self.refusal(closed),
+            None => commit_error(error),
+        }
+    }
 }
 
 fn commit_error(error: RepositoryError) -> UseCaseError {

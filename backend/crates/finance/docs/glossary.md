@@ -35,6 +35,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Isenção da taxa de retirada (saldo: medido, retirado com isenção, restante) | Withdrawal fee waiver in `docs/service-contracts.md`; `WithdrawalWaiverAllocation` (a share per covering contract), `Withdrawal.waived_quantity` (isenta), `charged_quantity` (cobrada) (W1, 2026-12-01; the old "Isenta taxa de retirada" / "Isenta até" fields were dropped) |
 | Cobrança pendente por isenção excedida (aprovar / dispensar com motivo / cancelada automaticamente) | `WaiverShortfallCharge` (`docs/service-contracts.md`) |
 | Reabrir contrato (de serviço) | `ReopenServiceContractUseCase` |
+| Não cobrar / não cobrado / estornar o não cobrar (o dono desiste de cobrar, com motivo) | a no-bank settlement of purpose `not_charged` (one company) or `intercompany_not_charged` (two companies), `POST /titles/{id}/not-charged` (ADR 0042 D1, D5 and amendment #140); decided, not built (#140, `docs/titles-and-settlements.md`, Waiving a charge or debt). Not the service contract's "isenção" above |
+| Perdoado pelo credor (a conta a pagar que o credor perdoou) | a no-bank settlement of purpose `creditor_forgave` on a payable (#140) |
 | Compra de insumo (diesel, adubo, sementes, peças...) | `InputPurchase` |
 | Nota do fornecedor | `invoice_number` (the nota itself is attached in `fiscal`) |
 | Pedido de compra (de `procurement`) / despesa do pedido | `purchase_request_id` on an input purchase or a manual payable |
@@ -84,3 +86,11 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Caixa / a receber / a pagar a produtores / grão de terceiros | `cash` / `receivable` / `producer_payables` / `third_party` |
 | Folga (entre o prazo do comprador e o do produtor) | `slack_days` |
 | Dia útil | Monday to Friday, except the national holidays (see Terms in `docs/receiving-capacity.md`) |
+| Extrato / linha do extrato | `BankStatement` / `StatementLine` (names proposed, `docs/period-close.md`) |
+| Conciliação / conciliado / desfazer conciliação | `StatementMatch` / a matched line / unmatch |
+| No extrato, falta no sistema / no sistema, falta no extrato | a line with no match / a live transaction of the month with no match |
+| Conta sem extrato / com extrato | the account's statement setting (caixa, cartão, contas virtuais) |
+| Saldo contado | the balance the owner types to close an account without a statement |
+| Conta fechada no mês / reabrir a conta | `AccountPeriodClose` / reopen (with a reason) |
+| Mês fechado no financeiro / reabrir mês / fechar mês | `MonthClose` / month reopen / month close again; not the time sheet's "mês fechado" (`staff`) |
+| Alterado após o fechamento | the mark a SEFAZ cancellation leaves on a closed month |

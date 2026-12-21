@@ -16,6 +16,7 @@ import {
   actionLabel,
   extraPermission,
   impliedLockText,
+  isOwnerGrantedPermission,
   lockedCodes,
   parsePermission,
   permissionCode,
@@ -59,7 +60,7 @@ export function permissionRows(
   const byResource = new Map<string, Set<PermissionAction>>();
   for (const code of catalog) {
     const parsed = parsePermission(code);
-    if (!parsed || excludeResources.includes(parsed.resource)) continue;
+    if (!parsed || isOwnerGrantedPermission(code) || excludeResources.includes(parsed.resource)) continue;
     const actions = byResource.get(parsed.resource) ?? new Set<PermissionAction>();
     actions.add(parsed.action);
     byResource.set(parsed.resource, actions);

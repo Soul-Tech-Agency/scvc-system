@@ -17,10 +17,12 @@ import {
   HandCoins,
   Landmark,
   Lock,
+  PencilLine,
   ShoppingCart,
   TriangleAlert,
   Truck,
   Undo2,
+  UserRound,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +36,9 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
+import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
+import { NOT_CHARGED_KIND_TEXTS, notChargedSeal } from "../lib/not-charged-texts";
+import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
   SYSTEM_CATEGORY_LABEL,
@@ -90,6 +95,9 @@ export function TitleStatusBadge({ status, kind }: { status: string; kind: Title
     return <StatusBadge variant="success" icon={CircleCheck} label={TITLE_KIND_TEXTS[kind].settled} />;
   }
   if (status === "partial") return <StatusBadge variant="info" icon={CircleDotDashed} label="Parcial" />;
+  if (status === "not_charged") {
+    return <StatusBadge variant="secondary" icon={CircleSlash} label={NOT_CHARGED_KIND_TEXTS[kind].state} />;
+  }
   return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
 }
 
@@ -128,15 +136,20 @@ export function TitleBadges({
   overdue,
   kind,
   reverted = false,
+  notChargedAmount = 0,
 }: {
   status: string;
   overdue: boolean;
   kind: TitleKind;
   reverted?: boolean;
+  notChargedAmount?: number;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <TitleStatusBadge status={status} kind={kind} />
+      {notChargedAmount > 0 && status !== "not_charged" ? (
+        <StatusBadge variant="secondary" icon={CircleSlash} label={notChargedSeal(kind, notChargedAmount)} />
+      ) : null}
       {overdue ? <OverdueBadge /> : null}
       {reverted ? <RevertedBadge /> : null}
     </span>
@@ -269,4 +282,14 @@ export function CommercialStatusBadge({
   }
   if (status === "reverted") return <RevertedBadge />;
   return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
+}
+
+export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {
+  const kind = shareholderCase(withdrawal);
+  if (kind === null) return null;
+  return kind === "manual" ? (
+    <StatusBadge variant="outline" icon={PencilLine} label={SHAREHOLDER_TEXTS.manualBadge} />
+  ) : (
+    <StatusBadge variant="outline" icon={UserRound} label={SHAREHOLDER_TEXTS.feeFreeBadge} />
+  );
 }

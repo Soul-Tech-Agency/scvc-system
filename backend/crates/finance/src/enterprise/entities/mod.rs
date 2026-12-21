@@ -1,5 +1,6 @@
 pub mod account;
 pub mod account_offer;
+pub mod bank_statement;
 pub mod board_price;
 pub mod brokerage;
 pub mod category;
@@ -27,6 +28,8 @@ pub mod service_statement;
 pub mod service_ticket_link;
 pub mod settings;
 pub mod settlement;
+pub mod shareholder_bill_mark;
+pub mod shareholder_reference_price;
 pub mod sharing_link;
 pub mod title;
 pub mod transaction;

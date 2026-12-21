@@ -40,6 +40,9 @@ struct Stock {
     singles: Vec<Value>,
     /// The product and harvest name reads, by path (Peneira N-2).
     reads: Vec<String>,
+    /// `GET /finance/settings`'s data (ADR 0039 D7); `None` answers 500.
+    settings: Option<Value>,
+    settings_reads: usize,
 }
 
 type State = Arc<Mutex<Stock>>;
@@ -190,6 +193,7 @@ async fn server(ledger: Shared) -> (super::Server, State) {
     let singles = state.clone();
     let product_reads = state.clone();
     let harvest_reads = state.clone();
+    let settings = state.clone();
     let server = server_with(move |resource| {
         write_api(resource, ledger)
             .route(
@@ -245,6 +249,20 @@ async fn server(ledger: Shared) -> (super::Server, State) {
                         }
                         Json(json!({ "data": { "id": id, "name": "Milho", "unit": "kilogram" } }))
                             .into_response()
+                    }
+                }),
+            )
+            .route(
+                "/finance/settings",
+                get(move || {
+                    let state = settings.clone();
+                    async move {
+                        let mut state = state.lock().unwrap();
+                        state.settings_reads += 1;
+                        match state.settings.clone() {
+                            Some(data) => Json(json!({ "data": data })).into_response(),
+                            None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                        }
                     }
                 }),
             )
@@ -803,4 +821,62 @@ async fn n2_the_preview_reads_each_name_once_however_many_lines_share_it() {
             format!("/products/{PRODUCT}")
         ]
     );
+}
+
+fn exit(owner: &str) -> Value {
+    json!({ "operation_id": "inventory_movement_register", "body": {
+        "kind": "exit", "occurred_at": "2026-12-03T12:00:00Z",
+        "lines": [{ "product_id": PRODUCT, "owner_id": owner, "harvest_id": HARVEST, "quantity": QUANTITY }],
+    } })
+}
+
+const FEE_FREE: &str = "Retirada de sócio: sem taxa de secagem e limpeza.";
+
+fn has_fee_free_line(shown: &Value, index: usize) -> bool {
+    lines(shown, index).iter().any(|line| line == FEE_FREE)
+}
+
+#[tokio::test]
+async fn adr0039_d7_a_shareholders_exit_is_told_fee_free_only_while_the_switch_is_on() {
+    let (server, stock) = server(Shared::default()).await;
+    let settings = |on: bool| {
+        json!({
+            "shareholder_withdrawals_fee_free": on,
+            "shareholders": [{ "partner_id": PARTNER_B, "partner_name": null }],
+        })
+    };
+
+    stock.lock().unwrap().settings = Some(settings(true));
+    let on = ready(&server, json!([exit(PARTNER_B), exit(PARTNER_B)])).await;
+    let reads_once = stock.lock().unwrap().settings_reads;
+    let not_a_shareholder = ready(&server, json!([exit(PARTNER_A)])).await;
+    stock.lock().unwrap().settings = Some(settings(false));
+    let off = ready(&server, json!([exit(PARTNER_B)])).await;
+    stock.lock().unwrap().settings = None;
+    let unread = ready(&server, json!([exit(PARTNER_B)])).await;
+    let reads_before_entry = stock.lock().unwrap().settings_reads;
+    ready(
+        &server,
+        json!([adjustment(Some(PARTNER_B), "increase", PRODUCT)]),
+    )
+    .await;
+
+    assert!(has_fee_free_line(&on, 0), "{on}");
+    assert!(has_fee_free_line(&on, 1), "{on}");
+    assert!(
+        on["apply"]["items"][0]["summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line.as_str().is_some_and(|line| line.ends_with(FEE_FREE))),
+        "{on}"
+    );
+    assert_eq!(reads_once, 1);
+    assert!(
+        !has_fee_free_line(&not_a_shareholder, 0),
+        "{not_a_shareholder}"
+    );
+    assert!(!has_fee_free_line(&off, 0), "{off}");
+    assert!(!has_fee_free_line(&unread, 0), "{unread}");
+    assert_eq!(stock.lock().unwrap().settings_reads, reads_before_entry);
 }

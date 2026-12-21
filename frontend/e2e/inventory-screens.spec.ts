@@ -11,6 +11,7 @@ import {
 } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { waitForContent } from "./support/loading";
 import {
   horizontalOverflow,
   mockApi,
@@ -124,7 +125,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Saldos", () => {
-  test("shows the balances with sacas, value, and average cost, accessible at every width", async ({ page }) => {
+  test("shows the balances with sacas, value, and average cost, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/estoque/saldos");
 
     await expect(page).toHaveTitle("Saldos · SCVC Sistemas");
@@ -134,7 +135,7 @@ test.describe("Saldos", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty state", async ({ page }) => {
+  test("shows the empty state", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/estoque/saldos", stock({ "GET /stock-balances": () => ({ status: 200, body: pageOf([]) }) }));
 
     await expect(page.getByRole("heading", { name: "Nenhum saldo ainda" })).toBeVisible();
@@ -143,7 +144,7 @@ test.describe("Saldos", () => {
 });
 
 test.describe("Movimentos", () => {
-  test("lists the movements and opens one", async ({ page }) => {
+  test("lists the movements and opens one", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/estoque/movimentos");
 
     await expect(page).toHaveTitle("Movimentos · SCVC Sistemas");
@@ -157,7 +158,7 @@ test.describe("Movimentos", () => {
     await expectAccessible(page);
   });
 
-  test("reverses a purchase from its page, with the dialog accessible", async ({ page }) => {
+  test("reverses a purchase from its page, with the dialog accessible", { tag: "@visual" }, async ({ page }) => {
     let reversed = false;
     await openAs(
       page,
@@ -186,7 +187,7 @@ test.describe("Movimentos", () => {
     await expect(page.getByRole("button", { name: "Estornar" })).toHaveCount(0);
   });
 
-  test("shows the not-found state for a movement of no line of the company", async ({ page }) => {
+  test("shows the not-found state for a movement of no line of the company", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/estoque/movimentos/x",
@@ -199,7 +200,7 @@ test.describe("Movimentos", () => {
 });
 
 test.describe("Produtos", () => {
-  test("lists the products and opens the removal dialog", async ({ page }) => {
+  test("lists the products and opens the removal dialog", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/estoque/produtos");
 
     await expect(page).toHaveTitle("Produtos · SCVC Sistemas");
@@ -212,7 +213,7 @@ test.describe("Produtos", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("registers a product with the suggested name", async ({ page }) => {
+  test("registers a product with the suggested name", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -241,7 +242,7 @@ test.describe("Produtos", () => {
     expect(body).toEqual({ name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
   });
 
-  test("edits the name of a product", async ({ page }) => {
+  test("edits the name of a product", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/estoque/produtos/d1");
 
     await expect(page.getByRole("heading", { level: 1, name: "Diesel S10" })).toBeVisible();
@@ -251,25 +252,29 @@ test.describe("Produtos", () => {
 });
 
 test.describe("Safras", () => {
-  test("lists the harvests, opens one, and its costs", async ({ page }) => {
+  test("lists the harvests, opens one, and its costs", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await openAs(page, "/estoque/safras");
+    await waitForContent(page);
 
     await expect(page).toHaveTitle("Safras · SCVC Sistemas");
     await expect(page.getByRole("link", { name: "Soja 2025/26" }).first()).toBeVisible();
     await expectAccessible(page);
 
     await page.goto("/estoque/safras/h1");
+    await waitForContent(page);
     await expect(page.getByRole("heading", { level: 1, name: "Soja 2025/26" })).toBeVisible();
     await expectAccessible(page);
 
     await page.goto("/estoque/safras/h1/custos");
+    await waitForContent(page);
     await expect(page.getByRole("heading", { level: 1, name: "Custos da safra Soja 2025/26" })).toBeVisible();
     await expect(page).toHaveTitle("Custos da safra Soja 2025/26 · SCVC Sistemas");
     await expect(page.getByText("R$ 7.320,00").first()).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("shows an overlap under the dates of a new harvest", async ({ page }) => {
+  test("shows an overlap under the dates of a new harvest", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/estoque/safras/nova",

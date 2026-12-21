@@ -68,7 +68,7 @@ async function fillSalary(page: Page, withDay = true) {
 }
 
 test.describe("Salary on the employee form", () => {
-  test("Registrado: shows the overdue alert and sends the salary", async ({ page }) => {
+  test("Registrado: shows the overdue alert and sends the salary", { tag: "@visual" }, async ({ page }) => {
     let body: Record<string, unknown> | null = null;
     await open(page, company(ALL), "/funcionarios/novo", {
       "POST /employees": (request) => {
@@ -98,7 +98,7 @@ test.describe("Salary on the employee form", () => {
     await expect(page.getByLabel("Salário mensal")).toHaveCount(0);
   });
 
-  test("403 on a salary submit offers Cadastrar como Diarista and keeps focus usable", async ({ page }) => {
+  test("403 on a salary submit offers Cadastrar como Diarista and keeps focus usable", { tag: "@visual" }, async ({ page }) => {
     await open(page, company(ALL), "/funcionarios/novo", {
       "POST /employees": () => ({
         status: 403,
@@ -135,7 +135,7 @@ test.describe("Salário lançado", () => {
     "GET /partners/*": () => ({ status: 200, body: { data: aPartner() } }),
   });
 
-  test("read-only member sees the empty state without the 'Informe' instruction", async ({ page }) => {
+  test("read-only member sees the empty state without the 'Informe' instruction", { tag: "@visual" }, async ({ page }) => {
     const bare = anEmployee();
     await open(page, company(["employee:read", "partner:read", "employee_payment:read"]), `/funcionarios/${bare.id}`, {
       ...base(() => ({ status: 200, body: pageOf([]) })),
@@ -159,7 +159,7 @@ test.describe("Salário lançado", () => {
     await expect(page.getByRole("heading", { name: "Salário lançado" })).toHaveCount(0);
   });
 
-  test("overdue launch is marked and the page has no overflow", async ({ page }) => {
+  test("overdue launch is marked and the page has no overflow", { tag: "@visual" }, async ({ page }) => {
     await open(page, company(ALL), `/funcionarios/${employee.id}`, base(() => ({
       status: 200,
       body: pageOf([aLaunch({ id: "l2", due_month: "2020-01", reference_month: "2019-12", due_on: "2020-01-07", title_next_due_on: "2020-01-07", title_overdue: true })]),
@@ -171,7 +171,7 @@ test.describe("Salário lançado", () => {
 });
 
 test.describe("Pagamentos a funcionários, origem", () => {
-  test("marks automatic payments and filters by Origem", async ({ page }) => {
+  test("marks automatic payments and filters by Origem", { tag: "@visual" }, async ({ page }) => {
     const origins: (string | null)[] = [];
     await open(page, company(ALL), "/financeiro/pagamentos-a-funcionarios", {
       "GET /employee-payments": (request) => {

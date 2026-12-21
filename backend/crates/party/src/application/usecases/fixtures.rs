@@ -34,6 +34,8 @@ pub const CATALOG: &[&str] = &[
     "ticket:read",
     "ticket:update",
     "shared_account:use",
+    "shareholder_account:read",
+    "shareholder_account:post",
 ];
 
 pub fn catalog() -> Arc<[&'static str]> {
@@ -170,4 +172,8 @@ pub fn bank(number: &str) -> PaymentDetails {
 pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
     assert_eq!(envelope.event_type, E::TYPE);
     envelope.decode().unwrap()
+}
+
+pub fn no_documents() -> Arc<crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository>{
+    Arc::new(crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository::default())
 }

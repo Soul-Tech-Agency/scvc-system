@@ -11,7 +11,7 @@ use super::common::FinanceState;
 use super::settings::ShareholderData;
 use crate::application::usecases::receiving_capacity::{
     AccountBalance, MissingBoardPrice, ProductCapacity, ReceivingCapacity,
-    ReceivingCapacityRequest, ReceivingCapacityUseCase, ThirdPartyGrain,
+    ReceivingCapacityRequest, ReceivingCapacityUseCase, ServiceClientGrain, ThirdPartyGrain,
 };
 use crate::enterprise::value_objects::payment_terms::PaymentTerms;
 
@@ -58,6 +58,30 @@ impl From<ThirdPartyGrain> for ThirdPartyGrainData {
             board_price_id: grain.board_price_id,
             price_per_sack: grain.price_per_sack,
             value: grain.value,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServiceClientData {
+    partner_id: Uuid,
+    #[schema(required = true, example = "Porto Cereais")]
+    partner_name: Option<String>,
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(example = 300_000_000)]
+    quantity: i64,
+}
+
+impl From<ServiceClientGrain> for ServiceClientData {
+    fn from(client: ServiceClientGrain) -> Self {
+        Self {
+            partner_id: client.partner_id,
+            partner_name: client.partner_name,
+            product_id: client.product_id,
+            product_name: client.product_name,
+            quantity: client.quantity,
         }
     }
 }
@@ -143,6 +167,7 @@ pub struct ReceivingCapacityData {
     #[schema(required = true)]
     producer_payables: Option<i64>,
     shareholders: Vec<ShareholderData>,
+    service_clients: Vec<ServiceClientData>,
     third_party: Vec<ThirdPartyGrainData>,
     #[schema(required = true, example = 56_200_000)]
     capacity: Option<i64>,
@@ -170,6 +195,11 @@ impl From<ReceivingCapacity> for ReceivingCapacityData {
                 .shareholders
                 .iter()
                 .map(ShareholderData::from)
+                .collect(),
+            service_clients: figures
+                .service_clients
+                .into_iter()
+                .map(Into::into)
                 .collect(),
             third_party: figures.third_party.into_iter().map(Into::into).collect(),
             capacity: figures.capacity,
@@ -199,7 +229,7 @@ pub struct ReceivingCapacityBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams", body = ReceivingCapacityBody),
+        (status = 200, description = "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams", body = ReceivingCapacityBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `receiving_capacity:read` (`forbidden`)", body = ErrorBody),
@@ -217,4 +247,71 @@ pub async fn capacity(
     Ok(Json(ReceivingCapacityBody {
         data: response.data.into(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn figures(service_clients: Vec<ServiceClientGrain>) -> ReceivingCapacity {
+        ReceivingCapacity {
+            accounts: Vec::new(),
+            cash: 0,
+            receivable_titles: 0,
+            contracts_to_deliver: 0,
+            receivable: 0,
+            producer_payable_titles: 0,
+            pending_purchases_value: Some(0),
+            producer_payables: Some(0),
+            shareholders: Vec::new(),
+            service_clients,
+            third_party: Vec::new(),
+            capacity: Some(0),
+            per_product: Some(Vec::new()),
+            no_cash: Some(false),
+            missing_board_prices: Vec::new(),
+            terms: None,
+        }
+    }
+
+    #[test]
+    fn the_answer_serializes_the_service_clients_left_out() {
+        let (partner_id, product_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let body = ReceivingCapacityBody {
+            data: figures(vec![ServiceClientGrain {
+                partner_id,
+                partner_name: Some("Porto Cereais".to_string()),
+                product_id,
+                product_name: None,
+                quantity: 300_000_000,
+            }])
+            .into(),
+        };
+
+        let value = serde_json::to_value(&body).unwrap();
+
+        assert_eq!(
+            value["data"]["service_clients"],
+            json!([{
+                "partner_id": partner_id,
+                "partner_name": "Porto Cereais",
+                "product_id": product_id,
+                "product_name": null,
+                "quantity": 300_000_000,
+            }])
+        );
+    }
+
+    #[test]
+    fn the_service_clients_are_an_empty_list_when_there_is_none() {
+        let body = ReceivingCapacityBody {
+            data: figures(Vec::new()).into(),
+        };
+
+        let value = serde_json::to_value(&body).unwrap();
+
+        assert_eq!(value["data"]["service_clients"], json!([]));
+    }
 }

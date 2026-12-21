@@ -26,5 +26,11 @@ pub trait StockDirectory: Send + Sync {
         harvest_id: Option<Uuid>,
     ) -> Result<Vec<GrainBalance>, UseCaseError>;
 
+    async fn negative_grain_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<GrainBalance>, UseCaseError>;
+
     async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError>;
 }

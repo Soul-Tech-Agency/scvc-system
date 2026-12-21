@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use shared_kernel::DomainError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,6 +26,15 @@ impl DatePeriod {
 
     pub fn to(&self) -> Option<NaiveDate> {
         self.to
+    }
+
+    pub fn covers_whole_months(&self, today: NaiveDate) -> bool {
+        match (self.from, self.to) {
+            (Some(from), Some(to)) => {
+                from.day() == 1 && to.succ_opt().is_some_and(|next| next.day() == 1) && to < today
+            }
+            _ => false,
+        }
     }
 
     #[cfg(test)]
@@ -57,6 +66,64 @@ mod tests {
             DatePeriod::new(Some(date("2026-03-02")), Some(date("2026-03-01"))),
             Err(DomainError::Invalid { field: "to", .. })
         ));
+    }
+
+    fn period(from: Option<&str>, to: Option<&str>) -> DatePeriod {
+        DatePeriod::new(from.map(date), to.map(date)).unwrap()
+    }
+
+    const TODAY: &str = "2026-12-13";
+
+    #[test]
+    fn a_single_whole_month_covers_whole_months() {
+        assert!(period(Some("2026-02-01"), Some("2026-02-28")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn several_whole_months_cover_whole_months() {
+        assert!(period(Some("2026-01-01"), Some("2026-11-30")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn a_partial_start_does_not_cover_whole_months() {
+        assert!(!period(Some("2026-01-02"), Some("2026-03-31")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn a_partial_end_does_not_cover_whole_months() {
+        assert!(!period(Some("2026-01-01"), Some("2026-03-30")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn a_single_day_does_not_cover_whole_months() {
+        assert!(!period(Some("2026-03-10"), Some("2026-03-10")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn the_incomplete_current_month_does_not_cover_whole_months() {
+        assert!(!period(Some("2026-12-01"), Some("2026-12-31")).covers_whole_months(date(TODAY)));
+        assert!(!period(Some("2026-11-01"), Some("2026-12-31")).covers_whole_months(date(TODAY)));
+    }
+
+    #[test]
+    fn a_month_ending_today_does_not_cover_whole_months() {
+        assert!(
+            !period(Some("2026-11-01"), Some("2026-11-30")).covers_whole_months(date("2026-11-30"))
+        );
+    }
+
+    #[test]
+    fn a_month_ended_yesterday_covers_whole_months() {
+        assert!(
+            period(Some("2026-11-01"), Some("2026-11-30")).covers_whole_months(date("2026-12-01"))
+        );
+    }
+
+    #[test]
+    fn an_open_ended_period_does_not_cover_whole_months() {
+        assert!(!period(Some("2026-01-01"), None).covers_whole_months(date(TODAY)));
+        assert!(!period(None, Some("2026-01-31")).covers_whole_months(date(TODAY)));
+        assert!(!DatePeriod::default().covers_whole_months(date(TODAY)));
     }
 
     #[test]

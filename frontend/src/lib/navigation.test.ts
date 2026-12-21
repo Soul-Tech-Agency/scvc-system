@@ -1,4 +1,4 @@
-import { Scale } from "lucide-react";
+import { CalendarCheck, Scale } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import type { Membership } from "@/lib/permissions";
@@ -26,7 +26,7 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  const STOCK = ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]];
+  const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
     ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
@@ -51,6 +51,7 @@ describe("visibleNavigation", () => {
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Comissões",
@@ -67,6 +68,7 @@ describe("visibleNavigation", () => {
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",
@@ -75,6 +77,7 @@ describe("visibleNavigation", () => {
       "Categorias",
       "Resumo por categoria",
       "Relatório de gastos",
+      "Posição dos sócios",
       "Configurações",
     ],
   ];
@@ -102,7 +105,7 @@ describe("visibleNavigation", () => {
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Resumo"]],
-      ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
+      ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
       MERCHANT_COMMERCIAL,
@@ -120,12 +123,14 @@ describe("visibleNavigation", () => {
     expect(routes).toEqual([
       ["/", "contract:read"],
       ["/balanca/tickets", "ticket:read"],
+      ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
       ["/secagem/turnos", "drying_shift:read"],
       ["/secagem/custo", "drying_cost:read"],
       ["/secagem/secadores", "dryer:read"],
       ["/estoque/saldos", "stock_balance:read"],
+      ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
       ["/estoque/safras", "harvest:read"],
@@ -141,6 +146,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
       ["/financeiro/lancamentos", "transaction:read"],
+      ["/financeiro/fechamento", "account:read"],
       ["/financeiro/compras-de-insumos", "input_purchase:read"],
       ["/financeiro/fretes", "freight:read"],
       ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
@@ -149,6 +155,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/resumo-por-categoria", "finance_report:read"],
       ["/financeiro/relatorio-de-gastos", "finance_report:read"],
+      ["/financeiro/posicao-de-socios", "shareholder_account:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
       ["/fiscal/notas", "invoice:read"],
       ["/fiscal/regras", "tax_rule:read"],
@@ -171,6 +178,26 @@ describe("visibleNavigation", () => {
     ]);
   });
 
+  it("shows Fechamento after Lançamentos to the owner or account:read, in both kinds (#129)", () => {
+    const finance = (kind: "farm" | "grain_merchant", membership: Membership) =>
+      visibleNavigation(kind, membership)
+        .find((section) => section.label === "Financeiro")
+        ?.items ?? [];
+
+    for (const kind of ["farm", "grain_merchant"] as const) {
+      const ownerLabels = finance(kind, owner).map((item) => item.label);
+      expect(ownerLabels.indexOf("Fechamento")).toBe(ownerLabels.indexOf("Lançamentos") + 1);
+      expect(finance(kind, restricted("account:read")).map((item) => [item.label, item.href])).toContainEqual([
+        "Fechamento",
+        "/financeiro/fechamento",
+      ]);
+      expect(
+        finance(kind, restricted("bank_statement:create", "bank_statement:reconcile")).map((item) => item.label),
+      ).not.toContain("Fechamento");
+    }
+    expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
+  });
+
   it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
     const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
       visibleNavigation(kind, restricted(...permissions))
@@ -183,6 +210,21 @@ describe("visibleNavigation", () => {
     expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
     expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
     expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
+  });
+
+  it("shows Novo ticket manual to a clerk who creates manual tickets but cannot read the list", () => {
+    const weighing = (...permissions: string[]) =>
+      visibleNavigation("grain_merchant", restricted(...permissions)).find((section) => section.label === "Balança")
+        ?.items.map((item) => [item.label, item.href]) ?? [];
+
+    expect(weighing("manual_ticket:create")).toEqual([["Novo ticket manual", "/balanca/tickets/novo"]]);
+    expect(weighing("manual_ticket:create", "ticket:read").map(([label]) => label)).not.toContain(
+      "Novo ticket manual",
+    );
+    expect(weighing("ticket:read").map(([label]) => label)).not.toContain("Novo ticket manual");
+    expect(
+      visibleNavigation("farm", restricted("manual_ticket:create")).find((section) => section.label === "Balança"),
+    ).toBeUndefined();
   });
 
   it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {

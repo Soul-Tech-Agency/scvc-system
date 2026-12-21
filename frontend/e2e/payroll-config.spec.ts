@@ -13,7 +13,7 @@ const RUBRICS = [
 const desktopOnly = (width: number | undefined) => (width ?? 1280) < 768;
 
 test.describe("Rubricas", () => {
-  test("lists by code, nature/bases as words, usage text; axe + overflow", async ({ page }) => {
+  test("lists by code, nature/bases as words, usage text; axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/configuracoes/rubricas", { handlers: { "GET /payroll/rubrics": () => json({ data: RUBRICS }) } });
     await expect(page.getByText("Horas extras 50%")).toBeVisible();
     await expect(page.getByText("3 folhas")).toBeVisible();
@@ -100,13 +100,13 @@ test.describe("Rubricas", () => {
     await expect(page.getByRole("button", { name: /Ações da rubrica/ })).toHaveCount(0);
   });
 
-  test("no permission: nothing rendered; empty and error states", async ({ page }) => {
+  test("no permission: nothing rendered; empty and error states", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/configuracoes/rubricas", { role: "none", handlers: { "GET /payroll/rubrics": () => json({ data: RUBRICS }) } });
     await expect(page.getByText("Horas extras 50%")).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("empty catalog and API error", async ({ page }) => {
+  test("empty catalog and API error", { tag: "@visual" }, async ({ page }) => {
     let failing = false;
     await openPayroll(page, "/folha/configuracoes/rubricas", {
       handlers: { "GET /payroll/rubrics": () => (failing ? fail(500, "internal", "Não foi possível carregar as rubricas.") : json({ data: [] })) },
@@ -127,7 +127,7 @@ const PROFILES = [
 ];
 
 test.describe("Encargos do empregador (configurações)", () => {
-  test("shows version in effect, unconfirmed warning, history; axe + overflow", async ({ page }) => {
+  test("shows version in effect, unconfirmed warning, history; axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, "/folha/configuracoes", { handlers: { "GET /payroll/charge-profiles": () => json({ data: PROFILES }) } });
     await expect(page.getByText("Estes valores ainda não foram confirmados pelo contador.")).toBeVisible();
     await expect(page.getByText("Histórico de vigências")).toBeVisible();
@@ -163,7 +163,7 @@ test.describe("Encargos do empregador (configurações)", () => {
     await expect(page.getByRole("button", { name: /^Editar/ })).toHaveCount(0);
   });
 
-  test("empty and error", async ({ page }) => {
+  test("empty and error", { tag: "@visual" }, async ({ page }) => {
     let failing = false;
     await openPayroll(page, "/folha/configuracoes", {
       handlers: { "GET /payroll/charge-profiles": () => (failing ? fail(500, "internal", "Falha ao carregar o perfil de encargos.") : json({ data: [] })) },

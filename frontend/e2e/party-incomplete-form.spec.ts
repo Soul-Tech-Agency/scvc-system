@@ -43,7 +43,7 @@ async function fillIncomplete(page: Page, name = "maria  sem documento") {
 }
 
 test.describe("Partner form without document (AC-13, AC-13a, AC-14)", () => {
-  test("document and phone are optional; 'Tipo de pessoa' appears only without a document and is required", async ({ page }) => {
+  test("document and phone are optional; 'Tipo de pessoa' appears only without a document and is required", { tag: "@visual" }, async ({ page }) => {
     await openNew(page);
     await expect(page.getByRole("textbox", { name: DOCUMENT_LABEL })).toBeVisible();
     await expect(page.getByText("Telefones (opcional)")).toBeVisible();
@@ -178,7 +178,7 @@ test.describe("Partner form without document (AC-13, AC-13a, AC-14)", () => {
     }
   });
 
-  test("explicit 320 px: nothing overflows, radios and error stay reachable, accessible", async ({ page }) => {
+  test("explicit 320 px: nothing overflows, radios and error stay reachable, accessible", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await openNew(page);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -192,7 +192,7 @@ test.describe("Partner form without document (AC-13, AC-13a, AC-14)", () => {
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
   });
 
-  test("saves without document and phone: person_kind only, warning toast, badge on the list", async ({ page }) => {
+  test("saves without document and phone: person_kind only, warning toast, badge on the list", { tag: "@visual" }, async ({ page }) => {
     const { world } = await openNew(page);
     await fillIncomplete(page, "Joana Nova");
     await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
@@ -232,7 +232,7 @@ test.describe("Partner form without document (AC-13, AC-13a, AC-14)", () => {
     expect(world.created).toEqual([{ name: "Teclado Silva", person_kind: "company", phones: [], types: ["producer"] }]);
   });
 
-  test("focus indicator is visible on the new radio group and the controls around it", async ({ page }) => {
+  test("focus indicator is visible on the new radio group and the controls around it", { tag: "@visual" }, async ({ page }) => {
     await openNew(page);
     await page.getByRole("textbox", { name: "Nome" }).focus();
     expect(await focusIndicatorProblems(page, 8)).toEqual([]);
@@ -250,7 +250,7 @@ test.describe("Duplicate-name confirmation (AC-19a)", () => {
     return { dialog, submit, world };
   }
 
-  test("asks with the matching partner, 'Voltar' has initial focus, keeps the data and returns focus to the button", async ({ page }) => {
+  test("asks with the matching partner, 'Voltar' has initial focus, keeps the data and returns focus to the button", { tag: "@visual" }, async ({ page }) => {
     const { dialog, submit, world } = await toDialog(page);
     await expect(dialog.getByText(/Maria Sem Documento · sem CPF\/CNPJ · Produtor/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
@@ -343,7 +343,7 @@ test.describe("Duplicate-name confirmation (AC-19a)", () => {
     expect(world.created).toHaveLength(1);
   });
 
-  test("explicit 320 px: the dialog fits the screen and is accessible", async ({ page }) => {
+  test("explicit 320 px: the dialog fits the screen and is accessible", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     const { dialog } = await toDialog(page);
     const box = await dialog.boundingBox();

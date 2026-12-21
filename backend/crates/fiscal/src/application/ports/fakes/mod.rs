@@ -5,4 +5,5 @@ pub mod integration_key_directory;
 pub mod member_directory;
 pub mod partner_directory;
 pub mod product_catalog;
+pub mod tax_rule_history;
 pub mod ticket_directory;

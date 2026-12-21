@@ -136,15 +136,6 @@ procurement_quote_register quote:create
 procurement_quote_remove quote:delete
 procurement_quote_update quote:update
 procurement_settings_update owner
-staff_employee_register employee:create
-staff_employee_remove employee:delete
-staff_employee_terminate employee:update
-staff_employee_update employee:update
-staff_time_punch_add time_punch:update
-staff_time_punch_change time_punch:update
-staff_time_punch_disregard time_punch:update
-staff_time_sheet_close time_punch:update
-staff_time_sheet_reopen time_punch:update
 tasks_area_register sector:create
 tasks_area_remove sector:delete
 tasks_area_update sector:update
@@ -160,6 +151,7 @@ tasks_task_update task:update
 weighing_discount_alias_update discount_alias:update
 weighing_participant_alias_update participant_alias:update
 weighing_product_alias_update product_alias:update
+weighing_scale_redo_reject ticket:update
 weighing_scale_register scale:create
 weighing_scale_remove scale:delete
 weighing_scale_update scale:update
@@ -167,4 +159,9 @@ weighing_ticket_register ticket:create
 weighing_ticket_remove ticket:delete
 weighing_ticket_repost ticket:update
 weighing_ticket_revert ticket:update
+weighing_ticket_scale_change_apply ticket:update
+weighing_ticket_scale_change_decline ticket:update
+weighing_ticket_scale_removal_keep ticket:update
+weighing_ticket_scale_removal_reason_set ticket:update
+weighing_ticket_scale_removal_revert ticket:update
 weighing_ticket_update ticket:update

@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{account_not_offered, commit_error, side_purged, title_has_settlements};
+use super::{Counterparties, account_not_offered, side_purged, title_has_settlements};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
@@ -55,6 +55,7 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Expense => may_reverse_as_expense(actor)?,
             PaymentSide::Account => actor.require_owner()?,
         }
+        let snapshots = payment.snapshots().clone();
         let (Some(expense), Some(account)) = (payment.expense(), payment.account()) else {
             return Err(side_purged());
         };
@@ -157,11 +158,17 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
+        let counterparties = Counterparties {
+            account_company_id: account.company_id,
+            account_company_name: &snapshots.account_company_name,
+            expense_company_name: &snapshots.expense_company_name,
+        };
+        counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work
             .commit(changes)
             .await
-            .map_err(commit_error)?;
+            .map_err(|error| counterparties.commit_error(error))?;
         Ok(())
     }
 }

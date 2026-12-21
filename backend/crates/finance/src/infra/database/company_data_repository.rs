@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{RepositoryError, inbox, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::INBOX;
@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 64] = [
+const PURGE_ORDER: [&str; 76] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -50,11 +50,22 @@ const PURGE_ORDER: [&str; 64] = [
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
+    "DELETE FROM finance.statement_auto_exclusions WHERE company_id = $1",
+    "DELETE FROM finance.statement_match_transactions WHERE company_id = $1",
+    "DELETE FROM finance.statement_match_lines WHERE company_id = $1",
+    "DELETE FROM finance.statement_matches WHERE company_id = $1",
+    "DELETE FROM finance.bank_statement_lines WHERE company_id = $1",
+    "DELETE FROM finance.bank_statements WHERE company_id = $1",
+    "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
+    "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.month_closes WHERE company_id = $1",
+    "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
+    "DELETE FROM finance.shareholder_bill_marks WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
@@ -91,6 +102,7 @@ const PURGE_ORDER: [&str; 64] = [
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
     "DELETE FROM finance.board_prices WHERE company_id = $1",
+    "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
@@ -101,6 +113,19 @@ const PURGE_ORDER: [&str; 64] = [
     PAYMENT_ACCOUNT_SIDE,
     PAYMENT_EXPENSE_SIDE,
 ];
+
+pub(crate) async fn authorize_purge(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT set_config('finance.purging_company', $1 || ':' || txid_current()::text, true)",
+    )
+    .bind(company_id.to_string())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
 
 pub struct PgCompanyDataRepository {
     pool: PgPool,
@@ -178,7 +203,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let service: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let service: (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.service_contracts WHERE company_id = $1),
                (SELECT count(*) FROM finance.service_lines WHERE company_id = $1),
@@ -189,7 +214,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.withdrawal_waiver_allocations WHERE company_id = $1),
                (SELECT count(*) FROM finance.waiver_shortfall_charges WHERE company_id = $1),
                (SELECT count(*) FROM finance.waiver_shortfall_charge_reductions
-                WHERE company_id = $1)",
+                WHERE company_id = $1),
+               (SELECT count(*) FROM finance.sale_allocations WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -209,6 +235,14 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let shareholder: (i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.shareholder_reference_prices WHERE company_id = $1),
+               (SELECT count(*) FROM finance.shareholder_bill_marks WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         let shared: (i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.sharing_links
@@ -223,6 +257,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(CompanyFinanceCounts {
+            shareholder_reference_prices: shareholder.0,
+            shareholder_bill_marks: shareholder.1,
             service_contracts: service.0,
             service_lines: service.1,
             service_ticket_links: service.2,
@@ -230,6 +266,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             service_statement_items: service.4,
             service_contract_attachments: service.5,
             withdrawal_waiver_allocations: service.6,
+            sale_allocations: service.9,
             waiver_shortfall_charges: service.7,
             waiver_shortfall_charge_reductions: service.8,
             sharing_links: shared.0,
@@ -283,6 +320,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         if !inbox::record(&mut tx, INBOX, inbox_entry).await? {
             return Ok(false);
         }
+        authorize_purge(&mut tx, company_id).await?;
         for statement in PURGE_ORDER {
             sqlx::query(statement)
                 .bind(company_id)

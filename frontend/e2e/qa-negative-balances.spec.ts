@@ -92,7 +92,7 @@ async function expectAccessible(page: Page) {
 const visible = (page: Page, text: string | RegExp) => page.getByText(text).locator("visible=true").first();
 
 test.describe("Saldos negativos (AC-18 to AC-21)", () => {
-  test("shows the badge, the minus sign and the notice, accessible in light, dark, tablet and 360 px", async ({ page }) => {
+  test("shows the badge, the minus sign and the notice, accessible in light, dark, tablet and 360 px", { tag: "@visual" }, async ({ page }) => {
     await open(page, () => [ureia, soja, diesel]);
 
     await expect(page.getByRole("heading", { level: 1, name: "Saldos" })).toBeVisible();
@@ -105,7 +105,7 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await expectAccessible(page);
   });
 
-  test("the notice button applies the filter, with the chip, helper, URL and API query", async ({ page }) => {
+  test("the notice button applies the filter, with the chip, helper, URL and API query", { tag: "@visual" }, async ({ page }) => {
     const seen = await open(page, () => [ureia, soja, diesel]);
 
     await page.getByRole("button", { name: "Ver saldos negativos" }).click();
@@ -159,7 +159,7 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     if (isPhone(page)) await expect(page.getByRole("dialog", { name: "Filtros" })).toBeHidden();
   });
 
-  test("the notice and badge clear by themselves after the balance is covered (AC-21)", async ({ page }) => {
+  test("the notice and badge clear by themselves after the balance is covered (AC-21)", { tag: "@visual" }, async ({ page }) => {
     let rows = [ureia, diesel];
     await open(page, () => rows);
     await expect(page.getByRole("status").filter({ hasText: NOTICE })).toBeVisible();
@@ -173,7 +173,7 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await expectAccessible(page);
   });
 
-  test("the negative filter with nothing negative shows the empty state, accessible, and clears", async ({ page }) => {
+  test("the negative filter with nothing negative shows the empty state, accessible, and clears", { tag: "@visual" }, async ({ page }) => {
     await open(page, () => [diesel], "/estoque/saldos?negativo=sim");
 
     await expect(page.getByRole("heading", { name: "Nenhum saldo negativo" })).toBeVisible();
@@ -202,7 +202,7 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await expect(page.getByText(NOTICE)).toHaveCount(0);
   });
 
-  test("AC-20a: the notice action and the switch clear the harvest, so a harvest-less negative row shows", async ({ page }) => {
+  test("AC-20a: the notice action and the switch clear the harvest, so a harvest-less negative row shows", { tag: "@visual" }, async ({ page }) => {
     const seen = await open(page, () => [ureia, diesel], "/estoque/saldos?safra=h1");
     await expect(page.getByText("Nada encontrado")).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: NOTICE })).toBeVisible();

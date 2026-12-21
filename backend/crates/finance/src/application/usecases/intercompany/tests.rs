@@ -406,3 +406,169 @@ async fn a_paying_company_without_a_name_is_an_internal_error_and_writes_nothing
     assert_eq!(kit.store.commits(), commits);
     assert!(kit.store.state().transactions.is_empty());
 }
+
+fn period_closed(
+    result: &Result<impl std::fmt::Debug, UseCaseError>,
+) -> Option<(String, shared_kernel::PeriodScope, NaiveDate, Option<Uuid>)> {
+    match result {
+        Err(UseCaseError::PeriodClosed {
+            message,
+            scope,
+            month,
+            account_id,
+        }) => Some((message.clone(), *scope, *month, *account_id)),
+        _ => None,
+    }
+}
+
+const CLOSED_TEXT: &str = "O mês 11/2026 está fechado na empresa Fazenda São Carlos. Lançamentos entre empresas precisam do mês aberto nas duas.";
+
+#[tokio::test]
+async fn a_payment_on_a_locked_date_of_the_offered_account_names_the_account_company() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-11-01"));
+    let commits = kit.store.commits();
+
+    let refused = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await;
+
+    let (message, scope, month, account_id) = period_closed(&refused).unwrap();
+    assert_eq!(message, CLOSED_TEXT);
+    assert!(!message.contains("Cartão SCVC"));
+    assert_eq!(
+        (scope, month, account_id),
+        (
+            shared_kernel::PeriodScope::Intercompany,
+            date("2026-11-01"),
+            None
+        )
+    );
+    assert_eq!(kit.store.commits(), commits);
+    assert!(kit.store.state().intercompany_payments.is_empty());
+}
+
+#[tokio::test]
+async fn a_payment_after_the_offered_account_s_last_closed_month_passes() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-10-01"));
+
+    kit.register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+
+    assert_eq!(kit.store.state().intercompany_payments.len(), 1);
+}
+
+#[tokio::test]
+async fn every_earlier_refusal_answers_before_the_closed_period() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-11-01"));
+
+    let forbidden = kit
+        .register(
+            &kit.member_in(kit.grain, &["settlement:create"]),
+            kit.request(title.id(), kit.card),
+        )
+        .await;
+    let missing = kit
+        .register(
+            &kit.owner_in(kit.grain),
+            kit.request(Uuid::now_v7(), kit.card),
+        )
+        .await;
+    let stale = kit
+        .register(
+            &kit.owner_in(kit.grain),
+            RegisterIntercompanyPaymentRequest {
+                version: Some(title.version() + 7),
+                ..kit.request(title.id(), kit.card)
+            },
+        )
+        .await;
+    kit.owners.disown(kit.farm, kit.owner);
+    let unshared = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await;
+
+    assert_eq!(rule_code(&forbidden), "403");
+    assert_eq!(rule_code(&missing), "404");
+    assert!(period_closed(&stale).is_none(), "{stale:?}");
+    assert_eq!(rule_code(&unshared), "account_not_offered");
+}
+
+#[tokio::test]
+async fn a_reversal_on_a_locked_date_is_refused_and_keeps_the_payment() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let view = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+    kit.store
+        .close_period(kit.farm, kit.card, date("2026-11-01"));
+
+    let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+        .handle(
+            &kit.owner_in(kit.farm),
+            RemoveIntercompanyPaymentRequest { id: view.id },
+        )
+        .await;
+
+    assert_eq!(period_closed(&refused).unwrap().0, CLOSED_TEXT);
+    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
+}
+
+struct ClosingUnitOfWork {
+    store: Arc<FakeFinance>,
+    close: (Uuid, Uuid, NaiveDate),
+}
+
+#[async_trait::async_trait]
+impl crate::application::repositories::traits::unit_of_work::UnitOfWork for ClosingUnitOfWork {
+    async fn commit(
+        &self,
+        changes: crate::application::repositories::traits::unit_of_work::Changes,
+    ) -> Result<bool, shared_kernel::RepositoryError> {
+        let (company_id, account_id, month) = self.close;
+        self.store.close_period(company_id, account_id, month);
+        crate::application::repositories::traits::unit_of_work::UnitOfWork::commit(
+            self.store.as_ref(),
+            changes,
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn a_close_committed_after_the_pre_check_reads_the_same_text_from_the_flow() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let mut sharing = kit.sharing.clone();
+    sharing.repositories.unit_of_work = Arc::new(ClosingUnitOfWork {
+        store: kit.store.clone(),
+        close: (kit.farm, kit.card, date("2026-11-01")),
+    });
+
+    let refused = RegisterIntercompanyPaymentUseCase::new(sharing)
+        .handle(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await;
+
+    let (message, scope, month, account_id) = period_closed(&refused).unwrap();
+    assert_eq!(message, CLOSED_TEXT);
+    assert_eq!(
+        (scope, month, account_id),
+        (
+            shared_kernel::PeriodScope::Intercompany,
+            date("2026-11-01"),
+            None
+        )
+    );
+    assert!(kit.store.state().intercompany_payments.is_empty());
+}

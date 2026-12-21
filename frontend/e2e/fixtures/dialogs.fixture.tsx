@@ -36,6 +36,7 @@ const PRODUCTS: ComboboxOption[] = Array.from({ length: 25 }, (_, index) => ({
 declare global {
   interface Window {
     confirmed?: string[];
+    releaseConfirm?: () => void;
   }
 }
 
@@ -84,7 +85,10 @@ function Confirmations() {
         confirmLabel="Remover"
         pendingLabel="Removendo…"
         onConfirm={async () => {
-          await new Promise((resolve) => setTimeout(resolve, 400));
+          await new Promise<void>((resolve) => {
+            if (scenario === "pendente") window.releaseConfirm = resolve;
+            else setTimeout(resolve, 400);
+          });
           if (scenario === "regra") {
             throw new ApiError({ status: 409, code: "partner_in_use", message: "O parceiro tem movimentos e não pode ser removido." });
           }

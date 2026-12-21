@@ -4,9 +4,10 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::transaction_repository::{
-    TransactionEntry, TransactionFilter, TransactionRepository,
+    PeriodBalance, TransactionEntry, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
@@ -141,6 +142,55 @@ impl TransactionRepository for FakeFinance {
             ))
         });
         Ok(paginate(entries, page))
+    }
+
+    async fn period_balances(
+        &self,
+        company_id: Uuid,
+        account_id: Option<Uuid>,
+        period: &DatePeriod,
+    ) -> Result<Vec<PeriodBalance>, RepositoryError> {
+        let state = self.state();
+        let mut balances: Vec<PeriodBalance> = state
+            .accounts
+            .iter()
+            .filter(|account| {
+                account.company_id() == company_id
+                    && !account.is_removed()
+                    && account_id.is_none_or(|id| account.id() == id)
+            })
+            .map(|account| {
+                let moved = |until: &dyn Fn(&Transaction) -> bool| {
+                    state
+                        .transactions
+                        .iter()
+                        .filter(|transaction| {
+                            transaction.account_id() == account.id()
+                                && !transaction.is_removed()
+                                && until(transaction)
+                        })
+                        .map(Transaction::signed_amount)
+                        .sum::<i64>()
+                };
+                PeriodBalance {
+                    account_id: account.id(),
+                    account_name: account.name().to_string(),
+                    opening: account.opening_balance()
+                        + moved(&|transaction| {
+                            period
+                                .from()
+                                .is_some_and(|from| transaction.occurred_on() < from)
+                        }),
+                    closing: account.opening_balance()
+                        + moved(&|transaction| {
+                            period.to().is_none_or(|to| transaction.occurred_on() <= to)
+                        }),
+                }
+            })
+            .collect();
+        balances
+            .sort_by(|a, b| (&a.account_name, a.account_id).cmp(&(&b.account_name, b.account_id)));
+        Ok(balances)
     }
 
     async fn of_transfer(

@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
-import { aCompany, pageOf } from "@/test/factories";
+import { aCompany, pageOf, aPartnerDetail, aPartnerListItem } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
@@ -105,12 +105,12 @@ export function servePartners(rows: PartnerData[]): Served {
     http.get("/partners", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       served.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+      return response(200).json({ data: rows.map(aPartnerListItem), meta: meta(query, rows.length) });
     }),
     http.get("/partners/{id}", ({ params, response }) => {
       const partner = rows.find((row) => row.id === params.id);
       return partner
-        ? response(200).json({ data: partner })
+        ? response(200).json({ data: aPartnerDetail(partner) })
         : response(404).json({
             error: { code: "not_found", message: "Registro não encontrado.", field: null },
           });

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
-use shared_kernel::value_objects::{Address, AddressFields, Document, PartnerType, Phone};
+use shared_kernel::value_objects::{
+    Address, AddressFields, Document, DocumentKind, PartnerType, Phone,
+};
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -27,6 +29,24 @@ macro_rules! select_partners {
     };
 }
 
+macro_rules! document_taken_sql {
+    ($length:literal) => {
+        concat!(
+            "SELECT EXISTS (
+               SELECT 1 FROM party.partners
+               WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL
+                 AND ($3::uuid IS NULL OR id <> $3))
+             OR EXISTS (
+               SELECT 1 FROM party.partner_documents
+               WHERE company_id = $1 AND document = $2 AND removed_at IS NULL
+                 AND length(document) = ",
+            $length,
+            "
+                 AND ($3::uuid IS NULL OR partner_id <> $3))"
+        )
+    };
+}
+
 macro_rules! filter_partners {
     () => {
         " WHERE p.company_id = $1 AND p.deleted_at IS NULL
@@ -34,6 +54,10 @@ macro_rules! filter_partners {
             AND ($3::text IS NULL
                  OR p.normalized_name LIKE '%' || $3 || '%'
                  OR p.document LIKE $4 || '%'
+                 OR ($4::text IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM party.partner_documents pd
+                   WHERE pd.company_id = p.company_id AND pd.partner_id = p.id
+                     AND pd.removed_at IS NULL AND pd.document LIKE $4 || '%'))
                  OR ($5::text IS NOT NULL
                      AND (p.phone LIKE '+' || $5 || '%' OR p.phone LIKE '+55' || $5 || '%'
                           OR EXISTS (
@@ -303,7 +327,10 @@ async fn write_phones(conn: &mut PgConnection, partner: &Partner) -> Result<(), 
     Ok(())
 }
 
-async fn write_address(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
+pub(super) async fn write_address(
+    conn: &mut PgConnection,
+    partner: &Partner,
+) -> Result<(), RepositoryError> {
     let Some(address) = partner.address() else {
         sqlx::query("DELETE FROM party.partner_addresses WHERE partner_id = $1")
             .bind(partner.id())
@@ -427,17 +454,16 @@ impl PartnerRepository for PgPartnerRepository {
         document: &Document,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM party.partners
-               WHERE company_id = $1 AND document = $2 AND deleted_at IS NULL
-                 AND ($3::uuid IS NULL OR id <> $3))",
-        )
-        .bind(company_id)
-        .bind(document.as_str())
-        .bind(except)
-        .fetch_one(&self.pool)
-        .await?)
+        let sql = match document.kind() {
+            DocumentKind::Cnpj => document_taken_sql!(14),
+            DocumentKind::Cpf => document_taken_sql!(11),
+        };
+        Ok(sqlx::query_scalar(sql)
+            .bind(company_id)
+            .bind(document.as_str())
+            .bind(except)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     async fn register(
@@ -467,6 +493,7 @@ impl PartnerRepository for PgPartnerRepository {
         .await?;
         write_address(&mut tx, partner).await?;
         write_phones(&mut tx, partner).await?;
+        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -501,6 +528,7 @@ impl PartnerRepository for PgPartnerRepository {
         }
         write_address(&mut tx, partner).await?;
         write_phones(&mut tx, partner).await?;
+        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -527,6 +555,13 @@ impl PartnerRepository for PgPartnerRepository {
             .bind(partner.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "DELETE FROM party.partner_documents WHERE company_id = $1 AND partner_id = $2",
+        )
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .execute(&mut *tx)
+        .await?;
         let deleted = sqlx::query("DELETE FROM party.partners WHERE id = $1 AND company_id = $2")
             .bind(partner.id())
             .bind(partner.company_id())
@@ -989,6 +1024,11 @@ mod tests {
                     .types(),
                 types.as_slice()
             );
+            sqlx::query("DELETE FROM party.partner_documents WHERE partner_id = $1")
+                .bind(stored.id())
+                .execute(&pool)
+                .await
+                .unwrap();
             sqlx::query("DELETE FROM party.partners WHERE id = $1")
                 .bind(stored.id())
                 .execute(&pool)
@@ -1552,6 +1592,77 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_documents_and_their_addresses_of_that_partner_only(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let purged = partner(company.id(), "João", "52998224725");
+        let kept = partner(company.id(), "Maria", "11144477735");
+        for stored in [&purged, &kept] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        let mut documents = Vec::new();
+        for (stored, ie, removed) in [
+            (&purged, "123", false),
+            (&purged, "456", true),
+            (&kept, "789", false),
+        ] {
+            let document_id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO party.partner_documents
+                   (id, company_id, partner_id, document, state_registration, created_at, removed_at)
+                 VALUES ($1, $2, $3, $4, $5, now(), CASE WHEN $6 THEN now() END)",
+            )
+            .bind(document_id)
+            .bind(stored.company_id())
+            .bind(stored.id())
+            .bind(stored.document().unwrap().as_str())
+            .bind(ie)
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO party.partner_document_addresses
+                   (document_id, company_id, street, number, district, city, city_code, state, zip)
+                 VALUES ($1, $2, 'Rua', '1', 'Centro', 'Bauru', '3506003', 'SP', '17010000')",
+            )
+            .bind(document_id)
+            .bind(stored.company_id())
+            .execute(&pool)
+            .await
+            .unwrap();
+            documents.push(document_id);
+        }
+
+        repository
+            .purge(&purged, &action(purged.id()), &[])
+            .await
+            .unwrap();
+
+        let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM party.partner_documents")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let addresses: Vec<Uuid> =
+            sqlx::query_scalar("SELECT document_id FROM party.partner_document_addresses")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let owners: Vec<Uuid> =
+            sqlx::query_scalar("SELECT DISTINCT partner_id FROM party.partner_documents")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(owners, [kept.id()]);
+        assert!(left.contains(&documents[2]));
+        assert_eq!(addresses, [documents[2]]);
     }
 
     #[sqlx::test(migrations = false)]

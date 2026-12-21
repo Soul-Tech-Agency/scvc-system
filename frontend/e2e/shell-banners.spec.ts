@@ -28,7 +28,7 @@ const memberWithPurge = aCompany({
 });
 
 test.describe("banners of the shell together", () => {
-  test("stacks the purge banner, the certificate banner, and the offline notice without covering the page", async ({
+  test("stacks the purge banner, the certificate banner, and the offline notice without covering the page", { tag: "@visual" }, async ({
     page,
     context,
   }) => {
@@ -69,7 +69,7 @@ test.describe("banners of the shell together", () => {
     await context.setOffline(false);
   });
 
-  test("shows the destructive notice of an expired certificate on a page of another module", async ({ page }) => {
+  test("shows the destructive notice of an expired certificate on a page of another module", { tag: "@visual" }, async ({ page }) => {
     const company = aCompany({ id: "b3" });
     await storeActiveCompany(page, company.id);
     await mockApi(page, {

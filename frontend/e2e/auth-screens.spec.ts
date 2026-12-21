@@ -13,7 +13,7 @@ const restricted = aCompany({
 });
 
 test.describe("Entrar", () => {
-  test("is accessible, explains the reason, and sends the code", async ({ page }) => {
+  test("is accessible, explains the reason, and sends the code", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, {
       ...signedOut,
       "POST /auth/codes": () => ({ status: 202, body: { data: { status: "accepted" } } }),
@@ -38,7 +38,7 @@ test.describe("Entrar", () => {
     await expect(page.getByText("Se (14) 99999-1111 tiver uma conta")).toBeVisible();
   });
 
-  test("shows a 429 in an alert", async ({ page }) => {
+  test("shows a 429 in an alert", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, {
       ...signedOut,
       "POST /auth/codes": () => ({
@@ -57,7 +57,7 @@ test.describe("Entrar", () => {
 });
 
 test.describe("Confirmar o código", () => {
-  test("enters with the code and opens the only company on its first menu item", async ({ page }) => {
+  test("enters with the code and opens the only company on its first menu item", { tag: "@visual" }, async ({ page }) => {
     let loggedIn = false;
     const afterLogin = signedIn({ companies: [restricted] });
     await mockApi(page, {
@@ -83,7 +83,7 @@ test.describe("Confirmar o código", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Minhas tarefas" })).toBeVisible();
   });
 
-  test("clears the slots and explains a wrong code", async ({ page }) => {
+  test("clears the slots and explains a wrong code", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, {
       ...signedOut,
       "POST /auth/sessions": () => ({
@@ -108,7 +108,7 @@ test.describe("Confirmar o código", () => {
 });
 
 test.describe("Criar conta", () => {
-  test("is accessible, places a taken e-mail under its field, and goes to the code", async ({ page }) => {
+  test("is accessible, places a taken e-mail under its field, and goes to the code", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await mockApi(page, {
       ...signedOut,

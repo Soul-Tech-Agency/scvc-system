@@ -145,7 +145,15 @@ test("payable without a payee: create, list, settle, clear refused, partner filt
   expect(filtered.body.data.map((t: ApiRow) => t.description)).toEqual(["Energia 10/2026"]);
   await page.goto(`/financeiro/contas-a-pagar?parceiro=${w.partnerId}`);
   await waitForHydration(page);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  if (phone) {
+    await page.getByRole("button", { name: /^Filtros/ }).click();
+  }
   await expect(page.getByText("Contas sem favorecido não aparecem quando você escolhe um parceiro.")).toBeVisible();
+  if (phone) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
   await expect(page.getByText("Sem dono")).toHaveCount(0);
   // default view is "Em aberto": the settled Energia title is not listed, and the second (payee-less) one is excluded by the partner
   await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();

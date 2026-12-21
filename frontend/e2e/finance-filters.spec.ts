@@ -52,7 +52,7 @@ function isPhone(page: Page): boolean {
 }
 
 test.describe("Filters of the finance lists", () => {
-  test("keeps the main filters in the bar and the rest in Mais filtros, or all in the sheet on a phone (contas)", async ({
+  test("keeps the main filters in the bar and the rest in Mais filtros, or all in the sheet on a phone (contas)", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(page, "/financeiro/contas-a-pagar");
@@ -100,7 +100,7 @@ test.describe("Filters of the finance lists", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("keeps every filter of the compras de insumos in the bar, or in the sheet on a phone", async ({ page }) => {
+  test("keeps every filter of the compras de insumos in the bar, or in the sheet on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos");
 
     if (isPhone(page)) {
@@ -136,7 +136,7 @@ test.describe("Filters of the finance lists", () => {
     }
   });
 
-  test("asks for a valid range in the custom period and keeps the popover accessible", async ({ page }) => {
+  test("asks for a valid range in the custom period and keeps the popover accessible", { tag: "@visual" }, async ({ page }) => {
     page.setDefaultTimeout(8_000);
     await open(page, "/financeiro/fretes");
     if (isPhone(page)) await page.getByRole("button", { name: /^Filtros/ }).click();
@@ -165,7 +165,7 @@ test.describe("Filters of the finance lists", () => {
     }
   });
 
-  test("pages through the list and keeps the page in the address", async ({ page }) => {
+  test("pages through the list and keeps the page in the address", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar");
 
     await expect(page.getByRole("link", { name: "Conta 1-1", exact: true })).toBeVisible();

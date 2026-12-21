@@ -25,7 +25,7 @@ const ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 test.describe("The comercial reflows at 320 px (WCAG 1.4.10)", () => {
   for (const [path, heading] of ROUTES) {
-    test(`keeps ${path} inside the screen`, async ({ page }) => {
+    test(`keeps ${path} inside the screen`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path, LONG);
       await expect(page.getByRole("heading", { level: 1, name: heading || undefined })).toBeVisible();
       await expectAccessible(page);

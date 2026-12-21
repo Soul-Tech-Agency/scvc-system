@@ -9,7 +9,10 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_ticket::{ManualReason, manual_code};
+use crate::enterprise::value_objects::scale_review::EventActorKind;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 const SCALES: &str = "balanca/balancas.csv";
@@ -17,6 +20,10 @@ const TICKETS: &str = "balanca/tickets.csv";
 const PARTICIPANTS: &str = "balanca/participantes_dos_tickets.csv";
 const DISCOUNTS: &str = "balanca/descontos_dos_tickets.csv";
 const CORRECTIONS: &str = "balanca/correcoes_dos_tickets.csv";
+const REMOVALS: &str = "balanca/exclusoes_na_balanca_dos_tickets.csv";
+const REMOVAL_EVENTS: &str = "balanca/historico_das_exclusoes_na_balanca.csv";
+const CHANGES: &str = "balanca/alteracoes_na_balanca_dos_tickets.csv";
+const REDOS: &str = "balanca/tickets_refeitos_na_balanca.csv";
 const CODES: &str = "balanca/codigos_da_balanca.csv";
 const LIST_SEPARATOR: &str = ", ";
 const GRAMS: u8 = 3;
@@ -39,6 +46,10 @@ pub async fn export_company(
         participants(&mut tx, company_id).await?,
         discounts(&mut tx, company_id).await?,
         corrections(&mut tx, company_id).await?,
+        scale_removals(&mut tx, company_id).await?,
+        scale_removal_events(&mut tx, company_id).await?,
+        scale_changes(&mut tx, company_id).await?,
+        scale_redos(&mut tx, company_id).await?,
         codes(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
@@ -67,7 +78,7 @@ async fn scales(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
     let rows: Vec<ScaleRow> = sqlx::query_as(
         "SELECT id, name, responsible_user_id, created_at, deleted_at
          FROM weighing.scales
-         WHERE company_id = $1
+         WHERE company_id = $1 AND kind = 'scale'
          ORDER BY created_at, id",
     )
     .bind(company_id)
@@ -121,7 +132,14 @@ struct TicketRow {
     corrected: bool,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    manual_number: Option<i64>,
+    manual_reason: Option<String>,
+    manual_reason_text: Option<String>,
+    source_document: Option<String>,
+    created_by_user_id: Option<Uuid>,
 }
+
+const MANUAL_SCALE: &str = "Ticket manual";
 
 async fn tickets(
     conn: &mut PgConnection,
@@ -137,10 +155,13 @@ async fn tickets(
                 EXISTS (
                   SELECT 1 FROM weighing.ticket_corrections c WHERE c.ticket_id = t.id
                 ) AS corrected,
-                t.created_at, t.deleted_at
+                t.created_at, t.deleted_at, m.number AS manual_number,
+                m.reason AS manual_reason, m.reason_text AS manual_reason_text,
+                m.source_document, m.created_by_user_id
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
+         LEFT JOIN weighing.manual_tickets m ON m.ticket_id = t.id
          WHERE t.company_id = $1
          ORDER BY t.second_weighing_at, t.id",
     )
@@ -175,13 +196,29 @@ async fn tickets(
         "Corrigido",
         "Recebido em",
         "Removido em",
+        "Origem",
+        "Número manual",
+        "Motivo do ticket manual",
+        "Nº do documento de origem",
+        "Lançado por",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
         let status: StockStatus = row.stock_status.parse().map_err(corrupt)?;
+        let reason = row
+            .manual_reason
+            .as_deref()
+            .map(|code| ManualReason::restore(code, row.manual_reason_text.clone()))
+            .transpose()
+            .map_err(corrupt)?;
+        let manual = row.manual_number.is_some();
         csv.row([
             CsvField::uuid(row.id),
-            CsvField::uuid(row.scale_id),
+            if manual {
+                CsvField::default()
+            } else {
+                CsvField::uuid(row.scale_id)
+            },
             CsvField::text(row.external_id),
             CsvField::text(row.scale_code),
             CsvField::text(labels::direction(direction)),
@@ -213,6 +250,17 @@ async fn tickets(
             CsvField::boolean(row.corrected),
             CsvField::date_time(row.created_at),
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+            CsvField::text(if manual { "Manual" } else { "Balança" }),
+            row.manual_number
+                .map(|number| CsvField::text(manual_code(number)))
+                .unwrap_or_default(),
+            reason
+                .map(|reason| CsvField::text(reason.label()))
+                .unwrap_or_default(),
+            row.source_document.map(CsvField::text).unwrap_or_default(),
+            row.created_by_user_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(TICKETS).map_err(corrupt)
@@ -361,6 +409,281 @@ async fn corrections(
     csv.finish(CORRECTIONS).map_err(corrupt)
 }
 
+fn parsed<T: std::str::FromStr<Err = DomainError>>(text: &str) -> Result<T, RepositoryError> {
+    text.parse().map_err(corrupt)
+}
+
+fn reason_label(code: Option<&str>) -> Result<CsvField<'static>, RepositoryError> {
+    code.map(|code| {
+        parsed::<DeletionReasonCode>(code).map(|code| CsvField::text(labels::deletion_reason(code)))
+    })
+    .transpose()
+    .map(Option::unwrap_or_default)
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleRemovalRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    status: String,
+    outcome: String,
+    reasons: Vec<String>,
+    detected_at: DateTime<Utc>,
+    removed_at_scale_at: Option<DateTime<Utc>>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+    reversed_at: Option<DateTime<Utc>>,
+    returned_at: Option<DateTime<Utc>>,
+    reason: Option<String>,
+    reason_note: Option<String>,
+    reason_set_at: Option<DateTime<Utc>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleChangeRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    status: String,
+    fields: Vec<String>,
+    changes: String,
+    reasons: Vec<String>,
+    detected_at: DateTime<Utc>,
+    changed_at_scale_at: Option<DateTime<Utc>>,
+    automatic: bool,
+    reversed_at: Option<DateTime<Utc>>,
+    applied_at: Option<DateTime<Utc>>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+}
+
+fn optional_time(at: Option<DateTime<Utc>>) -> CsvField<'static> {
+    at.map_or_else(CsvField::empty, CsvField::date_time_seconds)
+}
+
+async fn scale_changes(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleChangeRow> = sqlx::query_as(
+        "SELECT g.id, g.ticket_id, g.status,
+                ARRAY(SELECT c->>'field' FROM jsonb_array_elements(g.changes) AS c) AS fields,
+                g.changes::text AS changes, g.reasons, g.detected_at, g.changed_at_scale_at,
+                g.automatic, g.reversed_at, g.applied_at, g.resolved_at, g.resolved_by_user_id
+         FROM weighing.tickets t
+         JOIN weighing.ticket_scale_changes g ON g.ticket_id = t.id
+         WHERE t.company_id = $1
+         ORDER BY t.second_weighing_at, t.id, g.detected_at, g.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da alteração",
+        "Id do ticket",
+        "Situação",
+        "Campos alterados",
+        "Antes e depois",
+        "Motivos da revisão",
+        "Detectado em",
+        "Alterado na balança em",
+        "Automático",
+        "Estornado em",
+        "Aplicado em",
+        "Decidido em",
+        "Id do usuário que decidiu",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.ticket_id),
+            CsvField::text(row.status),
+            CsvField::text(row.fields.join(LIST_SEPARATOR)),
+            CsvField::text(row.changes),
+            CsvField::text(row.reasons.join(LIST_SEPARATOR)),
+            CsvField::date_time_seconds(row.detected_at),
+            optional_time(row.changed_at_scale_at),
+            CsvField::text(if row.automatic { "Sim" } else { "Não" }),
+            optional_time(row.reversed_at),
+            optional_time(row.applied_at),
+            optional_time(row.resolved_at),
+            row.resolved_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+        ]);
+    }
+    csv.finish(CHANGES).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleRedoRow {
+    id: Uuid,
+    old_ticket_id: Uuid,
+    new_ticket_id: Uuid,
+    status: String,
+    matched_on: Vec<String>,
+    suggested_at: DateTime<Utc>,
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by_user_id: Option<Uuid>,
+}
+
+async fn scale_redos(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleRedoRow> = sqlx::query_as(
+        "SELECT d.id, d.old_ticket_id, d.new_ticket_id, d.status, d.matched_on, d.suggested_at,
+                d.resolved_at, d.resolved_by_user_id
+         FROM weighing.ticket_scale_redos d
+         JOIN weighing.tickets t ON t.id = d.old_ticket_id
+         WHERE t.company_id = $1
+         ORDER BY d.suggested_at, d.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da ligação",
+        "Id do ticket excluído",
+        "Id do novo ticket",
+        "Situação",
+        "Critérios",
+        "Sugerido em",
+        "Decidido em",
+        "Id do usuário que decidiu",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.old_ticket_id),
+            CsvField::uuid(row.new_ticket_id),
+            CsvField::text(row.status),
+            CsvField::text(row.matched_on.join(LIST_SEPARATOR)),
+            CsvField::date_time_seconds(row.suggested_at),
+            optional_time(row.resolved_at),
+            row.resolved_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+        ]);
+    }
+    csv.finish(REDOS).map_err(corrupt)
+}
+
+async fn scale_removals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleRemovalRow> = sqlx::query_as(
+        "SELECT r.id, r.ticket_id, r.status, r.outcome, r.reasons, r.detected_at,
+                r.removed_at_scale_at, r.resolved_at, r.resolved_by_user_id, r.reversed_at,
+                r.returned_at, r.reason, r.reason_note, r.reason_set_at
+         FROM weighing.tickets t
+         JOIN weighing.ticket_scale_removals r ON r.ticket_id = t.id
+         WHERE t.company_id = $1
+         ORDER BY t.second_weighing_at, t.id, r.detected_at",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da exclusão",
+        "Id do ticket",
+        "Situação",
+        "Resultado",
+        "Motivos da revisão",
+        "Detectado em",
+        "Excluído na balança em",
+        "Decidido em",
+        "Id do usuário que decidiu",
+        "Estornado em",
+        "Voltou na balança em",
+        "Motivo da exclusão",
+        "Texto do motivo",
+        "Motivo informado em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.ticket_id),
+            CsvField::text(labels::scale_removal_status(parsed(&row.status)?)),
+            CsvField::text(labels::removal_outcome(parsed(&row.outcome)?)),
+            CsvField::text(row.reasons.join(LIST_SEPARATOR)),
+            CsvField::date_time_seconds(row.detected_at),
+            row.removed_at_scale_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            row.resolved_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            row.resolved_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+            row.reversed_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            row.returned_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            reason_label(row.reason.as_deref())?,
+            row.reason_note.map(CsvField::text).unwrap_or_default(),
+            row.reason_set_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+        ]);
+    }
+    csv.finish(REMOVALS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleRemovalEventRow {
+    episode_id: Uuid,
+    at: DateTime<Utc>,
+    kind: String,
+    actor_kind: String,
+    user_id: Option<Uuid>,
+    reason: Option<String>,
+    reason_note: Option<String>,
+}
+
+async fn scale_removal_events(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleRemovalEventRow> = sqlx::query_as(
+        "SELECT e.episode_id, e.at, e.kind, e.actor_kind, e.user_id,
+                e.data->>'reason' AS reason, e.data->>'reason_note' AS reason_note
+         FROM weighing.tickets t
+         JOIN weighing.ticket_scale_removals r ON r.ticket_id = t.id
+         JOIN weighing.ticket_scale_removal_events e ON e.episode_id = r.id
+         WHERE t.company_id = $1
+         ORDER BY t.second_weighing_at, t.id, r.detected_at, e.at, e.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da exclusão",
+        "Em",
+        "O que aconteceu",
+        "Quem",
+        "Id do usuário",
+        "Motivo da exclusão",
+        "Texto do motivo",
+    ]);
+    for row in rows {
+        let actor = match parsed::<EventActorKind>(&row.actor_kind)? {
+            EventActorKind::User => "Usuário",
+            EventActorKind::System => "Sistema",
+            EventActorKind::Integration => "Balança",
+        };
+        csv.row([
+            CsvField::uuid(row.episode_id),
+            CsvField::date_time_seconds(row.at),
+            CsvField::text(labels::removal_event(parsed(&row.kind)?)),
+            CsvField::text(actor),
+            row.user_id.map_or_else(CsvField::empty, CsvField::uuid),
+            reason_label(row.reason.as_deref())?,
+            row.reason_note.map(CsvField::text).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(REMOVAL_EVENTS).map_err(corrupt)
+}
+
 #[derive(sqlx::FromRow)]
 struct CodeRow {
     kind: String,
@@ -375,12 +698,14 @@ struct CodeRow {
     moisture: Option<bool>,
     no_stock: Option<bool>,
     created_at: DateTime<Utc>,
+    manual: bool,
 }
 
 async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<CodeRow> = sqlx::query_as(
-        "SELECT kind, id, scale_id, partner_type, external_id, name, partner_id, own_stock,
-                product_id, moisture, no_stock, created_at
+        "SELECT codes.kind, codes.id, codes.scale_id, codes.partner_type, codes.external_id,
+                codes.name, codes.partner_id, codes.own_stock, codes.product_id, codes.moisture,
+                codes.no_stock, codes.created_at, s.kind = 'manual' AS manual
          FROM (
            SELECT 1 AS kind_order, 'participant' AS kind, id, scale_id, partner_type, external_id,
                   name, partner_id, own_stock, NULL::uuid AS product_id, NULL::boolean AS moisture,
@@ -398,7 +723,8 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
            FROM weighing.discount_aliases
            WHERE company_id = $1
          ) codes
-         ORDER BY kind_order, created_at, id",
+         JOIN weighing.scales s ON s.id = codes.scale_id
+         ORDER BY codes.kind_order, codes.created_at, codes.id",
     )
     .bind(company_id)
     .fetch_all(&mut *conn)
@@ -433,7 +759,11 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
             .map_err(corrupt)?;
         csv.row([
             CsvField::uuid(row.id),
-            CsvField::uuid(row.scale_id),
+            if row.manual {
+                CsvField::text(MANUAL_SCALE)
+            } else {
+                CsvField::uuid(row.scale_id)
+            },
             CsvField::text(kind),
             partner_type
                 .map(|partner_type| CsvField::text(labels::partner_type(partner_type)))
@@ -1167,7 +1497,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn exports_the_six_files_of_the_scale_folder_in_order(pool: PgPool) {
+    async fn exports_the_ten_files_of_the_scale_folder_in_order(pool: PgPool) {
         let s = scenario(&pool).await;
 
         let files = export_company(&pool, s.company).await.unwrap();
@@ -1180,6 +1510,10 @@ mod tests {
                 "balanca/participantes_dos_tickets.csv",
                 "balanca/descontos_dos_tickets.csv",
                 "balanca/correcoes_dos_tickets.csv",
+                "balanca/exclusoes_na_balanca_dos_tickets.csv",
+                "balanca/historico_das_exclusoes_na_balanca.csv",
+                "balanca/alteracoes_na_balanca_dos_tickets.csv",
+                "balanca/tickets_refeitos_na_balanca.csv",
                 "balanca/codigos_da_balanca.csv",
             ]
         );
@@ -1224,35 +1558,37 @@ mod tests {
                  Peso final (kg);Peso lançado no estoque (kg);Placa do cavalo;Placas da carreta;\
                  Id do código do produto;Produto;Pesagem avulsa;Situação no estoque;\
                  Id do movimento do estoque;Recusa do estoque;Id da safra;Último aviso em;\
-                 Corrigido;Recebido em;Removido em"
+                 Corrigido;Recebido em;Removido em;Origem;Número manual;\
+                 Motivo do ticket manual;Nº do documento de origem;Lançado por"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
-                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;",
+                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
+                     Balança;;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00",
+                     08/03/2026 09:00;Balança;;;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;",
+                     09/03/2026 09:41;;Balança;;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1445,7 +1781,7 @@ mod tests {
 
         let files = export_company(&pool, company).await.unwrap();
 
-        assert_eq!(files.len(), 6);
+        assert_eq!(files.len(), 10);
         assert_eq!(
             first_column(&file(&files, "balanca/balancas.csv")),
             [scale.to_string()]
@@ -1621,7 +1957,7 @@ mod tests {
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
                  32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
-                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;"
+                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;Balança;;;;"
             )
         );
         assert_eq!(
@@ -1731,7 +2067,7 @@ mod tests {
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
                  2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
-                 03/03/2026 09:13;"
+                 03/03/2026 09:13;;Balança;;;;"
             )
         );
         assert_eq!(

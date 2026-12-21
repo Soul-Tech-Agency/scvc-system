@@ -68,7 +68,7 @@ async function fillRequired(page: Page, document = "11144477735") {
 }
 
 test.describe("Parceiros: the list", () => {
-  test("shows the forbidden state to who may not read the partners", async ({ page }) => {
+  test("shows the forbidden state to who may not read the partners", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, outsider.id);
     const calls = await mockApi(page, partnersApi({}, [outsider]));
     await page.goto("/parceiros");
@@ -80,7 +80,7 @@ test.describe("Parceiros: the list", () => {
     expect(calls).not.toContain("GET /partners");
   });
 
-  test("invites to register the first partner and passes axe", async ({ page }) => {
+  test("invites to register the first partner and passes axe", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi({ "GET /partners": () => ({ status: 200, body: pageOf([], 20) }) }));
     await page.goto("/parceiros");
@@ -91,7 +91,7 @@ test.describe("Parceiros: the list", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("says nothing was found for a search and clears the filter", async ({ page }) => {
+  test("says nothing was found for a search and clears the filter", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -112,7 +112,7 @@ test.describe("Parceiros: the list", () => {
     await expect(page.getByRole("link", { name: "Transportes Alfa" })).toBeVisible();
   });
 
-  test("shows the API message with Tentar de novo and recovers in the same page", async ({ page }) => {
+  test("shows the API message with Tentar de novo and recovers in the same page", { tag: "@visual" }, async ({ page }) => {
     let attempts = 0;
     await storeActiveCompany(page, owner.id);
     await mockApi(
@@ -152,7 +152,7 @@ test.describe("Parceiros: the list", () => {
     expect(calls.filter((call) => call === "GET /partners").length).toBeGreaterThan(1);
   });
 
-  test("shows an alphanumeric CNPJ masked and keeps long names inside the screen", async ({ page }) => {
+  test("shows an alphanumeric CNPJ masked and keeps long names inside the screen", { tag: "@visual" }, async ({ page }) => {
     const long = aPartner({
       id: "p9",
       name: "Transportes e Logística Internacional de Grãos do Centro-Oeste Sociedade Anônima Limitada",
@@ -218,7 +218,7 @@ test.describe("Parceiros: the list", () => {
 });
 
 test.describe("Parceiros: the form", () => {
-  test("registers one partner after another with Salvar e cadastrar outro", async ({ page }) => {
+  test("registers one partner after another with Salvar e cadastrar outro", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -239,7 +239,7 @@ test.describe("Parceiros: the form", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("announces a duplicate document under the field and focuses it", async ({ page }) => {
+  test("announces a duplicate document under the field and focuses it", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -268,7 +268,7 @@ test.describe("Parceiros: the form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the document and phone messages accessibly", async ({ page }) => {
+  test("shows the document and phone messages accessibly", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -323,7 +323,7 @@ test.describe("Parceiros: the form", () => {
     });
   });
 
-  test("opens the address and marks the CEP the API refused", async ({ page }) => {
+  test("opens the address and marks the CEP the API refused", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -360,7 +360,7 @@ test.describe("Parceiros: the form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("asks for the whole address once a field of it is filled", async ({ page }) => {
+  test("asks for the whole address once a field of it is filled", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -415,7 +415,7 @@ test.describe("Parceiros: the form", () => {
     expect(calls).toContain("POST /partners");
   });
 
-  test("shows a focus indicator on every stop of the partner form", async ({ page }) => {
+  test("shows a focus indicator on every stop of the partner form", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -425,7 +425,7 @@ test.describe("Parceiros: the form", () => {
     expect(await focusIndicatorProblems(page, 14)).toEqual([]);
   });
 
-  test("asks before discarding a change and goes back on Descartar", async ({ page }) => {
+  test("asks before discarding a change and goes back on Descartar", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -441,7 +441,7 @@ test.describe("Parceiros: the form", () => {
     await expect(page).toHaveURL(/\/parceiros$/);
   });
 
-  test("shows the conflict of an edit with Atualizar and loads the partner again", async ({ page }) => {
+  test("shows the conflict of an edit with Atualizar and loads the partner again", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(
       page,
@@ -472,7 +472,7 @@ test.describe("Parceiros: the form", () => {
     await expect(alert).toHaveCount(0);
   });
 
-  test("shows the not-found state for a partner that does not exist", async ({ page }) => {
+  test("shows the not-found state for a partner that does not exist", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/00000000-0000-7000-8000-000000000000");
@@ -482,7 +482,7 @@ test.describe("Parceiros: the form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the forbidden state to who may not create partners", async ({ page }) => {
+  test("shows the forbidden state to who may not create partners", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, reader.id);
     await mockApi(page, partnersApi({}, [reader]));
     await page.goto("/parceiros/novo");

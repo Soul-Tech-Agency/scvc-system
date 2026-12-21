@@ -115,11 +115,18 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
+| Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |
+| Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Fechamento: lista dos meses (#129) | `/financeiro/fechamento` | `screens/finance/period-close-months.md` |
+| Fechamento de um mês (contas, trava, histórico) | `/financeiro/fechamento/{aaaa-mm}` | `screens/finance/period-close-month.md` |
+| Conciliação de uma conta num mês (extrato OFX, listas, fechar) | `/financeiro/fechamento/{aaaa-mm}/{conta_id}` | `screens/finance/reconciliation.md` |
+| Fechamento: diálogos (enviar extrato, fechar e reabrir conta e mês, configurar) | none | `screens/finance/period-close-dialogs.md` |
+| Travas do fechamento nas outras telas | none | `screens/finance/period-lock.md` |
 | Novo lançamento (entrada, saída, transferência) | `/financeiro/lancamentos/novo` | `screens/finance/transaction-form.md` |
 | Editar lançamento (manual or transfer) | `/financeiro/lancamentos/{id}/editar` | `screens/finance/transaction-edit.md` |
 | Compras de insumos | `/financeiro/compras-de-insumos` | `screens/finance/input-purchases.md` |
@@ -130,6 +137,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
 | Resumo por categoria | `/financeiro/resumo-por-categoria` | `screens/finance/category-report.md` |
 | Relatório de gastos (for the sócios: total, comparisons, top 5, categories, suppliers; #76) | `/financeiro/relatorio-de-gastos` | `screens/finance/expense-report.md` |
+| Posição dos sócios e Posição do sócio (read-only: what the Cerealista owes the sócio, what he owes, grain at a reference price, the net; mark and unmark of "Pago em nome do sócio"; reference price; CSV and print; #128 S0; cerealista only) | `/financeiro/posicao-de-socios`, `/financeiro/posicao-de-socios/{partner_id}` | `screens/finance/shareholder-position.md` |
 | Relatório de gastos para impressão (A4, page 1 the summary; saved as PDF by the browser) | `/financeiro/relatorio-de-gastos/imprimir` | `screens/finance/expense-report-print.md` |
 | Configurações do financeiro (with the sections Sócios and Prazos de pagamento, reached by `#socios` and `#prazos`) | `/financeiro/configuracoes` | `screens/finance/settings.md` |
 

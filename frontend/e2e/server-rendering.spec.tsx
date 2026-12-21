@@ -52,7 +52,7 @@ test("hydrates the server markup with no mismatch and no console error", async (
   expect(problems).toEqual([]);
 });
 
-test("the server markup is accessible before the scripts run", async ({ page }) => {
+test("the server markup is accessible before the scripts run", { tag: "@visual" }, async ({ page }) => {
   await openInteractivePage(page, "ssr", { serverHtml: serverMarkup() });
   await waitForHydration(page);
 

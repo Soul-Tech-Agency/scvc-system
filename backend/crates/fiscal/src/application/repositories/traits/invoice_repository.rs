@@ -12,8 +12,11 @@ use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation, IssueStatus, OperationKind,
 };
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::vehicle::VehicleUf;
 
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
+pub const RULE_CHANGED_CONFLICT: &str = "fiscal.tax_rules.revision";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {
@@ -101,7 +104,24 @@ pub trait InvoiceRepository: Send + Sync {
         processing_before: DateTime<Utc>,
     ) -> Result<Vec<Invoice>, RepositoryError>;
 
-    async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;
+    async fn unanswered_cancellations(
+        &self,
+        company_id: Uuid,
+        sent_before: DateTime<Utc>,
+    ) -> Result<Vec<Invoice>, RepositoryError>;
+
+    async fn last_vehicle_ufs(
+        &self,
+        company_id: Uuid,
+        plate_keys: &[String],
+    ) -> Result<HashMap<String, VehicleUf>, RepositoryError>;
+
+    async fn has_issued(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+    ) -> Result<bool, RepositoryError>;
 
     async fn details(
         &self,
@@ -146,6 +166,15 @@ pub trait InvoiceRepository: Send + Sync {
         &self,
         invoice: &Invoice,
         previous: Option<IssueStatus>,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_with_mark(
+        &self,
+        invoice: &Invoice,
+        previous: Option<IssueStatus>,
+        marked_at: Option<DateTime<Utc>>,
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;

@@ -367,7 +367,7 @@ test.describe("Balança with the keyboard only", () => {
     await expect(page).toHaveURL(/\/balanca\/tickets$/);
   });
 
-  test("shows a visible focus indicator on every stop of the tickets list", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the tickets list", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, "/balanca/tickets");
@@ -376,7 +376,7 @@ test.describe("Balança with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, isPhone(page) ? 25 : 40)).toEqual([]);
   });
 
-  test("shows a visible focus indicator on every stop of the ticket page", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the ticket page", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, `/balanca/tickets/${awaiting.id}`);
@@ -385,7 +385,7 @@ test.describe("Balança with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, 25)).toEqual([]);
   });
 
-  test("shows a visible focus indicator on every stop of the correction form", async ({ page }) => {
+  test("shows a visible focus indicator on every stop of the correction form", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
     test.slow();
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
@@ -407,6 +407,7 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("links a code from the participants list and sends the focus to the heading when the row leaves", async ({ page }) => {
+    test.slow();
     let linked = false;
     await openAs(
       page,
@@ -435,8 +436,15 @@ test.describe("Balança with the keyboard only", () => {
     await expect(own).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(picker).toContainText("Estoque da companhia");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(picker).toBeFocused();
     await dialog.getByRole("button", { name: "Vincular" }).focus();
+    const refreshed = page.waitForResponse(
+      (response) =>
+        linked && response.request().method() === "GET" && new URL(response.url()).pathname === "/participant-aliases",
+    );
     await page.keyboard.press("Enter");
+    await refreshed;
 
     await expect(page.getByText("Código vinculado.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Participantes da balança" })).toBeFocused();

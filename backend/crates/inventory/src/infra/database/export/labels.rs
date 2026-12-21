@@ -1,6 +1,7 @@
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
 use crate::enterprise::value_objects::product::category::ProductCategory;
@@ -77,6 +78,8 @@ pub fn origin(origin: OriginKind) -> &'static str {
         OriginKind::HarvestClosing => "Fechamento de safra",
         OriginKind::FieldApplication => "Aplicação na lavoura",
         OriginKind::Reversal => "Estorno",
+        OriginKind::GrainDebtAction => "Dívida de grão",
+        OriginKind::TicketResidue => "Resíduo da limpeza",
     }
 }
 
@@ -85,6 +88,15 @@ pub fn purpose(purpose: TransferPurpose) -> &'static str {
         TransferPurpose::Purchase => "Compra",
         TransferPurpose::Sale => "Venda",
         TransferPurpose::Correction => "Correção",
+        TransferPurpose::DebtWaived => "Dívida de grão não cobrada",
+    }
+}
+
+pub fn grain_debt_action(kind: GrainDebtActionKind) -> &'static str {
+    match kind {
+        GrainDebtActionKind::Charge => "Cobrada",
+        GrainDebtActionKind::Waive => "Não cobrada",
+        GrainDebtActionKind::Offset => "Quitada com grão",
     }
 }
 
@@ -477,7 +489,9 @@ mod tests {
                 "Compra de insumo",
                 "Fechamento de safra",
                 "Aplicação na lavoura",
-                "Estorno"
+                "Estorno",
+                "Dívida de grão",
+                "Resíduo da limpeza"
             ]
         );
     }
@@ -490,7 +504,7 @@ mod tests {
                 .copied()
                 .map(purpose)
                 .collect::<Vec<_>>(),
-            ["Compra", "Venda", "Correção"]
+            ["Compra", "Venda", "Correção", "Dívida de grão não cobrada"]
         );
     }
 }

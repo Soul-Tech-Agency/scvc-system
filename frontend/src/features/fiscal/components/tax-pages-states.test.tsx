@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
+import { aProduct, errorBody, pageOf, aPartnerListItem } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -699,7 +699,7 @@ describe("PartnerTaxProfilesPage states", () => {
   it("opens a partner picked from the list that is automatic, with the choice on Automático", async () => {
     servePartners();
     server.use(
-      http.get("/partners", ({ response }) => response(200).json(pageOf([aPartner({ id: "pj", name: "João da Silva" })]))),
+      http.get("/partners", ({ response }) => response(200).json(pageOf([aPartnerListItem({ id: "pj", name: "João da Silva" })]))),
       http.get("/partner-tax-profiles/{partner_id}", ({ response }) =>
         response(200).json({
           data: aPartnerTaxProfile({

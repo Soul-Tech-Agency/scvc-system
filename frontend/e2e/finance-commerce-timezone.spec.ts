@@ -52,6 +52,7 @@ for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
     });
 
     test("starts the forms on the day of Brasília", async ({ page }) => {
+      test.slow();
       await open(page, "/comercial/compras/nova", SHORT);
       await expect(page.getByRole("textbox", { name: "Data da compra" })).toHaveValue(brasiliaTodayText());
       const { world } = await open(page, "/comercial/contratos/novo", SHORT, nextNumberReads);

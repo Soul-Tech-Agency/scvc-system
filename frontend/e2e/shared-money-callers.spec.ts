@@ -37,7 +37,7 @@ async function open(page: Page, extra: Handlers = {}) {
 }
 
 test.describe("the shared money input in an older module's form", () => {
-  test("says the value is too large in the inventory cost, blocks the send, and recovers when fixed", async ({ page }) => {
+  test("says the value is too large in the inventory cost, blocks the send, and recovers when fixed", { tag: "@visual" }, async ({ page }) => {
     let sent: unknown = null;
     await open(page, {
       "POST /movements": (request) => {
@@ -64,7 +64,7 @@ test.describe("the shared money input in an older module's form", () => {
     expect(sent).toMatchObject({ kind: "entry", lines: [{ product_id: "d1", cost: 183_000 }] });
   });
 
-  test("says the value is too large in a finance form, the module the input was built for", async ({ page }) => {
+  test("says the value is too large in a finance form, the module the input was built for", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, {
       ...signedIn(),

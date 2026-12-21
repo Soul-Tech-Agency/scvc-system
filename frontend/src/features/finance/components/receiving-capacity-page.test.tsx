@@ -43,6 +43,7 @@ function aCapacity(overrides: Partial<ReceivingCapacityData> = {}): ReceivingCap
     per_product: [{ product_id: SOJA, product_name: "Soja", price_per_sack: 12_000, quantity: 281_000_000 }],
     no_cash: false,
     missing_board_prices: [],
+    service_clients: [],
     shareholders: [
       { partner_id: "p1", partner_name: "Carlos Ribeiro da Silva Neto" },
       { partner_id: "p2", partner_name: "Marco Antonio Martins Ramos" },

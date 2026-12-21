@@ -75,7 +75,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Registro de requisições", () => {
-  test("lists the requests in words with their results, accessible at every width", async ({ page }) => {
+  test("lists the requests in words with their results, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/requisicoes");
 
     await expect(page).toHaveTitle("Registro de requisições · SCVC Sistemas");
@@ -88,7 +88,7 @@ test.describe("Registro de requisições", () => {
     await expectAccessible(page);
   });
 
-  test("filters by result, with the code in the URL", async ({ page }) => {
+  test("filters by result, with the code in the URL", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await openAs(
       page,
@@ -106,7 +106,7 @@ test.describe("Registro de requisições", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty state", async ({ page }) => {
+  test("shows the empty state", { tag: "@visual" }, async ({ page }) => {
     await openAs(
       page,
       "/auditoria/requisicoes",
@@ -117,7 +117,7 @@ test.describe("Registro de requisições", () => {
     await expectAccessible(page);
   });
 
-  test("opens a request and leads to its changes", async ({ page }) => {
+  test("opens a request and leads to its changes", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/requisicoes");
 
     await page.getByRole("link", { name: "Remoção" }).click();
@@ -132,7 +132,7 @@ test.describe("Registro de requisições", () => {
     await expectAccessible(page);
   });
 
-  test("shows the not-found state for a request of another company", async ({ page }) => {
+  test("shows the not-found state for a request of another company", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/auditoria/requisicoes/x");
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();

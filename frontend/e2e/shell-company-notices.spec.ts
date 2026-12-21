@@ -13,7 +13,7 @@ const PURGE = {
 };
 
 test.describe("company notices in the shell", () => {
-  test("shows every member the company to be erased, on every page, without the owner's button", async ({ page }) => {
+  test("shows every member the company to be erased, on every page, without the owner's button", { tag: "@visual" }, async ({ page }) => {
     const member = aCompany({
       id: "c1",
       purge: PURGE,
@@ -31,7 +31,7 @@ test.describe("company notices in the shell", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("lets an owner cancel the request from the banner", async ({ page }) => {
+  test("lets an owner cancel the request from the banner", { tag: "@visual" }, async ({ page }) => {
     const owner = aCompany({ id: "c1", purge: PURGE });
     let canceled = false;
     await mockApi(page, {

@@ -63,7 +63,7 @@ function membersApi() {
 }
 
 test.describe("Membros", () => {
-  test("lists the members accessibly and removes one after confirming", async ({ page }) => {
+  test("lists the members accessibly and removes one after confirming", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, membersApi());
     await page.goto("/membros");
@@ -91,7 +91,7 @@ test.describe("Membros", () => {
     expect(calls).toContain("DELETE /members/m9");
   });
 
-  test("adds a member by e-mail with a chosen permission", async ({ page }) => {
+  test("adds a member by e-mail with a chosen permission", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, membersApi());
     await page.goto("/membros/novo");
@@ -118,7 +118,7 @@ test.describe("Membros", () => {
     expect(calls).toContain("POST /members");
   });
 
-  test("edits a member's permissions", async ({ page }) => {
+  test("edits a member's permissions", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, membersApi());
     await page.goto("/membros/m9");

@@ -5,6 +5,7 @@ import { pageOf } from "@/test/factories";
 
 import { UNBROKEN, expectAccessible, expectReachable, id, open, type Dataset } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 
 const PARTNER = "CerealistaAgropecuariaDosProdutoresRuraisDeMariliaLtdaEFilhos";
 
@@ -43,14 +44,14 @@ const ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 test.describe(`Comercial with ${STRESS.name}`, () => {
   for (const [path, heading] of ROUTES) {
-    test(`keeps ${path} inside the screen`, async ({ page }) => {
+    test(`keeps ${path} inside the screen`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path, STRESS);
       await expect(page.getByRole("heading", { level: 1, name: heading || undefined })).toBeVisible();
       await expectAccessible(page);
     });
   }
 
-  test("keeps the link dialog without candidates inside the screen", async ({ page }) => {
+  test("keeps the link dialog without candidates inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos/${CONTRACT_ID}`, STRESS, {
       "GET /contracts": () => ({ status: 200, body: pageOf([]) }),
     });
@@ -63,7 +64,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the link dialog with a candidate and its chooser inside the screen", async ({ page }) => {
+  test("keeps the link dialog with a candidate and its chooser inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos/${id(6)}`, STRESS, (world) => ({
       "GET /contracts": (request) => {
         const query = new URL(request.url()).searchParams;
@@ -81,7 +82,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectReachable(page, page.getByRole("listbox"));
   });
 
-  test("keeps the fixation dialog inside the screen", async ({ page }) => {
+  test("keeps the fixation dialog inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, STRESS);
     await page.getByRole("button", { name: "Registrar fixação" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Registrar fixação" });
@@ -91,7 +92,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the sale dialog without a contract of the buyer inside the screen", async ({ page }) => {
+  test("keeps the sale dialog without a contract of the buyer inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/vendas/${id(20)}`, STRESS, {
       "GET /contracts": () => ({ status: 200, body: pageOf([]) }),
     });
@@ -106,7 +107,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the close and remove confirmations of a contract inside the screen", async ({ page }) => {
+  test("keeps the close and remove confirmations of a contract inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos", STRESS);
     await page.getByRole("button", { name: /^Ações do contrato com / }).nth(1).click();
     await page.getByRole("menuitem", { name: "Encerrar contrato" }).click();
@@ -116,7 +117,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the link removal confirmation inside the screen", async ({ page }) => {
+  test("keeps the link removal confirmation inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, STRESS);
     await page.getByRole("button", { name: /^Ações da ligação com / }).click();
     await page.getByRole("menuitem", { name: "Remover a ligação" }).click();
@@ -126,7 +127,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the price dialog of a purchase in contract mode inside the screen", async ({ page }) => {
+  test("keeps the price dialog of a purchase in contract mode inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/compras/${id(11)}`, STRESS);
     await page.getByRole("status").getByRole("button", { name: "Definir preço" }).click();
     const dialog = page.getByRole("dialog", { name: /^Definir o preço da compra de / });
@@ -137,17 +138,15 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await expectAccessible(page);
   });
 
-  test("keeps the purchase form with a chosen producer and contract inside the screen", async ({ page }) => {
+  test("keeps the purchase form with a chosen producer and contract inside the screen", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await open(page, "/comercial/compras/nova", STRESS);
-    await page.getByRole("combobox", { name: "Produtor" }).click();
-    await page.getByRole("option").first().click();
-    await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-    await page.getByRole("option").first().click();
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Produtor" }));
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
     await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("2025/26");
     await page.getByRole("textbox", { name: "Quantidade" }).fill("100");
     await page.getByRole("radio", { name: "Por um contrato" }).check();
-    await page.getByRole("combobox", { name: "Contrato" }).click();
-    await page.getByRole("option").first().click();
+    await chooseFirstOption(page, page.getByRole("combobox", { name: "Contrato" }));
     await expectAccessible(page);
   });
 });

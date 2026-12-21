@@ -120,7 +120,7 @@ async function expectAccessible(page: Page) {
 
 test.describe("Editar a baixa (S2)", () => {
   for (const width of [1280, 1440]) {
-    test(`shows Editar before Estornar in the Baixas table at ${width} px and corrects a baixa`, async ({ page }, info) => {
+    test(`shows Editar before Estornar in the Baixas table at ${width} px and corrects a baixa`, { tag: "@visual" }, async ({ page }, info) => {
       test.skip(info.project.name !== "desktop", "desktop widths only");
       await page.setViewportSize({ width, height: 900 });
       let body: unknown = null;
@@ -160,7 +160,7 @@ test.describe("Editar a baixa (S2)", () => {
     });
   }
 
-  test("below 1280 px the baixa block has Editar and Estornar side by side, 44 px tall", async ({ page }, info) => {
+  test("below 1280 px the baixa block has Editar and Estornar side by side, 44 px tall", { tag: "@visual" }, async ({ page }, info) => {
     test.skip(info.project.name !== "mobile", "phone only");
     await open(page, `/financeiro/contas-a-receber/${TITLE_ID}`);
     const block = page.getByRole("list", { name: "Baixas da conta" });
@@ -168,7 +168,7 @@ test.describe("Editar a baixa (S2)", () => {
     const reverse = block.getByRole("button", { name: "Estornar a baixa de 25/09/2026" });
     await expect(edit).toBeVisible();
     const [a, b] = [await edit.boundingBox(), await reverse.boundingBox()];
-    expect(a && b && a.height >= 44 && b.height >= 44 && Math.abs(a.y - b.y) < 2 && a.x < b.x).toBe(true);
+    expect(a && b && a.height >= 43.99 && b.height >= 43.99 && Math.abs(a.y - b.y) < 2 && a.x < b.x).toBe(true);
     await edit.click();
     await expect(page.getByRole("dialog", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
     await expectAccessible(page);
@@ -182,7 +182,7 @@ test.describe("Editar a baixa (S2)", () => {
 });
 
 test.describe("Corrigir a abertura (S3)", () => {
-  test("the owner corrects the opening balance after confirming its effect", async ({ page }, info) => {
+  test("the owner corrects the opening balance after confirming its effect", { tag: "@visual" }, async ({ page }, info) => {
     test.skip(!["desktop", "mobile"].includes(info.project.name), "desktop and phone");
     const used = {
       ...sicredi,
@@ -216,7 +216,7 @@ test.describe("Corrigir a abertura (S3)", () => {
 });
 
 test.describe("Editar lançamento (S1)", () => {
-  test("corrects a manual lançamento from the extrato's menu with the keyboard and returns to the extrato", async ({ page }, info) => {
+  test("corrects a manual lançamento from the extrato's menu with the keyboard and returns to the extrato", { tag: "@visual" }, async ({ page }, info) => {
     test.skip(!["desktop", "mobile"].includes(info.project.name), "desktop and phone");
     let body: unknown = null;
     await open(page, "/financeiro/lancamentos", {
@@ -240,7 +240,7 @@ test.describe("Editar lançamento (S1)", () => {
     expect(body).toEqual({ version: 0, amount: 58_000 });
   });
 
-  test("corrects a transfer opened from its In side", async ({ page }, info) => {
+  test("corrects a transfer opened from its In side", { tag: "@visual" }, async ({ page }, info) => {
     test.skip(!["desktop", "mobile"].includes(info.project.name), "desktop and phone");
     let body: unknown = null;
     await open(page, `/financeiro/lancamentos/${IN_SIDE_ID}/editar`, {

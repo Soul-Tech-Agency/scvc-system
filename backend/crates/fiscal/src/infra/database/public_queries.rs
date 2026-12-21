@@ -3,8 +3,10 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::corrupt;
 use super::note_maintenance::PgNoteMaintenance;
 use crate::application::repositories::traits::note_maintenance::{NoteMaintenance, NoteSnapshot};
+use crate::enterprise::value_objects::invoice::IssueStatus;
 
 pub type FiscalNoteRef = NoteSnapshot;
 
@@ -113,4 +115,230 @@ pub async fn find_note_for_title(
         operation: row.operation.zip(row.operation_id),
         active: row.active,
     }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveIssuedInvoice {
+    pub invoice_id: Uuid,
+    pub sale_id: Uuid,
+    pub number: String,
+    pub series: String,
+    pub status: IssueStatus,
+}
+
+pub async fn active_issued_invoices_for_sales(
+    pool: &PgPool,
+    company_id: Uuid,
+    sale_ids: &[Uuid],
+) -> Result<Vec<ActiveIssuedInvoice>, UseCaseError> {
+    if sale_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT i.id, d.sale_id, i.number, i.series, d.status
+         FROM fiscal.issued_invoices d
+         JOIN fiscal.invoices i ON i.id = d.invoice_id
+         WHERE i.company_id = $1 AND i.direction = 'issued' AND i.deleted_at IS NULL
+           AND d.sale_id = ANY($2) AND d.status IN ('processing', 'authorized')
+         ORDER BY i.created_at, i.id",
+    )
+    .bind(company_id)
+    .bind(sale_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(RepositoryError::from)?;
+    rows.into_iter()
+        .map(|(invoice_id, sale_id, number, series, status)| {
+            Ok(ActiveIssuedInvoice {
+                invoice_id,
+                sale_id,
+                number,
+                series,
+                status: status
+                    .parse::<IssueStatus>()
+                    .map_err(|error| UseCaseError::from(corrupt(error)))?,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::infra::database::testing::migrate;
+
+    async fn rule(pool: &PgPool, company_id: Uuid) -> Uuid {
+        let profile_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ($1, $2, 'Contribuinte', $3)",
+        )
+        .bind(profile_id)
+        .bind(company_id)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ($1, $2, 'Venda', 'sale', $3, 'in_state', 'Venda', '5101', '{}'::jsonb, $4)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(profile_id)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        crate::infra::database::testing::version_rules(pool).await;
+        id
+    }
+
+    async fn issued(
+        pool: &PgPool,
+        company_id: Uuid,
+        rule_id: Uuid,
+        sale_id: Uuid,
+        number: &str,
+        status: &str,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ($1, $2, 'issued', 'nfe', $3, '1', '11222333000181', 'Cerealista',
+                     '2026-12-01', 100, $4, 'production')",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(number)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ($1, $2, $3, 'production', $4, $5, $4)",
+        )
+        .bind(id)
+        .bind(sale_id)
+        .bind(status)
+        .bind(rule_id)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn returns_the_processing_and_authorized_notes_of_the_sales(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let rule_id = rule(&pool, company_id).await;
+        let (first, second, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let processing = issued(&pool, company_id, rule_id, first, "10", "processing").await;
+        let authorized = issued(&pool, company_id, rule_id, second, "11", "authorized").await;
+        issued(&pool, company_id, rule_id, other, "12", "authorized").await;
+
+        let notes = active_issued_invoices_for_sales(&pool, company_id, &[first, second])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            notes,
+            vec![
+                ActiveIssuedInvoice {
+                    invoice_id: processing,
+                    sale_id: first,
+                    number: "10".to_string(),
+                    series: "1".to_string(),
+                    status: IssueStatus::Processing,
+                },
+                ActiveIssuedInvoice {
+                    invoice_id: authorized,
+                    sale_id: second,
+                    number: "11".to_string(),
+                    series: "1".to_string(),
+                    status: IssueStatus::Authorized,
+                },
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn leaves_out_canceled_rejected_and_denied_notes(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let rule_id = rule(&pool, company_id).await;
+        let sale_id = Uuid::now_v7();
+        for (number, status) in [("1", "canceled"), ("2", "rejected"), ("3", "denied")] {
+            issued(&pool, company_id, rule_id, sale_id, number, status).await;
+        }
+
+        let notes = active_issued_invoices_for_sales(&pool, company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert!(notes.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn never_returns_another_companys_notes(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+        let rule_id = rule(&pool, other_company).await;
+        let sale_id = Uuid::now_v7();
+        issued(&pool, other_company, rule_id, sale_id, "1", "authorized").await;
+
+        let notes = active_issued_invoices_for_sales(&pool, company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert!(notes.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn answers_empty_without_sales(pool: PgPool) {
+        migrate(&pool).await;
+
+        let notes = active_issued_invoices_for_sales(&pool, Uuid::now_v7(), &[])
+            .await
+            .unwrap();
+
+        assert!(notes.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_keeps_its_active_note_beside_its_canceled_ones(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let rule_id = rule(&pool, company_id).await;
+        let sale_id = Uuid::now_v7();
+        issued(&pool, company_id, rule_id, sale_id, "1", "canceled").await;
+        let active = issued(&pool, company_id, rule_id, sale_id, "2", "authorized").await;
+
+        let notes = active_issued_invoices_for_sales(&pool, company_id, &[sale_id])
+            .await
+            .unwrap();
+
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].invoice_id, active);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn answers_an_error_when_the_database_fails(pool: PgPool) {
+        let result =
+            active_issued_invoices_for_sales(&pool, Uuid::now_v7(), &[Uuid::now_v7()]).await;
+
+        assert!(result.is_err());
+    }
 }

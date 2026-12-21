@@ -4,6 +4,8 @@ type UserData = components["schemas"]["UserData"];
 type CompanyData = components["schemas"]["CompanyData"];
 type SessionData = components["schemas"]["SessionData"];
 type PartnerData = components["schemas"]["PartnerData"];
+type PartnerListItemData = components["schemas"]["PartnerListItemData"];
+type PartnerDetailData = components["schemas"]["PartnerDetailData"];
 type FreightData = components["schemas"]["FreightData"];
 type ProductData = components["schemas"]["ProductData"];
 type HarvestData = components["schemas"]["HarvestData"];
@@ -92,6 +94,16 @@ export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
     deleted_at: null,
     ...overrides,
   };
+}
+
+export function aPartnerListItem(overrides: Partial<PartnerListItemData> = {}): PartnerListItemData {
+  const { documents_count = 0, matched_document = null, ...partner } = overrides;
+  return { ...aPartner(partner), documents_count, matched_document };
+}
+
+export function aPartnerDetail(overrides: Partial<PartnerDetailData> = {}): PartnerDetailData {
+  const { documents = [], ...partner } = overrides;
+  return { ...aPartner(partner), documents };
 }
 
 export function anIncompletePartner(overrides: Partial<PartnerData> = {}): PartnerData {
@@ -260,6 +272,7 @@ export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
     tax_rule_id: "01960000-0000-7000-8000-0000000000a9",
     tax_rule_name: "Venda de milho a produtor rural",
     cancellation: null,
+    cancellation_pending_since: null,
     answers: [
       {
         step: "authorization",

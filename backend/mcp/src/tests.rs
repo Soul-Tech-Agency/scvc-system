@@ -21,9 +21,14 @@ mod manual_reversal;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
+mod not_charged_preview;
+mod payroll_records;
+mod qa_ac8c;
 mod qa_inline_depth;
 mod qa_partner_incomplete;
+mod qa_running_balance;
 mod qa_shortfall_charges;
+mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;
 mod service_contracts;
@@ -77,7 +82,7 @@ fn fake_api(resource: String) -> Router {
             }
             Json(json!({ "data": [
                 { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735" },
-            ] }))
+            ], "payroll_record_ids": [], "payroll_category_ids": [] }))
             .into_response()
         }),
     )
@@ -641,6 +646,97 @@ fn depends_on_no_database_or_module_crate() {
 }
 
 #[tokio::test]
+async fn a_full_scope_never_reads_or_writes_employees_punches_or_payroll() {
+    let server = server().await;
+    for operation_id in [
+        "staff_employee_list",
+        "staff_employee_get",
+        "staff_time_punch_list",
+        "staff_time_sheet_get",
+        "staff_time_sheet_day",
+        "payroll_run_list",
+        "payroll_run_get",
+        "payroll_charges_get",
+        "finance_employee_payment_list",
+    ] {
+        let (is_error, text) = server
+            .call_as(FULL, "read", json!({ "operation_id": operation_id }))
+            .await;
+        assert!(is_error, "{operation_id}");
+        assert_eq!(text, crate::privacy::EMPLOYEE_DATA, "{operation_id}");
+    }
+    for operation_id in [
+        "staff_employee_register",
+        "staff_employee_update",
+        "staff_employee_terminate",
+        "staff_employee_remove",
+        "staff_time_punch_add",
+        "staff_time_sheet_close",
+        "payroll_run_record",
+    ] {
+        let (is_error, text) = server
+            .call_as(
+                FULL,
+                "preview_write",
+                json!({ "items": [{ "operation_id": operation_id, "path_params": {}, "body": {} }] }),
+            )
+            .await;
+        assert!(is_error, "{operation_id}");
+        assert!(
+            text.contains(crate::privacy::EMPLOYEE_DATA),
+            "{operation_id}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_full_scope_filters_employee_partners_like_a_read_one() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "read",
+            json!({ "operation_id": "party_partner_list", "query": { "per_page": 20 } }),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    assert!(
+        !text.contains(EMPLOYEE) && !text.contains("Funcionário"),
+        "{text}"
+    );
+    for arguments in [
+        json!({ "operation_id": "party_partner_get", "path": { "id": EMPLOYEE } }),
+        json!({ "operation_id": "party_partner_list", "query": { "type": "employee" } }),
+        json!({ "operation_id": "finance_title_list", "query": { "partner_id": EMPLOYEE } }),
+        json!({ "operation_id": "finance_commission_list", "query": { "broker_id": EMPLOYEE } }),
+    ] {
+        let (is_error, _) = server.call_as(FULL, "read", arguments.clone()).await;
+        assert!(is_error, "{arguments}");
+    }
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "read",
+            json!({ "operation_id": "finance_commission_list" }),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    assert!(
+        !text.contains(EMPLOYEE) && !text.contains("Funcionário"),
+        "{text}"
+    );
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            json!({ "items": [{ "operation_id": "party_partner_update",
+                "path_params": { "id": EMPLOYEE }, "body": { "name": "Outro" } }] }),
+        )
+        .await;
+    assert!(is_error, "{text}");
+}
+
+#[tokio::test]
 async fn rows_of_an_employee_keep_the_amounts_without_the_partner() {
     let server = server().await;
     let (is_error, text) = server
@@ -730,12 +826,27 @@ fn b5_tasks_people_are_member_or_employee_and_partners_individual_or_company() {
 }
 
 #[test]
-fn every_offered_read_is_a_json_get_of_the_openapi_and_nothing_else() {
+fn every_offered_read_is_a_json_get_of_the_openapi_or_a_post_read_tool() {
     let doc = openapi();
     let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let mut posts = Vec::new();
     for operation in catalog
         .operations()
-        .filter(|operation| !operation.is_write())
+        .filter(|operation| operation.is_post_read())
+    {
+        let item = &doc["paths"][&operation.path]["post"];
+        assert_eq!(item["operationId"], operation.id.as_str());
+        assert!(
+            item["requestBody"]["content"]["application/json"].is_object(),
+            "{}",
+            operation.id
+        );
+        posts.push(operation.id.as_str());
+    }
+    assert_eq!(posts, crate::catalog::POST_READ_TOOLS);
+    for operation in catalog
+        .operations()
+        .filter(|operation| !operation.is_write() && !operation.is_post_read())
     {
         let item = &doc["paths"][&operation.path];
         assert_eq!(item["get"]["operationId"], operation.id.as_str());
@@ -884,7 +995,7 @@ async fn read_refuses_an_unknown_operation_and_malformed_arguments_in_pt_br() {
         ),
         (
             json!({ "operation_id": "staff_time_punch_list" }),
-            "Operação não disponível para o assistente.",
+            crate::privacy::EMPLOYEE_DATA,
         ),
         (json!({}), "Informe operation_id."),
         (
@@ -1180,7 +1291,12 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
     let server = server_with(|resource| {
         fake_api_with(
             resource,
-            get(|| async { Json(json!({ "data": [{ "id": EMPLOYEE, "name": "..." }] })) }),
+            get(|| async {
+                Json(json!({
+                    "data": [{ "id": EMPLOYEE, "name": "..." }],
+                    "payroll_record_ids": [], "payroll_category_ids": [],
+                }))
+            }),
         )
     })
     .await;

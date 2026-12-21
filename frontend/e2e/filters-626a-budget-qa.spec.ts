@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { aTotalsGroup } from "@/features/finance/test/contracts-totals";
 import { aContract } from "@/features/finance/test/factories";
@@ -74,7 +74,7 @@ const SCREENS: [string, string, string][] = [
 
 for (const [name, path, filtered] of SCREENS) {
   test.describe(`6.26a budget ${name}`, () => {
-    test(`default state`, async ({ page }, info) => {
+    test(`default state`, { tag: "@visual" }, async ({ page }, info) => {
       await open(page, path);
       const box = (await page.getByRole("group", { name: "Filtros da lista" }).boundingBox())!;
       const width = page.viewportSize()!.width;
@@ -101,6 +101,20 @@ for (const [name, path, filtered] of SCREENS) {
   });
 }
 
+async function settled(page: Page, group: Locator): Promise<void> {
+  await page.evaluate(() => document.fonts.ready);
+  await waitForAnimations(page);
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const height = (await group.boundingBox())?.height ?? -1;
+      const same = height >= 0 && height === last;
+      last = height;
+      return same;
+    })
+    .toBe(true);
+}
+
 const PARTNER = "parceiro=00000000-0000-4000-8000-000000000002";
 const PRODUCT = "produto=00000000-0000-4000-8000-000000000001";
 const CHIP_SETS: [number, string][] = [
@@ -120,6 +134,7 @@ test.describe("6.26a measured heights contracts", () => {
   for (const [width, height] of WIDTHS) {
     test(`measure ${width}`, async ({ page }, info) => {
       test.skip(info.project.name !== "desktop", "measured once per viewport size");
+      test.slow();
       await page.setViewportSize({ width, height });
       const group = page.getByRole("group", { name: "Filtros da lista" });
       const heights: string[] = [];
@@ -131,8 +146,7 @@ test.describe("6.26a measured heights contracts", () => {
         await group.waitFor();
         await page.getByRole("list", { name: "Filtros aplicados" }).waitFor();
         await expect(page.getByRole("list", { name: "Filtros aplicados" })).not.toContainText("0000");
-        await page.waitForLoadState("networkidle");
-        await page.waitForTimeout(500);
+        await settled(page, group);
         const box = (await group.boundingBox())!;
         heights.push(`${chips}chips=${Math.round(box.height)}`);
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

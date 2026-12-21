@@ -168,7 +168,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
 
   test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
     test.slow();
-    let profile = aFiscalProfile();
+    let profile = aFiscalProfile({ next_production_number: 1 });
     await open(
       page,
       "/fiscal/perfil",
@@ -200,7 +200,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await expect(page.getByRole("status").filter({ hasText: "Ambiente: Produção." })).toHaveCount(1);
   });
 
-  test("shows a visible focus ring on every stop of the profile page", async ({ page }) => {
+  test("shows a visible focus ring on every stop of the profile page", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil");
     await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
     await waitForHydration(page);
@@ -208,7 +208,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, 30)).toEqual([]);
   });
 
-  test("tells the owner when the certificate went wrong, with the file kept and the password empty", async ({
+  test("tells the owner when the certificate went wrong, with the file kept and the password empty", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(
@@ -235,7 +235,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the busy and the rate-limit answers of the upload without losing the file", async ({ page }) => {
+  test("shows the busy and the rate-limit answers of the upload without losing the file", { tag: "@visual" }, async ({ page }) => {
     let answer = 0;
     await open(
       page,
@@ -268,7 +268,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
 });
 
 test.describe("A note in motion", () => {
-  test("follows a note in processing until SEFAZ authorizes it and says so politely", async ({ page }) => {
+  test("follows a note in processing until SEFAZ authorizes it and says so politely", { tag: "@visual" }, async ({ page }) => {
     let reads = 0;
     await open(
       page,
@@ -447,7 +447,7 @@ test.describe("A note in motion", () => {
     await expect(more).toBeFocused();
   });
 
-  test("shows a visible focus ring on every stop of an authorized note", async ({ page }) => {
+  test("shows a visible focus ring on every stop of an authorized note", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/n1");
     await expect(page.getByRole("heading", { name: "Situação: Autorizada", exact: true })).toBeVisible();
     await waitForHydration(page);
@@ -473,7 +473,7 @@ test.describe("The lists with the keyboard only", () => {
     await expect(page).toHaveURL(/\/fiscal\/notas\/n1$/);
   });
 
-  test("reaches an empty cell of the grid and starts the rule from it", async ({ page }) => {
+  test("reaches an empty cell of the grid and starts the rule from it", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
     test.slow();
     await open(page, "/fiscal/regras");
@@ -528,7 +528,7 @@ test.describe("The lists with the keyboard only", () => {
     await expect(picker).toBeFocused();
   });
 
-  test("shows the focus ring on the file buttons of the attach form", async ({ page }) => {
+  test("shows the focus ring on the file buttons of the attach form", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await open(page, "/fiscal/notas/anexar");
     await waitForHydration(page);
@@ -572,7 +572,7 @@ test.describe("When the session ends or the permission is missing", () => {
   }
 
   for (const [path, key] of pages.filter(([path]) => path !== "/fiscal/notas")) {
-    test(`shows the forbidden state on ${path} when the API refuses with 403`, async ({ page }) => {
+    test(`shows the forbidden state on ${path} when the API refuses with 403`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path, api({ [key]: forbidden }));
 
       await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();

@@ -13,7 +13,7 @@ const iphone = aSession({
 });
 
 test.describe("Meu perfil", () => {
-  test("is accessible in the App layout, with the removal dialog", async ({ page }) => {
+  test("is accessible in the App layout, with the removal dialog", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/perfil");
@@ -29,7 +29,7 @@ test.describe("Meu perfil", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("uses the Bare layout when there is no active company", async ({ page }) => {
+  test("uses the Bare layout when there is no active company", { tag: "@visual" }, async ({ page }) => {
     await mockApi(page, signedIn());
     await page.goto("/perfil");
 
@@ -40,7 +40,7 @@ test.describe("Meu perfil", () => {
 });
 
 test.describe("Minhas sessões", () => {
-  test("lists the sessions and confirms signing out everywhere", async ({ page }) => {
+  test("lists the sessions and confirms signing out everywhere", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, {
       ...signedIn(),
@@ -70,7 +70,7 @@ test.describe("Minhas sessões", () => {
     expect(calls).toContain("DELETE /auth/sessions");
   });
 
-  test("signs out from the user menu", async ({ page }) => {
+  test("signs out from the user menu", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/perfil");

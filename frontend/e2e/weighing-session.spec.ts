@@ -60,7 +60,7 @@ test.describe("Balança and the session", () => {
     await expect(page).toHaveURL(new RegExp(`/entrar\\?retorno=%2Fbalanca%2Ftickets%2F${posted.id}&motivo=sessao$`));
   });
 
-  test("shows the forbidden state on a 403 from the tickets", async ({ page }) => {
+  test("shows the forbidden state on a 403 from the tickets", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/balanca/tickets", {
       "GET /tickets": () => ({ status: 403, body: errorBody("forbidden", "Você não tem permissão para esta ação.") }),
     });

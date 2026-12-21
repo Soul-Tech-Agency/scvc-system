@@ -42,7 +42,7 @@ async function load(page: Page, path: string, answer: Answer, company = owner, s
 const zeroSide = aSide(aFigure(0, 0), aFigure(0, 0));
 
 test.describe("Contracts totals, collapsed line (QA 626a r2)", () => {
-  test("the collapsed bar: one line, summary as description, keyboard and focus, no axe violations", async ({ page }) => {
+  test("the collapsed bar: one line, summary as description, keyboard and focus, no axe violations", { tag: "@visual" }, async ({ page }) => {
     const region = await load(page, "/comercial/contratos", {});
     const trigger = region.getByRole("button", { name: "Ver totais dos contratos" });
     await expect(trigger).toHaveAttribute("aria-expanded", "false");

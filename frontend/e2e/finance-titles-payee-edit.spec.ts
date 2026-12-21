@@ -50,7 +50,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Favorecido da conta a pagar (edição)", () => {
-  test("sets a payee on a payee-less conta", async ({ page }) => {
+  test("sets a payee on a payee-less conta", { tag: "@visual" }, async ({ page }) => {
     let body: Record<string, unknown> | null = null;
     await openAs(
       page,
@@ -119,7 +119,7 @@ test.describe("Favorecido da conta a pagar (edição)", () => {
     await expect(combo).not.toHaveAttribute("aria-required", "true");
   });
 
-  test("keeps the payee read-only once the conta has a baixa", async ({ page }) => {
+  test("keeps the payee read-only once the conta has a baixa", { tag: "@visual" }, async ({ page }) => {
     const settled = aTitle({
       id: ID,
       description: "Energia 10/2026",
@@ -135,7 +135,7 @@ test.describe("Favorecido da conta a pagar (edição)", () => {
     await expectAccessible(page);
   });
 
-  test("keeps the payee of a generated conta read-only", async ({ page }) => {
+  test("keeps the payee of a generated conta read-only", { tag: "@visual" }, async ({ page }) => {
     const generated = aTitle({
       id: ID,
       description: "Compra de Soja",

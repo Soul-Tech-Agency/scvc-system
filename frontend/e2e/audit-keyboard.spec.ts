@@ -85,7 +85,7 @@ async function startAtTitle(page: Page) {
 }
 
 test.describe("Registro de alterações with the keyboard only", () => {
-  test("goes from the filters to one change and reads what changed", async ({ page }) => {
+  test("goes from the filters to one change and reads what changed", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the filters are in a sheet on a phone; see the phone test");
     const queries = await open(page, "/auditoria/alteracoes");
 
@@ -159,7 +159,7 @@ test.describe("Registro de alterações with the keyboard only", () => {
     expect(queries.at(-1)).toContain("from=");
   });
 
-  test("opens the support data and copies an id with the keyboard", async ({ page }) => {
+  test("opens the support data and copies an id with the keyboard", { tag: "@visual" }, async ({ page }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page, "/auditoria/alteracoes/cr1");
 
@@ -185,7 +185,7 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("shows a focus indicator on every tab stop of the list", async ({ page }) => {
+  test("shows a focus indicator on every tab stop of the list", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the phone has its own tab order; see the phone test");
     await open(page, "/auditoria/alteracoes");
     await expect(page.getByRole("link", { name: "Alteração de parceiro" })).toBeVisible();
@@ -194,7 +194,7 @@ test.describe("Registro de alterações with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, 12)).toEqual([]);
   });
 
-  test("opens the filters sheet on a phone with the keyboard and brings the focus back", async ({ page }) => {
+  test("opens the filters sheet on a phone with the keyboard and brings the focus back", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "the sheet exists only on a phone");
     await open(page, "/auditoria/alteracoes");
 
@@ -242,7 +242,7 @@ test.describe("Registro de requisições with the keyboard only", () => {
     await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1$/);
   });
 
-  test("chooses the type and the result from the keyboard", async ({ page }) => {
+  test("chooses the type and the result from the keyboard", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the filters are in a sheet on a phone; see the phone test");
     const queries = await open(page, "/auditoria/requisicoes");
 

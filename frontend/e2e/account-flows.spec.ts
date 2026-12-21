@@ -65,7 +65,7 @@ test.describe("The session and the active company", () => {
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Alvorada/ })).toBeVisible();
   });
 
-  test("opens the company picker on company_required, chooses with the keyboard, and loads the page again", async ({
+  test("opens the company picker on company_required, chooses with the keyboard, and loads the page again", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, owner.id);
@@ -110,7 +110,7 @@ test.describe("The session and the active company", () => {
     await expect.poll(() => activeCompanyId(page)).toBe(farm.id);
   });
 
-  test("switches the company from the keyboard, announces it, and goes to the home of the new one", async ({
+  test("switches the company from the keyboard, announces it, and goes to the home of the new one", { tag: "@visual" }, async ({
     page,
   }) => {
     await storeActiveCompany(page, restrictedA.id);

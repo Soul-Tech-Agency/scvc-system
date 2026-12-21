@@ -59,7 +59,7 @@ async function open(page: Page, path: string, extra: Handlers = {}) {
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Anexar nota recebida, step by step", () => {
-  test("walks the four steps of a typed note with the keyboard only and sends it", async ({ page }) => {
+  test("walks the four steps of a typed note with the keyboard only and sends it", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     let body = "";
     await open(page, "/fiscal/notas/anexar", {
@@ -111,7 +111,7 @@ test.describe("Anexar nota recebida, step by step", () => {
     expect(body).toContain(ISSUER_CNPJ);
   });
 
-  test("shows the progress as a list of steps from 768 px and as text with a bar on a phone", async ({ page }) => {
+  test("shows the progress as a list of steps from 768 px and as text with a bar on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/anexar");
 
     await expect(page.getByText("Etapa 1 de 4", { exact: true })).toBeVisible();
@@ -177,7 +177,7 @@ test.describe("Anexar nota recebida, step by step", () => {
     expect(stored).not.toContain("11222333000181");
   });
 
-  test("restores the draft on its step, names what was not kept, and is accessible", async ({ page }) => {
+  test("restores the draft on its step, names what was not kept, and is accessible", { tag: "@visual" }, async ({ page }) => {
     await seedDraft(page, NOTE_DRAFT_KEY, {
       step: "emitente",
       furthest: "emitente",
@@ -220,7 +220,7 @@ test.describe("Anexar nota recebida, step by step", () => {
 });
 
 test.describe("Editar nota recebida, on one page with sections", () => {
-  test("shows the files and the sections of a note with only a PDF, accessible at every width", async ({ page }) => {
+  test("shows the files and the sections of a note with only a PDF, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/r1/editar", { "GET /invoices/*": () => ({ status: 200, body: { data: withPdf } }) });
 
     await expect(page.getByRole("heading", { level: 1, name: "Editar a nota 4821" })).toBeVisible();
@@ -237,7 +237,7 @@ test.describe("Editar nota recebida, on one page with sections", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("shows only the files and the link for a note read from its XML", async ({ page }) => {
+  test("shows only the files and the link for a note read from its XML", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/r1/editar", { "GET /invoices/*": () => ({ status: 200, body: { data: withXml } }) });
 
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Arquivos", "A que se refere (opcional)"]);
@@ -266,7 +266,7 @@ test.describe("Editar nota recebida, on one page with sections", () => {
 });
 
 test.describe("Editar regra fiscal, on one page with sections", () => {
-  test("shows the three sections of the registration without steps, accessible at every width", async ({ page }) => {
+  test("shows the three sections of the registration without steps, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/regras/r1", {
       "GET /tax-rules/*": () => ({ status: 200, body: { data: aTaxRule() } }),
     });
@@ -279,7 +279,7 @@ test.describe("Editar regra fiscal, on one page with sections", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("saves with Enter in the CFOP and asks before discarding a change", async ({ page }) => {
+  test("saves with Enter in the CFOP and asks before discarding a change", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(page, "/fiscal/regras/r1", {
       "GET /tax-rules/*": () => ({ status: 200, body: { data: aTaxRule() } }),

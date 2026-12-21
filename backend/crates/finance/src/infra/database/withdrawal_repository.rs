@@ -15,6 +15,7 @@ use crate::enterprise::entities::withdrawal::{
     PartnerContractLink, Withdrawal, WithdrawalCharge, WithdrawalRecord, WithdrawalWaiverAllocation,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 
 macro_rules! select_withdrawals {
     () => {
@@ -22,7 +23,7 @@ macro_rules! select_withdrawals {
                 w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at,
                 w.partner_contract_linked_by, w.waived_by_service_contract_id,
-                w.waived_quantity, c.fee_per_sack, c.value AS charge_value
+                w.waived_quantity, w.fee_exemption, c.fee_per_sack, c.value AS charge_value
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
     };
@@ -39,7 +40,14 @@ macro_rules! filter_withdrawals {
             AND ($7::date IS NULL OR w.withdrawn_on <= $7)
             AND ($8::uuid IS NULL OR w.ticket_id = $8)
             AND ($9::uuid IS NULL OR w.movement_id = $9)
-            AND ($10::uuid IS NULL OR w.partner_contract_id = $10)"
+            AND ($10::uuid IS NULL OR w.partner_contract_id = $10)
+            AND ($11::text IS NULL OR w.fee_exemption = $11)
+            AND (NOT $12::boolean OR (
+              w.status NOT IN ('canceled', 'reverted')
+              AND EXISTS (SELECT 1 FROM finance.settings_shareholders s
+                          WHERE s.company_id = w.company_id AND s.partner_id = w.producer_id)
+              AND EXISTS (SELECT 1 FROM finance.withdrawal_charges wc
+                          WHERE wc.withdrawal_id = w.id AND wc.value > 0)))"
     };
 }
 
@@ -62,6 +70,7 @@ struct WithdrawalRow {
     partner_contract_linked_by: Option<Uuid>,
     waived_by_service_contract_id: Option<Uuid>,
     waived_quantity: i64,
+    fee_exemption: Option<String>,
     fee_per_sack: Option<i64>,
     charge_value: Option<i64>,
 }
@@ -110,6 +119,12 @@ impl WithdrawalRow {
             waiver_allocations,
             waived_quantity: self.waived_quantity,
             waived_by_service_contract_id: self.waived_by_service_contract_id,
+            fee_exemption: self
+                .fee_exemption
+                .as_deref()
+                .map(str::parse::<FeeExemption>)
+                .transpose()
+                .map_err(corrupt)?,
             version: self.version,
             created_at: self.created_at,
         })
@@ -214,10 +229,11 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         page: &PageRequest,
     ) -> Result<Page<Withdrawal>, RepositoryError> {
         let status = filter.status.map(|status| status.as_str());
+        let exemption = filter.fee_exemption.map(|exemption| exemption.as_str());
         let rows = sqlx::query_as::<_, WithdrawalRow>(concat!(
             select_withdrawals!(),
             filter_withdrawals!(),
-            " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $11 OFFSET $12"
+            " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $13 OFFSET $14"
         ))
         .bind(company_id)
         .bind(filter.producer_id)
@@ -229,6 +245,8 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
         .bind(filter.partner_contract_id)
+        .bind(exemption)
+        .bind(filter.shareholder_with_fee)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -248,6 +266,8 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
         .bind(filter.partner_contract_id)
+        .bind(exemption)
+        .bind(filter.shareholder_with_fee)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

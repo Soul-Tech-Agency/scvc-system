@@ -48,7 +48,7 @@ async function open(page: Page, path: string, title: T) {
 
 for (const kind of KINDS) {
   for (const width of WIDTHS) {
-    test(`${kind.name}: the conta page at ${width} px`, async ({ page }) => {
+    test(`${kind.name}: the conta page at ${width} px`, { tag: "@visual" }, async ({ page }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height: 900 });
       await open(page, `/financeiro/${kind.path}/${TITLE_ID}`, kind.title);

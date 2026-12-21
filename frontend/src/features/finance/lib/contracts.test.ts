@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { valueOf } from "@/lib/grain-value";
+
 import {
   barterQuantity,
   barterSentence,
@@ -13,7 +15,6 @@ import {
   paymentShort,
   type ContractTerms,
 } from "./contracts";
-import { valueOf } from "./grain-value";
 import { brasiliaMoment, brasiliaParts, isTime } from "./moment";
 import { newContractPath, contractDeliveriesPath, contractPurchasePath } from "./paths";
 

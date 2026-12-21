@@ -29,7 +29,7 @@ async function open(page: Page, path = "/fiscal/notas") {
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Invoices filters, lote 4", () => {
-  test("three main filters, none stretched, no overflow, accessible", async ({ page }) => {
+  test("three main filters, none stretched, no overflow, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     const bar = page.getByRole("group", { name: "Filtros da lista" });
     if (isPhone(page)) {
@@ -57,7 +57,7 @@ test.describe("Invoices filters, lote 4", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("a hidden filter applies at once, shows chip and count, and is removed", async ({ page }) => {
+  test("a hidden filter applies at once, shows chip and count, and is removed", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "desktop panel");
     await open(page);
     const trigger = page.getByRole("button", { name: /^Mais filtros/ });
@@ -75,7 +75,7 @@ test.describe("Invoices filters, lote 4", () => {
     await expect(page).not.toHaveURL(/especie=/);
   });
 
-  test("on a phone the sheet holds every filter and applies on Aplicar", async ({ page }) => {
+  test("on a phone the sheet holds every filter and applies on Aplicar", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await open(page);
     await page.getByRole("button", { name: /^Filtros/ }).click();
@@ -95,7 +95,7 @@ test.describe("Invoices filters, lote 4", () => {
     await expect(page.getByRole("button", { name: "Filtros (1)" })).toBeFocused();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
-  test("N1 on a phone: Aplicar with an incomplete CPF/CNPJ keeps the sheet open and says why", async ({ page }) => {
+  test("N1 on a phone: Aplicar with an incomplete CPF/CNPJ keeps the sheet open and says why", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await open(page, "/fiscal/notas?documento=52998224725");
     await page.getByRole("button", { name: /^Filtros/ }).click();

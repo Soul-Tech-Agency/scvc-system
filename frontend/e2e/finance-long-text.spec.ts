@@ -187,7 +187,7 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
 for (const dataset of DATASETS) {
   test.describe(`Financeiro with ${dataset.name}`, () => {
     for (const [path, heading] of PAGES) {
-      test(`keeps ${path} inside the screen`, async ({ page }) => {
+      test(`keeps ${path} inside the screen`, { tag: "@visual" }, async ({ page }) => {
         await open(page, path, dataset);
 
         await expect(page.getByRole("heading", { level: 1, name: heading || undefined })).toBeVisible();
@@ -196,7 +196,7 @@ for (const dataset of DATASETS) {
       });
     }
 
-    test("keeps the compra de insumos form inside the screen after choosing a long supplier and product", async ({
+    test("keeps the compra de insumos form inside the screen after choosing a long supplier and product", { tag: "@visual" }, async ({
       page,
     }) => {
       await open(page, "/financeiro/compras-de-insumos/nova", dataset);
@@ -214,7 +214,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the baixa dialog inside the screen", async ({ page }) => {
+    test("keeps the baixa dialog inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, dataset);
 
       await page.getByRole("button", { name: "Dar baixa", exact: true }).click();

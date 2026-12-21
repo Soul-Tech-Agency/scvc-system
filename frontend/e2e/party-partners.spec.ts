@@ -61,7 +61,7 @@ function partnersApi(companies = [owner]) {
 }
 
 test.describe("Parceiros", () => {
-  test("lists the partners accessibly and keeps the search in the URL", async ({ page }) => {
+  test("lists the partners accessibly and keeps the search in the URL", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros");
@@ -81,7 +81,7 @@ test.describe("Parceiros", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("registers a partner with the address block open", async ({ page }) => {
+  test("registers a partner with the address block open", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -110,7 +110,7 @@ test.describe("Parceiros", () => {
     expect(calls).toContain("POST /partners");
   });
 
-  test("shows the validation messages accessibly", async ({ page }) => {
+  test("shows the validation messages accessibly", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
@@ -124,7 +124,7 @@ test.describe("Parceiros", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("opens a partner to edit, with the removal in the header", async ({ page }) => {
+  test("opens a partner to edit, with the removal in the header", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     const calls = await mockApi(page, partnersApi());
     await page.goto("/parceiros/p2");
@@ -145,7 +145,7 @@ test.describe("Parceiros", () => {
     expect(calls).toContain("DELETE /partners/p2");
   });
 
-  test("shows a reader the partner read-only", async ({ page }) => {
+  test("shows a reader the partner read-only", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, reader.id);
     await mockApi(page, partnersApi([reader]));
     await page.goto("/parceiros/p2");

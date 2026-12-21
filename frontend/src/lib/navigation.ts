@@ -8,6 +8,7 @@ import {
   Boxes,
   Building2,
   Calculator,
+  CalendarCheck,
   Cctv,
   CalendarClock,
   ClipboardCheck,
@@ -39,6 +40,7 @@ import {
   Package,
   PackageOpen,
   PackagePlus,
+  PenLine,
   Percent,
   Presentation,
   ReceiptText,
@@ -100,6 +102,7 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  hiddenWith?: string;
   catalog?: string;
   alsoActiveFor?: readonly string[];
 };
@@ -183,6 +186,23 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "weighing",
+    label: "Para revisar",
+    href: "/balanca/revisao",
+    icon: ListChecks,
+    kinds: WEIGHING_KINDS,
+    requires: "ticket:read",
+  },
+  {
+    group: "weighing",
+    label: "Novo ticket manual",
+    href: "/balanca/tickets/novo",
+    icon: PenLine,
+    kinds: WEIGHING_KINDS,
+    requires: "manual_ticket:create",
+    hiddenWith: "ticket:read",
+  },
+  {
+    group: "weighing",
     label: "Códigos da balança",
     href: "/balanca/codigos",
     icon: Link2,
@@ -227,6 +247,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Saldos",
     href: "/estoque/saldos",
     icon: Boxes,
+    kinds: EVERY_KIND,
+    requires: "stock_balance:read",
+  },
+  {
+    group: "inventory",
+    label: "Dívidas de grão",
+    href: "/estoque/dividas-de-grao",
+    icon: HandCoins,
     kinds: EVERY_KIND,
     requires: "stock_balance:read",
   },
@@ -377,6 +405,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "finance",
+    label: "Fechamento",
+    href: "/financeiro/fechamento",
+    icon: CalendarCheck,
+    kinds: EVERY_KIND,
+    requires: "account:read",
+  },
+  {
+    group: "finance",
     label: "Compras de insumos",
     href: "/financeiro/compras-de-insumos",
     icon: PackagePlus,
@@ -438,6 +474,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Presentation,
     kinds: EVERY_KIND,
     requires: "finance_report:read",
+  },
+  {
+    group: "finance",
+    label: "Posição dos sócios",
+    href: "/financeiro/posicao-de-socios",
+    icon: Handshake,
+    kinds: ["grain_merchant"],
+    requires: "shareholder_account:read",
   },
   {
     group: "finance",
@@ -617,6 +661,7 @@ export function isNavItemVisible(
 ): boolean {
   if (!navItemKinds(item).includes(kind)) return false;
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
+  if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
   if (!item.requires) return true;
   if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;

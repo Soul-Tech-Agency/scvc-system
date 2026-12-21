@@ -159,6 +159,8 @@ impl PostTicketStockUseCase {
                         EventEnvelope::new(
                             actor,
                             &TicketStockPosted {
+                                residue: None,
+                                residue_skipped: None,
                                 ticket_id: request.ticket_id,
                                 company_id,
                                 movement_id: movement.id(),
@@ -168,6 +170,7 @@ impl PostTicketStockUseCase {
                                         harvest_id: negative.harvest_id,
                                         quantity: negative.quantity,
                                     }),
+                                harvest_id,
                             },
                         ),
                     ]
@@ -593,6 +596,16 @@ mod tests {
 
     fn posted(scale: &Scale) -> TicketStockPosted {
         decode(scale.movements.events().last().unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_posted_event_names_the_harvest_the_ticket_landed_on() {
+        let scale = scale(&[(Some("old"), 500), (None, 500)]);
+
+        let outcome = post(&scale, exit(&scale, 1_000)).await;
+
+        assert_eq!(posted(&scale).harvest_id, harvest_of(&outcome));
+        assert_eq!(posted(&scale).harvest_id, Some(scale.old.id()));
     }
 
     #[tokio::test]

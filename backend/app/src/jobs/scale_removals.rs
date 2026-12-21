@@ -1,0 +1,30 @@
+use std::sync::Arc;
+
+use super::{AFTER_STARTUP, Job, MINUTE};
+use crate::adapters::FinanceTicketLinkDirectory;
+
+pub fn job() -> Job {
+    Job::new(
+        "scale_removals",
+        AFTER_STARTUP,
+        MINUTE,
+        |pool, request_id| {
+            let links = Arc::new(FinanceTicketLinkDirectory::new(pool.clone()));
+            Box::pin(weighing::resolve_scale_removals(pool, links, request_id))
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_job_runs_every_minute() {
+        let job = job();
+
+        assert_eq!(job.name, "scale_removals");
+        assert_eq!(job.first_run_after, AFTER_STARTUP);
+        assert_eq!(job.every, MINUTE);
+    }
+}

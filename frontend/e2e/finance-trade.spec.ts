@@ -199,7 +199,7 @@ async function expectInsideViewport(page: Page, role: "dialog" | "menu" | "alert
 
 for (const dataset of DATASETS) {
   test.describe(`Compras, vendas e retiradas with ${dataset.name}`, () => {
-    test("lists the purchases with the attention strip and keeps the row menu inside the screen", async ({ page }) => {
+    test("lists the purchases with the attention strip and keeps the row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras", dataset);
       await expect(page).toHaveTitle("Compras de grão · SCVC Sistemas");
       await expect(page.getByRole("heading", { level: 1, name: "Compras de grão" })).toBeVisible();
@@ -210,7 +210,7 @@ for (const dataset of DATASETS) {
       await expectInsideViewport(page, "menu");
     });
 
-    test("shows a purchase without price and its price dialog", async ({ page }) => {
+    test("shows a purchase without price and its price dialog", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/compras/01960000-0000-7000-8000-0000000002e2", dataset);
       await expect(page.getByRole("heading", { level: 1, name: `Compra de ${dataset.product}` })).toBeVisible();
       await expect(page).toHaveTitle(`Compra de ${dataset.product} · SCVC Sistemas`);
@@ -230,7 +230,7 @@ for (const dataset of DATASETS) {
       await expect(opener).toBeFocused();
     });
 
-    test("shows a priced purchase with its values and conta", async ({ page }) => {
+    test("shows a priced purchase with its values and conta", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/compras/${PURCHASE_ID}`, dataset);
       await expect(page.getByRole("heading", { level: 2, name: "Situação: Precificada" })).toBeVisible();
       await expect(page.getByText("Preço do contrato").first()).toBeVisible();
@@ -245,7 +245,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("registers a purchase at the lousa, and Enter in the parcelas does not submit", async ({ page }) => {
+    test("registers a purchase at the lousa, and Enter in the parcelas does not submit", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await open(page, "/comercial/compras/nova", dataset, {
         "POST /purchases": (request) => {
@@ -278,7 +278,7 @@ for (const dataset of DATASETS) {
       });
     });
 
-    test("lists the sales and opens a sale waiting for a fixation", async ({ page }) => {
+    test("lists the sales and opens a sale waiting for a fixation", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/vendas", dataset);
       await expect(page).toHaveTitle("Vendas · SCVC Sistemas");
       await expect(page.getByText("4 vendas estão pendentes e ainda não geraram conta a receber.")).toBeVisible();
@@ -307,14 +307,14 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("shows a priced sale to a producer with the notes block", async ({ page }) => {
+    test("shows a priced sale to a producer with the notes block", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/vendas/01960000-0000-7000-8000-0000000002f2", dataset);
       await expect(page.getByRole("heading", { level: 2, name: "Situação: Precificada" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
       await expectAccessible(page);
     });
 
-    test("lists the withdrawals and sets the fee of one", async ({ page }) => {
+    test("lists the withdrawals and sets the fee of one", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await open(page, "/comercial/retiradas", dataset, {
         "PATCH /withdrawals/*": (request) => {

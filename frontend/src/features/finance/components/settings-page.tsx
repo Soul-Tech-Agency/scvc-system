@@ -314,7 +314,7 @@ function OtherSections({ settings, isOwner }: { settings: FinanceSettings; isOwn
       {isOwner ? (
         <ShareholdersSection key={shareholdersKey} settings={settings} grainMerchant={grainMerchant} />
       ) : (
-        <ShareholdersReadOnly settings={settings} />
+        <ShareholdersReadOnly settings={settings} grainMerchant={grainMerchant} />
       )}
       {grainMerchant ? (
         <>
@@ -329,7 +329,6 @@ function OtherSections({ settings, isOwner }: { settings: FinanceSettings; isOwn
 export function FinanceSettingsPage() {
   const settings = useFinanceSettings();
   const isOwner = useIsOwner();
-  const grainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
 
   if (isForbidden(settings.error)) return <ForbiddenState />;
 

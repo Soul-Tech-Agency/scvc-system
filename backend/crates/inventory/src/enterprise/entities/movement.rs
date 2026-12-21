@@ -4,7 +4,7 @@ use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
-use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::text::REASON;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +157,7 @@ pub struct Movement {
     /// partner lines may go below zero on confirmation). Known only while the
     /// reversal is registered; never stored, so `false` on a restored movement.
     reverses_manual: bool,
+    reversed_origin: Option<OriginKind>,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -183,6 +184,7 @@ impl Movement {
             reversed_by_id: None,
             negative_balance_confirmed: false,
             reverses_manual: false,
+            reversed_origin: None,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -207,6 +209,7 @@ impl Movement {
             reversed_by_id: record.reversed_by_id,
             negative_balance_confirmed: false,
             reverses_manual: false,
+            reversed_origin: None,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -241,6 +244,7 @@ impl Movement {
         })
         .map(|reversal| Self {
             reverses_manual: original.is_manual_stock_change(),
+            reversed_origin: Some(original.origin.kind()),
             ..reversal
         })
     }
@@ -257,6 +261,10 @@ impl Movement {
 
     pub fn reverses_manual(&self) -> bool {
         self.reverses_manual
+    }
+
+    pub fn reversed_origin(&self) -> Option<OriginKind> {
+        self.reversed_origin
     }
 
     /// ADR 0032 D1: a manual exit, loss or adjustment, the movements this ADR
@@ -554,6 +562,21 @@ impl Movement {
             }
             MovementOrigin::FieldApplication(_) => self.kind == MovementKind::Exit,
             MovementOrigin::Reversal(_) => self.kind == MovementKind::Reversal,
+            MovementOrigin::GrainDebtAction(_) => {
+                self.kind == MovementKind::Transfer
+                    && matches!(
+                        self.transfer_purpose,
+                        Some(
+                            TransferPurpose::Sale
+                                | TransferPurpose::DebtWaived
+                                | TransferPurpose::Correction
+                        )
+                    )
+            }
+            MovementOrigin::TicketResidue(_) => {
+                self.kind == MovementKind::Entry
+                    && self.lines.iter().all(|line| line.owner_id.is_none())
+            }
         };
         if matches {
             Ok(())
@@ -617,6 +640,13 @@ impl Movement {
             Some(TransferPurpose::Correction) => (
                 from.owner_id != to.owner_id || !same_harvest,
                 "Uma correção muda o dono, a safra ou os dois.",
+            ),
+            Some(TransferPurpose::DebtWaived) => (
+                matches!(self.origin, MovementOrigin::GrainDebtAction(_))
+                    && from.owner_id.is_none()
+                    && to.owner_id.is_some()
+                    && same_harvest,
+                "Use a tela Dívidas de grão para esta operação.",
             ),
         };
         if matches {
@@ -896,6 +926,127 @@ mod tests {
             LineCost::Known(0),
         );
         assert!(Movement::new(other_harvest).is_ok());
+    }
+
+    #[test]
+    fn a_debt_waived_transfer_is_refused_outside_the_grain_debts_screen() {
+        assert_eq!(
+            field_of(Movement::new(transfer(
+                Some(TransferPurpose::DebtWaived),
+                None,
+                Some(Uuid::now_v7())
+            ))),
+            "transfer_purpose"
+        );
+    }
+
+    #[test]
+    fn a_grain_debt_action_is_a_sale_a_debt_waived_or_a_correction_transfer() {
+        let origin = MovementOrigin::GrainDebtAction(Uuid::now_v7());
+        let partner = Some(Uuid::now_v7());
+
+        for purpose in [TransferPurpose::Sale, TransferPurpose::DebtWaived] {
+            let movement = Movement::new(MovementDraft {
+                origin,
+                ..transfer(Some(purpose), None, partner)
+            })
+            .unwrap();
+            assert_eq!(movement.origin(), origin);
+        }
+        assert!(
+            Movement::new(MovementDraft {
+                origin,
+                ..transfer(
+                    Some(TransferPurpose::Correction),
+                    partner,
+                    Some(Uuid::now_v7())
+                )
+            })
+            .is_ok()
+        );
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                origin,
+                ..transfer(Some(TransferPurpose::Purchase), partner, None)
+            })),
+            "transfer_purpose"
+        );
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                origin,
+                ..draft(
+                    MovementKind::Entry,
+                    vec![line(
+                        Uuid::now_v7(),
+                        Uuid::now_v7(),
+                        None,
+                        10,
+                        LineCost::Known(0)
+                    )]
+                )
+            })),
+            "origin"
+        );
+    }
+
+    #[test]
+    fn a_debt_waived_transfer_goes_from_the_company_stock_to_a_partner() {
+        let origin = MovementOrigin::GrainDebtAction(Uuid::now_v7());
+
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                origin,
+                ..transfer(
+                    Some(TransferPurpose::DebtWaived),
+                    Some(Uuid::now_v7()),
+                    None
+                )
+            })),
+            "transfer_purpose"
+        );
+    }
+
+    #[test]
+    fn a_ticket_residue_is_an_entry_into_the_company_stock() {
+        let origin = MovementOrigin::TicketResidue(Uuid::now_v7());
+        let (company_id, product_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert!(
+            Movement::new(MovementDraft {
+                origin,
+                ..draft(
+                    MovementKind::Entry,
+                    vec![line(company_id, product_id, None, 10, LineCost::Known(0))]
+                )
+            })
+            .is_ok()
+        );
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                origin,
+                ..draft(
+                    MovementKind::Entry,
+                    vec![line(
+                        company_id,
+                        product_id,
+                        Some(Uuid::now_v7()),
+                        10,
+                        LineCost::Known(0)
+                    )]
+                )
+            })),
+            "origin"
+        );
+        assert_eq!(
+            field_of(Movement::new(MovementDraft {
+                origin,
+                ..draft(
+                    MovementKind::Exit,
+                    vec![line(company_id, product_id, None, -10, LineCost::Known(0))]
+                )
+            })),
+            "origin"
+        );
     }
 
     #[test]

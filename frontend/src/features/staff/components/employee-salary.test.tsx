@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -103,7 +103,7 @@ describe("EmployeeCreatePage, salary", () => {
     const found = aPartner({ id: "p-found", name: "Marcos", document: "52998224725", types: ["employee"] });
     server.use(
       http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
-      http.get("/partners", ({ response }) => response(200).json({ data: [found], meta: { page: 1, per_page: 5, total: 1 } })),
+      http.get("/partners", ({ response }) => response(200).json({ data: [found].map(aPartnerListItem), meta: { page: 1, per_page: 5, total: 1 } })),
     );
     const queries = serveSalaryPreview(
       [{ reference_month: "2026-11", due_month: "2026-12", due_on: "2026-12-05", overdue: false }],

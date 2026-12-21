@@ -1,29 +1,45 @@
 pub mod alert_awaiting;
 pub mod apply_stock_result;
 pub mod awaiting_alert;
+pub mod check_duplicates;
+pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 pub mod get;
+pub mod keep_scale_removal;
 pub mod list;
 pub mod purge;
+pub mod redo;
 pub mod register;
+pub mod register_manual;
 pub mod remove;
+pub mod report_presence;
 pub mod repost;
 pub mod repost_due;
 pub mod repost_surplus;
 pub mod request_stock;
+pub mod resolve_scale_changes;
+pub mod resolve_scale_removals;
 pub mod revert;
+pub mod revert_scale_removal;
+#[cfg(test)]
+mod scale_change_tests;
+pub mod scale_review_summary;
+pub mod set_scale_removal_reason;
+pub mod summarize_auto_reversals;
 pub mod update;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use shared_kernel::events::{EventEnvelope, TicketStockRequested};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unique;
+use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -32,14 +48,22 @@ use crate::application::repositories::traits::discount_alias_repository::Discoun
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
-use crate::application::repositories::traits::ticket_repository::TicketAliases;
+use crate::application::repositories::traits::ticket_repository::{
+    Recorded, RedoView, TicketAliases,
+};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::ticket::{StockRequest, Ticket, TicketLinks};
+use crate::enterprise::entities::scale_change::ScaleChange;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
+use crate::enterprise::entities::ticket_change::FieldValue;
+use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
 #[derive(Clone)]
 pub struct AliasReaders {
@@ -56,6 +80,7 @@ pub struct TicketSources {
     pub products: Arc<dyn ProductCatalog>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub memberships: Arc<dyn MembershipDirectory>,
+    pub closed_harvests: Arc<dyn ClosedHarvests>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,23 +116,52 @@ impl TicketAliasMap {
         company_id: Uuid,
         tickets: &[&Ticket],
     ) -> Result<Self, UseCaseError> {
+        let history: Vec<&FieldValue> = tickets
+            .iter()
+            .flat_map(|ticket| change_alias_ids(ticket))
+            .collect();
         let products = unique(
             tickets
                 .iter()
-                .filter_map(|ticket| ticket.product().map(|product| product.alias_id())),
+                .filter_map(|ticket| ticket.product().map(|product| product.alias_id()))
+                .chain(history.iter().filter_map(|value| match value {
+                    FieldValue::Product(Some(product)) => Some(product.alias_id()),
+                    _ => None,
+                })),
         );
-        let participants = unique(tickets.iter().flat_map(|ticket| {
-            ticket
-                .participants()
+        let participants = unique(
+            tickets
                 .iter()
-                .map(|participant| participant.alias_id())
-        }));
-        let discounts = unique(tickets.iter().flat_map(|ticket| {
-            ticket
-                .discounts()
+                .flat_map(|ticket| {
+                    ticket
+                        .participants()
+                        .iter()
+                        .map(|participant| participant.alias_id())
+                })
+                .chain(history.iter().filter_map(|value| match value {
+                    FieldValue::Participant(Some(participant)) => Some(participant.alias_id()),
+                    _ => None,
+                })),
+        );
+        let discounts = unique(
+            tickets
                 .iter()
-                .map(|discount| discount.alias_id())
-        }));
+                .flat_map(|ticket| {
+                    ticket
+                        .discounts()
+                        .iter()
+                        .map(|discount| discount.alias_id())
+                })
+                .chain(history.iter().flat_map(|value| {
+                    match value {
+                        FieldValue::Discounts(discounts) => discounts
+                            .iter()
+                            .map(|discount| discount.alias_id())
+                            .collect(),
+                        _ => Vec::new(),
+                    }
+                })),
+        );
         let mut map = Self::default();
         if !products.is_empty() {
             map.products = readers
@@ -254,7 +308,35 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|correction| correction.user_id())
                 })
-                .chain(scales.values().map(Scale::responsible_user_id)),
+                .chain(tickets.iter().flat_map(|ticket| {
+                    ticket.scale_removals().iter().flat_map(|removal| {
+                        [
+                            removal.resolved_by_user_id(),
+                            removal.reason_set_by_user_id(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            removal
+                                .events()
+                                .iter()
+                                .filter_map(|event| event.actor().user_id),
+                        )
+                    })
+                }))
+                .chain(tickets.iter().flat_map(|ticket| {
+                    ticket
+                        .scale_changes()
+                        .iter()
+                        .filter_map(ScaleChange::resolved_by_user_id)
+                }))
+                .chain(scales.values().map(Scale::responsible_user_id))
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.manual())
+                        .map(|manual| manual.created_by_user_id),
+                ),
         );
 
         let mut labels = Self {
@@ -281,6 +363,25 @@ impl TicketLabels {
             labels.users = sources.memberships.names(company_id, &user_ids).await?;
         }
         Ok(labels)
+    }
+
+    pub async fn load_redo_users(
+        &mut self,
+        sources: &TicketSources,
+        company_id: Uuid,
+        redos: &[RedoView],
+    ) -> Result<(), UseCaseError> {
+        let ids: Vec<Uuid> = unique(
+            redos
+                .iter()
+                .filter_map(|view| view.redo.resolved_by_user_id())
+                .filter(|id| !self.users.contains_key(id)),
+        );
+        if !ids.is_empty() {
+            self.users
+                .extend(sources.memberships.names(company_id, &ids).await?);
+        }
+        Ok(())
     }
 
     pub fn aliases(&self) -> &TicketAliasMap {
@@ -312,7 +413,27 @@ impl TicketLabels {
     }
 }
 
+pub fn manual_json(manual: &ManualTicketData) -> Value {
+    json!({
+        "number": manual.number,
+        "reason": manual.reason.code(),
+        "reason_text": manual.reason.text(),
+        "source_document": manual.source_document.as_ref().map(SourceDocument::text),
+        "created_by_user_id": manual.created_by_user_id,
+        "via_assistant": manual.via_assistant,
+    })
+}
+
 pub fn ticket_json(ticket: &Ticket) -> Value {
+    let mut value = scale_ticket_json(ticket);
+    if let Some(manual) = ticket.manual() {
+        value["origin"] = json!(ticket.origin().as_str());
+        value["manual"] = manual_json(manual);
+    }
+    value
+}
+
+fn scale_ticket_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
     json!({
         "id": ticket.id(),
@@ -363,6 +484,240 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
     })
 }
 
+pub fn scale_removal_json(removal: &ScaleRemoval) -> Value {
+    json!({
+        "id": removal.id(),
+        "status": removal.status().as_str(),
+        "origin": removal.origin().as_str(),
+        "outcome": removal.outcome().as_str(),
+        "reasons": removal.reasons().iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+        "automatic": removal.automatic(),
+        "detected_at": removal.detected_at(),
+        "removed_at_scale_at": removal.removed_at_scale_at(),
+        "kept_at": removal.kept_at(),
+        "kept_by_user_id": removal.kept_by_user_id(),
+        "resolved_at": removal.resolved_at(),
+        "resolved_by_user_id": removal.resolved_by_user_id(),
+        "reversed_at": removal.reversed_at(),
+        "returned_at": removal.returned_at(),
+        "reason": removal.reason().map(|reason| reason.code().as_str()),
+        "reason_note": removal.reason().and_then(DeletionReason::note),
+        "reason_set_at": removal.reason_set_at(),
+        "reason_set_by_user_id": removal.reason_set_by_user_id(),
+        "reposted_at": removal.reposted_at(),
+        "links": removal
+            .links()
+            .iter()
+            .map(|link| json!({ "kind": link.kind.as_str(), "record_id": link.record_id }))
+            .collect::<Vec<_>>(),
+        "created_at": removal.created_at(),
+    })
+}
+
+pub const SCALE_REMOVAL_PERSONAL_FIELDS: [&str; 1] = ["/reason_note"];
+
+pub fn scale_change_json(change: &ScaleChange) -> Value {
+    json!({
+        "id": change.id(),
+        "status": change.status().as_str(),
+        "reasons": change.reasons().iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+        "automatic": change.automatic(),
+        "fields": change.changes().iter().map(|field| field.field.as_str()).collect::<Vec<_>>(),
+        "detected_at": change.detected_at(),
+        "changed_at_scale_at": change.changed_at_scale_at(),
+        "reversal_requested_at": change.reversal_requested_at(),
+        "reversed_at": change.reversed_at(),
+        "applied_at": change.applied_at(),
+        "resolved_at": change.resolved_at(),
+        "resolved_by_user_id": change.resolved_by_user_id(),
+        "links": change
+            .links()
+            .iter()
+            .map(|link| json!({ "kind": link.kind.as_str(), "record_id": link.record_id }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+pub fn scale_change_action(
+    actor: &Actor,
+    name: &str,
+    ticket: &Ticket,
+    before: Option<&ScaleChange>,
+    after: &ScaleChange,
+    aliases: &TicketAliasMap,
+) -> ActionPerformed {
+    ActionPerformed::new(actor, name, "ticket", ticket.id())
+        .before(before.map_or(Value::Null, scale_change_json))
+        .after(scale_change_json(after))
+        .subject_ids(aliases.partner_ids(ticket))
+}
+
+/// Applies the after-values of a change episode just marked `applied` to the
+/// ticket and sends it to the stock again with its pinned harvest, in one
+/// record: `weighing.ticket.scale_change_applied`, with the ticket before
+/// and after and the stock request.
+pub fn apply_scale_change(
+    actor: &Actor,
+    ticket: &mut Ticket,
+    change: &ScaleChange,
+    aliases: &TicketAliasMap,
+) -> Result<Recorded, UseCaseError> {
+    let before = ticket.clone();
+    let values = change.ticket_changes(|id| {
+        aliases
+            .participant(id)
+            .and_then(|alias| alias.name().map(str::to_string))
+    })?;
+    ticket.apply_scale_change_values(change, values)?;
+    let request = ticket.repost_scale_change(&aliases.links(ticket))?;
+    let mut after = ticket_json(ticket);
+    after["scale_change"] = scale_change_json(change);
+    Ok(Recorded {
+        action: ActionPerformed::new(
+            actor,
+            "weighing.ticket.scale_change_applied",
+            "ticket",
+            ticket.id(),
+        )
+        .before(ticket_json(&before))
+        .after(after)
+        .personal_fields(personal_fields(&[&before, ticket]))
+        .subject_ids(unique(
+            aliases
+                .partner_ids(&before)
+                .into_iter()
+                .chain(aliases.partner_ids(ticket)),
+        )),
+        events: request
+            .map(|request| stock_requested(actor, ticket, request))
+            .into_iter()
+            .collect(),
+    })
+}
+
+fn change_alias_ids(ticket: &Ticket) -> Vec<&FieldValue> {
+    ticket
+        .scale_changes()
+        .iter()
+        .flat_map(|change| change.changes())
+        .chain(
+            ticket
+                .corrections()
+                .iter()
+                .flat_map(|correction| correction.changes().unwrap_or_default()),
+        )
+        .flat_map(|change| [&change.before, &change.after])
+        .collect()
+}
+
+pub fn review_notice(
+    actor: &Actor,
+    scale: &Scale,
+    ticket: &Ticket,
+    kind: ScaleReviewKind,
+) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &TicketScaleRemovalToReview {
+            company_id: ticket.company_id(),
+            scale_id: scale.id(),
+            scale_name: scale.name().to_string(),
+            responsible_user_id: scale.responsible_user_id(),
+            ticket_id: ticket.id(),
+            scale_code: ticket.scale_code().to_string(),
+            kind,
+        },
+    )
+}
+
+pub fn scale_removal_action(
+    actor: &Actor,
+    name: &str,
+    ticket: &Ticket,
+    change: &RemovalChange,
+    aliases: &TicketAliasMap,
+) -> ActionPerformed {
+    ActionPerformed::new(actor, name, "ticket", ticket.id())
+        .before(scale_removal_json(&change.before))
+        .after(scale_removal_json(&change.after))
+        .personal_fields(SCALE_REMOVAL_PERSONAL_FIELDS)
+        .subject_ids(aliases.partner_ids(ticket))
+}
+
+pub fn chosen_reason(
+    reason: Option<&str>,
+    note: Option<&str>,
+) -> Result<Option<DeletionReason>, UseCaseError> {
+    match reason {
+        Some(reason) => Ok(Some(DeletionReason::chosen(reason, note)?)),
+        None if note.is_some() => Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+            field: "reason",
+            message: "Informe o motivo da exclusão.".to_string(),
+        })),
+        None => Ok(None),
+    }
+}
+
+pub fn set_chosen_reason(
+    actor: &Actor,
+    ticket: &mut Ticket,
+    reason: Option<DeletionReason>,
+    user_id: Uuid,
+    at: DateTime<Utc>,
+    aliases: &TicketAliasMap,
+) -> Result<Option<ActionPerformed>, UseCaseError> {
+    let Some(reason) = reason else {
+        return Ok(None);
+    };
+    Ok(ticket
+        .set_scale_removal_reason(reason, user_id, at)?
+        .map(|change| {
+            scale_removal_action(
+                actor,
+                "weighing.ticket.scale_removal_reason_set",
+                ticket,
+                &change,
+                aliases,
+            )
+        }))
+}
+
+pub const MANUAL_TICKET_HARVEST_CLOSED: &str = "manual_ticket_harvest_closed";
+
+/// Refuses a manual ticket whose date (`at`, read in Brasília) falls in a
+/// harvest of its product with a closing in force: the chosen harvest, or
+/// the product's harvest of that date (ADR 0049 D8, Q-20 (manual) (a)).
+pub async fn ensure_harvest_open(
+    closed_harvests: &dyn ClosedHarvests,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    at: DateTime<Utc>,
+) -> Result<(), UseCaseError> {
+    let on = at
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    match closed_harvests
+        .closed(company_id, product_id, harvest_id, on)
+        .await?
+    {
+        Some(harvest) => Err(UseCaseError::Refused {
+            code: MANUAL_TICKET_HARVEST_CLOSED,
+            message: format!(
+                "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
+                harvest.name
+            ),
+            reason: None,
+            harvest_id: Some(harvest.id),
+        }),
+        None => Ok(()),
+    }
+}
+
+pub fn sees_title_amounts(actor: &Actor) -> bool {
+    actor.user_id().is_some() && actor.has("title:read")
+}
+
 pub fn sees_balance_quantity(actor: &Actor) -> bool {
     actor.has("stock_balance:read")
 }
@@ -383,7 +738,24 @@ pub fn stock_json(ticket: &Ticket) -> Value {
     })
 }
 
+pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
+
 pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
+    if tickets.iter().any(|ticket| ticket.manual().is_some()) {
+        return manual_ticket_personal_fields(tickets);
+    }
+    scale_ticket_personal_fields(tickets)
+}
+
+pub fn manual_ticket_personal_fields(tickets: &[&Ticket]) -> Vec<String> {
+    MANUAL_PERSONAL_FIELDS
+        .iter()
+        .map(|field| field.to_string())
+        .chain(scale_ticket_personal_fields(tickets))
+        .collect()
+}
+
+fn scale_ticket_personal_fields(tickets: &[&Ticket]) -> Vec<String> {
     let plates = tickets
         .iter()
         .map(|ticket| ticket.trailer_plates().len())
@@ -410,6 +782,7 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
     EventEnvelope::new(
         actor,
         &TicketStockRequested {
+            impurity_grams: None,
             ticket_id: ticket.id(),
             company_id: ticket.company_id(),
             kind: request.kind,

@@ -105,7 +105,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Balanças", () => {
-  test("lists the scales and opens the removal confirmation", async ({ page }) => {
+  test("lists the scales and opens the removal confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/balancas");
 
     await expect(page).toHaveTitle("Balanças · SCVC Sistemas");
@@ -119,7 +119,7 @@ test.describe("Balanças", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("registers a scale and lands on its identifier", async ({ page }) => {
+  test("registers a scale and lands on its identifier", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -149,7 +149,7 @@ test.describe("Balanças", () => {
 });
 
 test.describe("Tickets", () => {
-  test("lists the tickets with the attention strip, accessible at every width", async ({ page }) => {
+  test("lists the tickets with the attention strip, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page).toHaveTitle("Tickets · SCVC Sistemas");
@@ -159,12 +159,12 @@ test.describe("Tickets", () => {
     await expectAccessible(page);
   });
 
-  test("opens a posted ticket and its undo confirmation", async ({ page }) => {
+  test("opens a posted ticket and its undo confirmation", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets/t1");
 
     await expect(page).toHaveTitle("Ticket 48213 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
@@ -174,7 +174,7 @@ test.describe("Tickets", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("links the producer of a ticket awaiting links", async ({ page }) => {
+  test("links the producer of a ticket awaiting links", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -200,8 +200,11 @@ test.describe("Tickets", () => {
     expect(body).toEqual({ own_stock: true });
   });
 
-  test("relaunches a refused ticket and marks one as avulsa, with accessible dialogs", async ({ page }) => {
+  test("relaunches a refused ticket and marks one as avulsa, with accessible dialogs", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
+    const ticket = page.waitForResponse((response) => new URL(response.url()).pathname === "/tickets/t3");
     await openAs(page, "/balanca/tickets/t3");
+    await ticket;
 
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: Recusado pelo estoque" })).toBeVisible();
     await page.getByRole("button", { name: "Relançar no estoque" }).click();
@@ -219,7 +222,7 @@ test.describe("Tickets", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("corrects a plate of a posted ticket", async ({ page }) => {
+  test("corrects a plate of a posted ticket", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(
       page,
@@ -244,7 +247,7 @@ test.describe("Tickets", () => {
     expect(body).toEqual({ tractor_plate: "ABC1D24", reason: "Placa digitada errada" });
   });
 
-  test("shows the not-found state", async ({ page }) => {
+  test("shows the not-found state", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets/gone");
 
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();
@@ -259,7 +262,7 @@ test.describe("Tickets", () => {
 });
 
 test.describe("Códigos da balança", () => {
-  test("opens the participants and links a code", async ({ page }) => {
+  test("opens the participants and links a code", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos");
 
     await expect(page).toHaveURL(/\/balanca\/codigos\/participantes$/);
@@ -272,7 +275,7 @@ test.describe("Códigos da balança", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("lists the products and the discounts", async ({ page }) => {
+  test("lists the products and the discounts", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/codigos/produtos");
 
     await expect(page).toHaveTitle("Produtos da balança · SCVC Sistemas");

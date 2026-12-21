@@ -96,10 +96,13 @@ farming_property_purge                     purge      physical Excluir proprieda
 farming_property_register                  write      -        Cadastrar propriedade
 farming_property_remove                    write      soft     Remover propriedade
 farming_property_update                    write      -        Atualizar propriedade
+finance_account_close_settings             closed     -        -
 finance_account_get                        read       -        Consultar conta
 finance_account_list                       read       -        Listar contas
 finance_account_offer_register             closed     -        -
 finance_account_offer_remove               closed     soft     -
+finance_account_period_close               closed     -        -
+finance_account_period_reopen              closed     -        -
 finance_account_purge                      purge      physical Excluir conta de vez
 finance_account_register                   write      -        Cadastrar conta
 finance_account_remove                     write      soft     Remover conta
@@ -148,10 +151,10 @@ finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
-finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
-finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
+finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
+finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
-finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
+finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
 finance_expense_report_get                 read       -        Relatório de gastos
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
@@ -177,6 +180,7 @@ finance_intercompany_payment_list          read       -        Listar pagamentos
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
+finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
 finance_partner_contract_attachment_remove  closed     soft     -
@@ -194,6 +198,8 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_period_month                       read       -        Consultar fechamento do mês
+finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
 finance_producer_withholding_update        write      -        Atualizar retenção do produtor
 finance_purchase_get                       read       -        Consultar compra
@@ -206,6 +212,7 @@ finance_quality_standard_get               read       -        Consultar padrão
 finance_quality_standard_list              read       -        Listar padrões de qualidade
 finance_quality_standard_update            write      -        Atualizar padrão de qualidade
 finance_receiving_capacity                 read       -        Capacidade de recebimento
+finance_reconciliation_get                 closed     -        -
 finance_sale_cancel                        write      soft     Cancelar venda
 finance_sale_get                           read       -        Consultar venda
 finance_sale_list                          read       -        Listar vendas
@@ -239,12 +246,23 @@ finance_settlement_documents               read       -        Listar documentos
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
 finance_settlement_update                  write_s    -        Corrigir baixa
+finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
+finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
+finance_shareholder_position_get           full_read  -        Consultar posição do sócio
+finance_shareholder_position_list          full_read  -        Listar posições dos sócios
+finance_shareholder_reference_price_set    closed     -        Definir preço de referência do grão do sócio
 finance_sharing_link_list                  full_read  -        Listar vínculos de contas entre companhias
 finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
+finance_statement_balance_set              closed     -        -
+finance_statement_match_create             closed     -        -
+finance_statement_match_remove             closed     soft     -
+finance_statement_upload                   closed     -        -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
+finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
+finance_title_not_charged_register         closed     -        -
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título
@@ -309,10 +327,19 @@ fiscal_tax_profile_register                write      -        Cadastrar perfil 
 fiscal_tax_profile_remove                  write      soft     Remover perfil tributário
 fiscal_tax_profile_update                  write      -        Atualizar perfil tributário
 fiscal_tax_rule_get                        read       -        Consultar regra tributária
+fiscal_tax_rule_history                    full_read  -        Consultar histórico da regra tributária
 fiscal_tax_rule_list                       read       -        Listar regras tributárias
 fiscal_tax_rule_register                   write      -        Cadastrar regra tributária
 fiscal_tax_rule_remove                     write      soft     Remover regra tributária
 fiscal_tax_rule_update                     write      -        Atualizar regra tributária
+fiscal_tax_rule_version_list               read       -        Listar vigências da regra tributária
+fiscal_tax_rule_version_register           closed     -        Cadastrar vigência da regra tributária
+fiscal_tax_rule_version_remove             closed     soft     Remover vigência da regra tributária
+fiscal_tax_rule_version_update             closed     -        Atualizar vigência da regra tributária
+inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
+inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
+inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra
 inventory_harvest_list                     read       -        Listar safras
@@ -332,6 +359,8 @@ inventory_product_purge                    purge      physical Excluir produto d
 inventory_product_register                 write      -        Cadastrar produto
 inventory_product_remove                   write      soft     Remover produto
 inventory_product_update                   write      -        Atualizar produto
+inventory_residue_settings_get             read       -        Consultar configuração de resíduos
+inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
 inventory_stock_balance_list               read       -        Listar saldos de estoque
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -
@@ -360,6 +389,10 @@ party_member_purge                         purge      physical Excluir membro de
 party_member_register                      closed     -        Cadastrar membro
 party_member_remove                        closed     soft     Remover membro
 party_member_update                        closed     -        Atualizar membro
+party_partner_document_list                closed     -        Listar documentos fiscais do parceiro
+party_partner_document_register            closed     -        Cadastrar documento fiscal do parceiro
+party_partner_document_remove              closed     soft     Remover documento fiscal do parceiro
+party_partner_document_update              closed     -        Atualizar documento fiscal do parceiro
 party_partner_get                          read       -        Consultar parceiro
 party_partner_list                         read       -        Listar parceiros
 party_partner_payment_account_get          full_read  -        Consultar conta de pagamento do parceiro
@@ -379,13 +412,13 @@ party_user_request_contact_change          closed     -        -
 party_user_update                          write      -        Atualizar meu nome
 payroll_allocation_bulk                    closed     -        Definir rateio de vários funcionários
 payroll_allocation_clear_month             closed     soft     Voltar o rateio do mês ao padrão
-payroll_allocation_list                    full_read  -        Listar rateios da folha
+payroll_allocation_list                    closed     -        Listar rateios da folha
 payroll_allocation_set                     closed     -        Definir rateio do funcionário
 payroll_charge_profile_confirm             closed     -        Confirmar perfil de encargos
 payroll_charge_profile_create              closed     -        Cadastrar perfil de encargos
 payroll_charge_profile_list                read       -        Listar perfis de encargos
 payroll_charge_profile_supersede           closed     -        Substituir perfil de encargos
-payroll_charges_get                        read       -        Consultar encargos da folha
+payroll_charges_get                        closed     -        Consultar encargos da folha
 payroll_cost_center_list                   read       -        Listar centros de custo
 payroll_cost_center_register               closed     -        Cadastrar centro de custo
 payroll_cost_center_remove                 closed     soft     Remover centro de custo
@@ -398,30 +431,30 @@ payroll_import_commit                      closed     -        Gravar importaç�
 payroll_import_problems                    closed     -        Listar problemas da importação da folha
 payroll_import_template                    closed     -        Baixar modelo de importação da folha
 payroll_import_validate                    closed     -        Validar importação da folha
-payroll_provision_list                     full_read  -        Listar provisões de férias e 13º
-payroll_provision_opening_list             full_read  -        Listar saldos iniciais de provisões
+payroll_provision_list                     closed     -        Listar provisões de férias e 13º
+payroll_provision_opening_list             closed     -        Listar saldos iniciais de provisões
 payroll_provision_opening_set              closed     -        Cadastrar saldo inicial de provisão
 payroll_provision_opening_update           closed     -        Atualizar saldo inicial de provisão
-payroll_provision_statement                full_read  -        Consultar extrato de provisões do funcionário
-payroll_reconciliation_get                 full_read  -        Consultar conferência da folha com os pagamentos
-payroll_revenue_code_list                  full_read  -        Listar códigos de receita
+payroll_provision_statement                closed     -        Consultar extrato de provisões do funcionário
+payroll_reconciliation_get                 closed     -        Consultar conferência da folha com os pagamentos
+payroll_revenue_code_list                  closed     -        Listar códigos de receita
 payroll_revenue_code_register              closed     -        Cadastrar código de receita
 payroll_revenue_code_update                closed     -        Atualizar código de receita
 payroll_rubric_deactivate                  closed     -        Desativar rubrica
-payroll_rubric_list                        full_read  -        Listar rubricas
+payroll_rubric_list                        closed     -        Listar rubricas
 payroll_rubric_reactivate                  closed     -        Reativar rubrica
 payroll_rubric_register                    closed     -        Cadastrar rubrica
 payroll_rubric_update                      closed     -        Atualizar rubrica
 payroll_run_correct                        closed     -        Corrigir folha
-payroll_run_diff                           full_read  -        Comparar versões da folha
+payroll_run_diff                           closed     -        Comparar versões da folha
 payroll_run_document_attach                closed     -        Anexar documento à folha
 payroll_run_document_detach                closed     soft     Desanexar documento da folha
 payroll_run_draft_defaults                 closed     -        Consultar sugestões para lançar folha
-payroll_run_get                            full_read  -        Consultar folha
-payroll_run_list                           full_read  -        Listar folhas
+payroll_run_get                            closed     -        Consultar folha
+payroll_run_list                           closed     -        Listar folhas
 payroll_run_record                         closed     -        Lançar folha
 payroll_run_reverse                        closed     soft     Estornar folha
-payroll_run_versions                       full_read  -        Listar versões da folha
+payroll_run_versions                       closed     -        Listar versões da folha
 procurement_purchase_request_approve       write      -        Aprovar pedido de compra
 procurement_purchase_request_buy           write      -        Marcar pedido de compra como comprado
 procurement_purchase_request_cancel        write      soft     Cancelar pedido de compra
@@ -440,27 +473,27 @@ procurement_quote_store_names              read       -        Listar nomes de l
 procurement_quote_update                   write      -        Atualizar cotação
 procurement_settings_get                   read       -        Consultar configurações de compras
 procurement_settings_update                write_s    -        Atualizar configurações de compras
-staff_employee_get                         full_read  -        Consultar funcionário
+staff_employee_get                         closed     -        Consultar funcionário
 staff_employee_get_own                     closed     -        -
-staff_employee_list                        full_read  -        Listar funcionários
+staff_employee_list                        closed     -        Listar funcionários
 staff_employee_purge                       purge      physical Excluir funcionário de vez
-staff_employee_register                    write      -        Cadastrar funcionário
-staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_register                    closed     -        Cadastrar funcionário
+staff_employee_remove                      closed     soft     Remover funcionário
 staff_employee_salary_launches             closed     -        -
 staff_employee_salary_preview              closed     -        -
-staff_employee_terminate                   write      -        Desligar funcionário
-staff_employee_update                      write      -        Atualizar funcionário
-staff_time_punch_add                       write      -        Adicionar ponto ao funcionário
-staff_time_punch_change                    write      -        Corrigir ponto
-staff_time_punch_disregard                 write      -        Desconsiderar ponto
-staff_time_punch_list                      full_read  -        Listar pontos
+staff_employee_terminate                   closed     -        Desligar funcionário
+staff_employee_update                      closed     -        Atualizar funcionário
+staff_time_punch_add                       closed     -        Adicionar ponto ao funcionário
+staff_time_punch_change                    closed     -        Corrigir ponto
+staff_time_punch_disregard                 closed     -        Desconsiderar ponto
+staff_time_punch_list                      closed     -        Listar pontos
 staff_time_punch_list_own                  closed     -        -
 staff_time_punch_register_own              closed     -        -
-staff_time_sheet_close                     write      -        Fechar folha de ponto
-staff_time_sheet_day                       full_read  -        Consultar pontos do dia
-staff_time_sheet_get                       full_read  -        Consultar folha de ponto
+staff_time_sheet_close                     closed     -        Fechar folha de ponto
+staff_time_sheet_day                       closed     -        Consultar pontos do dia
+staff_time_sheet_get                       closed     -        Consultar folha de ponto
 staff_time_sheet_get_own                   closed     -        -
-staff_time_sheet_reopen                    write      -        Reabrir folha de ponto
+staff_time_sheet_reopen                    closed     -        Reabrir folha de ponto
 tasks_area_get                             read       -        Consultar área
 tasks_area_list                            read       -        Listar áreas
 tasks_area_register                        write      -        Cadastrar área
@@ -491,24 +524,35 @@ tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
+weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
+weighing_manual_ticket_register            closed     -        Criar ticket manual
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante
 weighing_product_alias_get                 read       -        Consultar apelido de produto
 weighing_product_alias_list                read       -        Listar apelidos de produtos
 weighing_product_alias_update              write      -        Atualizar apelido de produto
+weighing_scale_auto_reversal_set           closed     -        -
 weighing_scale_get                         read       -        Consultar balança
 weighing_scale_list                        read       -        Listar balanças
 weighing_scale_program_get                 closed     -        -
 weighing_scale_purge                       purge      physical Excluir balança de vez
+weighing_scale_redo_reject                 write      -        Desfazer o par do ticket refeito na balança
 weighing_scale_register                    write      -        Cadastrar balança
 weighing_scale_remove                      write      soft     Remover balança
+weighing_scale_review_summary              read       -        Consultar resumo das exclusões da balança para revisar
 weighing_scale_update                      write      -        Atualizar balança
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
 weighing_ticket_register                   write      -        Cadastrar ticket de pesagem
 weighing_ticket_remove                     write      soft     Remover ticket de pesagem
+weighing_ticket_report_presence            closed     -        -
 weighing_ticket_repost                     write      -        Relançar ticket de pesagem
 weighing_ticket_revert                     write      soft     Reverter ticket de pesagem
+weighing_ticket_scale_change_apply         write      -        Aplicar ao ticket a alteração feita na balança
+weighing_ticket_scale_change_decline       write      -        Manter a versão do sistema do ticket alterado na balança
+weighing_ticket_scale_removal_keep         write      -        Manter no sistema o ticket excluído na balança
+weighing_ticket_scale_removal_reason_set   write      -        Informar o motivo da exclusão na balança
+weighing_ticket_scale_removal_revert       write      soft     Estornar do estoque o ticket excluído na balança
 weighing_ticket_update                     write      -        Atualizar ticket de pesagem

@@ -1,3 +1,4 @@
+mod account_period_reopened;
 mod certificate_expiry_detected;
 mod company_export_ready;
 mod company_purge_canceled;
@@ -5,7 +6,10 @@ mod company_purge_scheduled;
 mod login_code_requested;
 mod member_added;
 mod partner_payment_account_changed;
+mod scale_auto_reversal_cap_reached;
+mod scale_auto_reversals_summarized;
 mod ticket_awaiting_link_detected;
+mod ticket_scale_removal_to_review;
 mod tickets_awaiting_link_summarized;
 mod tickets_awaiting_stock_detected;
 mod user_purged;
@@ -21,6 +25,7 @@ use crate::application::gateways::message_gateway::MessageGateway;
 use crate::application::ports::recipient_directory::RecipientDirectory;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::application::usecases::delivery::purge_user::PurgeUserDeliveriesUseCase;
+use crate::application::usecases::delivery::send_account_period_reopened::SendAccountPeriodReopenedUseCase;
 use crate::application::usecases::delivery::send_alert::SendAlertUseCase;
 use crate::application::usecases::delivery::send_awaiting_link_alert::SendAwaitingLinkAlertUseCase;
 use crate::application::usecases::delivery::send_awaiting_link_summary::SendAwaitingLinkSummaryUseCase;
@@ -31,8 +36,10 @@ use crate::application::usecases::delivery::send_company_purge_canceled::SendCom
 use crate::application::usecases::delivery::send_company_purge_scheduled::SendCompanyPurgeScheduledUseCase;
 use crate::application::usecases::delivery::send_member_added::SendMemberAddedUseCase;
 use crate::application::usecases::delivery::send_payment_account_changed::SendPaymentAccountChangedUseCase;
+use crate::application::usecases::delivery::send_scale_notice::SendScaleNoticeUseCase;
 use crate::application::usecases::delivery::send_withholding_tax_payment_changed::SendWithholdingTaxPaymentChangedUseCase;
 use crate::infra::database::delivery_repository::PgDeliveryRepository;
+use account_period_reopened::AccountPeriodReopenedSubscriber;
 use certificate_expiry_detected::CertificateExpiryDetectedSubscriber;
 use company_export_ready::CompanyExportReadySubscriber;
 use company_purge_canceled::CompanyPurgeCanceledSubscriber;
@@ -40,7 +47,10 @@ use company_purge_scheduled::CompanyPurgeScheduledSubscriber;
 use login_code_requested::LoginCodeRequestedSubscriber;
 use member_added::MemberAddedSubscriber;
 use partner_payment_account_changed::PartnerPaymentAccountChangedSubscriber;
+use scale_auto_reversal_cap_reached::ScaleAutoReversalCapReachedSubscriber;
+use scale_auto_reversals_summarized::ScaleAutoReversalsSummarizedSubscriber;
 use ticket_awaiting_link_detected::TicketAwaitingLinkDetectedSubscriber;
+use ticket_scale_removal_to_review::TicketScaleRemovalToReviewSubscriber;
 use tickets_awaiting_link_summarized::TicketsAwaitingLinkSummarizedSubscriber;
 use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
@@ -120,6 +130,38 @@ pub fn subscribers(
         )),
         Arc::new(WithholdingTaxPaymentChangedSubscriber::new(
             SendWithholdingTaxPaymentChangedUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(TicketScaleRemovalToReviewSubscriber::new(
+            SendScaleNoticeUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(ScaleAutoReversalCapReachedSubscriber::new(
+            SendScaleNoticeUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(ScaleAutoReversalsSummarizedSubscriber::new(
+            SendScaleNoticeUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(AccountPeriodReopenedSubscriber::new(
+            SendAccountPeriodReopenedUseCase::new(
                 deliveries.clone(),
                 directory.clone(),
                 gateway.clone(),
@@ -226,6 +268,22 @@ mod tests {
                     "notification.WithholdingTaxPaymentChanged",
                     "WithholdingTaxPaymentChanged"
                 ),
+                (
+                    "notification.TicketScaleRemovalToReview",
+                    "TicketScaleRemovalToReview"
+                ),
+                (
+                    "notification.ScaleAutoReversalCapReached",
+                    "ScaleAutoReversalCapReached"
+                ),
+                (
+                    "notification.ScaleAutoReversalsSummarized",
+                    "ScaleAutoReversalsSummarized"
+                ),
+                (
+                    "notification.AccountPeriodReopened",
+                    "AccountPeriodReopened"
+                ),
                 ("notification.UserPurged", "UserPurged"),
                 (
                     "notification.TicketAwaitingLinkDetected",
@@ -295,8 +353,9 @@ mod persistence_tests {
     use chrono::{TimeDelta, Utc};
     use serde_json::{Value, json};
     use shared_kernel::events::{
-        ActionPerformed, CompanyExportReady, CompanyPurgeScheduled, InboxEntry, LoginCodeRequested,
-        MemberAdded, PartnerPaymentAccountChanged, UserPurged, WithholdingTaxPaymentChanged,
+        AccountPeriodReopened, ActionPerformed, CompanyExportReady, CompanyPurgeScheduled,
+        InboxEntry, LoginCodeRequested, MemberAdded, PartnerPaymentAccountChanged, UserPurged,
+        WithholdingTaxPaymentChanged,
     };
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
     use shared_kernel::{Caller, inbox};
@@ -739,6 +798,55 @@ mod persistence_tests {
         assert_eq!(templates, ["withholding_tax_payment_changed"; 4]);
         assert_eq!(count(&pool, "notification.inbox").await, 1);
         assert_eq!(audits(&pool).await.len(), 4);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_account_reopen_notice_is_saved_once_per_owner_and_channel_without_the_reason(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
+            gateway.clone(),
+            "notification.AccountPeriodReopened",
+        );
+        let october = chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let event = EventEnvelope::new(
+            &Caller::system(Some(Uuid::now_v7())),
+            &AccountPeriodReopened {
+                company_id,
+                account_id: Uuid::now_v7(),
+                months: vec![october],
+                company_months: vec![october],
+                reopened_by: bruno.user_id,
+                reason: "Nota de energia lançada na conta errada".to_string(),
+                occurred_at: Utc::now(),
+                account_name: Some("Caixa".to_string()),
+            },
+        );
+
+        subscriber.handle(&event).await.unwrap();
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(gateway.sent().len(), 4);
+        let templates: Vec<String> =
+            sqlx::query_scalar("SELECT template FROM notification.deliveries")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(templates, ["account_period_reopened"; 4]);
+        assert_eq!(count(&pool, "notification.inbox").await, 1);
+        let audits = audits(&pool).await;
+        assert_eq!(audits.len(), 4);
+        assert!(
+            audits
+                .iter()
+                .all(|audit| !audit.to_string().contains("energia"))
+        );
     }
 
     #[sqlx::test(migrations = false)]

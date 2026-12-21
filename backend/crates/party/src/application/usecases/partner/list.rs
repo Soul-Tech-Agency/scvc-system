@@ -1,8 +1,13 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use uuid::Uuid;
 
+use crate::application::repositories::traits::partner_document_repository::{
+    DocumentSummary, PartnerDocumentRepository,
+};
 use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository, PartnerSearch,
 };
@@ -18,16 +23,24 @@ pub struct ListPartnersRequest {
 
 pub struct ListPartnersResponse {
     pub data: Vec<Partner>,
+    pub documents: HashMap<Uuid, DocumentSummary>,
     pub meta: PageMeta,
 }
 
 pub struct ListPartnersUseCase {
     partner_repository: Arc<dyn PartnerRepository>,
+    document_repository: Arc<dyn PartnerDocumentRepository>,
 }
 
 impl ListPartnersUseCase {
-    pub fn new(partner_repository: Arc<dyn PartnerRepository>) -> Self {
-        Self { partner_repository }
+    pub fn new(
+        partner_repository: Arc<dyn PartnerRepository>,
+        document_repository: Arc<dyn PartnerDocumentRepository>,
+    ) -> Self {
+        Self {
+            partner_repository,
+            document_repository,
+        }
     }
 
     pub async fn handle(
@@ -47,9 +60,19 @@ impl ListPartnersUseCase {
             .partner_repository
             .list(actor.company_id(), &filter, &page)
             .await?;
+        let ids: Vec<Uuid> = partners.items.iter().map(Partner::id).collect();
+        let prefix = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.document.as_deref());
+        let documents = self
+            .document_repository
+            .summaries(actor.company_id(), &ids, prefix)
+            .await?;
 
         Ok(ListPartnersResponse {
             data: partners.items,
+            documents,
             meta: PageMeta::new(&page, partners.total),
         })
     }
@@ -57,10 +80,9 @@ impl ListPartnersUseCase {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
+    use crate::application::usecases::fixtures::no_documents;
     use crate::application::usecases::fixtures::{company_owned_by, partner, restricted_in};
     use crate::enterprise::entities::company::Company;
 
@@ -83,7 +105,7 @@ mod tests {
         actor: &Actor,
         request: ListPartnersRequest,
     ) -> Vec<String> {
-        ListPartnersUseCase::new(repository)
+        ListPartnersUseCase::new(repository, no_documents())
             .handle(actor, request)
             .await
             .unwrap()
@@ -105,7 +127,7 @@ mod tests {
             first, second, removed, elsewhere,
         ]));
 
-        let response = ListPartnersUseCase::new(repository)
+        let response = ListPartnersUseCase::new(repository, no_documents())
             .handle(&actor(&company), request(None, None))
             .await
             .unwrap();
@@ -175,7 +197,7 @@ mod tests {
         let repository = Arc::new(FakePartnerRepository::default());
 
         assert!(matches!(
-            ListPartnersUseCase::new(repository)
+            ListPartnersUseCase::new(repository, no_documents())
                 .handle(
                     &restricted_in(&company, Uuid::now_v7(), &[]),
                     request(None, None)
@@ -215,7 +237,7 @@ mod tests {
     async fn paginates_newest_first_without_repeating_or_losing_rows() {
         let company = company_owned_by(Uuid::now_v7());
         let repository = five_partners(&company);
-        let usecase = ListPartnersUseCase::new(repository);
+        let usecase = ListPartnersUseCase::new(repository, no_documents());
         let mut seen = Vec::new();
 
         for page in 1..=3 {
@@ -248,7 +270,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_page_zero_and_per_page_out_of_bounds() {
         let company = company_owned_by(Uuid::now_v7());
-        let usecase = ListPartnersUseCase::new(five_partners(&company));
+        let usecase = ListPartnersUseCase::new(five_partners(&company), no_documents());
 
         for (page, per_page, field) in [
             (Some(0), None, "page"),
@@ -271,7 +293,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_the_largest_page_size() {
         let company = company_owned_by(Uuid::now_v7());
-        let usecase = ListPartnersUseCase::new(five_partners(&company));
+        let usecase = ListPartnersUseCase::new(five_partners(&company), no_documents());
 
         let response = usecase
             .handle(&actor(&company), paged(Some(1), Some(100)))
@@ -453,5 +475,51 @@ mod tests {
             .await,
             ["João Sem Telefone"]
         );
+    }
+
+    #[tokio::test]
+    async fn answers_the_document_count_and_the_document_the_search_matched() {
+        let company = company_owned_by(Uuid::now_v7());
+        let frangos = partner(company.id(), "Frangos", "11444777000161");
+        let document = |value: &str| {
+            crate::enterprise::entities::partner_document::PartnerDocument::new(
+                company.id(),
+                frangos.id(),
+                crate::enterprise::entities::partner_document::DocumentFields {
+                    unit_name: None,
+                    document: shared_kernel::value_objects::Document::new(value).unwrap(),
+                    state_registration: None,
+                    address: None,
+                },
+            )
+        };
+        let matched = document("11444777000161");
+        let documents = Arc::new(
+            crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository::with(
+                vec![matched.clone(), document("11444777000242")],
+            ),
+        );
+        let actor = restricted_in(&company, Uuid::now_v7(), &["partner:read"]);
+
+        let response = ListPartnersUseCase::new(
+            Arc::new(FakePartnerRepository::with(vec![frangos.clone()])),
+            documents,
+        )
+        .handle(
+            &actor,
+            ListPartnersRequest {
+                page: None,
+                per_page: None,
+                partner_type: None,
+                search: Some("11.444.777/0001".to_string()),
+                incomplete: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let summary = &response.documents[&frangos.id()];
+        assert_eq!(summary.count, 2);
+        assert_eq!(summary.matched, Some(matched));
     }
 }

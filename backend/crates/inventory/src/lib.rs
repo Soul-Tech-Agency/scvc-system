@@ -5,20 +5,26 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::board_price_directory::{BoardPriceDirectory, BoardPriceInEffect};
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
-pub use application::queries::balance::{BalanceKey, GrainBalanceSummary};
+pub use application::ports::sale_directory::SaleDirectory;
+pub use application::ports::shareholder_directory::ShareholderDirectory;
+pub use application::ports::user_directory::UserDirectory;
+pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::product::ProductSummary;
 pub use application::usecases::movement::register::BatchLimits;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
-    find_balances, find_grain_balances, find_harvests, find_products,
+    find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
+    find_negative_grain_balances, find_negative_partner_balances, find_products,
+    search_product_ids,
 };
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "product:create",
@@ -35,6 +41,8 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub const RESIDUE_SETTINGS_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -75,6 +83,11 @@ mod tests {
                 "{permission}"
             );
         }
+    }
+
+    #[test]
+    fn the_residue_settings_serve_only_grain_merchants() {
+        assert_eq!(RESIDUE_SETTINGS_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[test]

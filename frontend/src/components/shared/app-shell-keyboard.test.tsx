@@ -60,7 +60,7 @@ describe("AppShell with the keyboard", () => {
     const user = userEvent.setup();
 
     const order: string[] = [];
-    for (let step = 0; step < 16; step += 1) {
+    for (let step = 0; step < 17; step += 1) {
       await user.tab();
       const focused = document.activeElement;
       order.push(
@@ -71,6 +71,7 @@ describe("AppShell with the keyboard", () => {
     expect(order).toEqual([
       "Ir para o conteúdo",
       "Saldos",
+      "Dívidas de grão",
       "Movimentos",
       "Produtos",
       "Safras",

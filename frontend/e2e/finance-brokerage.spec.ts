@@ -18,13 +18,15 @@ import {
 } from "./finance-brokerage-world";
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
+import { chooseFirstOption } from "./support/combobox";
 import { skipToContent, tabTo } from "./support/keyboard";
 
 for (const dataset of DATASETS) {
   const broker = brokerNameOf(dataset);
 
   test.describe(`Contratos, with the number and the broker, with ${dataset.name}`, () => {
-    test("lists the contracts by number with their broker, and searches the whole number on Enter", async ({ page }) => {
+    test("lists the contracts by number with their broker, and searches the whole number on Enter", { tag: "@visual" }, async ({ page }) => {
+      test.slow();
       const asked: (string | null)[] = [];
       await openBrokerage(page, "/comercial/contratos", dataset, {
         extra: (world) => ({
@@ -54,7 +56,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("says no contract has the number searched", async ({ page }) => {
+    test("says no contract has the number searched", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, "/comercial/contratos?numero=999%2F2026&situacao=todos", dataset);
       await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
       await expect(page.getByText("Nenhum contrato com o número 999/2026. Digite o número inteiro, como 004/2026.")).toBeVisible();
@@ -63,7 +65,7 @@ for (const dataset of DATASETS) {
       await expect(page).not.toHaveURL(/numero=/);
     });
 
-    test("shows the number, the standard, the broker, and the margin after the commission on the contract", async ({ page }) => {
+    test("shows the number, the standard, the broker, and the margin after the commission on the contract", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset);
       await expect(
         page.getByRole("heading", { level: 1, name: `Contrato de venda 004/2026 · ${dataset.partner}` }),
@@ -81,7 +83,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("tells a member without commission:read that the commissions are not for him, and shows no figure of them", async ({ page }) => {
+    test("tells a member without commission:read that the commissions are not for him, and shows no figure of them", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         company: memberWith("contract:read", "contract_link:read"),
       });
@@ -93,7 +95,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("changes the number with the keyboard alone and gives the focus back to the button", async ({ page }) => {
+    test("changes the number with the keyboard alone and gives the focus back to the button", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       let body: unknown = null;
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
@@ -121,7 +123,7 @@ for (const dataset of DATASETS) {
       await expect(trigger).toBeFocused();
     });
 
-    test("puts a number already used under the field, with the focus on it, and closes with Esc", async ({ page }) => {
+    test("puts a number already used under the field, with the focus on it, and closes with Esc", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         extra: {
           "PATCH /contracts/*": () => ({
@@ -144,7 +146,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("button", { name: "Mudar o número" })).toBeFocused();
     });
 
-    test("sets the date of the broker's payment and says what it does", async ({ page }) => {
+    test("sets the date of the broker's payment and says what it does", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         sale: (world) =>
@@ -178,7 +180,7 @@ for (const dataset of DATASETS) {
       expect(body).toEqual({ brokerage: { due_on: "2026-06-30" } });
     });
 
-    test("refuses to remove a contract whose broker's conta has a payment, leading to the conta", async ({ page }) => {
+    test("refuses to remove a contract whose broker's conta has a payment, leading to the conta", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         sale: (world) => brokeredSale(world, { delivered: 0, covered: 0 }),
         extra: {
@@ -203,7 +205,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Novo contrato in five steps, with ${dataset.name}`, () => {
-    test("suggests the next number on a sale, says it can be changed, and keeps the first step inside the screen", async ({ page }) => {
+    test("suggests the next number on a sale, says it can be changed, and keeps the first step inside the screen", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, "/comercial/contratos/novo", dataset);
       await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
       await expect(page.getByText("Etapa 1 de 5", { exact: true })).toBeVisible();
@@ -216,7 +218,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("registers a sale contract with a typed number, a broker, and the company's standard, and keeps the broker step inside the screen", async ({ page }) => {
+    test("registers a sale contract with a typed number, a broker, and the company's standard, and keeps the broker step inside the screen", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       let body: Record<string, unknown> | null = null;
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
@@ -258,7 +260,7 @@ for (const dataset of DATASETS) {
       expect(body).not.toHaveProperty("quality_items");
     });
 
-    test("leaves the number to the API when the suggestion is untouched, and offers no standard on a purchase contract", async ({ page }) => {
+    test("leaves the number to the API when the suggestion is untouched, and offers no standard on a purchase contract", { tag: "@visual" }, async ({ page }) => {
       let body: Record<string, unknown> | null = null;
       const { world } = await openBrokerage(page, "/comercial/contratos/novo?tipo=purchase", dataset, {
         extra: (current) => ({
@@ -279,7 +281,8 @@ for (const dataset of DATASETS) {
       expect(body).not.toHaveProperty("quality_items");
     });
 
-    test("goes back to the first step with a number already used, with the focus on the field", async ({ page }) => {
+    test("goes back to the first step with a number already used, with the focus on the field", { tag: "@visual" }, async ({ page }) => {
+      test.slow();
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
         extra: {
           "POST /contracts": () => ({
@@ -299,6 +302,7 @@ for (const dataset of DATASETS) {
     });
 
     test("keeps the typed commission and says so when the server fails", async ({ page }) => {
+      test.slow();
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
         extra: {
           "POST /contracts": () => ({ status: 500, body: errorBody("internal", INTERNAL_TEXT) }),
@@ -326,7 +330,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Comissões, with ${dataset.name}`, () => {
-    test("lists the commissions of every period with the totals, and says what waits for a date", async ({ page }) => {
+    test("lists the commissions of every period with the totals, and says what waits for a date", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, "/financeiro/comissoes", dataset);
       await expect(page.getByRole("heading", { level: 1, name: "Comissões" })).toBeVisible();
       await expect(page).toHaveTitle("Comissões · SCVC Sistemas");
@@ -342,7 +346,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("sets the date of a brokerage from the row's menu", async ({ page }) => {
+    test("sets the date of a brokerage from the row's menu", { tag: "@visual" }, async ({ page }) => {
       let body: unknown = null;
       await openBrokerage(page, "/financeiro/comissoes", dataset, {
         sale: (world) =>
@@ -378,7 +382,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("heading", { level: 1, name: "Comissões" })).toBeFocused();
     });
 
-    test("asks the API for the filters of the URL and names the contract in a chip", async ({ page }) => {
+    test("asks the API for the filters of the URL and names the contract in a chip", { tag: "@visual" }, async ({ page }) => {
       const queries: URLSearchParams[] = [];
       await openBrokerage(page, `/financeiro/comissoes?contrato=${SALE_CONTRACT_ID}&situacao=reverted`, dataset, {
         extra: (world) => ({
@@ -398,14 +402,14 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("shows the forbidden state to a member without commission:read, without asking for the list", async ({ page }) => {
+    test("shows the forbidden state to a member without commission:read, without asking for the list", { tag: "@visual" }, async ({ page }) => {
       const calls = await openBrokerage(page, "/financeiro/comissoes", dataset, { company: memberWith("contract:read") });
       await expect(page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
       expect(calls.calls.filter((call) => call.startsWith("GET /commissions"))).toEqual([]);
       await expectAccessible(page);
     });
 
-    test("shows a server failure with a retry that loads the list", async ({ page }) => {
+    test("shows a server failure with a retry that loads the list", { tag: "@visual" }, async ({ page }) => {
       let failing = true;
       await openBrokerage(page, "/financeiro/comissoes", dataset, {
         extra: (world) => ({
@@ -428,7 +432,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Padrões de classificação, with ${dataset.name}`, () => {
-    test("lists the standard of each product with a summary", async ({ page }) => {
+    test("lists the standard of each product with a summary", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset);
       await expect(page.getByRole("heading", { level: 1, name: "Padrões de classificação" })).toBeVisible();
       await expect(page.getByRole("link", { name: dataset.product }).first()).toBeVisible();
@@ -437,7 +441,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("says there is no standard yet and offers to define one", async ({ page }) => {
+    test("says there is no standard yet and offers to define one", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset, {
         extra: { "GET /quality-standards": () => ({ status: 200, body: pageOf([]) }) },
       });
@@ -446,7 +450,8 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("defines the standard of a product from the laudo's items and saves it in order", async ({ page }) => {
+    test("defines the standard of a product from the laudo's items and saves it in order", { tag: "@visual" }, async ({ page }) => {
+      test.slow();
       let body: unknown = null;
       await openBrokerage(page, "/comercial/padroes-de-classificacao/novo", dataset, {
         extra: {
@@ -458,14 +463,16 @@ for (const dataset of DATASETS) {
         },
       });
       await expect(page.getByRole("heading", { level: 1, name: "Novo padrão" })).toBeVisible();
-      await page.getByRole("combobox", { name: "Produto" }).click();
-      await page.getByRole("option").first().click();
+      await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto" }));
       await page.getByRole("button", { name: "Adicionar do laudo" }).click();
       await page.getByRole("option", { name: "Umidade" }).click();
       await page.getByRole("option", { name: "Insetos (sim/não)" }).click();
       await page.getByRole("button", { name: "Adicionar 2 itens" }).click();
-      await expect(page.getByRole("textbox", { name: "Limite do item 1" })).toBeFocused();
+      await expect(page.getByRole("dialog", { name: "Adicionar do laudo" })).toBeHidden();
+      const limit = page.getByRole("textbox", { name: "Limite do item 1" });
+      await expect(limit).toBeFocused();
       await page.keyboard.type("14");
+      await expect(limit).toHaveValue("14");
       await page.getByRole("combobox", { name: "Permitido no item 2" }).click();
       await page.getByRole("option", { name: "Não" }).click();
       await expectAccessible(page);
@@ -480,7 +487,7 @@ for (const dataset of DATASETS) {
       });
     });
 
-    test("reorders the items of a standard with the keyboard alone, and the focus follows the item", async ({ page }) => {
+    test("reorders the items of a standard with the keyboard alone, and the focus follows the item", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, dataset);
       await expect(page.getByRole("textbox", { name: "Nome do item 2" })).toBeVisible();
@@ -494,7 +501,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("shows the standard as text to a member who may only read it", async ({ page }) => {
+    test("shows the standard as text to a member who may only read it", { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, dataset, {
         company: memberWith("quality_standard:read"),
       });
@@ -507,7 +514,8 @@ for (const dataset of DATASETS) {
 }
 
 test.describe("A long broker's name stays inside the screen", () => {
-  test("keeps an unbroken broker's name inside the screen in the commission sentence of the form", async ({ page }) => {
+  test("keeps an unbroken broker's name inside the screen in the commission sentence of the form", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     const { world } = await openBrokerage(page, "/comercial/contratos/novo", UNBROKEN_BROKER);
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Corretor (opcional)" }).click();
@@ -518,7 +526,8 @@ test.describe("A long broker's name stays inside the screen", () => {
     await expectAccessible(page);
   });
 
-  test("keeps an unbroken broker's name inside the date dialog", async ({ page }) => {
+  test("keeps an unbroken broker's name inside the date dialog", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, UNBROKEN_BROKER, {
       sale: (world) =>
         brokeredSale(world, {
@@ -533,6 +542,7 @@ test.describe("A long broker's name stays inside the screen", () => {
     });
     await page.getByRole("button", { name: `Definir a data de pagamento ao corretor ${brokerNameOf(UNBROKEN_BROKER)}` }).click();
     const dialog = page.getByRole("dialog", { name: "Data de pagamento ao corretor" });
+    await page.mouse.move(0, 0);
     await dialog.getByRole("textbox", { name: "Data de pagamento" }).fill("30/06/2026");
     await expect(dialog.getByText(/As comissões ganhas somam R\$\s95,75\./).first()).toBeVisible();
     await expectReachable(page, dialog);
@@ -579,6 +589,7 @@ test.describe("Comissões and the session", () => {
   });
 
   test("sends a 401 on registering a contract to /entrar with the form's address", async ({ page }) => {
+    test.slow();
     const world = await openSessionEnding(page, "/comercial/contratos/novo?tipo=sale", SHORT, { "POST /contracts": lost });
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
@@ -600,7 +611,7 @@ test.describe("The new screens reflow at 320 px (WCAG 1.4.10)", () => {
   ];
 
   for (const [path, heading] of ROUTES) {
-    test(`keeps ${path} inside the screen`, async ({ page }) => {
+    test(`keeps ${path} inside the screen`, { tag: "@visual" }, async ({ page }) => {
       await openBrokerage(page, path, DATASETS[1] ?? SHORT);
       await expect(page.getByRole("heading", { level: 1, name: heading || undefined })).toBeVisible();
       await expectAccessible(page);

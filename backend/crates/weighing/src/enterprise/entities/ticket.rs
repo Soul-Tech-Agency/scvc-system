@@ -6,18 +6,36 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{PartnerType, TicketStockKind};
 use uuid::Uuid;
 
+use crate::enterprise::entities::scale_change::{
+    DetectedChange, ScaleChange, change_not_in_review,
+};
+use crate::enterprise::entities::scale_removal::{
+    OutOfStock, ReviewReversal, ScaleRemoval, not_in_review, not_open,
+};
+use crate::enterprise::entities::ticket_change::{
+    CorrectionSource, FieldChange, FieldValue, SCALE_TRANSPORT_REASON, source_of_resend,
+};
+use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualTicketData, SourceDocument, TicketOrigin,
+};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::presence::SettledReport;
 use crate::enterprise::value_objects::reason::Reason;
+use crate::enterprise::value_objects::scale_review::{
+    EventActor, NOTICE_WINDOW, ReviewGates, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
+};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::{
     DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE,
 };
+use crate::enterprise::value_objects::ticket_link::TicketLink;
 use crate::enterprise::value_objects::weights::{
     check_discount_total, check_weighings, check_weights, kilograms, moment, repeated_discount,
     repeated_participant,
@@ -36,6 +54,12 @@ const IN_STOCK_CORRECTION: &str =
 const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque antes de removê-lo.";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
+pub const MAX_REMOVALS_PER_DAY: usize = 5;
+pub const MAX_CHANGES_PER_DAY: usize = 5;
+const CHANGE_WINDOW: Duration = Duration::hours(24);
+const REMOVAL_WINDOW: Duration = Duration::hours(24);
+const REMOVED_AT_SCALE: &str =
+    "Este ticket foi excluído na balança. Use \"Manter no sistema\" antes de alterá-lo.";
 
 fn rule(code: &'static str, message: &str) -> DomainError {
     DomainError::Rule {
@@ -53,6 +77,43 @@ fn rank(partner_type: PartnerType) -> usize {
 
 pub fn moves_stock(partner_type: PartnerType) -> bool {
     matches!(partner_type, PartnerType::Producer | PartnerType::Customer)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PresenceStep {
+    Ignored,
+    Limited,
+    Moved {
+        mark: DateTime<Utc>,
+        kept_noop: bool,
+    },
+    Opened {
+        mark: DateTime<Utc>,
+        removal: Box<ScaleRemoval>,
+    },
+    Returned {
+        mark: DateTime<Utc>,
+        before: Box<ScaleRemoval>,
+        after: Box<ScaleRemoval>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalChange {
+    pub before: ScaleRemoval,
+    pub after: ScaleRemoval,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalReversal {
+    pub change: RemovalChange,
+    pub movement_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReturnRepost {
+    pub change: RemovalChange,
+    pub request: Option<StockRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +231,9 @@ pub struct TicketCorrection {
     user_id: Option<Uuid>,
     reason: String,
     fields: Vec<String>,
+    source: CorrectionSource,
+    changes: Option<Vec<FieldChange>>,
+    scale_change_id: Option<Uuid>,
 }
 
 impl TicketCorrection {
@@ -190,7 +254,34 @@ impl TicketCorrection {
             user_id,
             reason: Reason::new(reason)?.as_str().to_string(),
             fields,
+            source: CorrectionSource::restore(None, user_id.is_some())?,
+            changes: None,
+            scale_change_id: None,
         })
+    }
+
+    pub fn with_history(
+        mut self,
+        source: Option<&str>,
+        changes: Option<Vec<FieldChange>>,
+        scale_change_id: Option<Uuid>,
+    ) -> Result<Self, DomainError> {
+        self.source = CorrectionSource::restore(source, self.user_id.is_some())?;
+        self.changes = changes;
+        self.scale_change_id = scale_change_id;
+        Ok(self)
+    }
+
+    pub fn scale_change_id(&self) -> Option<Uuid> {
+        self.scale_change_id
+    }
+
+    pub fn source(&self) -> CorrectionSource {
+        self.source
+    }
+
+    pub fn changes(&self) -> Option<&[FieldChange]> {
+        self.changes.as_deref()
     }
 
     pub fn corrected_at(&self) -> DateTime<Utc> {
@@ -220,6 +311,7 @@ pub struct TicketStock {
     alerted_at: Option<DateTime<Utc>>,
     negative_balance: Option<NegativeBalance>,
     repost_due: bool,
+    posted_harvest: Option<Option<Uuid>>,
 }
 
 impl TicketStock {
@@ -233,7 +325,17 @@ impl TicketStock {
             alerted_at: None,
             negative_balance: None,
             repost_due: false,
+            posted_harvest: None,
         }
+    }
+
+    pub fn with_posted_harvest(mut self, posted_harvest: Option<Option<Uuid>>) -> Self {
+        self.posted_harvest = posted_harvest;
+        self
+    }
+
+    pub fn posted_harvest(&self) -> Option<Option<Uuid>> {
+        self.posted_harvest
     }
 
     pub fn restore(
@@ -270,6 +372,7 @@ impl TicketStock {
             alerted_at,
             negative_balance: None,
             repost_due: false,
+            posted_harvest: None,
         })
     }
 
@@ -390,8 +493,12 @@ pub struct TicketRecord {
     pub third_party: bool,
     pub sent_fingerprint: String,
     pub last_sent_fingerprint: Option<String>,
+    pub origin: TicketOrigin,
     pub corrections: Vec<TicketCorrection>,
     pub stock: TicketStock,
+    pub scale_removals: Vec<ScaleRemoval>,
+    pub scale_changes: Vec<ScaleChange>,
+    pub last_presence_observed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub version: i32,
@@ -438,11 +545,81 @@ pub struct Ticket {
     third_party: bool,
     sent_fingerprint: String,
     last_sent_fingerprint: Option<String>,
+    origin: TicketOrigin,
     corrections: Vec<TicketCorrection>,
     stock: TicketStock,
+    scale_removals: Vec<ScaleRemoval>,
+    scale_changes: Vec<ScaleChange>,
+    last_presence_observed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     version: i32,
+}
+
+pub enum Amendment<'a> {
+    User(Uuid, &'a str),
+    Scale,
+    Fixed(CorrectionSource),
+}
+
+struct Edited {
+    next: Ticket,
+    changes: Vec<FieldChange>,
+    moves: bool,
+}
+
+fn split_changes(ticket: &Ticket, changes: TicketChanges) -> (TicketChanges, TicketChanges) {
+    let mut now = TicketChanges {
+        scale_code: changes.scale_code,
+        first_weighing_at: changes.first_weighing_at,
+        tractor_plate: changes.tractor_plate,
+        trailer_plates: changes.trailer_plates,
+        ..TicketChanges::default()
+    };
+    let mut stock = TicketChanges {
+        direction: changes.direction,
+        tare_weight_kg: changes.tare_weight_kg,
+        gross_weight_kg: changes.gross_weight_kg,
+        second_weighing_at: changes.second_weighing_at,
+        third_party: changes.third_party,
+        ..TicketChanges::default()
+    };
+    if let Some(product) = changes.product {
+        let moves = product.as_ref().map(TicketProduct::alias_id)
+            != ticket.product.as_ref().map(TicketProduct::alias_id);
+        if moves {
+            stock.product = Some(product);
+        } else {
+            now.product = Some(product);
+        }
+    }
+    for change in changes.participants {
+        let moves = moves_stock(change.partner_type)
+            && ticket
+                .participant(change.partner_type)
+                .map(Participant::alias_id)
+                != change.participant.as_ref().map(Participant::alias_id);
+        if moves {
+            stock.participants.push(change);
+        } else {
+            now.participants.push(change);
+        }
+    }
+    if let Some(discounts) = changes.discounts {
+        if discount_weights(&discounts) != discount_weights(&ticket.discounts) {
+            stock.discounts = Some(discounts);
+        } else {
+            now.discounts = Some(discounts);
+        }
+    }
+    (now, stock)
+}
+
+fn discount_weights(discounts: &[Discount]) -> Vec<(Uuid, i64)> {
+    discounts
+        .iter()
+        .map(|discount| (discount.alias_id, discount.weight_grams()))
+        .collect()
 }
 
 fn check_body(
@@ -514,8 +691,12 @@ impl Ticket {
             third_party: draft.third_party,
             sent_fingerprint: draft.sent_fingerprint,
             last_sent_fingerprint: None,
+            origin: TicketOrigin::Scale,
             corrections: Vec::new(),
             stock: TicketStock::skipped(),
+            scale_removals: Vec::new(),
+            scale_changes: Vec::new(),
+            last_presence_observed_at: None,
             created_at: moment(Utc::now()),
             deleted_at: None,
             version: 0,
@@ -550,12 +731,35 @@ impl Ticket {
             third_party: record.third_party,
             sent_fingerprint: record.sent_fingerprint,
             last_sent_fingerprint: record.last_sent_fingerprint,
+            origin: record.origin,
             corrections: record.corrections,
             stock: record.stock,
+            scale_removals: record.scale_removals,
+            scale_changes: record.scale_changes,
+            last_presence_observed_at: record.last_presence_observed_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
             version: record.version,
         })
+    }
+
+    pub fn new_manual(draft: TicketDraft, manual: ManualTicketData) -> Result<Self, DomainError> {
+        let mut ticket = Self::new(TicketDraft {
+            external_id: manual.code(),
+            scale_code: manual.code(),
+            third_party: false,
+            ..draft
+        })?;
+        ticket.origin = TicketOrigin::Manual(Box::new(manual));
+        Ok(ticket)
+    }
+
+    pub fn origin(&self) -> &TicketOrigin {
+        &self.origin
+    }
+
+    pub fn manual(&self) -> Option<&ManualTicketData> {
+        self.origin.manual()
     }
 
     pub fn id(&self) -> Uuid {
@@ -673,11 +877,693 @@ impl Ticket {
     }
 
     pub fn is_corrected(&self) -> bool {
-        !self.corrections.is_empty()
+        self.corrections
+            .iter()
+            .any(|correction| correction.source.marks_corrected())
+    }
+
+    pub fn scale_changes(&self) -> &[ScaleChange] {
+        &self.scale_changes
+    }
+
+    pub fn pending_scale_change(&self) -> Option<&ScaleChange> {
+        self.scale_changes
+            .iter()
+            .find(|change| !change.is_resolved())
+    }
+
+    fn pending_scale_change_mut(&mut self) -> Result<&mut ScaleChange, DomainError> {
+        self.scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())
+            .ok_or_else(change_not_in_review)
+    }
+
+    pub fn latest_scale_change(&self) -> Option<&ScaleChange> {
+        self.scale_changes
+            .iter()
+            .rev()
+            .find(|change| change.status() != ScaleChangeStatus::Superseded)
+    }
+
+    pub fn has_scale_history(&self) -> bool {
+        !self.scale_removals.is_empty() || !self.scale_changes.is_empty()
+    }
+
+    pub fn pinned_harvest(&self) -> Option<Option<Uuid>> {
+        self.stock
+            .posted_harvest
+            .or(self.stock.harvest_id.map(Some))
+    }
+
+    pub fn awaits_scale_change_resolution(&self) -> bool {
+        self.pending_scale_change()
+            .is_some_and(|change| change.status() == ScaleChangeStatus::Open)
+    }
+
+    pub fn hold_scale_change(
+        &mut self,
+        fingerprint: &str,
+        event_id: Option<&str>,
+        changes: TicketChanges,
+        date_harvest: Option<Option<Uuid>>,
+        changed_at_scale_at: Option<DateTime<Utc>>,
+        at: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let (now, stock) = split_changes(self, changes);
+        let mut wrote = self
+            .amend(Amendment::Scale, now, IN_STOCK_RESEND)?
+            .is_some();
+        let edited = self.edit(stock)?;
+        check_body(
+            edited.next.tare_weight_kg,
+            edited.next.gross_weight_kg,
+            edited.next.first_weighing_at,
+            edited.next.second_weighing_at,
+            &edited.next.participants,
+            &edited.next.discounts,
+        )?;
+        if edited.changes.is_empty() {
+            return Ok(wrote);
+        }
+        let second_weighing_at = self.second_weighing_at;
+        let detected = DetectedChange {
+            fingerprint,
+            event_id,
+            changes: edited.changes,
+            date_harvest,
+            changed_at_scale_at: changed_at_scale_at.filter(|at| *at >= second_weighing_at),
+            at,
+        };
+        let since = moment(at) - CHANGE_WINDOW;
+        let opened_today = self
+            .scale_changes
+            .iter()
+            .filter(|change| change.created_at() > since)
+            .count();
+        match self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())
+        {
+            Some(pending)
+                if pending.status() == ScaleChangeStatus::Reverting
+                    || pending.fingerprint() == fingerprint => {}
+            Some(pending) if pending.same_changes(&detected.changes) => {
+                wrote |= pending.refingerprint(fingerprint, event_id);
+            }
+            Some(pending) if opened_today >= MAX_CHANGES_PER_DAY => {
+                wrote |= pending.refresh(detected);
+            }
+            Some(pending) => {
+                pending.supersede();
+                self.scale_changes.push(ScaleChange::detected(detected));
+                wrote = true;
+            }
+            None => {
+                self.scale_changes.push(ScaleChange::detected(detected));
+                wrote = true;
+            }
+        }
+        Ok(wrote)
+    }
+
+    fn close_scale_change_by_import(&mut self, fingerprint: &str, at: DateTime<Utc>) {
+        let mut applied = None;
+        if let Some(change) = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())
+            && change.close_by_import(fingerprint, at)
+            && change.status() == ScaleChangeStatus::Applied
+        {
+            applied = Some(change.id());
+        }
+        if let Some(id) = applied {
+            self.tag_last_correction(id);
+        }
+    }
+
+    fn tag_last_correction(&mut self, scale_change_id: Uuid) {
+        if let Some(correction) = self.corrections.last_mut() {
+            correction.scale_change_id = Some(scale_change_id);
+        }
+    }
+
+    pub fn supersede_scale_change(&mut self) -> Option<ScaleChange> {
+        let change = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())?;
+        change.supersede().then(|| change.clone())
+    }
+
+    pub fn send_scale_change_to_review(
+        &mut self,
+        reasons: &[ReviewReason],
+        links: Vec<TicketLink>,
+        at: DateTime<Utc>,
+    ) -> Option<ScaleChange> {
+        let change = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())?;
+        change
+            .send_to_review(reasons, links, at)
+            .then(|| change.clone())
+    }
+
+    pub fn revert_for_scale_change(
+        &mut self,
+        at: DateTime<Utc>,
+    ) -> Result<Option<Uuid>, DomainError> {
+        if self.stock.status != StockStatus::Posted || !self.awaits_scale_change_resolution() {
+            return Ok(None);
+        }
+        let movement_id = self.revert()?;
+        if let Ok(change) = self.pending_scale_change_mut() {
+            change.revert_automatically(at);
+        }
+        Ok(Some(movement_id))
+    }
+
+    pub fn decline_scale_change(
+        &mut self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let change = self.pending_scale_change_mut()?;
+        change.decline(user_id, at)?;
+        let fingerprint = change.fingerprint().to_string();
+        self.last_sent_fingerprint = Some(fingerprint);
+        Ok(())
+    }
+
+    pub fn apply_scale_change_in_review(
+        &mut self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Option<Uuid>, DomainError> {
+        self.ensure_not_held_by_scale_removal()?;
+        self.pending_scale_change_mut()?.ensure_in_review()?;
+        match self.stock.status {
+            StockStatus::Requested => Err(rule(
+                "ticket_not_posted",
+                "Só um ticket lançado no estoque pode ter o lançamento desfeito.",
+            )),
+            StockStatus::Posted => {
+                let movement_id = self.revert()?;
+                self.pending_scale_change_mut()?
+                    .request_reversal(user_id, at)?;
+                Ok(Some(movement_id))
+            }
+            StockStatus::ReversalRequested => {
+                self.pending_scale_change_mut()?
+                    .request_reversal(user_id, at)?;
+                Ok(None)
+            }
+            StockStatus::Skipped
+            | StockStatus::AwaitingLinks
+            | StockStatus::Rejected
+            | StockStatus::Reverted => {
+                self.pending_scale_change_mut()?.apply_now(user_id, at)?;
+                Ok(None)
+            }
+        }
+    }
+
+    pub fn finish_scale_change_reversal(&mut self, at: DateTime<Utc>) -> Option<ScaleChange> {
+        let held = self.held_by_scale_removal();
+        let change = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| change.status() == ScaleChangeStatus::Reverting)?;
+        if held {
+            change.supersede();
+        } else {
+            change.finish_reversal(at);
+        }
+        Some(change.clone())
+    }
+
+    pub fn refuse_scale_change_reversal(
+        &mut self,
+        code: &str,
+        at: DateTime<Utc>,
+    ) -> Option<ScaleChange> {
+        let change = self
+            .scale_changes
+            .iter_mut()
+            .find(|change| change.status() == ScaleChangeStatus::Reverting)?;
+        change.refuse_reversal(code, at).then(|| change.clone())
+    }
+
+    pub fn apply_scale_change_values(
+        &mut self,
+        change: &ScaleChange,
+        changes: TicketChanges,
+    ) -> Result<(), DomainError> {
+        let source = if change.automatic() {
+            CorrectionSource::ScaleRedo
+        } else {
+            CorrectionSource::Scale
+        };
+        if self
+            .amend(Amendment::Fixed(source), changes, IN_STOCK_RESEND)?
+            .is_some()
+        {
+            self.tag_last_correction(change.id());
+        }
+        self.last_sent_fingerprint = Some(change.fingerprint().to_string());
+        Ok(())
+    }
+
+    pub fn repost_scale_change(
+        &mut self,
+        links: &TicketLinks,
+    ) -> Result<Option<StockRequest>, DomainError> {
+        match self.stock.status {
+            StockStatus::Reverted | StockStatus::Rejected => {
+                let harvest_id = self.pinned_harvest().unwrap_or(self.stock.harvest_id);
+                self.repost(harvest_id, links)
+            }
+            StockStatus::Skipped | StockStatus::AwaitingLinks => Ok(self.restock(links)),
+            StockStatus::Requested | StockStatus::Posted | StockStatus::ReversalRequested => {
+                Ok(None)
+            }
+        }
     }
 
     pub fn stock(&self) -> &TicketStock {
         &self.stock
+    }
+
+    pub fn scale_removals(&self) -> &[ScaleRemoval] {
+        &self.scale_removals
+    }
+
+    pub fn pending_scale_removal(&self) -> Option<&ScaleRemoval> {
+        self.scale_removals
+            .iter()
+            .find(|removal| !removal.is_returned())
+    }
+
+    pub fn latest_scale_removal(&self) -> Option<&ScaleRemoval> {
+        self.scale_removals.last()
+    }
+
+    fn pending_scale_removal_mut(
+        &mut self,
+        missing: fn() -> DomainError,
+    ) -> Result<&mut ScaleRemoval, DomainError> {
+        self.scale_removals
+            .iter_mut()
+            .find(|removal| !removal.is_returned())
+            .ok_or_else(missing)
+    }
+
+    pub fn held_by_scale_removal(&self) -> bool {
+        self.pending_scale_removal()
+            .is_some_and(ScaleRemoval::holds_the_ticket)
+    }
+
+    #[cfg(test)]
+    pub fn last_presence_observed_at(&self) -> Option<DateTime<Utc>> {
+        self.last_presence_observed_at
+    }
+
+    pub fn report_presence(
+        &self,
+        report: &SettledReport,
+        gates: &ReviewGates,
+        now: DateTime<Utc>,
+    ) -> Result<PresenceStep, DomainError> {
+        report.check_floor(self.created_at)?;
+        let t = report.observed_at();
+        if self.last_presence_observed_at.is_some_and(|mark| t <= mark) {
+            return Ok(PresenceStep::Ignored);
+        }
+        let now = moment(now);
+        match (self.pending_scale_removal(), report.present()) {
+            (None, false) => {
+                let opened_today = self
+                    .scale_removals
+                    .iter()
+                    .filter(|removal| removal.created_at() > now - REMOVAL_WINDOW)
+                    .count();
+                if opened_today >= MAX_REMOVALS_PER_DAY {
+                    return Ok(PresenceStep::Limited);
+                }
+                let mut removal = ScaleRemoval::detected(
+                    t,
+                    report.removed_at_scale_at(),
+                    report.origin(),
+                    gates.reasons(report, self.second_weighing_at, now),
+                    now,
+                );
+                if removal.status() == ScaleRemovalStatus::InReview && self.review_notice_due(now) {
+                    removal.mark_notified(now);
+                }
+                Ok(PresenceStep::Opened {
+                    mark: t,
+                    removal: Box::new(removal),
+                })
+            }
+            (None, true) => Ok(PresenceStep::Moved {
+                mark: t,
+                kept_noop: false,
+            }),
+            (Some(removal), false) => Ok(PresenceStep::Moved {
+                mark: t,
+                kept_noop: removal.status() == ScaleRemovalStatus::Kept,
+            }),
+            (Some(removal), true) => {
+                let mut after = removal.clone();
+                after.give_back(t)?;
+                Ok(PresenceStep::Returned {
+                    mark: t,
+                    before: Box::new(removal.clone()),
+                    after: Box::new(after),
+                })
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn apply_presence(&mut self, step: &PresenceStep) {
+        match step {
+            PresenceStep::Ignored | PresenceStep::Limited => {}
+            PresenceStep::Moved { mark, .. } => self.last_presence_observed_at = Some(*mark),
+            PresenceStep::Opened { mark, removal } => {
+                self.last_presence_observed_at = Some(*mark);
+                self.scale_removals.push((**removal).clone());
+            }
+            PresenceStep::Returned { mark, after, .. } => {
+                self.last_presence_observed_at = Some(*mark);
+                if let Some(stored) = self
+                    .scale_removals
+                    .iter_mut()
+                    .find(|removal| removal.id() == after.id())
+                {
+                    *stored = (**after).clone();
+                }
+            }
+        }
+    }
+
+    fn change_removal(
+        &mut self,
+        missing: fn() -> DomainError,
+        change: impl FnOnce(&mut ScaleRemoval) -> Result<(), DomainError>,
+    ) -> Result<RemovalChange, DomainError> {
+        let removal = self.pending_scale_removal_mut(missing)?;
+        let before = removal.clone();
+        let mut after = removal.clone();
+        change(&mut after)?;
+        *removal = after.clone();
+        Ok(RemovalChange { before, after })
+    }
+
+    pub fn ensure_scale_removal_in(
+        &self,
+        statuses: &[ScaleRemovalStatus],
+    ) -> Result<(), DomainError> {
+        match self.pending_scale_removal() {
+            Some(removal) if statuses.contains(&removal.status()) => Ok(()),
+            _ => Err(not_in_review()),
+        }
+    }
+
+    pub fn keep_scale_removal(
+        &mut self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<RemovalChange, DomainError> {
+        self.change_removal(not_in_review, |removal| removal.keep(user_id, at))
+    }
+
+    pub fn set_scale_removal_reason(
+        &mut self,
+        reason: DeletionReason,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<Option<RemovalChange>, DomainError> {
+        let mut changed = false;
+        let change = self.change_removal(not_open, |removal| {
+            changed = removal.set_reason(reason, EventActor::user(user_id), at)?;
+            Ok(())
+        })?;
+        Ok(changed.then_some(change))
+    }
+
+    pub fn fill_scale_removal_reason(
+        &mut self,
+        reason: DeletionReason,
+        actor: EventActor,
+        at: DateTime<Utc>,
+    ) -> Result<Option<RemovalChange>, DomainError> {
+        if self
+            .pending_scale_removal()
+            .is_none_or(|removal| removal.reason().is_some())
+        {
+            return Ok(None);
+        }
+        let change = self.change_removal(not_open, |removal| {
+            removal.set_reason(reason, actor, at).map(|_| ())
+        })?;
+        Ok(Some(change))
+    }
+
+    pub fn revert_scale_removal(
+        &mut self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<RemovalReversal, DomainError> {
+        self.pending_scale_removal_mut(not_in_review)?
+            .ensure_in_review()?;
+        let (reversal, movement_id) = match self.stock.status {
+            StockStatus::Posted => (ReviewReversal::Request, Some(self.revert()?)),
+            StockStatus::ReversalRequested => (ReviewReversal::Request, None),
+            StockStatus::Requested => {
+                return Err(rule(
+                    "ticket_not_posted",
+                    "Só um ticket lançado no estoque pode ter o lançamento desfeito.",
+                ));
+            }
+            StockStatus::Skipped | StockStatus::AwaitingLinks | StockStatus::Rejected => {
+                (ReviewReversal::NotInStock, None)
+            }
+            StockStatus::Reverted => (ReviewReversal::AlreadyReversed, None),
+        };
+        let change = self.change_removal(not_in_review, |removal| {
+            removal.revert_in_review(reversal, user_id, at)
+        })?;
+        Ok(RemovalReversal {
+            change,
+            movement_id,
+        })
+    }
+
+    pub fn settle_scale_removal_reversal(
+        &mut self,
+        refusal: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Option<RemovalChange> {
+        let removal = self
+            .scale_removals
+            .iter_mut()
+            .find(|removal| removal.status() == ScaleRemovalStatus::Reverting)?;
+        let before = removal.clone();
+        let moved = match refusal {
+            None => removal.finish_reversal(at),
+            Some(code) => removal.refuse_reversal(code, at),
+        };
+        moved.then(|| RemovalChange {
+            before,
+            after: removal.clone(),
+        })
+    }
+
+    pub fn review_notice_due(&self, now: DateTime<Utc>) -> bool {
+        !self
+            .scale_removals
+            .iter()
+            .map(|removal| removal.notified_at())
+            .chain(self.scale_changes.iter().map(ScaleChange::notified_at))
+            .any(|notified| notified.is_some_and(|at| at > now - NOTICE_WINDOW))
+    }
+
+    pub fn notify_scale_change_review(&mut self, now: DateTime<Utc>) -> bool {
+        let due = self.review_notice_due(now);
+        match self
+            .scale_changes
+            .iter_mut()
+            .find(|change| !change.is_resolved())
+        {
+            Some(change) if due && change.status() == ScaleChangeStatus::InReview => {
+                change.mark_notified(now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn notify_scale_review(&mut self, now: DateTime<Utc>) -> bool {
+        let due = self.review_notice_due(now);
+        match self
+            .scale_removals
+            .iter_mut()
+            .find(|removal| !removal.is_returned())
+        {
+            Some(removal) if due && removal.status() == ScaleRemovalStatus::InReview => {
+                removal.mark_notified(now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn awaits_scale_resolution(&self) -> bool {
+        self.pending_scale_removal().is_some_and(|removal| {
+            removal.status() == ScaleRemovalStatus::Open || removal.owes_links_recheck()
+        })
+    }
+
+    pub fn stock_in_flight(&self) -> bool {
+        matches!(
+            self.stock.status,
+            StockStatus::Requested | StockStatus::ReversalRequested
+        )
+    }
+
+    pub fn resolve_scale_removal(
+        &mut self,
+        links: Vec<TicketLink>,
+        gate: Option<ReviewReason>,
+        at: DateTime<Utc>,
+    ) -> Result<Option<RemovalReversal>, DomainError> {
+        let open = self
+            .pending_scale_removal()
+            .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Open);
+        if !open || self.stock_in_flight() {
+            return Ok(None);
+        }
+        let mut movement_id = None;
+        let change = if !links.is_empty() {
+            self.change_removal(not_open, |removal| {
+                removal.send_to_review(&[ReviewReason::Linked], links, at);
+                Ok(())
+            })?
+        } else if let Some(reason) = gate {
+            self.change_removal(not_open, |removal| {
+                removal.send_to_review(&[reason], Vec::new(), at);
+                Ok(())
+            })?
+        } else {
+            let stock = match self.stock.status {
+                StockStatus::Posted => None,
+                StockStatus::Reverted => Some(OutOfStock::AlreadyReversed),
+                StockStatus::Skipped | StockStatus::AwaitingLinks | StockStatus::Rejected => {
+                    Some(OutOfStock::NotInStock)
+                }
+                StockStatus::Requested | StockStatus::ReversalRequested => return Ok(None),
+            };
+            match stock {
+                None => {
+                    movement_id = Some(self.revert()?);
+                    self.change_removal(not_open, |removal| {
+                        removal.revert_automatically(at);
+                        Ok(())
+                    })?
+                }
+                Some(stock) => self.change_removal(not_open, |removal| {
+                    removal.exclude_automatically(stock, at);
+                    Ok(())
+                })?,
+            }
+        };
+        Ok(Some(RemovalReversal {
+            change,
+            movement_id,
+        }))
+    }
+
+    pub fn recheck_scale_removal_links(
+        &mut self,
+        links: Vec<TicketLink>,
+        at: DateTime<Utc>,
+    ) -> Option<RemovalChange> {
+        let owed = self
+            .pending_scale_removal()
+            .is_some_and(ScaleRemoval::owes_links_recheck);
+        if !owed {
+            return None;
+        }
+        self.change_removal(not_open, |removal| {
+            removal.recheck_links(links, at);
+            Ok(())
+        })
+        .ok()
+    }
+
+    pub fn repost_returned(
+        &mut self,
+        returned: &ScaleRemoval,
+        links: &TicketLinks,
+        at: DateTime<Utc>,
+    ) -> Result<Option<ReturnRepost>, DomainError> {
+        let Some(stored) = self
+            .scale_removals
+            .iter_mut()
+            .find(|removal| removal.id() == returned.id())
+        else {
+            return Ok(None);
+        };
+        *stored = returned.clone();
+        self.repost_after_return(returned.clone(), links, at)
+    }
+
+    pub fn repost_after_reversal(
+        &mut self,
+        links: &TicketLinks,
+        at: DateTime<Utc>,
+    ) -> Result<Option<ReturnRepost>, DomainError> {
+        let Some(latest) = self.scale_removals.last_mut() else {
+            return Ok(None);
+        };
+        let before = latest.clone();
+        if !latest.reversed_after_return(at) {
+            return Ok(None);
+        }
+        self.repost_after_return(before, links, at)
+    }
+
+    fn repost_after_return(
+        &mut self,
+        before: ScaleRemoval,
+        links: &TicketLinks,
+        at: DateTime<Utc>,
+    ) -> Result<Option<ReturnRepost>, DomainError> {
+        if self.stock.status != StockStatus::Reverted || self.held_by_scale_removal() {
+            return Ok(None);
+        }
+        let harvest_id = self.stock.harvest_id;
+        let request = self.repost(harvest_id, links)?;
+        let Some(removal) = self
+            .scale_removals
+            .iter_mut()
+            .find(|removal| removal.id() == before.id())
+        else {
+            return Ok(None);
+        };
+        removal.record_repost(at);
+        Ok(Some(ReturnRepost {
+            change: RemovalChange {
+                before,
+                after: removal.clone(),
+            },
+            request,
+        }))
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -712,6 +1598,7 @@ impl Ticket {
         };
         self.stock.status = StockStatus::Requested;
         self.stock.weight_grams = Some(quantity_grams);
+        self.stock.posted_harvest = None;
         Some(StockRequest {
             kind: self.direction.stock_kind(),
             product_id,
@@ -730,8 +1617,20 @@ impl Ticket {
         self.send_to_stock(links)
     }
 
+    pub fn admit_in_harvest(
+        &mut self,
+        harvest_id: Option<Uuid>,
+        links: &TicketLinks,
+    ) -> Option<StockRequest> {
+        self.stock.harvest_id = harvest_id;
+        self.send_to_stock(links)
+    }
+
     pub fn request_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
-        if self.stock.status != StockStatus::AwaitingLinks || self.is_removed() {
+        if self.stock.status != StockStatus::AwaitingLinks
+            || self.is_removed()
+            || self.held_by_scale_removal()
+        {
             return None;
         }
         self.send_to_stock(links)
@@ -745,7 +1644,15 @@ impl Ticket {
         }
     }
 
+    pub fn ensure_not_held_by_scale_removal(&self) -> Result<(), DomainError> {
+        if self.held_by_scale_removal() {
+            return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
+        }
+        Ok(())
+    }
+
     pub fn ensure_repostable(&self) -> Result<(), DomainError> {
+        self.ensure_not_held_by_scale_removal()?;
         match self.stock.status {
             StockStatus::Rejected | StockStatus::Reverted => Ok(()),
             _ => Err(rule(
@@ -805,12 +1712,22 @@ impl Ticket {
         movement_id: Uuid,
         negative_balance: Option<NegativeBalance>,
     ) -> bool {
+        self.record_posted_in(movement_id, negative_balance, None)
+    }
+
+    pub fn record_posted_in(
+        &mut self,
+        movement_id: Uuid,
+        negative_balance: Option<NegativeBalance>,
+        harvest: Option<Option<Uuid>>,
+    ) -> bool {
         if self.stock.status != StockStatus::Requested {
             return false;
         }
         self.stock.status = StockStatus::Posted;
         self.stock.movement_id = Some(movement_id);
         self.stock.negative_balance = negative_balance;
+        self.stock.posted_harvest = harvest;
         true
     }
 
@@ -849,6 +1766,17 @@ impl Ticket {
         Ok(())
     }
 
+    pub fn ensure_purgeable(&self) -> Result<(), DomainError> {
+        self.ensure_removable()?;
+        if self.has_scale_history() {
+            return Err(rule(
+                "ticket_has_scale_history",
+                "Este ticket tem histórico da balança e não pode ser apagado de vez.",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn remove(&mut self) -> Result<(), DomainError> {
         self.ensure_removable()?;
         if self.deleted_at.is_none() {
@@ -863,23 +1791,83 @@ impl Ticket {
         reason: Reason,
         changes: TicketChanges,
     ) -> Result<bool, DomainError> {
-        self.amend(Some(user_id), reason.as_str(), changes, IN_STOCK_CORRECTION)?
-            .ok_or_else(|| {
-                rule(
-                    "ticket_unchanged",
-                    "A correção não altera nenhum campo do ticket.",
-                )
-            })
+        if self.held_by_scale_removal() {
+            return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
+        }
+        self.amend(
+            Amendment::User(user_id, reason.as_str()),
+            changes,
+            IN_STOCK_CORRECTION,
+        )?
+        .ok_or_else(|| {
+            rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            )
+        })
     }
 
+    pub fn correct_manual(
+        &mut self,
+        user_id: Uuid,
+        reason: Reason,
+        changes: TicketChanges,
+        source_document: Option<Option<SourceDocument>>,
+    ) -> Result<bool, DomainError> {
+        if self.held_by_scale_removal() {
+            return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
+        }
+        let mut edited = self.edit(changes)?;
+        if let (Some(document), TicketOrigin::Manual(manual)) =
+            (source_document, &mut edited.next.origin)
+            && manual.source_document != document
+        {
+            let text = |document: &Option<SourceDocument>| {
+                FieldValue::Text(
+                    document
+                        .as_ref()
+                        .map_or_else(String::new, |document| document.text().to_string()),
+                )
+            };
+            edited.changes.push(FieldChange::new(
+                "source_document",
+                text(&manual.source_document),
+                text(&document),
+            ));
+            manual.source_document = document;
+        }
+        self.apply_edit(
+            Amendment::User(user_id, reason.as_str()),
+            edited,
+            IN_STOCK_CORRECTION,
+        )?
+        .ok_or_else(|| {
+            rule(
+                "ticket_unchanged",
+                "A correção não altera nenhum campo do ticket.",
+            )
+        })
+    }
+
+    #[cfg(test)]
     pub fn resend(
         &mut self,
         fingerprint: &str,
         changes: TicketChanges,
     ) -> Result<Option<bool>, DomainError> {
-        let moves = self.amend(None, SCALE_RESEND_REASON, changes, IN_STOCK_RESEND)?;
+        self.resend_at(fingerprint, changes, Utc::now())
+    }
+
+    pub fn resend_at(
+        &mut self,
+        fingerprint: &str,
+        changes: TicketChanges,
+        at: DateTime<Utc>,
+    ) -> Result<Option<bool>, DomainError> {
+        let moves = self.amend(Amendment::Scale, changes, IN_STOCK_RESEND)?;
         if moves.is_some() {
             self.last_sent_fingerprint = Some(fingerprint.to_string());
+            self.close_scale_change_by_import(fingerprint, at);
         }
         Ok(moves)
     }
@@ -892,117 +1880,190 @@ impl Ticket {
         true
     }
 
-    fn amend(
-        &mut self,
-        user_id: Option<Uuid>,
-        reason: &str,
-        changes: TicketChanges,
-        in_stock: &str,
-    ) -> Result<Option<bool>, DomainError> {
+    fn edit(&self, changes: TicketChanges) -> Result<Edited, DomainError> {
         let mut next = self.clone();
-        let mut fields: Vec<String> = Vec::new();
+        let mut edits: Vec<FieldChange> = Vec::new();
         let mut moves = false;
-        let mut changed = |field: &str, stock: bool| {
-            fields.push(field.to_string());
+        let mut changed = |field: &str, before: FieldValue, after: FieldValue, stock: bool| {
+            edits.push(FieldChange::new(field, before, after));
             moves |= stock;
         };
 
         if let Some(scale_code) = changes.scale_code {
             let scale_code = SCALE_CODE.required(&scale_code)?;
             if scale_code != next.scale_code {
-                next.scale_code = scale_code;
-                changed("scale_code", false);
+                let before = std::mem::replace(&mut next.scale_code, scale_code.clone());
+                changed(
+                    "scale_code",
+                    FieldValue::Text(before),
+                    FieldValue::Text(scale_code),
+                    false,
+                );
             }
         }
         if let Some(direction) = changes.direction
             && direction != next.direction
         {
-            next.direction = direction;
-            changed("direction", true);
+            let before = std::mem::replace(&mut next.direction, direction);
+            changed(
+                "direction",
+                FieldValue::Direction(before),
+                FieldValue::Direction(direction),
+                true,
+            );
         }
         if let Some(tare_weight_kg) = changes.tare_weight_kg
             && tare_weight_kg != next.tare_weight_kg
         {
-            next.tare_weight_kg = tare_weight_kg;
-            changed("tare_weight_kg", true);
+            let before = std::mem::replace(&mut next.tare_weight_kg, tare_weight_kg);
+            changed(
+                "tare_weight_kg",
+                FieldValue::Kilograms(before),
+                FieldValue::Kilograms(tare_weight_kg),
+                true,
+            );
         }
         if let Some(gross_weight_kg) = changes.gross_weight_kg
             && gross_weight_kg != next.gross_weight_kg
         {
-            next.gross_weight_kg = gross_weight_kg;
-            changed("gross_weight_kg", true);
+            let before = std::mem::replace(&mut next.gross_weight_kg, gross_weight_kg);
+            changed(
+                "gross_weight_kg",
+                FieldValue::Kilograms(before),
+                FieldValue::Kilograms(gross_weight_kg),
+                true,
+            );
         }
         if let Some(first_weighing_at) = changes.first_weighing_at.map(moment)
             && first_weighing_at != next.first_weighing_at
         {
-            next.first_weighing_at = first_weighing_at;
-            changed("first_weighing_at", false);
+            let before = std::mem::replace(&mut next.first_weighing_at, first_weighing_at);
+            changed(
+                "first_weighing_at",
+                FieldValue::Moment(before),
+                FieldValue::Moment(first_weighing_at),
+                false,
+            );
         }
         if let Some(second_weighing_at) = changes.second_weighing_at.map(moment)
             && second_weighing_at != next.second_weighing_at
         {
-            next.second_weighing_at = second_weighing_at;
-            changed("second_weighing_at", true);
+            let before = std::mem::replace(&mut next.second_weighing_at, second_weighing_at);
+            changed(
+                "second_weighing_at",
+                FieldValue::Moment(before),
+                FieldValue::Moment(second_weighing_at),
+                true,
+            );
         }
         if let Some(tractor_plate) = changes.tractor_plate
             && tractor_plate != next.tractor_plate
         {
-            next.tractor_plate = tractor_plate;
-            changed("tractor_plate", false);
+            let before = std::mem::replace(&mut next.tractor_plate, tractor_plate.clone());
+            changed(
+                "tractor_plate",
+                FieldValue::Plate(before),
+                FieldValue::Plate(tractor_plate),
+                false,
+            );
         }
         if let Some(trailer_plates) = changes.trailer_plates
             && trailer_plates != next.trailer_plates
         {
-            next.trailer_plates = trailer_plates;
-            changed("trailer_plates", false);
+            let before = std::mem::replace(&mut next.trailer_plates, trailer_plates.clone());
+            changed(
+                "trailer_plates",
+                FieldValue::Plates(before),
+                FieldValue::Plates(trailer_plates),
+                false,
+            );
         }
         if let Some(product) = changes.product
             && product != next.product
         {
             let stock = product.as_ref().map(TicketProduct::alias_id)
                 != next.product.as_ref().map(TicketProduct::alias_id);
-            next.product = product;
-            changed("product", stock);
+            let before = std::mem::replace(&mut next.product, product.clone());
+            changed(
+                "product",
+                FieldValue::Product(before),
+                FieldValue::Product(product),
+                stock,
+            );
         }
         let mut participant_changes = changes.participants;
         participant_changes.sort_by_key(|change| rank(change.partner_type));
         for change in participant_changes {
-            let current = next.participant(change.partner_type);
-            if current == change.participant.as_ref() {
+            let current = next.participant(change.partner_type).cloned();
+            if current.as_ref() == change.participant.as_ref() {
                 continue;
             }
             let stock = moves_stock(change.partner_type)
-                && current.map(Participant::alias_id)
+                && current.as_ref().map(Participant::alias_id)
                     != change.participant.as_ref().map(Participant::alias_id);
             next.participants
                 .retain(|participant| participant.partner_type != change.partner_type);
-            next.participants.extend(change.participant);
+            next.participants.extend(change.participant.clone());
             changed(
                 &format!("participants.{}", change.partner_type.as_str()),
+                FieldValue::Participant(current),
+                FieldValue::Participant(change.participant),
                 stock,
             );
         }
         if let Some(discounts) = changes.discounts
             && discounts != next.discounts
         {
-            let weights = |discounts: &[Discount]| {
-                discounts
-                    .iter()
-                    .map(|discount| (discount.alias_id, discount.weight_grams()))
-                    .collect::<Vec<_>>()
-            };
-            let stock = weights(&discounts) != weights(&next.discounts);
-            next.discounts = discounts;
-            changed("discounts", stock);
+            let stock = discount_weights(&discounts) != discount_weights(&next.discounts);
+            let before = std::mem::replace(&mut next.discounts, discounts.clone());
+            changed(
+                "discounts",
+                FieldValue::Discounts(before),
+                FieldValue::Discounts(discounts),
+                stock,
+            );
         }
         if let Some(third_party) = changes.third_party
             && third_party != next.third_party
         {
-            next.third_party = third_party;
-            changed("third_party", true);
+            let before = std::mem::replace(&mut next.third_party, third_party);
+            changed(
+                "third_party",
+                FieldValue::Flag(before),
+                FieldValue::Flag(third_party),
+                true,
+            );
         }
+        next.participants = sorted(next.participants);
+        Ok(Edited {
+            next,
+            changes: edits,
+            moves,
+        })
+    }
 
-        if fields.is_empty() {
+    fn amend(
+        &mut self,
+        amendment: Amendment<'_>,
+        changes: TicketChanges,
+        in_stock: &str,
+    ) -> Result<Option<bool>, DomainError> {
+        let edited = self.edit(changes)?;
+        self.apply_edit(amendment, edited, in_stock)
+    }
+
+    fn apply_edit(
+        &mut self,
+        amendment: Amendment<'_>,
+        edited: Edited,
+        in_stock: &str,
+    ) -> Result<Option<bool>, DomainError> {
+        let Edited {
+            mut next,
+            changes,
+            moves,
+        } = edited;
+        if changes.is_empty() {
             return Ok(None);
         }
         if moves && self.stock.status.in_stock() {
@@ -1016,7 +2077,18 @@ impl Ticket {
             &next.participants,
             &next.discounts,
         )?;
-        next.participants = sorted(next.participants);
+        let (user_id, source, reason) = match amendment {
+            Amendment::User(user_id, reason) => (Some(user_id), CorrectionSource::User, reason),
+            Amendment::Scale => {
+                let source = source_of_resend(&changes);
+                let reason = match source {
+                    CorrectionSource::ScaleTransport => SCALE_TRANSPORT_REASON,
+                    _ => SCALE_RESEND_REASON,
+                };
+                (None, source, reason)
+            }
+            Amendment::Fixed(source) => (None, source, SCALE_RESEND_REASON),
+        };
         let now = moment(Utc::now());
         let corrected_at = match self.corrections.last() {
             Some(last) if last.corrected_at >= now => last.corrected_at + Duration::microseconds(1),
@@ -1026,7 +2098,10 @@ impl Ticket {
             corrected_at,
             user_id,
             reason: reason.to_string(),
-            fields,
+            fields: changes.iter().map(|change| change.field.clone()).collect(),
+            source,
+            changes: Some(changes),
+            scale_change_id: None,
         });
         *self = next;
         Ok(Some(moves))
@@ -1039,7 +2114,9 @@ impl Ticket {
             return None;
         }
         match self.stock.status {
-            StockStatus::Skipped | StockStatus::AwaitingLinks => self.send_to_stock(links),
+            StockStatus::Skipped | StockStatus::AwaitingLinks if !self.held_by_scale_removal() => {
+                self.send_to_stock(links)
+            }
             _ => None,
         }
     }
@@ -1052,6 +2129,31 @@ impl Ticket {
     #[cfg(test)]
     pub fn sent_before_the_final_weight(&mut self) {
         self.stock.weight_grams = None;
+    }
+
+    #[cfg(test)]
+    pub fn age_removals_for_test(&mut self, by: Duration) {
+        self.scale_removals = self
+            .scale_removals
+            .iter()
+            .map(|removal| removal.created_earlier_for_test(by))
+            .collect();
+    }
+
+    #[cfg(test)]
+    pub fn push_scale_removal_for_test(&mut self, removal: ScaleRemoval) {
+        self.scale_removals.push(removal);
+    }
+
+    #[cfg(test)]
+    pub fn replace_scale_removal_for_test(&mut self, removal: ScaleRemoval) {
+        if let Some(stored) = self
+            .scale_removals
+            .iter_mut()
+            .find(|stored| stored.id() == removal.id())
+        {
+            *stored = removal;
+        }
     }
 
     #[cfg(test)]
@@ -1073,6 +2175,34 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
+
+    #[test]
+    fn a_manual_ticket_is_numbered_m_n_never_third_party_and_keeps_its_manual_data() {
+        use crate::enterprise::value_objects::manual_ticket::ManualReason;
+
+        let manual = ManualTicketData {
+            number: 12,
+            reason: ManualReason::PaperTicket,
+            source_document: None,
+            created_by_user_id: Uuid::now_v7(),
+            via_assistant: false,
+        };
+        let ticket = Ticket::new_manual(
+            TicketDraft {
+                third_party: true,
+                ..draft()
+            },
+            manual.clone(),
+        )
+        .unwrap();
+
+        assert_eq!(ticket.scale_code(), "M-12");
+        assert_eq!(ticket.external_id(), "M-12");
+        assert!(!ticket.third_party());
+        assert_eq!(ticket.origin().as_str(), "manual");
+        assert_eq!(ticket.manual(), Some(&manual));
+        assert_eq!(Ticket::new(draft()).unwrap().origin(), &TicketOrigin::Scale);
+    }
 
     fn product() -> TicketProduct {
         TicketProduct::new(Some("SOJA"), Uuid::now_v7()).unwrap()

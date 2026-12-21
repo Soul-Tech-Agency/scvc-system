@@ -56,7 +56,7 @@ const screens: { path: string; heading: string; loaded?: string }[] = [
 
 test.describe("Lavoura screens", () => {
   for (const screen of screens) {
-    test(`renders ${screen.path} without axe violations or horizontal scroll`, async ({ page }) => {
+    test(`renders ${screen.path} without axe violations or horizontal scroll`, { tag: "@visual" }, async ({ page }) => {
       await enter(page, screen.path);
       await expect(page.getByRole("heading", { level: 1, name: screen.heading })).toBeVisible();
       if (screen.loaded) await expect(page.getByText(screen.loaded).first()).toBeAttached();
@@ -86,7 +86,7 @@ test.describe("Lavoura screens", () => {
     await expect(menu.getByRole("link", { name: "Aplicações" })).toHaveCount(0);
   });
 
-  test("registers a propriedade with the keyboard only and gives focus back", async ({ page }) => {
+  test("registers a propriedade with the keyboard only and gives focus back", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     const calls = await enter(
       page,
@@ -122,7 +122,7 @@ test.describe("Lavoura screens", () => {
     await expect(create).toBeFocused();
   });
 
-  test("opens the plantio dialog from the talhão without axe violations", async ({ page }) => {
+  test("opens the plantio dialog from the talhão without axe violations", { tag: "@visual" }, async ({ page }) => {
     await enter(page, `/lavoura/talhoes/${FIELD_ID}`);
     await page.getByRole("button", { name: "Adicionar plantio" }).click();
     const dialog = page.getByRole("dialog");
@@ -133,7 +133,7 @@ test.describe("Lavoura screens", () => {
     await expect(page.getByRole("button", { name: "Adicionar plantio" })).toBeFocused();
   });
 
-  test("asks before canceling an application, and keeps it on Escape", async ({ page }) => {
+  test("asks before canceling an application, and keeps it on Escape", { tag: "@visual" }, async ({ page }) => {
     const calls = await enter(page, `/lavoura/aplicacoes/${APPLICATION_ID}`);
     const cancel = page.getByRole("button", { name: "Cancelar aplicação" });
     await cancel.click();

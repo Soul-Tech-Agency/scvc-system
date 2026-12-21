@@ -82,6 +82,34 @@ impl StockDirectory for FakeStockDirectory {
             .collect())
     }
 
+    async fn negative_grain_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<GrainBalance>, UseCaseError> {
+        let mut found: Vec<GrainBalance> = self
+            .balances
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((company, _, owner, _), quantity)| {
+                *company == company_id
+                    && **quantity < 0
+                    && owner.is_some_and(|owner| owner_ids.contains(&owner))
+            })
+            .map(
+                |(&(_, product_id, owner_id, harvest_id), &quantity)| GrainBalance {
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    quantity,
+                },
+            )
+            .collect();
+        found.sort_by_key(|balance| (balance.product_id, balance.harvest_id, balance.owner_id));
+        Ok(found)
+    }
+
     async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError> {
         Ok(self
             .reversed

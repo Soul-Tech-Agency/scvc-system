@@ -18,6 +18,7 @@ import {
   isCompanyGoneError,
   useWatchedCompany,
 } from "@/components/shared/purge-banner";
+import { ScaleReviewBanners } from "@/components/shared/scale-review-banners";
 import { MAIN_CONTENT_ID } from "@/components/shared/skip-link";
 import { UserMenu } from "@/components/shared/user-menu";
 import {
@@ -156,6 +157,7 @@ function ActiveFrame({
           <>
             <PurgeBanner company={company} canCancel={isOwner} />
             {isOwner ? <CertificateExpiryBanner /> : null}
+            <ScaleReviewBanners kind={company.kind} membership={value.membership} />
           </>
         }
       >

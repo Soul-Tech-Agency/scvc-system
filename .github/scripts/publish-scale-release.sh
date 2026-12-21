@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Publishes the scale app's release assets to the public GitHub repository (ADR 0010 Amendment 1, A1.4).
+# Publishes the scale app's release assets as a GitHub Release of the repository that runs the workflow
+# (ADR 0010 Amendment 2).
 #
-# Inputs (environment): GH_TOKEN (SCALE_RELEASES_TOKEN), VERSION, BASE_URL (SCALE_UPDATE_BASE_URL), DIST
-# (the folder holding scale-app-v<VERSION>/). Nothing is visible until the last gh call; a failure before it
-# leaves at most a draft release, which this script never deletes.
+# Inputs (environment): GH_TOKEN (the workflow's GITHUB_TOKEN, contents: write), GITHUB_REPOSITORY, VERSION,
+# BASE_URL (SCALE_UPDATE_BASE_URL), DIST (the folder holding scale-app-v<VERSION>/). The tag already exists
+# (it triggered the run). Nothing is visible until the last gh call; a failure before it leaves at most a draft
+# release, which this script never deletes.
 set -euo pipefail
 
-: "${GH_TOKEN:?SCALE_RELEASES_TOKEN is not set in the scale-release environment}"
-: "${VERSION:?}" "${BASE_URL:?}" "${DIST:?}"
+: "${GH_TOKEN:?GH_TOKEN is not set: pass the GITHUB_TOKEN of the workflow}"
+: "${GITHUB_REPOSITORY:?}" "${VERSION:?}" "${BASE_URL:?}" "${DIST:?}"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "::error::VERSION '$VERSION' is not X.Y.Z (digits only): the tag must be scale-app-vX.Y.Z."
+  exit 1
+fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tag="scale-app-v${VERSION}"
@@ -20,29 +26,23 @@ repo="${repo%/releases}"
 case "$repo" in
   */*/*|""|*/) echo "::error::Cannot derive owner/repo from $BASE_URL"; exit 1 ;;
 esac
+if [ "${repo,,}" != "${GITHUB_REPOSITORY,,}" ]; then
+  echo "::error::SCALE_UPDATE_BASE_URL points to $repo, but the release is published in $GITHUB_REPOSITORY. Set it to https://github.com/$GITHUB_REPOSITORY/releases."
+  exit 1
+fi
 
 installer="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["file"])' "$folder/download.json")"
 
-# 0. the token must reach the public repository (an expired token fails here, before anything exists).
-gh api "repos/$repo" --jq .full_name > /dev/null \
-  || { echo "::error::SCALE_RELEASES_TOKEN cannot read $repo (expired, wrong repository, or no Contents permission). Renew it (release.md)."; exit 1; }
-gh api "repos/$repo/commits?per_page=1" --jq '.[0].sha' > /dev/null 2>&1 \
-  || { echo "::error::$repo has no commit yet: create its first commit (a README.md saying it holds binaries only) once."; exit 1; }
-
-# 1. assets are never replaced: stop if the tag or a release (even a draft) already exists.
-if gh api "repos/$repo/git/ref/tags/$tag" > /dev/null 2>&1; then
-  echo "::error::The tag $tag already exists in $repo. A fix is a higher version."
-  exit 1
-fi
-if [ -n "$(gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")" ]; then
-  echo "::error::A release for $tag already exists in $repo (a draft from an earlier failed run?). Delete that draft by hand, then run the job again."
+# 1. assets are never replaced: stop if a release (even a draft) already exists for the tag.
+if [ -n "$(TAG="$tag" gh api --paginate "repos/$repo/releases" --jq '.[] | select(.tag_name == env.TAG) | .id')" ]; then
+  echo "::error::A release for $tag already exists in $repo (a draft from an earlier failed run?). Delete that draft by hand, then run the job again. A fix is a higher version."
   exit 1
 fi
 
-# 2. draft release, target: the default branch.
-branch="$(gh api "repos/$repo" --jq .default_branch)"
-gh release create "$tag" --repo "$repo" --draft --target "$branch" --title "Balança $VERSION" \
-  --notes "Windows installer and update files of the SCVC scale app $VERSION. SHA-256 in SHA256SUMS."
+# 2. draft release on the existing tag (never created here).
+gh release create "$tag" --repo "$repo" --draft --verify-tag --latest=false --title "Balança $VERSION" \
+  --notes "Windows installer and update files of the SCVC scale app $VERSION. SHA-256 in SHA256SUMS." \
+  || { echo "::error::Could not create the draft release $tag in $repo. The publish job needs 'permissions: contents: write' for GITHUB_TOKEN, and the tag must exist."; exit 1; }
 
 # 3. upload in order; latest.json last.
 for file in "$installer" "$installer.sig" SHA256SUMS download.json latest.json; do
@@ -50,7 +50,7 @@ for file in "$installer" "$installer.sig" SHA256SUMS download.json latest.json; 
 done
 
 # 4. read the draft's assets back with the token and compare with the build's files.
-id="$(gh api --paginate "repos/$repo/releases" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")"
+id="$(TAG="$tag" gh api --paginate "repos/$repo/releases" --jq '.[] | select(.tag_name == env.TAG and .draft) | .id')"
 [ -n "$id" ] && [ "$(printf '%s\n' "$id" | wc -l)" -eq 1 ] || { echo "::error::Expected exactly one draft for $tag, got: '$id'"; exit 1; }
 verify="$(mktemp -d)"
 mkdir "$verify/$tag"

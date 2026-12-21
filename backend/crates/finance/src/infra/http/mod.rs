@@ -17,18 +17,24 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod intercompany;
+mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
+mod period_close;
+mod period_month;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
+mod reconciliation;
 mod sale;
 mod service_contract;
 mod service_statement;
 mod settings;
 mod settlement;
+mod shareholder;
 mod sharing;
 mod shortfall_charge;
+mod statement;
 mod title;
 pub mod title_from_fiscal_note;
 mod transaction;
@@ -62,6 +68,9 @@ use shared_kernel::nfe::TrustAnchors;
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+pub use statement::statements_router;
+
+pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -431,6 +440,96 @@ pub fn service_contracts_router(
         .with_state(Arc::new(finance))
 }
 
+/// "Não cobrar" on one title (#140 N1, ADR 0042 amendment A2): preview, register and reverse,
+/// owner only. `app` derives `key` from its signing secret (HKDF-SHA256, label
+/// `not-charged-preview`) and mounts this router with `COMPANY_KINDS`.
+#[allow(clippy::too_many_arguments)]
+pub fn not_charged_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    key: NotChargedPreviewKey,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
+    };
+    Router::new()
+        .route(
+            "/titles/{id}/not-charged/preview",
+            post(not_charged::preview),
+        )
+        .route("/titles/{id}/not-charged", post(not_charged::register))
+        .route("/offsets/{id}/reverse", post(not_charged::reverse))
+        .with_state(Arc::new(not_charged::NotChargedHttp { finance, key }))
+}
+
+/// The sócio's position (ADR 0042 D8). `app` mounts this router behind its company-kind gate with
+/// `SHAREHOLDER_COMPANY_KINDS`, so a farm gets 404 on all of them.
+#[allow(clippy::too_many_arguments)]
+pub fn shareholder_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
+    };
+    Router::new()
+        .route("/shareholder-positions", get(shareholder::list))
+        .route("/shareholder-positions/{partner_id}", get(shareholder::get))
+        .route(
+            "/shareholder-reference-prices",
+            post(shareholder::set_reference_price),
+        )
+        .route(
+            "/shareholder-bill-marks",
+            post(shareholder::register_bill_mark),
+        )
+        .route(
+            "/shareholder-bill-marks/{id}/unmark",
+            post(shareholder::unmark_bill_mark),
+        )
+        .with_state(Arc::new(finance))
+}
+
 /// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
 /// upload limits and concurrency on `POST /documents` and `POST /documents/{id}/replace`
 /// (slice S3); the body limit is set here.
@@ -568,6 +667,63 @@ pub struct DocumentsApiDoc;
 #[derive(OpenApi)]
 #[openapi(
     paths(
+        statement::upload,
+        statement::set_balance,
+        reconciliation::get,
+        reconciliation::create_match,
+        reconciliation::remove_match,
+        period_close::update_settings,
+        period_close::close,
+        period_close::reopen,
+        period_month::list,
+        period_month::get,
+    ),
+    components(schemas(
+        statement::StatementUploadForm,
+        statement::DroppedMatchData,
+        statement::StatementUploadBody,
+        statement::StatementBalanceBody,
+        statement::StatementBalanceResultBody,
+        reconciliation::StatementLineData,
+        reconciliation::SystemRowData,
+        reconciliation::StatementMatchData,
+        reconciliation::ListTotalData,
+        reconciliation::BalancesData,
+        reconciliation::CanCloseData,
+        reconciliation::AccountPeriodCloseData,
+        reconciliation::ReopenedMonthsData,
+        reconciliation::ReconciliationAccountData,
+        reconciliation::ReconciliationStatementData,
+        reconciliation::StatementReconciliationData,
+        reconciliation::StatementReconciliationBody,
+        reconciliation::StatementMatchResultBody,
+        reconciliation::CreateStatementMatchBody,
+        period_close::UpdateCloseSettingsBody,
+        period_close::AccountCloseSettingsData,
+        period_close::AccountCloseSettingsBody,
+        period_close::CloseAccountPeriodBody,
+        period_close::AccountPeriodCloseBody,
+        period_close::ReopenAccountPeriodBody,
+        period_close::ReopenedMonthsBody,
+        period_month::MonthSummaryData,
+        period_month::MonthSummariesBody,
+        period_month::MonthAccountRefData,
+        period_month::MonthStatementData,
+        period_month::LiveCloseData,
+        period_month::MonthAccountData,
+        period_month::MonthLocksData,
+        period_month::MonthMarkData,
+        period_month::MonthHistoryData,
+        period_month::MonthDetailData,
+        period_month::MonthDetailBody,
+    )),
+    modifiers(&ActiveCompanyHeader)
+)]
+pub struct StatementsApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
         account::register,
         account::list,
         account::get,
@@ -639,6 +795,14 @@ pub struct DocumentsApiDoc;
         partner_contract::close,
         partner_contract::reopen,
         partner_contract::remove,
+        shareholder::list,
+        shareholder::get,
+        shareholder::set_reference_price,
+        shareholder::register_bill_mark,
+        shareholder::unmark_bill_mark,
+        not_charged::preview,
+        not_charged::register,
+        not_charged::reverse,
         service_contract::register,
         service_contract::list,
         service_contract::next_number,
@@ -728,6 +892,31 @@ pub struct DocumentsApiDoc;
         quality_standard::update,
     ),
     components(schemas(
+        shareholder::PositionSummaryData,
+        shareholder::ShareholderPositionListBody,
+        shareholder::TitleLineData,
+        shareholder::PayablePurchaseData,
+        shareholder::PayableLineData,
+        shareholder::PaidBillLineData,
+        shareholder::GrainReferencePriceData,
+        shareholder::GrainDebtLineData,
+        shareholder::NotChargedKind,
+        shareholder::NotChargedLineData,
+        shareholder::CompanyOwesData,
+        shareholder::PaidBillsData,
+        shareholder::OpenReceivablesData,
+        shareholder::GrainDebtsData,
+        shareholder::ShareholderOwesData,
+        shareholder::PositionNetData,
+        shareholder::PositionData,
+        shareholder::ShareholderPositionBody,
+        shareholder::ReferencePriceBody,
+        shareholder::ReferencePriceData,
+        shareholder::ReferencePriceResponseBody,
+        shareholder::BillMarkBody,
+        shareholder::UnmarkBillMarkBody,
+        shareholder::BillMarkData,
+        shareholder::BillMarkResponseBody,
         common::TitleSummaryData,
         common::ContractSummaryData,
         common::RateValueData,
@@ -752,6 +941,7 @@ pub struct DocumentsApiDoc;
         transaction::TransactionIntercompanyData,
         transaction::TransactionBody,
         transaction::TransactionListBody,
+        transaction::TransactionPeriodBalanceData,
         category::RegisterCategoryBody,
         category::UpdateCategoryBody,
         category::CategoryData,
@@ -768,6 +958,10 @@ pub struct DocumentsApiDoc;
         expense_report::NoPayeeData,
         expense_report::OtherSuppliersData,
         expense_report::ExpenseSuppliersData,
+        expense_report::ForgivenAmountsData,
+        expense_report::ForgivenCategoryData,
+        expense_report::ForgivenOutsideData,
+        expense_report::ForgivenData,
         expense_report::ExpenseReportData,
         expense_report::ExpenseReportBody,
         title::InstallmentBody,
@@ -775,6 +969,8 @@ pub struct DocumentsApiDoc;
         title::UpdateTitleBody,
         title::InstallmentData,
         title::TitleData,
+        title::NotChargedReversalData,
+        title::NotChargedData,
         title::TitleDetailData,
         title::TitleBody,
         title::TitlePaymentAccountPixData,
@@ -899,6 +1095,7 @@ pub struct DocumentsApiDoc;
         purchase::PurchaseListBody,
         sale::UpdateSaleBody,
         sale::SaleItemData,
+        sale::SaleAllocationData,
         sale::SaleData,
         sale::SaleBody,
         sale::SaleListBody,
@@ -960,6 +1157,7 @@ pub struct DocumentsApiDoc;
         harvest_closing::ReopenHarvestClosingBody,
         receiving_capacity::AccountBalanceData,
         receiving_capacity::ThirdPartyGrainData,
+        receiving_capacity::ServiceClientData,
         receiving_capacity::ProductCapacityData,
         receiving_capacity::MissingBoardPriceData,
         receiving_capacity::PaymentTermsData,
@@ -1043,6 +1241,15 @@ pub struct DocumentsApiDoc;
         attach_targets::TitleLabelData,
         attach_targets::SettlementLabelData,
         attach_targets::ContractLabelData,
+        not_charged::NotChargedBody,
+        not_charged::RegisterNotChargedBody,
+        not_charged::ReverseOffsetBody,
+        not_charged::NotChargedPreviewTitleData,
+        not_charged::NotChargedInstallmentData,
+        not_charged::NotChargedCommissionData,
+        not_charged::NotChargedPreviewData,
+        not_charged::NotChargedPreviewBody,
+        not_charged::NotChargedTitleBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"))
@@ -1080,6 +1287,8 @@ mod document_tests;
 #[cfg(test)]
 mod intercompany_tests;
 #[cfg(test)]
+mod not_charged_http_tests;
+#[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
 mod qa_service_tests;
@@ -1087,6 +1296,8 @@ mod qa_service_tests;
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
+#[cfg(test)]
+mod statement_http_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

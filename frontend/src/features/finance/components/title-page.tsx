@@ -77,6 +77,15 @@ import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
+import { useTitleNotCharged } from "./title-not-charged";
+import {
+  installmentMoney,
+  installmentNotCharged,
+  installmentStatusOf,
+  isNotChargedSettlement,
+} from "../api/not-charged";
+import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
+import { useTitleShareholderMark } from "./title-shareholder-mark";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
 export const TITLE_PAGE_TEXTS = {
@@ -258,7 +267,7 @@ function PartnerValue({ title }: { title: TitleDetail }) {
 function InstallmentStatus({ installment, kind }: { installment: Installment; kind: TitleKind }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={installment.status} kind={kind} />
+      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} />
       {installment.overdue ? <OverdueBadge /> : null}
     </span>
   );
@@ -268,17 +277,21 @@ function InstallmentsSection({
   title,
   kind,
   canSettle,
+  notChargedAmount,
   headingRef,
   onSettle,
 }: {
   title: TitleDetail;
   kind: TitleKind;
   canSettle: boolean;
+  notChargedAmount: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSettle: (number: number) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const settledLabel = TITLE_KIND_TEXTS[kind].settledAmount;
+  const showNotCharged = notChargedAmount > 0;
+  const settledLabel = showNotCharged ? INSTALLMENTS_NOT_CHARGED_TEXTS.money : TITLE_KIND_TEXTS[kind].settledAmount;
+  const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[kind];
   const settleButton = (installment: Installment, wide: boolean) =>
     canSettle && installment.open > 0 ? (
       <Button
@@ -315,6 +328,11 @@ function InstallmentsSection({
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   {settledLabel}
                 </TableHead>
+                {showNotCharged ? (
+                  <TableHead scope="col" className="bg-muted px-3 text-right">
+                    {notChargedLabel}
+                  </TableHead>
+                ) : null}
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   Em aberto
                 </TableHead>
@@ -337,8 +355,13 @@ function InstallmentsSection({
                     <Money value={installment.amount} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <Money value={installment.settled} />
+                    <Money value={installmentMoney(installment)} />
                   </TableCell>
+                  {showNotCharged ? (
+                    <TableCell className="px-3 text-right">
+                      <Money value={installmentNotCharged(installment)} />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="px-3 text-right">
                     <Money value={installment.open} />
                   </TableCell>
@@ -366,8 +389,16 @@ function InstallmentsSection({
                 </dd>
                 <dt className="text-muted-foreground">{settledLabel}</dt>
                 <dd className="text-right">
-                  <Money value={installment.settled} />
+                  <Money value={installmentMoney(installment)} />
                 </dd>
+                {showNotCharged ? (
+                  <>
+                    <dt className="text-muted-foreground">{notChargedLabel}</dt>
+                    <dd className="text-right">
+                      <Money value={installmentNotCharged(installment)} />
+                    </dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">Em aberto</dt>
                 <dd className="text-right">
                   <Money value={installment.open} />
@@ -379,6 +410,9 @@ function InstallmentsSection({
           ))}
         </ul>
       )}
+      {showNotCharged ? (
+        <p className="text-sm text-muted-foreground">{INSTALLMENTS_NOT_CHARGED_TEXTS.footnote}</p>
+      ) : null}
     </section>
   );
 }
@@ -672,18 +706,23 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const lastEdited = useRef<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const listPath = titleListPath(kind);
+  const shareholderMark = useTitleShareholderMark(title);
+  const notCharged = useTitleNotCharged(title, kind);
+  const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
   const removeHint =
     title.origin !== "manual"
       ? generatedTitleHint(title.origin, { full: true })
       : title.has_settlements
-        ? TITLE_PAGE_TEXTS.hasSettlements
+        ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements)
         : null;
 
   const menu: RowAction[] = [
+    ...(shareholderMark.action ? [shareholderMark.action] : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
       : []),
+    ...(notCharged.action ? [notCharged.action] : []),
     ...(canDelete
       ? [
           {
@@ -709,12 +748,13 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           <>
             <TitleKindBadge kind={kind} />
             <TitleStatusBadge status={title.status} kind={kind} />
+            {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>
         }
         actions={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
-            {canSettle && title.status !== "settled" ? (
+            {canSettle && title.status !== "settled" && title.status !== "not_charged" ? (
               <Button
                 type="button"
                 className="max-sm:h-11 max-sm:w-full"
@@ -762,8 +802,10 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
               value={<PlantingValue id={title.planting_id} name={title.planting_name} />}
             />
           ) : null}
+          {shareholderMark.row}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
+          {notCharged.row}
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>
       </section>
@@ -772,11 +814,12 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         title={title}
         kind={kind}
         canSettle={canSettle}
+        notChargedAmount={notCharged.live}
         headingRef={installmentsHeading}
         onSettle={(number) => setSettling({ number })}
       />
       <SettlementsSection
-        title={title}
+        title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
         canEdit={canEditSettlements}
@@ -784,6 +827,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         onReverse={setReversing}
         onEdit={(settlement) => void setEditingId(settlement.id)}
       />
+      {notCharged.section}
       <DocumentsSection title={title} />
       {canSeeHistory ? (
         <TextLink href={historyPath("title", title.id)} className="self-start">
@@ -841,6 +885,8 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           settlementsHeading.current?.focus();
         }}
       />
+      {shareholderMark.dialogs}
+      {notCharged.dialogs}
       <RemoveTitleDialog
         target={title}
         open={removing}

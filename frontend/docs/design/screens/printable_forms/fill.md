@@ -4,6 +4,8 @@
 
 Rules: `docs/product/features/printable-forms.md` AC-19, AC-23 to AC-30, AC-35 to AC-38, AC-48, AC-49; ADR 0035 D3, D8, D11, D12 (the issue transaction). Patterns: `index.md` (page preview, PDF, required marker), `design-system.md` 6.3, 6.5, 6.8, 7.2, 7.4, 7.5, 7.14, 10.
 
+**v6:** this screen is for a **ficha**. A published **document** is issued at `/formularios/modelos/{id}/emitir` with `document-issue.md` (the word is "Emitir documento", not "Preencher"); the two routes redirect to each other by the template's kind.
+
 ## Purpose
 
 Fill a published template, see the page as it will print, and issue it with a number. One primary action: **Emitir**. Everything else (the blank print, "Cancelar") is secondary.

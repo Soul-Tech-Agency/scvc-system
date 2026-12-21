@@ -37,16 +37,18 @@ pub use farming::{
     FieldApplicationItem, FieldApplicationReversalRequested, FieldApplicationStockRequested,
 };
 pub use finance::{
-    HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
-    PurchaseRequestExpenseChanged, WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
+    AccountPeriodClosed, AccountPeriodReopened, HarvestClosed, HarvestSurplus, InputPurchaseItem,
+    InputPurchaseRegistered, PurchaseRegistered, PurchaseRequestExpenseChanged,
+    WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
 };
 pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
     HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ProductPurged, PurchaseRejected, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
-    TicketStockReversalRejected, TicketStockReversed,
+    ORIGIN_GRAIN_DEBT, ProductPurged, PurchaseRejected, ResidueSkipped, TicketNegativeBalance,
+    TicketStockPosted, TicketStockRejected, TicketStockResidue, TicketStockReversalRejected,
+    TicketStockReversed,
 };
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
@@ -62,9 +64,10 @@ pub use staff::{
     ScheduledSalarySettled,
 };
 pub use weighing::{
-    AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,
-    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,
-    TicketsAwaitingStockDetected,
+    AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,
+    ScaleAutoReversalsSummarized, ScaleReviewKind, TicketAwaitingLinkDetected,
+    TicketScaleRemovalToReview, TicketStockRequested, TicketStockReversalRequested,
+    TicketsAwaitingLinkSummarized, TicketsAwaitingStockDetected,
 };
 
 pub trait Event: Serialize + DeserializeOwned {
@@ -534,6 +537,7 @@ mod tests {
         );
         assert_event(
             &TicketStockRequested {
+                impurity_grams: None,
                 ticket_id: id(),
                 company_id: id(),
                 kind: TicketStockKind::Entry,
@@ -556,18 +560,30 @@ mod tests {
                 "harvest_id",
                 "quantity_grams",
                 "occurred_at",
+                "impurity_grams",
             ],
         );
         assert_event(
             &TicketStockPosted {
+                residue: None,
+                residue_skipped: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
                 negative_balance: None,
+                harvest_id: None,
             },
             "TicketStockPosted",
             false,
-            &["ticket_id", "company_id", "movement_id", "negative_balance"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "negative_balance",
+                "harvest_id",
+                "residue",
+                "residue_skipped",
+            ],
         );
         assert_event(
             &TicketStockRejected {
@@ -581,23 +597,35 @@ mod tests {
         );
         assert_event(
             &TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
             },
             "TicketStockReversalRequested",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "residue_movement_id",
+            ],
         );
         assert_event(
             &TicketStockReversed {
+                residue_reversal_id: None,
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
             },
             "TicketStockReversed",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &[
+                "ticket_id",
+                "company_id",
+                "movement_id",
+                "residue_reversal_id",
+            ],
         );
         assert_event(
             &TicketStockReversalRejected {
@@ -629,6 +657,7 @@ mod tests {
         );
         assert_event(
             &TicketAwaitingLinkDetected {
+                owner_to_confirm: false,
                 company_id: id(),
                 scale_id: id(),
                 scale_name: text(),
@@ -658,6 +687,7 @@ mod tests {
                 "missing_product",
                 "missing_producer",
                 "held",
+                "owner_to_confirm",
             ],
         );
         assert_event(
@@ -697,6 +727,13 @@ mod tests {
         );
         assert_event(
             &MovementRegistered {
+                origin: None,
+                grain_debt_action_id: None,
+                price_per_sack: None,
+                due_on: None,
+                residue_of_ticket_id: None,
+                reverses_transfer_purpose: None,
+                actor_user_id: None,
                 movement_id: id(),
                 company_id: id(),
                 product_id: id(),
@@ -727,6 +764,13 @@ mod tests {
                 "reverses_id",
                 "occurred_at",
                 "changes",
+                "origin",
+                "grain_debt_action_id",
+                "price_per_sack",
+                "due_on",
+                "residue_of_ticket_id",
+                "reverses_transfer_purpose",
+                "actor_user_id",
             ],
         );
         assert_event(
@@ -951,6 +995,13 @@ mod tests {
         let movement = EventEnvelope::new(
             &Caller::system(None),
             &MovementRegistered {
+                origin: None,
+                grain_debt_action_id: None,
+                price_per_sack: None,
+                due_on: None,
+                residue_of_ticket_id: None,
+                reverses_transfer_purpose: None,
+                actor_user_id: None,
                 movement_id: Uuid::now_v7(),
                 company_id,
                 product_id: Uuid::now_v7(),

@@ -7,11 +7,16 @@ use uuid::Uuid;
 
 use super::{label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::transaction::transaction_json;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
+
+pub const NOT_CHARGED_NOT_EDITABLE: &str =
+    "Este Não cobrado não pode ser editado. Estorne-o e registre de novo.";
 
 pub struct UpdateSettlementRequest {
     pub id: Uuid,
@@ -54,6 +59,17 @@ impl UpdateSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
+        if let Some(offset_id) = first.offset_id()
+            && self
+                .repositories
+                .settlements
+                .offsets(actor.company_id(), &[offset_id])
+                .await?
+                .iter()
+                .any(Offset::is_not_charged)
+        {
+            return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+        }
         first.check_correctable()?;
         let mut title = self
             .repositories
@@ -141,7 +157,7 @@ impl UpdateSettlementUseCase {
             .settlements
             .push(Stored::Changed(settlement.clone()));
         changes.transactions.extend(corrected.map(Stored::Changed));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.answer(actor, settlement).await
     }

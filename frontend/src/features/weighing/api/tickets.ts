@@ -11,7 +11,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import type { WaitedQuery } from "@/lib/wait-window";
 
-import { ticketKeys, type TicketListParams } from "./keys";
+import { manualTicketKeys, ticketKeys, type TicketListParams } from "./keys";
 
 export type Ticket = components["schemas"]["TicketData"];
 export type TicketPage = components["schemas"]["TicketListBody"];
@@ -92,6 +92,7 @@ function settle(queryClient: QueryClient, ticket: Ticket) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
+    queryClient.invalidateQueries({ queryKey: manualTicketKeys.all }),
   ]);
 }
 

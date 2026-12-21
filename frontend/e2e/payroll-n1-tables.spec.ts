@@ -11,7 +11,7 @@ const COLUMNS = ["competencia", "tipo_folha", "cpf", "nome", "cargo", "salario_b
 const CSV = `${COLUMNS.join(";")}\n2026-10;mensal;12345678909;Ana Souza;Tratorista;3100,00;220,00;8781;;3100,00;3100,00;3100,00;248,00;3100,00\n`;
 
 test.describe("N1 tables: axe + keyboard", () => {
-  test("run employee sheet: per-employee lines table is clean and has no horizontal page scroll", async ({ page }) => {
+  test("run employee sheet: per-employee lines table is clean and has no horizontal page scroll", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, `/folha/${RUN_ID}?funcionario=${EMPLOYEE.id}`, {
       handlers: { "GET /payroll/runs/*": () => json({ data: RUN, versions: [], documents: [] }) },
     });
@@ -22,7 +22,7 @@ test.describe("N1 tables: axe + keyboard", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("import problems table (errors) is clean at every width", async ({ page }) => {
+  test("import problems table (errors) is clean at every width", { tag: "@visual" }, async ({ page }) => {
     const problems = [
       { row: 2, column: "valor", code: "invalid_amount", severity: "error", message: "Valor inválido na linha 2." },
       { row: 3, column: "nome", code: "name_mismatch", severity: "warning", message: "O nome não confere." },

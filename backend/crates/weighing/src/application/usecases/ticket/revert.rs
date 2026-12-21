@@ -42,11 +42,13 @@ impl RevertTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
+        ticket.ensure_not_held_by_scale_removal()?;
         let before = stock_json(&ticket);
         let movement_id = ticket.revert()?;
         let event = EventEnvelope::new(
             actor,
             &TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: ticket.id(),
                 company_id: ticket.company_id(),
                 movement_id,
@@ -99,6 +101,7 @@ mod tests {
         assert_eq!(
             requested,
             [TicketStockReversalRequested {
+                residue_movement_id: None,
                 ticket_id: ticket.id(),
                 company_id: world.company_id,
                 movement_id,
@@ -150,5 +153,31 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("ticket"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_ticket_deleted_at_the_scale_is_reverted_only_through_its_review() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        world.detect_removal(ticket.id());
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    RevertTicketRequest { id: ticket.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_removed_at_scale",
+                ..
+            }))
+        ));
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Posted
+        );
+        assert!(world.store.events().is_empty());
+        assert!(world.store.actions().is_empty());
     }
 }

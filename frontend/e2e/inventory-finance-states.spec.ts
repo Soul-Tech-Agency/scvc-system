@@ -49,7 +49,7 @@ async function openDialog(page: Page, name: string) {
 }
 
 test.describe("Estorno com conta baixada, por operação", () => {
-  test("warns about the conta a pagar of a purchase of supplies, accessible at every width", async ({ page }) => {
+  test("warns about the conta a pagar of a purchase of supplies, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     const calls = await openFinance(page, "/estoque/movimentos/m5");
 
     const dialog = await openDialog(page, "Estornar a compra de insumos?");
@@ -66,7 +66,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
     await expectAccessible(page);
   });
 
-  test("warns without an amount and without a link about a sale priced by fixations", async ({ page }) => {
+  test("warns without an amount and without a link about a sale priced by fixations", { tag: "@visual" }, async ({ page }) => {
     const calls = await openFinance(page, "/estoque/movimentos/m4", {
       "GET /sales": () => reply(pageOf([byFixations("partial")], 1)),
     });
@@ -81,7 +81,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
     await expectAccessible(page);
   });
 
-  test("shows no warning for a sale priced by fixations that has no baixa", async ({ page }) => {
+  test("shows no warning for a sale priced by fixations that has no baixa", { tag: "@visual" }, async ({ page }) => {
     const calls = await openFinance(page, "/estoque/movimentos/m4", {
       "GET /sales": () => reply(pageOf([byFixations("open")], 1)),
     });
@@ -93,7 +93,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
     await expectAccessible(page);
   });
 
-  test("says there is a baixa, with no amount and no link, to a member without title:read", async ({ page }) => {
+  test("says there is a baixa, with no amount and no link, to a member without title:read", { tag: "@visual" }, async ({ page }) => {
     const calls = await openFinance(page, "/estoque/movimentos/m1", {}, { company: memberWithoutTitles });
 
     const dialog = await openDialog(page, "Estornar a compra de Soja?");
@@ -137,7 +137,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
 });
 
 test.describe("Estorno com conta baixada, quando uma leitura falha", () => {
-  test("keeps the link and drops the amount when the title read is refused", async ({ page }) => {
+  test("keeps the link and drops the amount when the title read is refused", { tag: "@visual" }, async ({ page }) => {
     await openFinance(page, "/estoque/movimentos/m1", {
       "GET /titles/*": () => reply(errorBody("forbidden", "Você não tem permissão."), 403),
     });
@@ -151,7 +151,7 @@ test.describe("Estorno com conta baixada, quando uma leitura falha", () => {
     await expectAccessible(page);
   });
 
-  test("leaves the warning out and still estorna when the purchase read keeps failing", async ({ page }) => {
+  test("leaves the warning out and still estorna when the purchase read keeps failing", { tag: "@visual" }, async ({ page }) => {
     let reversed = false;
     const calls = await openFinance(page, "/estoque/movimentos/m1", {
       "GET /purchases/*": () => reply(errorBody("internal", "Erro inesperado."), 500),
@@ -240,7 +240,7 @@ test.describe("Estorno com conta baixada, a baixa que mudou", () => {
 });
 
 test.describe("Estorno com conta baixada, o estorno segue", () => {
-  test("estorna with the warning on screen and shows the new state of the page", async ({ page }) => {
+  test("estorna with the warning on screen and shows the new state of the page", { tag: "@visual" }, async ({ page }) => {
     let reversed = false;
     await openFinance(page, "/estoque/movimentos/m1", {
       "GET /movements/*": () => reply({ data: reversed ? reversedPurchase : purchaseMovement }),
@@ -263,7 +263,7 @@ test.describe("Estorno com conta baixada, o estorno segue", () => {
 });
 
 test.describe("Estorno com conta baixada, só com o teclado", () => {
-  test("opens on Cancelar, cycles through the link, and gives the focus back on Escape", async ({ page }) => {
+  test("opens on Cancelar, cycles through the link, and gives the focus back on Escape", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await openFinance(page, "/estoque/movimentos/m1");
 
@@ -294,7 +294,7 @@ test.describe("Estorno com conta baixada, só com o teclado", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("shows a focus indicator on every stop of the dialog", async ({ page }) => {
+  test("shows a focus indicator on every stop of the dialog", { tag: "@visual" }, async ({ page }) => {
     await openFinance(page, "/estoque/movimentos/m1");
 
     await page.getByRole("button", { name: "Estornar" }).click();
@@ -391,7 +391,7 @@ const SALE_ROUTE = "/estoque/movimentos/novo?tipo=transfer";
 const PRICE = "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca.";
 
 test.describe("Venda no registro de movimento, estados", () => {
-  test("shows a skeleton while the settings load and the line after, accessible at every width", async ({
+  test("shows a skeleton while the settings load and the line after, accessible at every width", { tag: "@visual" }, async ({
     page,
   }) => {
     let release: () => void = () => undefined;
@@ -418,7 +418,7 @@ test.describe("Venda no registro de movimento, estados", () => {
     await expectAccessible(page);
   });
 
-  test("drops the skeleton and draws no line when the settings keep failing", async ({ page }) => {
+  test("drops the skeleton and draws no line when the settings keep failing", { tag: "@visual" }, async ({ page }) => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -446,7 +446,7 @@ test.describe("Venda no registro de movimento, estados", () => {
     await expectAccessible(page);
   });
 
-  test("draws no line when the connection to the settings drops", async ({ page }) => {
+  test("draws no line when the connection to the settings drops", { tag: "@visual" }, async ({ page }) => {
     await openFinance(page, SALE_ROUTE, dieselForm);
     await page.route(`${API_URL}/finance/settings`, (route) => route.abort("failed"));
 

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::Utc;
 use shared_kernel::{Actor, PageRequest, UseCaseError};
@@ -57,6 +57,15 @@ pub struct MissingBoardPrice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceClientGrain {
+    pub partner_id: Uuid,
+    pub partner_name: Option<String>,
+    pub product_id: Uuid,
+    pub product_name: Option<String>,
+    pub quantity: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivingCapacity {
     pub accounts: Vec<AccountBalance>,
     pub cash: i64,
@@ -67,6 +76,7 @@ pub struct ReceivingCapacity {
     pub pending_purchases_value: Option<i64>,
     pub producer_payables: Option<i64>,
     pub shareholders: Vec<Shareholder>,
+    pub service_clients: Vec<ServiceClientGrain>,
     pub third_party: Vec<ThirdPartyGrain>,
     pub capacity: Option<i64>,
     pub per_product: Option<Vec<ProductCapacity>>,
@@ -122,12 +132,29 @@ impl ReceivingCapacityUseCase {
             .await?;
 
         let settings = self.repositories.settings.get(company_id).await?;
+        let open_clients: HashSet<(Uuid, Uuid)> = self
+            .repositories
+            .service_contracts
+            .open_client_products(company_id)
+            .await?
+            .into_iter()
+            .collect();
         let mut third_party_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
+        let mut service_grams: BTreeMap<(Uuid, Uuid), i64> = BTreeMap::new();
         for balance in self.ports.stock.grain_balances(company_id, None).await? {
-            if balance.quantity > 0 && !settings.is_house(balance.owner_id) {
-                let grams = third_party_grams.entry(balance.product_id).or_default();
-                *grams = sum([*grams, balance.quantity].into_iter())?;
+            if balance.quantity <= 0 || settings.is_house(balance.owner_id) {
+                continue;
             }
+            let grams = match balance
+                .owner_id
+                .filter(|&owner| open_clients.contains(&(owner, balance.product_id)))
+            {
+                Some(owner) => service_grams
+                    .entry((owner, balance.product_id))
+                    .or_default(),
+                None => third_party_grams.entry(balance.product_id).or_default(),
+            };
+            *grams = sum([*grams, balance.quantity].into_iter())?;
         }
         let mut pending_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
         for purchase in self.pending_purchases(company_id).await? {
@@ -140,6 +167,7 @@ impl ReceivingCapacityUseCase {
             .keys()
             .chain(pending_grams.keys())
             .chain(board_prices.keys())
+            .chain(service_grams.keys().map(|(_, product_id)| product_id))
             .copied()
             .collect();
         product_ids.sort();
@@ -240,6 +268,9 @@ impl ReceivingCapacityUseCase {
                 });
                 list
             });
+        let service_clients = self
+            .service_clients(company_id, service_grams, &name)
+            .await?;
         let terms = match (
             settings.buyer_payment_business_days(),
             settings.producer_payment_business_days(),
@@ -259,6 +290,7 @@ impl ReceivingCapacityUseCase {
                 pending_purchases_value,
                 producer_payables,
                 shareholders: shareholders(&self.ports, actor, &settings).await?,
+                service_clients,
                 third_party,
                 no_cash: capacity.map(|capacity| capacity < 0),
                 capacity,
@@ -267,6 +299,50 @@ impl ReceivingCapacityUseCase {
                 terms,
             },
         })
+    }
+
+    async fn service_clients(
+        &self,
+        company_id: Uuid,
+        grams: BTreeMap<(Uuid, Uuid), i64>,
+        product_name: &impl Fn(&Uuid) -> Option<String>,
+    ) -> Result<Vec<ServiceClientGrain>, UseCaseError> {
+        if grams.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut partner_ids: Vec<Uuid> = grams.keys().map(|(partner_id, _)| *partner_id).collect();
+        partner_ids.sort();
+        partner_ids.dedup();
+        let names = self.ports.partners.names(company_id, &partner_ids).await?;
+        let mut list: Vec<ServiceClientGrain> = grams
+            .into_iter()
+            .map(|((partner_id, product_id), quantity)| ServiceClientGrain {
+                partner_id,
+                partner_name: names.get(&partner_id).cloned(),
+                product_id,
+                product_name: product_name(&product_id),
+                quantity,
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            (
+                a.product_name.is_none(),
+                &a.product_name,
+                a.partner_name.is_none(),
+                &a.partner_name,
+                a.product_id,
+                a.partner_id,
+            )
+                .cmp(&(
+                    b.product_name.is_none(),
+                    &b.product_name,
+                    b.partner_name.is_none(),
+                    &b.partner_name,
+                    b.product_id,
+                    b.partner_id,
+                ))
+        });
+        Ok(list)
     }
 
     async fn accounts(&self, company_id: Uuid) -> Result<Vec<AccountBalance>, UseCaseError> {
@@ -433,9 +509,14 @@ impl ReceivingCapacityUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::service_contract::fixtures::{
+        registered, registered_with, request,
+    };
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+    use crate::enterprise::entities::service_contract::ServiceContract;
     use crate::enterprise::entities::settings::Settings;
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+    use crate::enterprise::value_objects::contract_number::ContractNumber;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -449,6 +530,7 @@ mod tests {
         receivable: Title,
         marco: Uuid,
         carlito: Uuid,
+        pedro: Uuid,
     }
 
     fn title(kit: &Kit, kind: TitleKind, origin: TitleOrigin, amount: i64) -> Title {
@@ -534,6 +616,7 @@ mod tests {
         let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         kit.partners.set(kit.company_id, marco, "Marco");
         kit.partners.set(kit.company_id, carlito, "Carlito");
+        kit.partners.set(kit.company_id, pedro, "Pedro");
         let harvest = Some(kit.harvest.id);
         balance(kit, kit.soybean.id, Some(kit.producer), harvest, 800);
         balance(kit, kit.soybean.id, Some(pedro), harvest, 1_200);
@@ -546,6 +629,7 @@ mod tests {
             receivable,
             marco,
             carlito,
+            pedro,
         }
     }
 
@@ -966,6 +1050,439 @@ mod tests {
         );
         assert_eq!(kit.store.commits(), 0);
         assert!(kit.store.actions().is_empty());
+    }
+
+    fn replace(kit: &Kit, contract: &ServiceContract) {
+        kit.store.seed(|state| {
+            state
+                .service_contracts
+                .retain(|stored| stored.id() != contract.id());
+            state.service_contracts.push(contract.clone());
+        });
+    }
+
+    async fn service_contract(kit: &Kit, partner_id: Uuid, product_id: Uuid) -> ServiceContract {
+        let harvest_id = if product_id == kit.corn.id {
+            kit.corn_harvest.id
+        } else {
+            kit.harvest.id
+        };
+        registered_with(
+            kit,
+            crate::application::usecases::service_contract::register::RegisterServiceContractRequest {
+                partner_id,
+                product_id,
+                harvest_id,
+                ..request(kit)
+            },
+        )
+        .await
+    }
+
+    fn soybean_of(figures: &ReceivingCapacity, kit: &Kit) -> Option<ThirdPartyGrain> {
+        figures
+            .third_party
+            .iter()
+            .find(|grain| grain.product_id == kit.soybean.id)
+            .cloned()
+    }
+
+    fn client(
+        kit: &Kit,
+        partner_id: Uuid,
+        name: &str,
+        product: &str,
+        count: i64,
+    ) -> ServiceClientGrain {
+        let product_id = if product == "Milho" {
+            kit.corn.id
+        } else {
+            kit.soybean.id
+        };
+        ServiceClientGrain {
+            partner_id,
+            partner_name: Some(name.to_string()),
+            product_id,
+            product_name: Some(product.to_string()),
+            quantity: sacks(count),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_service_clients_grain_of_that_product_leaves_third_party_and_his_other_products_count()
+     {
+        let kit = Kit::new();
+        kit.bank_account("Banco do Brasil", 50_000_000);
+        let producer = Some(kit.producer);
+        balance(
+            &kit,
+            kit.soybean.id,
+            producer,
+            Some(kit.old_harvest.id),
+            100,
+        );
+        balance(&kit, kit.soybean.id, producer, Some(kit.harvest.id), 200);
+        balance(&kit, kit.soybean.id, producer, None, 300);
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(Uuid::now_v7()),
+            Some(kit.harvest.id),
+            400,
+        );
+        balance(
+            &kit,
+            kit.corn.id,
+            producer,
+            Some(kit.corn_harvest.id),
+            1_000,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        kit.board_price(kit.corn.id, "2026-01-01T12:00:00Z", 6_000);
+        let before = capacity(&kit).await;
+
+        registered(&kit).await;
+        let after = capacity(&kit).await;
+
+        assert_eq!(soybean_of(&before, &kit).unwrap().quantity, sacks(1_000));
+        assert_eq!(soybean_of(&after, &kit).unwrap().quantity, sacks(400));
+        let corn = after
+            .third_party
+            .iter()
+            .find(|grain| grain.product_id == kit.corn.id)
+            .unwrap();
+        assert_eq!(corn.quantity, sacks(1_000));
+        assert_eq!(
+            after.capacity.unwrap() - before.capacity.unwrap(),
+            7_200_000
+        );
+        assert_eq!(
+            after.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 600)]
+        );
+        assert!(before.service_clients.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closed_or_removed_contract_counts_the_grain_again_and_a_reopened_one_leaves_it_out()
+    {
+        let kit = Kit::new();
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        let mut contract = registered(&kit).await;
+        let open = capacity(&kit).await;
+
+        contract.close();
+        replace(&kit, &contract);
+        let closed = capacity(&kit).await;
+        contract.reopen().unwrap();
+        replace(&kit, &contract);
+        let reopened = capacity(&kit).await;
+        contract.remove();
+        replace(&kit, &contract);
+        let removed = capacity(&kit).await;
+
+        assert_eq!(soybean_of(&open, &kit), None);
+        assert_eq!(open.capacity, Some(0));
+        assert_eq!(soybean_of(&closed, &kit).unwrap().quantity, sacks(800));
+        assert_eq!(closed.capacity, Some(-9_600_000));
+        assert!(closed.service_clients.is_empty());
+        assert_eq!(reopened, open);
+        assert_eq!(removed, closed);
+    }
+
+    #[tokio::test]
+    async fn another_companys_open_contract_partner_and_balance_add_nothing() {
+        let kit = Kit::new();
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        let own = registered(&kit).await;
+        let other_company = Uuid::now_v7();
+        let foreign = ServiceContract::new(
+            other_company,
+            ContractNumber::new("040/2026").unwrap(),
+            own.terms(),
+        )
+        .unwrap();
+        kit.store.seed(|state| {
+            state
+                .service_contracts
+                .retain(|stored| stored.id() != own.id());
+            state.service_contracts.push(foreign);
+        });
+        kit.partners.set(other_company, kit.producer, "Outro nome");
+        kit.stock.set(
+            other_company,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(5_000),
+        );
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(soybean_of(&figures, &kit).unwrap().quantity, sacks(800));
+        assert_eq!(figures.capacity, Some(-9_600_000));
+        assert!(figures.service_clients.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_service_client_is_named_only_from_the_actors_company() {
+        let kit = Kit::new();
+        let client_id = Uuid::now_v7();
+        kit.partners.set(Uuid::now_v7(), client_id, "Outra empresa");
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(client_id),
+            Some(kit.harvest.id),
+            10,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        kit.partners.set(kit.company_id, client_id, "Porto Cereais");
+        service_contract(&kit, client_id, kit.soybean.id).await;
+        kit.partners.remove(kit.company_id, client_id);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.service_clients.len(), 1);
+        assert_eq!(figures.service_clients[0].partner_name, None);
+    }
+
+    #[tokio::test]
+    async fn a_product_whose_only_third_party_grain_is_a_service_clients_needs_no_lousa() {
+        let kit = Kit::new();
+        kit.bank_account("Banco do Brasil", 10_000_000);
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        registered(&kit).await;
+
+        let figures = capacity(&kit).await;
+
+        assert!(figures.missing_board_prices.is_empty());
+        assert!(figures.third_party.is_empty());
+        assert_eq!(figures.capacity, Some(10_000_000));
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pending_purchase_keeps_a_service_clients_product_without_a_lousa_missing() {
+        let kit = Kit::new();
+        kit.bank_account("Banco do Brasil", 10_000_000);
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        registered(&kit).await;
+        pending_purchase(&kit, kit.soybean.id, 100);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.missing_board_prices,
+            [MissingBoardPrice {
+                product_id: kit.soybean.id,
+                product_name: Some("Soja".to_string()),
+            }]
+        );
+        assert_eq!(figures.capacity, None);
+        assert!(figures.third_party.is_empty());
+        assert_eq!(figures.service_clients.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_example_with_joao_as_a_service_client_of_soja_leaves_his_800_sc_out() {
+        let kit = Kit::new();
+        example(&kit);
+        let mut contract = registered(&kit).await;
+
+        let open = capacity(&kit).await;
+        let mut closed_contract = contract.clone();
+        closed_contract.close();
+        replace(&kit, &closed_contract);
+        let closed = capacity(&kit).await;
+        contract.remove();
+        replace(&kit, &contract);
+        let removed = capacity(&kit).await;
+
+        let soybean = soybean_of(&open, &kit).unwrap();
+        assert_eq!(soybean.quantity, sacks(1_200));
+        assert_eq!(soybean.value, Some(14_400_000));
+        assert_eq!(open.capacity, Some(65_800_000));
+        assert_eq!(
+            open.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+        for counted in [closed, removed] {
+            assert_eq!(soybean_of(&counted, &kit).unwrap().quantity, sacks(2_000));
+            assert_eq!(counted.capacity, Some(56_200_000));
+            assert!(counted.service_clients.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_example_with_pedro_as_a_service_client_of_soja_leaves_his_1200_sc_out() {
+        let kit = Kit::new();
+        let example = example(&kit);
+        service_contract(&kit, example.pedro, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        let soybean = soybean_of(&figures, &kit).unwrap();
+        assert_eq!(soybean.quantity, sacks(800));
+        assert_eq!(soybean.value, Some(9_600_000));
+        assert_eq!(figures.capacity, Some(70_600_000));
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, example.pedro, "Pedro", "Soja", 1_200)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shareholder_who_is_also_a_service_client_is_left_out_once() {
+        let kit = Kit::new();
+        let example = example(&kit);
+        service_contract(&kit, example.marco, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(soybean_of(&figures, &kit).unwrap().quantity, sacks(2_000));
+        assert_eq!(figures.capacity, Some(56_200_000));
+        assert!(figures.service_clients.is_empty());
+        assert_eq!(figures.shareholders.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_service_clients_are_listed_by_product_then_client_with_a_balance_only() {
+        let kit = Kit::new();
+        let (ana, bruno, carla) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        kit.partners.set(kit.company_id, ana, "Ana");
+        kit.partners.set(kit.company_id, bruno, "Bruno");
+        kit.partners.set(kit.company_id, carla, "Carla");
+        balance(&kit, kit.soybean.id, Some(bruno), Some(kit.harvest.id), 30);
+        balance(&kit, kit.soybean.id, Some(ana), Some(kit.harvest.id), 10);
+        balance(&kit, kit.soybean.id, Some(ana), None, 5);
+        balance(&kit, kit.corn.id, Some(ana), Some(kit.corn_harvest.id), 20);
+        balance(&kit, kit.soybean.id, Some(carla), Some(kit.harvest.id), 40);
+        balance(
+            &kit,
+            kit.corn.id,
+            Some(kit.producer),
+            Some(kit.corn_harvest.id),
+            0,
+        );
+        service_contract(&kit, bruno, kit.soybean.id).await;
+        service_contract(&kit, ana, kit.soybean.id).await;
+        service_contract(&kit, ana, kit.corn.id).await;
+        service_contract(&kit, kit.producer, kit.corn.id).await;
+        let mut closed = service_contract(&kit, carla, kit.soybean.id).await;
+        closed.close();
+        replace(&kit, &closed);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.service_clients,
+            [
+                client(&kit, ana, "Ana", "Milho", 20),
+                client(&kit, ana, "Ana", "Soja", 15),
+                client(&kit, bruno, "Bruno", "Soja", 30),
+            ]
+        );
+        assert_eq!(soybean_of(&figures, &kit).unwrap().quantity, sacks(40));
+    }
+
+    #[tokio::test]
+    async fn without_an_open_service_contract_the_service_clients_are_empty() {
+        let kit = Kit::new();
+        example(&kit);
+
+        assert!(capacity(&kit).await.service_clients.is_empty());
+    }
+
+    #[tokio::test]
+    async fn two_open_contracts_of_the_same_client_and_product_list_the_grain_once() {
+        let kit = Kit::new();
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            800,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+        assert_eq!(soybean_of(&figures, &kit), None);
+    }
+
+    #[tokio::test]
+    async fn a_service_clients_negative_balance_is_not_summed_into_the_list() {
+        let kit = Kit::new();
+        let producer = Some(kit.producer);
+        balance(&kit, kit.soybean.id, producer, Some(kit.harvest.id), 800);
+        balance(&kit, kit.soybean.id, producer, None, -300);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.service_clients,
+            [client(&kit, kit.producer, "João da Silva", "Soja", 800)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_clients_other_product_without_a_lousa_is_still_missing() {
+        let kit = Kit::new();
+        let producer = Some(kit.producer);
+        balance(&kit, kit.soybean.id, producer, Some(kit.harvest.id), 800);
+        balance(&kit, kit.corn.id, producer, Some(kit.corn_harvest.id), 500);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        service_contract(&kit, kit.producer, kit.soybean.id).await;
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.missing_board_prices,
+            [MissingBoardPrice {
+                product_id: kit.corn.id,
+                product_name: Some("Milho".to_string()),
+            }]
+        );
+        assert_eq!(figures.capacity, None);
+        assert_eq!(figures.service_clients.len(), 1);
     }
 
     #[tokio::test]

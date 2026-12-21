@@ -12,6 +12,7 @@ use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
@@ -179,6 +180,12 @@ pub fn withdrawal_status(status: CommercialStatus) -> &'static str {
         CommercialStatus::Priced => "Taxa definida",
         CommercialStatus::Canceled => "Não cobrada",
         CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn fee_exemption(exemption: FeeExemption) -> &'static str {
+    match exemption {
+        FeeExemption::Shareholder => "Sócio",
     }
 }
 

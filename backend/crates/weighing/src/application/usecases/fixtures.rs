@@ -9,6 +9,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, Caller};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -24,7 +25,10 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::presence::PresenceReport;
+use crate::enterprise::value_objects::scale_review::ReviewGates;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -121,6 +125,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
         third_party: false,
         event_id: None,
         catch_up_id: None,
+        changed_at_scale_at: None,
     }
 }
 
@@ -242,6 +247,7 @@ impl World {
             products: Arc::new(self.products()),
             harvests: Arc::new(self.harvests()),
             memberships: Arc::new(self.memberships()),
+            closed_harvests: Arc::new(FakeClosedHarvests::default()),
         }
     }
 
@@ -290,6 +296,61 @@ impl World {
             });
         self.store.forget_writes();
         self.store.ticket(ticket.id()).unwrap()
+    }
+
+    pub fn detect_removal(&self, id: Uuid) {
+        self.store.update_ticket(id, |ticket| {
+            let report = PresenceReport::new(
+                Some(false),
+                Some(&(Utc::now() - chrono::Duration::seconds(30)).to_rfc3339()),
+                None,
+                false,
+            )
+            .unwrap()
+            .settle(Utc::now())
+            .unwrap();
+            let step = ticket
+                .report_presence(&report, &ReviewGates::default(), Utc::now())
+                .unwrap();
+            ticket.apply_presence(&step);
+        });
+        self.store.forget_writes();
+    }
+
+    pub fn detect_open_removal(&self, id: Uuid) {
+        self.store.update_ticket(id, |ticket| {
+            let report = PresenceReport::new(
+                Some(false),
+                Some(&(Utc::now() - chrono::Duration::seconds(30)).to_rfc3339()),
+                None,
+                false,
+            )
+            .unwrap()
+            .settle(Utc::now())
+            .unwrap();
+            let gates = ReviewGates {
+                auto_resolve_since: Some(
+                    ticket.second_weighing_at().min(Utc::now()) - chrono::Duration::hours(1),
+                ),
+                first_accepted_at: Some(Utc::now() - chrono::Duration::days(2)),
+            };
+            let step = ticket.report_presence(&report, &gates, Utc::now()).unwrap();
+            ticket.apply_presence(&step);
+        });
+        self.store.forget_writes();
+    }
+
+    pub fn give_removal_reason(&self, id: Uuid, code: &str) {
+        self.store.update_ticket(id, |ticket| {
+            ticket
+                .set_scale_removal_reason(
+                    DeletionReason::chosen(code, None).unwrap(),
+                    Uuid::now_v7(),
+                    Utc::now(),
+                )
+                .unwrap();
+        });
+        self.store.forget_writes();
     }
 
     pub fn alias_of(&self, partner_type: PartnerType, code: &str) -> ParticipantAlias {

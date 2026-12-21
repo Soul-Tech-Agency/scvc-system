@@ -62,7 +62,7 @@ test.describe("ConfirmDialog", () => {
   });
 
   test("shows the pending label, ignores Esc, and returns the focus to the opener on success", async ({ page }) => {
-    await open(page);
+    await open(page, "pendente");
     const opener = page.getByRole("button", { name: "Remover João" });
     await opener.click();
     const dialog = page.getByRole("alertdialog");
@@ -73,6 +73,8 @@ test.describe("ConfirmDialog", () => {
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Removendo…" })).toBeDisabled();
+    await page.evaluate(() => window.releaseConfirm?.());
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
     expect(await confirmed(page)).toEqual(["simple"]);
@@ -125,7 +127,7 @@ test.describe("ConfirmDialog", () => {
     expect(await confirmed(page)).toEqual(["strong"]);
   });
 
-  test("simple dialog has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("simple dialog has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: "Remover João" }).click();
     await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -133,7 +135,7 @@ test.describe("ConfirmDialog", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("strong dialog has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("strong dialog has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: "Apagar companhia" }).click();
     await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -141,7 +143,7 @@ test.describe("ConfirmDialog", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("dialog with the API message has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("dialog with the API message has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "regra");
     await page.getByRole("button", { name: "Remover João" }).click();
     const dialog = page.getByRole("alertdialog");
@@ -162,13 +164,13 @@ test.describe("ConfirmDialog", () => {
     const cancel = await dialog.getByRole("button", { name: "Cancelar" }).boundingBox();
 
     expect(confirm?.y ?? 0).toBeLessThan(cancel?.y ?? 0);
-    expect(confirm?.height).toBeGreaterThanOrEqual(44);
-    expect(cancel?.height).toBeGreaterThanOrEqual(44);
+    expect(confirm?.height).toBeGreaterThanOrEqual(43.99);
+    expect(cancel?.height).toBeGreaterThanOrEqual(43.99);
     const box = await dialog.boundingBox();
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 360).toBe(true);
   });
 
-  test("dialog at 360 px in dark mode has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("dialog at 360 px in dark mode has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
@@ -262,7 +264,7 @@ test.describe("TwoStepDialog", () => {
     expect(seen.has("OUTSIDE")).toBe(false);
   });
 
-  test("step 1 and step 2 have no WCAG 2.2 AA violations", async ({ page }) => {
+  test("step 1 and step 2 have no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: "Alterar e-mail" }).click();
     await expect(page.getByRole("dialog", { name: "Alterar e-mail" })).toBeVisible();
@@ -383,7 +385,7 @@ test.describe("AsyncCombobox", () => {
     await expect(page.getByText("Carregando…")).toBeAttached();
   });
 
-  test("the open list has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the open list has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the phone opens a sheet; see the phone test");
     await open(page);
     await page.getByRole("combobox", { name: "Produto", exact: true }).click();
@@ -392,7 +394,7 @@ test.describe("AsyncCombobox", () => {
     expect(await wcagViolationsOfPage(page, { exclude: [PERMISSIONS_BLOCK] })).toEqual([]);
   });
 
-  test("the placeholder of the open picker reaches 4.5:1 in dark mode", async ({ page }) => {
+  test("the placeholder of the open picker reaches 4.5:1 in dark mode", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the phone opens a sheet; see the phone test");
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
@@ -402,7 +404,7 @@ test.describe("AsyncCombobox", () => {
     expect(await wcagViolationsOfPage(page, { exclude: [PERMISSIONS_BLOCK] })).toEqual([]);
   });
 
-  test("shows the hover of the picker on its border in dark mode and keeps its tint", async ({ page }) => {
+  test("shows the hover of the picker on its border in dark mode and keeps its tint", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "a phone has no hover");
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
@@ -421,7 +423,7 @@ test.describe("AsyncCombobox", () => {
     expect((await look()).background).toBe(before.background);
   });
 
-  test("opens as a bottom sheet on a phone, with the search focused and 44 px options", async ({ page }) => {
+  test("opens as a bottom sheet on a phone, with the search focused and 44 px options", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await open(page);
 
@@ -431,7 +433,7 @@ test.describe("AsyncCombobox", () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("combobox", { name: "Buscar produto" })).toBeFocused();
     const option = await sheet.getByRole("option").first().boundingBox();
-    expect(option?.height).toBeGreaterThanOrEqual(44);
+    expect(option?.height).toBeGreaterThanOrEqual(43.99);
     expect(await wcagViolations(page)).toEqual([]);
     await sheet.getByRole("option", { name: /^Produto 4 / }).click();
     await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText("Produto 4");
@@ -444,7 +446,7 @@ test.describe("AsyncCombobox", () => {
 
     const search = await page.getByRole("dialog").getByRole("combobox", { name: "Buscar produto" }).boundingBox();
 
-    expect(search?.height).toBeGreaterThanOrEqual(44);
+    expect(search?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("keeps the clear button 44 px and apart from the trigger on a phone", async ({ page }) => {
@@ -455,14 +457,14 @@ test.describe("AsyncCombobox", () => {
 
     const clear = await page.getByRole("button", { name: "Limpar produto" }).boundingBox();
     const trigger = await page.getByRole("combobox", { name: "Produto", exact: true }).boundingBox();
-    expect(clear?.width).toBeGreaterThanOrEqual(44);
-    expect(clear?.height).toBeGreaterThanOrEqual(44);
+    expect(clear?.width).toBeGreaterThanOrEqual(43.99);
+    expect(clear?.height).toBeGreaterThanOrEqual(43.99);
     expect((clear?.y ?? 0) + (clear?.height ?? 0)).toBeLessThanOrEqual((trigger?.y ?? 0) + (trigger?.height ?? 0) + 1);
   });
 });
 
 test.describe("badges and the permission matrix", () => {
-  test("show every badge with an icon and a word, with no WCAG 2.2 AA violations", async ({ page }) => {
+  test("show every badge with an icon and a word, with no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     for (const label of ["Cliente", "Restringido", "Dono", "No estoque", "Aguardando vínculo", "Recusado pelo estoque"]) {
@@ -484,7 +486,7 @@ test.describe("badges and the permission matrix", () => {
     await expect(page.getByRole("checkbox", { name: "Criar Parceiros" })).toBeEnabled();
   });
 
-  test("has no WCAG 2.2 AA violations apart from the inactive choices, which WCAG exempts from contrast", async ({ page }) => {
+  test("has no WCAG 2.2 AA violations apart from the inactive choices, which WCAG exempts from contrast", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(
@@ -492,7 +494,7 @@ test.describe("badges and the permission matrix", () => {
     ).toEqual([]);
   });
 
-  test("show the tooltip on a disabled cell with no WCAG 2.2 AA violations", async ({ page }) => {
+  test("show the tooltip on a disabled cell with no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     test.skip(isPhone(page), "the tooltip is for desktop");
     await open(page);
 

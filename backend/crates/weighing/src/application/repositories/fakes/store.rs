@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
@@ -11,6 +11,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_redo::ScaleRedo;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::awaiting_alert::{AlertReason, AlertStatus};
 
@@ -42,10 +43,17 @@ pub struct FakeStore {
     pub(super) alerts: Arc<Mutex<Vec<FakeAlert>>>,
     pub(super) actions: Arc<Mutex<Vec<ActionPerformed>>>,
     pub(super) events: Arc<Mutex<Vec<EventEnvelope>>>,
+    pub(super) auto_summaries: Mutex<HashSet<(Uuid, NaiveDate)>>,
+    pub(super) redos: Mutex<Vec<ScaleRedo>>,
+    pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 
 impl FakeStore {
+    pub fn redos(&self) -> Vec<ScaleRedo> {
+        self.redos.lock().unwrap().clone()
+    }
+
     pub fn with_scale(self, scale: Scale) -> Self {
         self.scales.lock().unwrap().push(scale);
         self
@@ -66,6 +74,10 @@ impl FakeStore {
         change: impl FnOnce(&mut TicketAliases) + Send + 'static,
     ) {
         *self.aliases_on_write.lock().unwrap() = Some(Box::new(change));
+    }
+
+    pub fn failing_saves_clear_for_test(&self) {
+        self.failing_saves.lock().unwrap().clear();
     }
 
     pub fn fail_saves_of(&self, ticket_id: Uuid) {

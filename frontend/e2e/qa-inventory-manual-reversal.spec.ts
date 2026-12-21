@@ -51,7 +51,7 @@ async function openManualDialog(page: Page, name: string) {
 }
 
 test.describe("QA: estorno de um movimento manual, recusas", () => {
-  test("closing in force: stays in the dialog with the position link, Motivo kept, then Cancelar", async ({ page }) => {
+  test("closing in force: stays in the dialog with the position link, Motivo kept, then Cancelar", { tag: "@visual" }, async ({ page }) => {
     const bodies: string[] = [];
     await openFinance(page, "/estoque/movimentos/m7", {
       "GET /movements/*": () => reply({ data: scoreExit }),
@@ -94,7 +94,7 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await expect(page.getByRole("button", { name: "Estornar" })).toBeFocused();
   });
 
-  test("company stock refusal: numbers shown, no confirmation step, dialog usable on a narrow screen", async ({ page }) => {
+  test("company stock refusal: numbers shown, no confirmation step, dialog usable on a narrow screen", { tag: "@visual" }, async ({ page }) => {
     await openFinance(page, "/estoque/movimentos/m9", {
       "GET /movements/*": () => reply({ data: companyIncrease }),
       "POST /movements/*/reverse": () =>

@@ -5,6 +5,7 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
 pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
@@ -12,6 +13,7 @@ pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::scale_program_source::{
     MAX_MANIFEST_BYTES, SCALE_PROGRAM_SERVICE, ScaleProgramManifest, ScaleProgramSource,
 };
+pub use application::ports::ticket_link_directory::TicketLinkDirectory;
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
@@ -19,15 +21,19 @@ pub use application::queries::ticket::{
     MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
 };
 pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
+pub use enterprise::value_objects::ticket_link::{
+    TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,
+};
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
     search_service_tickets,
 };
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, manual_ticket_router, router};
 pub use infra::jobs::{
     alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
+    resolve_scale_removals, summarize_scale_auto_reversals,
 };
 
 pub const PERMISSIONS: &[&str] = &[
@@ -45,6 +51,7 @@ pub const PERMISSIONS: &[&str] = &[
     "product_alias:update",
     "discount_alias:read",
     "discount_alias:update",
+    "manual_ticket:create",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
@@ -81,6 +88,7 @@ mod tests {
                 "product_alias:update",
                 "discount_alias:read",
                 "discount_alias:update",
+                "manual_ticket:create",
             ]
         );
     }

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Partner } from "@/lib/records/partners";
-import { aPartner, anIncompletePartner, pageOf } from "@/test/factories";
+import { aPartner, aPartnerDetail, aPartnerListItem, anIncompletePartner, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -56,7 +56,7 @@ describe("PartnerCombobox", () => {
     server.use(
       http.get("/partners", ({ request, response }) => {
         seen.push(new URL(request.url));
-        return response(200).json(pageOf([joao, cerealista], 20));
+        return response(200).json(pageOf([joao, cerealista].map(aPartnerListItem), 20));
       }),
     );
     const onPick = vi.fn();
@@ -74,11 +74,11 @@ describe("PartnerCombobox", () => {
     expect(seen[0]?.searchParams.get("type")).toBe("producer");
 
     await userEvent.click(screen.getByRole("option", { name: /João da Silva/ }));
-    expect(onPick).toHaveBeenCalledWith(joao.id, joao);
+    expect(onPick).toHaveBeenCalledWith(joao.id, aPartnerListItem(joao));
   });
 
   it("offers the company's own stock first, as the screen asks", async () => {
-    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([joao], 20))));
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([joao].map(aPartnerListItem), 20))));
     const onPick = vi.fn();
     renderInCompany(
       <Picker
@@ -97,11 +97,11 @@ describe("PartnerCombobox", () => {
     expect(options[0]).toHaveTextContent("Estoque da companhia");
 
     await userEvent.click(screen.getByRole("option", { name: /João da Silva/ }));
-    expect(onPick).toHaveBeenLastCalledWith(joao.id, joao);
+    expect(onPick).toHaveBeenLastCalledWith(joao.id, aPartnerListItem(joao));
   });
 
   it("works as a filter with Todos os donos and Estoque da companhia first", async () => {
-    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([joao], 20))));
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([joao].map(aPartnerListItem), 20))));
     const onPick = vi.fn();
     renderInCompany(
       <Picker
@@ -145,7 +145,7 @@ describe("PartnerCombobox", () => {
   });
 
   it("with the cerealistas first, a filter offers 'Todas as cerealistas'", async () => {
-    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([cerealista], 20))));
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([cerealista].map(aPartnerListItem), 20))));
     renderInCompany(<Picker variant="filter" label="Destino" typeFirst="grain_merchant" />);
 
     await userEvent.click(screen.getByRole("combobox", { name: /^Destino/ }));
@@ -184,7 +184,7 @@ describe("PartnerCombobox", () => {
     server.use(
       http.get("/partners", ({ response }) => {
         reads += 1;
-        return response(200).json(pageOf(reads === 1 ? [] : [joao], 20));
+        return response(200).json(pageOf(reads === 1 ? [] : [joao].map(aPartnerListItem), 20));
       }),
     );
     renderInCompany(<Picker createInNewTab />, { queryClient });
@@ -214,7 +214,7 @@ describe("PartnerCombobox", () => {
     server.use(
       http.get("/partners", ({ response }) => {
         reads += 1;
-        return response(200).json(pageOf([joao], 20));
+        return response(200).json(pageOf([joao].map(aPartnerListItem), 20));
       }),
     );
     renderInCompany(<Picker />, { queryClient });
@@ -236,7 +236,7 @@ describe("PartnerCombobox", () => {
     server.use(
       http.get("/partners/{id}", ({ request, response }) => {
         companies.push(request.headers.get("X-Company-Id"));
-        return response(200).json({ data: cerealista });
+        return response(200).json({ data: aPartnerDetail(cerealista) });
       }),
     );
     renderInCompany(
@@ -289,7 +289,7 @@ describe("PartnerCombobox", () => {
     const maria = anIncompletePartner();
     const noPhone = aPartner({ id: "01960000-0000-7000-8000-0000000000b3", name: "Pedro Sem Fone", phone: null });
     server.use(
-      http.get("/partners", ({ response }) => response(200).json(pageOf([joao, maria, noPhone], 20))),
+      http.get("/partners", ({ response }) => response(200).json(pageOf([joao, maria, noPhone].map(aPartnerListItem), 20))),
     );
     const onPick = vi.fn();
     renderInCompany(<Picker onPick={onPick} />);
@@ -307,7 +307,7 @@ describe("PartnerCombobox", () => {
 
     await userEvent.click(option);
 
-    expect(onPick).toHaveBeenCalledWith(maria.id, maria);
+    expect(onPick).toHaveBeenCalledWith(maria.id, aPartnerListItem(maria));
     expect(screen.getByRole("combobox", { name: "Dono" })).toHaveTextContent(
       "Maria Sem Documento, Cadastro incompleto",
     );
@@ -315,7 +315,7 @@ describe("PartnerCombobox", () => {
 
   it("marks an incomplete partner chosen before, read by its id", async () => {
     const maria = anIncompletePartner();
-    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: maria })));
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(maria) })));
     renderInCompany(<Picker initial={maria.id} />);
 
     await waitFor(() =>

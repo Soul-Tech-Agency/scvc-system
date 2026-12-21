@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody, pageOf } from "@/test/factories";
+import { aPartner, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
@@ -336,7 +336,7 @@ describe("PartnerTaxProfilesPage", () => {
     servePartners();
     const joao = aPartner({ id: "pj", name: "João da Silva" });
     server.use(
-      http.get("/partners", ({ response }) => response(200).json(pageOf([joao]))),
+      http.get("/partners", ({ response }) => response(200).json(pageOf([joao].map(aPartnerListItem)))),
       http.get("/partner-tax-profiles/{partner_id}", ({ response }) =>
         response(200).json({
           data: aPartnerTaxProfile({

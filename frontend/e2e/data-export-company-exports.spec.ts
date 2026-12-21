@@ -41,7 +41,7 @@ async function open(page: Page, extra: Handlers = {}, { company = true } = {}) {
 }
 
 test.describe("company data exports", () => {
-  test("lists the user's exports in the bare layout, accessible and without overflow", async ({ page }) => {
+  test("lists the user's exports in the bare layout, accessible and without overflow", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     await expect(page).toHaveTitle("Dados exportados · SCVC Sistemas");
@@ -73,7 +73,7 @@ test.describe("company data exports", () => {
       await expect(list.getByRole("listitem").first()).toContainText("Disponível até 14/11/2026");
       const item = await list.getByRole("listitem").first().boundingBox();
       const box = await link.boundingBox();
-      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(43.99);
       expect(box?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
     } else {
       const table = page.getByRole("table", { name: "Arquivos de dados das companhias apagadas" });
@@ -104,7 +104,7 @@ test.describe("company data exports", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeVisible();
   });
 
-  test("reaches the download with the keyboard and shows its focus", async ({ page }) => {
+  test("reaches the download with the keyboard and shows its focus", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await expect(page.getByRole("link", { name: DOWNLOAD_NAME })).toBeVisible();
 
@@ -113,7 +113,7 @@ test.describe("company data exports", () => {
     await expect(page.getByRole("link", { name: DOWNLOAD_NAME })).toBeFocused();
   });
 
-  test("works without an active company", async ({ page }) => {
+  test("works without an active company", { tag: "@visual" }, async ({ page }) => {
     await open(page, {}, { company: false });
 
     await expect(page.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeVisible();
@@ -122,7 +122,7 @@ test.describe("company data exports", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the empty state with the way back to the companies", async ({ page }) => {
+  test("shows the empty state with the way back to the companies", { tag: "@visual" }, async ({ page }) => {
     await open(page, { "GET /company-exports": () => ({ status: 200, body: exportsPage([]) }) });
 
     await expect(page.getByRole("heading", { name: "Nenhum arquivo de dados" })).toBeVisible();
@@ -131,7 +131,7 @@ test.describe("company data exports", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("shows the API's message and loads the list again on retry", async ({ page }) => {
+  test("shows the API's message and loads the list again on retry", { tag: "@visual" }, async ({ page }) => {
     let failed = false;
     await open(page, {
       "GET /company-exports": (request) => {

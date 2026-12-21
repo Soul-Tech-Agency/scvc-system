@@ -237,7 +237,7 @@ test.describe("Comercial with the keyboard only", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   });
 
-  test("shows a visible focus on every control of the lists and pages", async ({ page }) => {
+  test("shows a visible focus on every control of the lists and pages", { tag: "@visual" }, async ({ page }) => {
     test.slow(); // walks five pages and measures every control: ~25 s alone, over the 30 s default under load
     for (const path of ["/comercial/lousa", "/comercial/contratos", "/comercial/compras", "/comercial/vendas", "/comercial/retiradas"]) {
       await open(page, path, SHORT);

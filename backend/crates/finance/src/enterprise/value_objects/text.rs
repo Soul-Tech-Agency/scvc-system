@@ -2,6 +2,8 @@ use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
 
+pub use shared_kernel::text::is_hidden;
+
 pub struct TextRules {
     pub field: &'static str,
     pub missing: &'static str,
@@ -61,6 +63,13 @@ pub const ACCOUNT_NUMBER: TextRules = TextRules {
 pub const RECOMPUTE_NOTE: TextRules = TextRules {
     field: "note",
     missing: "Informe o motivo para mover meses já pagos.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+};
+
+pub const UNMARK_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo para desmarcar.",
     invalid: "O motivo tem caracteres inválidos.",
     too_long: "O motivo deve ter no máximo 200 caracteres.",
 };

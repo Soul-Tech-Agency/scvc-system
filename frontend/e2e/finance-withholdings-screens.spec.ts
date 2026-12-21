@@ -37,7 +37,7 @@ const PIX = {
 };
 
 test.describe("Impostos retidos: the withheld amounts of the period", () => {
-  test("lists the period with the totals, the reverted row and its explanation", async ({ page }) => {
+  test("lists the period with the totals, the reverted row and its explanation", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
     await expect(page).toHaveTitle("Impostos retidos · SCVC Sistemas");
@@ -51,7 +51,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty period and the way to the registry", async ({ page }) => {
+  test("shows the empty period and the way to the registry", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos", {}, { rows: [] });
 
     await expect(page.getByRole("heading", { name: "Nenhum imposto retido neste período" })).toBeVisible();
@@ -59,7 +59,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
     await expectAccessible(page);
   });
 
-  test("opens the filters and keeps the page accessible with a period chosen", async ({ page }) => {
+  test("opens the filters and keeps the page accessible with a period chosen", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
     if (onPhone(page)) {
@@ -81,7 +81,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
 });
 
 test.describe("Impostos cadastrados: the registry", () => {
-  test("lists the taxes, active and inactive", async ({ page }) => {
+  test("lists the taxes, active and inactive", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos");
 
     await expect(page).toHaveTitle("Impostos cadastrados · SCVC Sistemas");
@@ -92,7 +92,7 @@ test.describe("Impostos cadastrados: the registry", () => {
     await expectAccessible(page);
   });
 
-  test("opens the removal dialog of a tax without serious violations", async ({ page }) => {
+  test("opens the removal dialog of a tax without serious violations", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos");
 
     await page.getByRole("button", { name: "Ações do imposto Funrural" }).first().click();
@@ -104,7 +104,7 @@ test.describe("Impostos cadastrados: the registry", () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test("shows the empty registry with the invitation", async ({ page }) => {
+  test("shows the empty registry with the invitation", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos", {}, { taxes: [] });
 
     await expect(page.getByRole("heading", { name: "Nenhum imposto cadastrado" })).toBeVisible();
@@ -112,7 +112,7 @@ test.describe("Impostos cadastrados: the registry", () => {
     await expectAccessible(page);
   });
 
-  test("shows the form to register a tax, empty and with its errors", async ({ page }) => {
+  test("shows the form to register a tax, empty and with its errors", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos/novo");
 
     await expect(page).toHaveTitle("Novo imposto · SCVC Sistemas");
@@ -128,7 +128,7 @@ test.describe("Impostos cadastrados: the registry", () => {
     await expectAccessible(page);
   });
 
-  test("shows the form to edit a tax with the notice, and the same tax read-only", async ({ page }) => {
+  test("shows the form to edit a tax with the notice, and the same tax read-only", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/financeiro/impostos-retidos/impostos/${FUNRURAL_ID}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Funrural" })).toBeVisible();
@@ -145,7 +145,7 @@ test.describe("Impostos cadastrados: the registry", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows an inactive tax unchecked", async ({ page }) => {
+  test("shows an inactive tax unchecked", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/financeiro/impostos-retidos/impostos/${anInactiveTax().id}`);
 
     await expect(page.getByRole("checkbox", { name: "Ativo" })).not.toBeChecked();
@@ -154,7 +154,7 @@ test.describe("Impostos cadastrados: the registry", () => {
 });
 
 test.describe("Impostos retidos de um parceiro", () => {
-  test("shows each tax with its three options, the inactive one disabled", async ({ page }) => {
+  test("shows each tax with its three options, the inactive one disabled", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos de Ana" })).toBeVisible();
@@ -164,7 +164,7 @@ test.describe("Impostos retidos de um parceiro", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty registry", async ({ page }) => {
+  test("shows the empty registry", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`, {}, { settings: [] });
 
     await expect(page.getByRole("heading", { name: "Nenhum imposto cadastrado" })).toBeVisible();
@@ -173,7 +173,7 @@ test.describe("Impostos retidos de um parceiro", () => {
 });
 
 test.describe("A compra e os impostos retidos", () => {
-  test("shows the section of the taxes on the purchase's page", async ({ page }) => {
+  test("shows the section of the taxes on the purchase's page", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
     });
@@ -185,7 +185,7 @@ test.describe("A compra e os impostos retidos", () => {
     await expectAccessible(page);
   });
 
-  test("shows the page to change the taxes with one parcela", async ({ page }) => {
+  test("shows the page to change the taxes with one parcela", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
     });
@@ -199,7 +199,7 @@ test.describe("A compra e os impostos retidos", () => {
     await expectAccessible(page);
   });
 
-  test("shows the page to change the taxes with several parcelas and the sum line", async ({ page }) => {
+  test("shows the page to change the taxes with several parcelas and the sum line", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_installments_count: 2 }) } }),
       "GET /titles/*": () => ({ status: 200, body: { data: severalParcelas() } }),
@@ -210,7 +210,7 @@ test.describe("A compra e os impostos retidos", () => {
     await expectAccessible(page);
   });
 
-  test("shows the page locked when the conta already has a baixa", async ({ page }) => {
+  test("shows the page locked when the conta already has a baixa", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax({ title_has_settlements: true }) } }),
     });
@@ -220,7 +220,7 @@ test.describe("A compra e os impostos retidos", () => {
     await expectAccessible(page);
   });
 
-  test("shows the taxes block on the purchase form once the producer is chosen", async ({ page }) => {
+  test("shows the taxes block on the purchase form once the producer is chosen", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, "/comercial/compras/nova");
 
     await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveCount(0);
@@ -236,7 +236,7 @@ test.describe("A compra e os impostos retidos", () => {
 });
 
 test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
-  test("shows the partner's principal account between the conta and the parcelas", async ({ page }) => {
+  test("shows the partner's principal account between the conta and the parcelas", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
       "GET /titles/*": () => ({
         status: 200,
@@ -249,7 +249,7 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
     await expectAccessible(page);
   });
 
-  test("says the partner has no account and leads to register one", async ({ page }) => {
+  test("says the partner has no account and leads to register one", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
       "GET /titles/*": () => ({
         status: 200,
@@ -265,7 +265,7 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
     await expectAccessible(page);
   });
 
-  test("explains the conta of a month's withheld tax", async ({ page }) => {
+  test("explains the conta of a month's withheld tax", { tag: "@visual" }, async ({ page }) => {
     await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
       "GET /titles/*": () => ({ status: 200, body: { data: { ...MONTHLY, partner_payment_account: null } } }),
     });
@@ -280,7 +280,7 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
 });
 
 test.describe("The registry's data stays inside the screen with long names", () => {
-  test("wraps a long tax and payee name without a horizontal scroll", async ({ page }) => {
+  test("wraps a long tax and payee name without a horizontal scroll", { tag: "@visual" }, async ({ page }) => {
     const long = aTax({
       name: "Contribuição previdenciária sobre a comercialização da produção rural da pessoa física (Funrural)",
       payee_name: "Secretaria Especial da Receita Federal do Brasil — Delegacia da Receita Federal de Marília",

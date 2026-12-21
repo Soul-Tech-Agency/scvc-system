@@ -13,6 +13,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMont
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -187,7 +188,7 @@ impl RegisterEmployeePaymentUseCase {
                 .await?
                 .map(|duplicate| visible_to(actor, duplicate))
         } else {
-            self.repositories.unit_of_work.commit(changes).await?;
+            period_lock::commit(&self.repositories, changes).await?;
             None
         };
 
@@ -216,10 +217,9 @@ impl RegisterEmployeePaymentUseCase {
         for _ in 0..ROUNDS {
             let mut changes = base.clone();
             let duplicate = self.replace(actor, manual, &mut changes).await?;
-            match self.repositories.unit_of_work.commit(changes).await {
+            match period_lock::commit(&self.repositories, changes).await {
                 Ok(_) => return Ok(duplicate),
                 Err(error) => {
-                    let error = UseCaseError::from(error);
                     if !month_changed(&error) {
                         return Err(error);
                     }

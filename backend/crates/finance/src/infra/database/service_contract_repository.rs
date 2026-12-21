@@ -1140,4 +1140,17 @@ impl ServiceContractRepository for PgServiceContractRepository {
         .await?;
         Ok(rows.into_iter().collect())
     }
+
+    async fn open_client_products(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT partner_id, product_id FROM finance.service_contracts
+             WHERE company_id = $1 AND closed_at IS NULL AND deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
 }

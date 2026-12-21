@@ -1,21 +1,26 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
 };
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::scale_review::{RedoStatus, ScaleReview};
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -117,7 +122,136 @@ pub trait AlertBatch: Send {
     async fn settle(self: Box<Self>, settlement: AlertSettlement) -> Result<(), RepositoryError>;
 }
 
+pub struct Recorded {
+    pub action: ActionPerformed,
+    pub events: Vec<EventEnvelope>,
+}
+
+impl Recorded {
+    pub fn action(action: ActionPerformed) -> Self {
+        Self {
+            action,
+            events: Vec::new(),
+        }
+    }
+}
+
+pub struct PresenceRepost {
+    pub ticket: Ticket,
+    pub removal: ScaleRemoval,
+    pub records: Vec<Recorded>,
+}
+
+pub struct PresenceVerdict {
+    pub step: PresenceStep,
+    pub action: Option<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+    pub repost: Option<PresenceRepost>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReversalCap {
+    pub scale_id: Uuid,
+    pub limit: i64,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueRemoval {
+    pub key: TicketKey,
+    pub detected_at: DateTime<Utc>,
+    pub episode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapNotice {
+    pub scale_id: Uuid,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoReversalDigest {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub tickets: Vec<(Uuid, String)>,
+}
+
+pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScaleReviewSummary {
+    pub removals: i64,
+    pub changes: i64,
+    pub reasons_pending: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedoView {
+    pub ticket_id: Uuid,
+    pub redo: ScaleRedo,
+    pub other_scale_code: String,
+    pub difference_grams: i64,
+    pub other_removed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedoWrite {
+    pub redo: ScaleRedo,
+    pub read_as: Option<RedoStatus>,
+}
+
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
+
+/// What a person chose from the registries for a manual ticket: the
+/// repository turns each choice into a manual alias already linked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualChoices {
+    pub company_id: Uuid,
+    pub user_id: Uuid,
+    pub product_id: Option<Uuid>,
+    pub partners: Vec<(PartnerType, Uuid)>,
+    pub own_stock: bool,
+}
+
+pub struct ManualSlot<'a> {
+    pub scale: &'a Scale,
+    pub number: i64,
+    pub aliases: &'a TicketAliases,
+}
+
+pub type AdmitManual<'a> =
+    dyn Fn(&ManualSlot<'_>) -> Result<Admission, DomainError> + Send + Sync + 'a;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginFilter {
+    Scale,
+    Manual,
+}
+
+impl OriginFilter {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OriginFilter::Scale => "scale",
+            OriginFilter::Manual => "manual",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateMatch {
+    pub id: Uuid,
+    pub code: String,
+    pub manual: bool,
+    pub second_weighing_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Duplicates {
+    pub count: i64,
+    pub matches: Vec<DuplicateMatch>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartnerFilter {
@@ -130,16 +264,25 @@ pub struct TicketSearch {
     pub text: String,
     pub name: Option<NormalizedName>,
     pub plate: Option<String>,
+    pub document_key: Option<String>,
+    pub manual_number: Option<i64>,
+    pub product_ids: Vec<Uuid>,
+    pub partner_ids: Vec<Uuid>,
 }
 
 impl TicketSearch {
     pub fn new(text: &str) -> Self {
         let name = NormalizedName::new(text);
         let plate = Plate::normalize(text);
+        let document_key = SourceDocument::key_of(text);
         Self {
             text: text.to_string(),
             name: (!name.is_empty()).then_some(name),
             plate: (!plate.is_empty()).then_some(plate),
+            document_key: (!document_key.is_empty()).then_some(document_key),
+            manual_number: manual_number(text),
+            product_ids: Vec::new(),
+            partner_ids: Vec::new(),
         }
     }
 }
@@ -161,6 +304,11 @@ pub struct TicketFilter {
     /// `Some(true)`: only tickets whose posting left the producer's balance
     /// below zero (ADR 0013); `Some(false)`: only the others.
     pub negative_balance: Option<bool>,
+    pub removed_at_scale: Option<bool>,
+    pub scale_review: Option<ScaleReview>,
+    pub scale_kept: Option<bool>,
+    pub scale_redo_target: Option<bool>,
+    pub origin: Option<OriginFilter>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,9 +327,17 @@ pub struct AwaitingScale {
     pub ticket_ids: Vec<Uuid>,
 }
 
+pub struct RemovalAnswer<'a> {
+    pub removal: &'a ScaleRemoval,
+    pub action: &'a ActionPerformed,
+    pub events: &'a [EventEnvelope],
+}
+
 pub struct StockAnswer<'a> {
     pub ticket: &'a Ticket,
     pub action: &'a ActionPerformed,
+    pub extra: &'a [Recorded],
+    pub scale_removal: Option<RemovalAnswer<'a>>,
 }
 
 #[async_trait]
@@ -221,6 +377,33 @@ pub trait TicketRepository: Send + Sync {
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError>;
 
+    /// Creates a manual ticket in one transaction, in this lock order: the
+    /// company's manual scale (created when missing), the next number, the
+    /// manual aliases, then the ticket with its `manual_tickets` row.
+    async fn register_manual(
+        &self,
+        choices: &ManualChoices,
+        admit: &AdmitManual<'_>,
+    ) -> Result<Ticket, RepositoryError>;
+
+    /// The manual aliases of the choices, created already linked when
+    /// missing (the correction of a manual ticket).
+    async fn manual_aliases(
+        &self,
+        choices: &ManualChoices,
+    ) -> Result<TicketAliases, RepositoryError>;
+
+    /// Tickets of the company not removed, scale or manual, in `direction`,
+    /// with that tractor plate and a second weighing on `day` (Brasília):
+    /// the count and the first 5 by `second_weighing_at, id`.
+    async fn duplicates(
+        &self,
+        company_id: Uuid,
+        direction: Direction,
+        plate: &Plate,
+        day: NaiveDate,
+    ) -> Result<Duplicates, RepositoryError>;
+
     async fn find_event(
         &self,
         company_id: Uuid,
@@ -240,6 +423,136 @@ pub trait TicketRepository: Send + Sync {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
+
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError>;
+
+    async fn save_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        records: &[Recorded],
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_scale_resolution(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_scale_change_resolution(
+        &self,
+        ticket: &Ticket,
+        records: &[Recorded],
+        cap_notice: Option<CapNotice>,
+        reversal_cap: Option<ReversalCap>,
+    ) -> Result<(), RepositoryError>;
+
+    /// Tickets of every company, not removed, whose change episode is
+    /// `open` with the stock not in flight; by `(detected_at, episode id)`
+    /// after `after`, at most `limit`.
+    async fn scale_changes_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Every pair (rejected ones included) where the ticket is the old or
+    /// the new one, with the other ticket's code and the difference of the
+    /// final weights (new minus old), oldest first.
+    async fn find_redos(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Vec<RedoView>, RepositoryError>;
+
+    /// The pairs not rejected of every ticket of a page, in one read; each
+    /// view names the ticket it was read for (`ticket_id`).
+    async fn find_open_redos(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<RedoView>, RepositoryError>;
+
+    async fn find_redo(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ScaleRedo>, RepositoryError>;
+
+    /// The tickets that may be the redo of `old`: same scale and direction,
+    /// not removed and not held by a deletion, received within 48 hours of
+    /// `around`, with the same producer and product aliases, not paired yet
+    /// and never rejected for `old`; oldest first.
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError>;
+
+    /// Tickets of every company, not removed, with a deletion episode not
+    /// returned detected after `since` and no pair as the old ticket; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Writes the pairs (new ones inserted, known ones updated while still
+    /// in the status they were read in) with their records, and the ticket's
+    /// deletion episode when given, in one transaction.
+    async fn save_redos(
+        &self,
+        company_id: Uuid,
+        ticket: Option<(&Ticket, &ScaleRemoval)>,
+        redos: &[RedoWrite],
+        records: &[Recorded],
+    ) -> Result<(), RepositoryError>;
+
+    /// Tickets of every company, not removed, whose deletion episode waits
+    /// for the resolver: `open` with the stock not in flight, or reversed by
+    /// the system and not yet checked for links after the reversal; by
+    /// `(detected_at, episode id)` after `after`, at most `limit`.
+    async fn scale_removals_due(
+        &self,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError>;
+
+    /// Per scale, the tickets the system reversed automatically with
+    /// `reversed_at` in `[from, to)`, skipping the scales already summarized
+    /// for `day`.
+    async fn auto_reversals_between(
+        &self,
+        day: NaiveDate,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<AutoReversalDigest>, RepositoryError>;
+
+    /// Records the summary of `day` for the scale with its audit and event;
+    /// `false` when it was already recorded (nothing written).
+    async fn record_auto_reversal_summary(
+        &self,
+        scale_id: Uuid,
+        day: NaiveDate,
+        action: &ActionPerformed,
+        event: &EventEnvelope,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn scale_review_summary(
+        &self,
+        company_id: Uuid,
+    ) -> Result<ScaleReviewSummary, RepositoryError>;
 
     async fn answer(
         &self,

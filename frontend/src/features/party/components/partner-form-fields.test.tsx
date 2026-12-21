@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -36,7 +36,7 @@ function renderNew(membership?: ActiveCompany["membership"]) {
 }
 
 function renderEdit(partner = aPartner({ id: "p1" }), membership?: ActiveCompany["membership"]) {
-  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+  server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(partner) })));
   return renderInCompany(<PartnerEditPage id="p1" />, membership ? { membership } : {});
 }
 

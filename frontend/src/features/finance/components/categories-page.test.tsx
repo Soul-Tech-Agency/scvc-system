@@ -148,7 +148,7 @@ describe("CategoriesPage", () => {
     server.use(
       http.patch("/categories/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: aCategory({ ...grain, name: "Compras de grão" }) });
+        return response(200).json({ data: { ...aCategory({ ...grain, name: "Compras de grão" }), warnings: [] } });
       }),
     );
     const success = vi.spyOn(notify, "success");

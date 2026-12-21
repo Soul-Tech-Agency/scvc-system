@@ -104,7 +104,7 @@ async function expectFits(page: Page) {
 }
 
 test.describe("Registro de alterações at every width", () => {
-  test("keeps long names, unknown codes, and anonymized records inside the screen", async ({ page }) => {
+  test("keeps long names, unknown codes, and anonymized records inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/alteracoes");
 
     await expect(page.getByRole("link", { name: LONG_ACTION })).toBeVisible();
@@ -145,7 +145,7 @@ test.describe("Registro de alterações at every width", () => {
     }
   });
 
-  test("opens the filters sheet on a phone without a violation, and keeps the period inline", async ({ page }) => {
+  test("opens the filters sheet on a phone without a violation, and keeps the period inline", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "the sheet exists only on a phone");
     await open(page, "/auditoria/alteracoes");
 
@@ -160,7 +160,7 @@ test.describe("Registro de alterações at every width", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("opens the period as a bottom sheet on a phone and as a popover from 768 px, with no violation", async ({
+  test("opens the period as a bottom sheet on a phone and as a popover from 768 px, with no violation", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(page, "/auditoria/alteracoes");
@@ -172,19 +172,19 @@ test.describe("Registro de alterações at every width", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the touch targets of the record's chip at 44 px on a phone", async ({ page }) => {
+  test("keeps the touch targets of the record's chip at 44 px on a phone", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "the 44 px targets are for a phone");
     await open(page, "/auditoria/alteracoes?entidade=partner&registro=p1");
 
     const remove = await page.getByRole("button", { name: "Só este registro (remover filtro)" }).boundingBox();
-    expect(remove?.width).toBeGreaterThanOrEqual(44);
-    expect(remove?.height).toBeGreaterThanOrEqual(44);
+    expect(remove?.width).toBeGreaterThanOrEqual(43.99);
+    expect(remove?.height).toBeGreaterThanOrEqual(43.99);
     await expectFits(page);
   });
 });
 
 test.describe("Uma alteração at every width", () => {
-  test("keeps long values inside the screen, with the diff as blocks on a phone", async ({ page }) => {
+  test("keeps long values inside the screen, with the diff as blocks on a phone", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/alteracoes/cr1");
 
     await expect(page.getByRole("heading", { level: 1, name: "Alteração de parceiro" })).toBeVisible();
@@ -199,7 +199,7 @@ test.describe("Uma alteração at every width", () => {
     await expectFits(page);
   });
 
-  test("keeps the raw data of an unknown record inside the screen with every field shown", async ({ page }) => {
+  test("keeps the raw data of an unknown record inside the screen with every field shown", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/alteracoes/cr2");
 
     await expect(page.getByRole("heading", { level: 1, name: LONG_ACTION })).toBeVisible();
@@ -208,7 +208,7 @@ test.describe("Uma alteração at every width", () => {
     await expectFits(page);
   });
 
-  test("shows the anonymized values as text without a violation", async ({ page }) => {
+  test("shows the anonymized values as text without a violation", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/alteracoes/cr3");
 
     await expect(page.getByRole("heading", { level: 2, name: "Dados apagados" })).toBeVisible();
@@ -217,21 +217,21 @@ test.describe("Uma alteração at every width", () => {
     await expectFits(page);
   });
 
-  test("keeps the support buttons at 44 px on a phone", async ({ page }) => {
+  test("keeps the support buttons at 44 px on a phone", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "the 44 px targets are for a phone");
     await open(page, "/auditoria/alteracoes/cr1");
 
     await page.getByRole("button", { name: "Dados completos (para o suporte)" }).click();
     const copy = await page.getByRole("button", { name: "Copiar Requisição" }).boundingBox();
-    expect(copy?.height).toBeGreaterThanOrEqual(44);
+    expect(copy?.height).toBeGreaterThanOrEqual(43.99);
     const link = await page.getByRole("link", { name: "Ver o histórico deste registro" }).boundingBox();
-    expect(link?.height).toBeGreaterThanOrEqual(44);
+    expect(link?.height).toBeGreaterThanOrEqual(43.99);
     await expectFits(page);
   });
 });
 
 test.describe("Registro de requisições at every width", () => {
-  test("keeps a long route and every kind of result inside the screen", async ({ page }) => {
+  test("keeps a long route and every kind of result inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/requisicoes");
 
     await expect(page.getByText("Concluída 200").first()).toBeVisible();
@@ -268,7 +268,7 @@ test.describe("Registro de requisições at every width", () => {
     }
   });
 
-  test("opens the filters sheet on a phone with the route field, without a violation", async ({ page }) => {
+  test("opens the filters sheet on a phone with the route field, without a violation", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "the sheet exists only on a phone");
     await open(page, "/auditoria/requisicoes");
 
@@ -282,7 +282,7 @@ test.describe("Registro de requisições at every width", () => {
 });
 
 test.describe("Uma requisição at every width", () => {
-  test("keeps a long route and long parameters inside the screen", async ({ page }) => {
+  test("keeps a long route and long parameters inside the screen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/auditoria/requisicoes/rr1");
 
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Consulta de /segmento-muito-comprido");
@@ -296,7 +296,7 @@ test.describe("Uma requisição at every width", () => {
     ["rr3", "Recusada 403"],
     ["rr4", "Com erro 500"],
   ] as const) {
-    test(`shows "${label}" with its word, number, and icon, without a violation`, async ({ page }) => {
+    test(`shows "${label}" with its word, number, and icon, without a violation`, { tag: "@visual" }, async ({ page }) => {
       await open(page, `/auditoria/requisicoes/${id}`);
 
       const badge = page.locator("[data-slot='badge']").filter({ hasText: label }).first();

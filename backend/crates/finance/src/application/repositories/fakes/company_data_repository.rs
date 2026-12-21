@@ -95,12 +95,22 @@ impl CompanyDataRepository for FakeFinance {
                     (withdrawal.waiver().active().len() + withdrawal.waiver().ended().len()) as i64
                 })
                 .sum(),
+            sale_allocations: state
+                .sales
+                .iter()
+                .filter(|sale| sale.company_id() == company_id)
+                .map(|sale| {
+                    (sale.allocations().active().len() + sale.allocations().ended().len()) as i64
+                })
+                .sum(),
             waiver_shortfall_charges: count!(state.shortfall_charges, company_id),
             waiver_shortfall_charge_reductions: state
                 .shortfall_reductions
                 .iter()
                 .filter(|reduction| reduction.company_id == company_id)
                 .count() as i64,
+            shareholder_reference_prices: count!(state.shareholder_prices, company_id),
+            shareholder_bill_marks: count!(state.shareholder_marks, company_id),
             ..CompanyFinanceCounts::default()
         })
     }
@@ -124,6 +134,12 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .categories
+            .retain(|item| item.company_id() != company_id);
+        state
+            .shareholder_marks
+            .retain(|item| item.company_id() != company_id);
+        state
+            .shareholder_prices
             .retain(|item| item.company_id() != company_id);
         state.titles.retain(|item| item.company_id() != company_id);
         state

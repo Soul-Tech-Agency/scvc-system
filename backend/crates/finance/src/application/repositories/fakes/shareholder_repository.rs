@@ -1,0 +1,282 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use uuid::Uuid;
+
+use super::{FakeFinance, State};
+use crate::application::repositories::traits::shareholder_repository::{
+    Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderRepository,
+    TitleLine,
+};
+use crate::enterprise::entities::settlement::SettlementKind;
+use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
+use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+fn counts(title: &Title) -> bool {
+    match title.kind() {
+        TitleKind::Payable => title.origin().kind() != TitleOriginKind::EmployeePayment,
+        TitleKind::Receivable => !matches!(
+            title.origin().kind(),
+            TitleOriginKind::Withdrawal
+                | TitleOriginKind::ServiceStatement
+                | TitleOriginKind::WaiverShortfallCharge
+        ),
+    }
+}
+
+fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
+    let purchase = match title.origin() {
+        TitleOrigin::Purchase(id) => state
+            .purchases
+            .iter()
+            .find(|purchase| purchase.id() == id && purchase.company_id() == title.company_id())
+            .map(|purchase| PurchaseBreakdown {
+                purchase_id: purchase.id(),
+                occurred_on: purchase.purchased_on(),
+                gross_value: i128::from(purchase.value().unwrap_or(0)),
+                withheld: purchase
+                    .withholdings()
+                    .iter()
+                    .filter(|withholding| withholding.status() == WithholdingStatus::Withheld)
+                    .filter_map(|withholding| withholding.amount())
+                    .map(i128::from)
+                    .sum(),
+            }),
+        _ => None,
+    };
+    TitleLine {
+        title_id: title.id(),
+        partner_id,
+        description: title.description().to_string(),
+        origin: title.origin().kind(),
+        category_name: state
+            .categories
+            .iter()
+            .find(|category| category.id() == title.category_id())
+            .map(|category| category.name().to_string()),
+        next_due_on: title.next_due_on(),
+        amount: i128::from(title.amount()),
+        settled_amount: i128::from(title.settled()),
+        open_amount: i128::from(title.open_amount()),
+        purchase,
+    }
+}
+
+fn lines<T>(mut items: Vec<T>, limit: usize, total: impl Fn(&T) -> i128) -> Lines<T> {
+    let count = i64::try_from(items.len()).unwrap();
+    let sum = items.iter().map(total).sum();
+    items.truncate(limit);
+    Lines {
+        items,
+        count,
+        total: sum,
+    }
+}
+
+fn paid_bill(state: &State, mark: &ShareholderBillMark) -> Option<PaidBillLine> {
+    let title = state.titles.iter().find(|title| {
+        title.id() == mark.title_id()
+            && title.company_id() == mark.company_id()
+            && !title.is_removed()
+    })?;
+    let paid: Vec<_> = state
+        .settlements
+        .iter()
+        .filter(|settlement| {
+            settlement.title_id() == title.id()
+                && !settlement.is_removed()
+                && matches!(
+                    settlement.kind(),
+                    SettlementKind::Payment { .. } | SettlementKind::Intercompany { .. }
+                )
+        })
+        .collect();
+    Some(PaidBillLine {
+        mark_id: mark.id(),
+        title_id: title.id(),
+        partner_id: mark.partner_id(),
+        payee_id: title.partner_id(),
+        description: title.description().to_string(),
+        last_settled_on: paid.iter().map(|settlement| settlement.settled_on()).max(),
+        paid_amount: paid
+            .iter()
+            .map(|settlement| {
+                i128::from(settlement.amount()) + i128::from(settlement.interest())
+                    - i128::from(settlement.discount())
+            })
+            .sum(),
+        marked_by: mark.marked_by(),
+        marked_at: mark.marked_at(),
+    })
+}
+
+fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize) -> PartnerLines {
+    let mut titles: Vec<&Title> = state
+        .titles
+        .iter()
+        .filter(|title| {
+            title.company_id() == company_id
+                && title.partner_id() == Some(partner_id)
+                && !title.is_removed()
+                && title.open_amount() > 0
+                && counts(title)
+        })
+        .collect();
+    titles.sort_by_key(|title| (title.next_due_on(), title.id()));
+    let of_kind = |kind: TitleKind| -> Vec<TitleLine> {
+        titles
+            .iter()
+            .filter(|title| title.kind() == kind)
+            .map(|title| title_line(state, title, partner_id))
+            .collect()
+    };
+    let mut bills: Vec<PaidBillLine> = state
+        .shareholder_marks
+        .iter()
+        .filter(|mark| {
+            mark.company_id() == company_id && mark.partner_id() == partner_id && mark.is_live()
+        })
+        .filter_map(|mark| paid_bill(state, mark))
+        .collect();
+    bills.sort_by_key(|bill| {
+        (
+            bill.last_settled_on.is_none(),
+            bill.last_settled_on,
+            bill.mark_id,
+        )
+    });
+    PartnerLines {
+        open_payables: lines(of_kind(TitleKind::Payable), limit, |line| line.open_amount),
+        open_receivables: lines(of_kind(TitleKind::Receivable), limit, |line| {
+            line.open_amount
+        }),
+        paid_bills: lines(bills, limit, |bill| bill.paid_amount),
+    }
+}
+
+fn latest(
+    prices: impl Iterator<Item = ShareholderReferencePrice>,
+) -> Option<ShareholderReferencePrice> {
+    prices.max_by_key(|price| (price.created_at(), price.id()))
+}
+
+#[async_trait]
+impl ShareholderRepository for FakeFinance {
+    async fn position(
+        &self,
+        company_id: Uuid,
+        partner_id: Option<Uuid>,
+        limit: usize,
+    ) -> Result<PositionSnapshot, RepositoryError> {
+        let state = self.state();
+        let mut shareholder_ids: Vec<Uuid> = state
+            .settings
+            .iter()
+            .filter(|settings| settings.company_id() == company_id)
+            .flat_map(|settings| settings.shareholder_ids().to_vec())
+            .filter(|id| partner_id.is_none_or(|asked| asked == *id))
+            .collect();
+        shareholder_ids.sort();
+        let lines: HashMap<Uuid, PartnerLines> = shareholder_ids
+            .iter()
+            .map(|id| (*id, partner_lines(&state, company_id, *id, limit)))
+            .collect();
+        let mut keys: Vec<(Uuid, Uuid)> = state
+            .shareholder_prices
+            .iter()
+            .filter(|price| {
+                price.company_id() == company_id && shareholder_ids.contains(&price.partner_id())
+            })
+            .map(|price| (price.partner_id(), price.product_id()))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        let prices = keys
+            .into_iter()
+            .filter_map(|(partner, product)| {
+                latest(
+                    state
+                        .shareholder_prices
+                        .iter()
+                        .filter(|price| {
+                            price.company_id() == company_id
+                                && price.partner_id() == partner
+                                && price.product_id() == product
+                        })
+                        .cloned(),
+                )
+            })
+            .collect();
+        Ok(PositionSnapshot {
+            shareholder_ids,
+            lines,
+            prices,
+        })
+    }
+
+    async fn current_price(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        Ok(latest(
+            self.state()
+                .shareholder_prices
+                .iter()
+                .filter(|price| {
+                    price.company_id() == company_id
+                        && price.partner_id() == partner_id
+                        && price.product_id() == product_id
+                })
+                .cloned(),
+        ))
+    }
+
+    async fn live_mark(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderBillMark>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_marks
+            .iter()
+            .find(|mark| mark.company_id() == company_id && mark.id() == id && mark.is_live())
+            .cloned())
+    }
+
+    async fn marks_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<ShareholderBillMark>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_marks
+            .iter()
+            .filter(|mark| mark.company_id() == company_id && mark.title_id() == title_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn live_mark_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Option<ShareholderBillMark>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_marks
+            .iter()
+            .find(|mark| {
+                mark.company_id() == company_id && mark.title_id() == title_id && mark.is_live()
+            })
+            .cloned())
+    }
+}

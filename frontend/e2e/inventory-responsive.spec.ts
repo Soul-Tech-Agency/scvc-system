@@ -58,7 +58,7 @@ const isPhone = (page: Page) => width(page) < 768;
 const isTablet = (page: Page) => width(page) >= 768 && width(page) < 1024;
 
 test.describe("Saldos at every width", () => {
-  test("shows a table from 768 px and list rows on a phone, with no sideways scroll", async ({ page }) => {
+  test("shows a table from 768 px and list rows on a phone, with no sideways scroll", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/saldos");
 
     if (isPhone(page)) {
@@ -90,7 +90,7 @@ test.describe("Saldos at every width", () => {
     }
   });
 
-  test("puts the six filters, the switch included, in a sheet on a phone", async ({ page }) => {
+  test("puts the six filters, the switch included, in a sheet on a phone", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone only");
     await open(page, "/estoque/saldos");
 
@@ -140,7 +140,7 @@ test.describe("Movimentos at every width", () => {
 });
 
 test.describe("Registrar movimento at every width", () => {
-  test("keeps every kind inside the screen, accessible", async ({ page }) => {
+  test("keeps every kind inside the screen, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     for (const kind of ["Entrada", "Saída", "Transferência", "Ajuste", "Perda"]) {
@@ -182,7 +182,7 @@ test.describe("Registrar movimento at every width", () => {
     }
   });
 
-  test("shows the progress as text and a bar on a phone and as a list of steps from 768 px", async ({ page }) => {
+  test("shows the progress as text and a bar on a phone and as a list of steps from 768 px", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
@@ -215,7 +215,7 @@ test.describe("Registrar movimento at every width", () => {
     expect(submit && anotherBox && Math.abs(submit.y - anotherBox.y) < 4).toBe(true);
   });
 
-  test("gives De and Para a step each, inside the screen at every width", async ({ page }) => {
+  test("gives De and Para a step each, inside the screen at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
     await page.getByRole("radio", { name: "Correção de dono ou safra" }).check();
@@ -235,7 +235,7 @@ test.describe("Registrar movimento at every width", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("opens the product picker as a bottom sheet on a phone with the search at the top", async ({ page }) => {
+  test("opens the product picker as a bottom sheet on a phone with the search at the top", { tag: "@visual" }, async ({ page }) => {
     test.skip(!isPhone(page), "phone only");
     await open(page, "/estoque/movimentos/novo?tipo=exit");
 
@@ -269,7 +269,7 @@ test.describe("Registrar movimento at every width", () => {
 });
 
 test.describe("Um movimento at every width", () => {
-  test("shows the lines as a table from 768 px and as blocks on a phone, with Estornar full width", async ({
+  test("shows the lines as a table from 768 px and as blocks on a phone, with Estornar full width", { tag: "@visual" }, async ({
     page,
   }) => {
     await open(page, "/estoque/movimentos/m1");
@@ -301,7 +301,7 @@ test.describe("Um movimento at every width", () => {
 });
 
 test.describe("Safras and custos at every width", () => {
-  test("keeps the harvest costs readable with the total twice", async ({ page }) => {
+  test("keeps the harvest costs readable with the total twice", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/safras/h1/custos", {
       "GET /harvests/*": () => ({ status: 200, body: { data: harvest } }),
       "GET /harvests/*/costs": () => ({

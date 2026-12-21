@@ -190,7 +190,7 @@ test.describe("Financeiro with the keyboard only", () => {
     });
   });
 
-  test("sends the cursor to the first field in error and reads its message", async ({ page }) => {
+  test("sends the cursor to the first field in error and reads its message", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await open(page, "/financeiro/lancamentos/novo?tipo=saida");
 
@@ -244,7 +244,7 @@ const FOCUS_PATHS = [
 
 test.describe("Financeiro: the focus indicator", () => {
   for (const path of FOCUS_PATHS) {
-    test(`shows a visible focus indicator on every stop of ${path}`, async ({ page }) => {
+    test(`shows a visible focus indicator on every stop of ${path}`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       const phone = (page.viewportSize()?.width ?? 1280) < 768;

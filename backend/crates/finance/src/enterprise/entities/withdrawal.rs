@@ -7,6 +7,7 @@ use crate::enterprise::value_objects::allocation::{
 };
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 use crate::enterprise::value_objects::money::value_of;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,7 @@ pub struct Withdrawal {
     status: CommercialStatus,
     partner_contract: Option<PartnerContractLink>,
     waiver: WithdrawalWaiverAllocations,
+    fee_exemption: Option<FeeExemption>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -129,6 +131,7 @@ pub struct WithdrawalRecord {
     pub waiver_allocations: Vec<WithdrawalWaiverAllocation>,
     pub waived_quantity: i64,
     pub waived_by_service_contract_id: Option<Uuid>,
+    pub fee_exemption: Option<FeeExemption>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -160,6 +163,7 @@ impl Withdrawal {
             status: CommercialStatus::Pending,
             partner_contract: None,
             waiver: WithdrawalWaiverAllocations::empty(),
+            fee_exemption: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -177,6 +181,13 @@ impl Withdrawal {
                 message: "As isenções gravadas não batem com a retirada.".to_string(),
             });
         }
+        if record.fee_exemption.is_some() && waived != 0 {
+            return Err(DomainError::Invalid {
+                field: "fee_exemption",
+                message: "Uma retirada de sócio não tem isenção de contrato de serviço."
+                    .to_string(),
+            });
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -191,6 +202,7 @@ impl Withdrawal {
             status: record.status,
             partner_contract: record.partner_contract,
             waiver,
+            fee_exemption: record.fee_exemption,
             version: record.version,
             created_at: record.created_at,
         })
@@ -256,6 +268,10 @@ impl Withdrawal {
         &self.waiver
     }
 
+    pub fn fee_exemption(&self) -> Option<FeeExemption> {
+        self.fee_exemption
+    }
+
     pub fn waived_quantity(&self) -> i64 {
         self.waiver.active().iter().map(Allocation::quantity).sum()
     }
@@ -316,14 +332,26 @@ impl Withdrawal {
         Ok(())
     }
 
-    pub fn waive(&mut self, balances: &[WaiverBalance]) -> Result<(), DomainError> {
+    fn check_exemption_unwritten(&self) -> Result<(), DomainError> {
         self.check_chargeable()?;
-        if !self.waiver.active().is_empty() || self.charge.is_some() {
+        if !self.waiver.active().is_empty() || self.charge.is_some() || self.fee_exemption.is_some()
+        {
             return Err(DomainError::Rule {
                 code: "withdrawal_waiver_written",
                 message: "A isenção da retirada já foi gravada.".to_string(),
             });
         }
+        Ok(())
+    }
+
+    pub fn exempt_as_shareholder(&mut self) -> Result<(), DomainError> {
+        self.check_exemption_unwritten()?;
+        self.fee_exemption = Some(FeeExemption::Shareholder);
+        self.charge_fee(0)
+    }
+
+    pub fn waive(&mut self, balances: &[WaiverBalance]) -> Result<(), DomainError> {
+        self.check_exemption_unwritten()?;
         let lines = waiver_lines(balances, self.quantity);
         if lines.is_empty() {
             return Ok(());
@@ -576,6 +604,7 @@ mod tests {
             waiver_allocations: withdrawal.waiver().active().to_vec(),
             waived_quantity: withdrawal.waived_quantity(),
             waived_by_service_contract_id: withdrawal.waived_by_service_contract_id(),
+            fee_exemption: withdrawal.fee_exemption(),
             version: 0,
             created_at: withdrawal.created_at(),
         }
@@ -597,6 +626,93 @@ mod tests {
         let mut no_shares = record_of(&withdrawal);
         no_shares.waiver_allocations.clear();
         assert!(Withdrawal::restore(no_shares).is_err());
+    }
+
+    #[test]
+    fn a_shareholder_withdrawal_is_priced_at_zero_with_the_mark() {
+        let mut withdrawal = withdrawal();
+
+        withdrawal.exempt_as_shareholder().unwrap();
+
+        assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 0);
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+        assert_eq!(withdrawal.waived_quantity(), 0);
+        assert_eq!(withdrawal.waived_by_service_contract_id(), None);
+    }
+
+    #[test]
+    fn the_shareholder_exemption_refuses_an_undone_a_charged_or_a_waived_withdrawal() {
+        let mut undone = withdrawal();
+        undone.undo(true);
+        assert!(matches!(
+            undone.exempt_as_shareholder(),
+            Err(DomainError::Rule {
+                code: "withdrawal_undone",
+                ..
+            })
+        ));
+
+        let mut charged = withdrawal();
+        charged.charge_fee(150).unwrap();
+        let mut waived = withdrawal();
+        waived.waive(&[balance(10)]).unwrap();
+        let mut exempt = withdrawal();
+        exempt.exempt_as_shareholder().unwrap();
+        for mut written in [charged, waived, exempt] {
+            assert!(matches!(
+                written.exempt_as_shareholder(),
+                Err(DomainError::Rule {
+                    code: "withdrawal_waiver_written",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn a_shareholder_withdrawal_takes_no_service_contract_waiver() {
+        let mut withdrawal = withdrawal();
+        withdrawal.exempt_as_shareholder().unwrap();
+
+        assert!(matches!(
+            withdrawal.waive(&[balance(400)]),
+            Err(DomainError::Rule {
+                code: "withdrawal_waiver_written",
+                ..
+            })
+        ));
+        assert!(withdrawal.waiver().active().is_empty());
+    }
+
+    #[test]
+    fn a_fee_typed_on_a_shareholder_withdrawal_values_it_all_and_keeps_the_mark() {
+        let mut withdrawal = withdrawal();
+        withdrawal.exempt_as_shareholder().unwrap();
+
+        withdrawal.charge_fee(150).unwrap();
+        assert_eq!(withdrawal.charge().unwrap().fee_per_sack(), 150);
+        assert_eq!(withdrawal.charge().unwrap().value(), 300 * 150);
+        assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+
+        withdrawal.charge_fee(0).unwrap();
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+        assert_eq!(withdrawal.fee_exemption(), Some(FeeExemption::Shareholder));
+    }
+
+    #[test]
+    fn restore_keeps_the_mark_and_refuses_it_beside_a_waiver() {
+        let mut exempt = withdrawal();
+        exempt.exempt_as_shareholder().unwrap();
+        let restored = Withdrawal::restore(record_of(&exempt)).unwrap();
+        assert_eq!(restored.fee_exemption(), Some(FeeExemption::Shareholder));
+
+        let mut waived = withdrawal();
+        waived.waive(&[balance(10)]).unwrap();
+        let mut both = record_of(&waived);
+        both.fee_exemption = Some(FeeExemption::Shareholder);
+        assert!(Withdrawal::restore(both).is_err());
     }
 
     #[test]

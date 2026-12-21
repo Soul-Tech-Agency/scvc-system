@@ -226,7 +226,7 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 |---|---|---|---|---|
 | #129 S2-A1 finance: month reads (commit A, ships with S1 in deploy 1) then month close/reopen (commit B, deploy 2) | backend-dev (top tier) | in progress | agent/s2a1129 (from s1i129 7fd3600f) | backend-qa, CR+DBA, Security; then Integration (mount, openapi) |
 | #129 S1-I frontend part 2 | frontend-dev (Integration) | CR+Security APPROVED b918c2a3 (L1: validate month from 422 details); frontend-qa in progress | agent/fe-int129 | after QA: L1 + I2 + hide "Fechar mês"/"Reabrir mês" + month reads on the real contract |
-| #129 deploy 1 verification | — | full §10 on cc36ca07+main: backend 13442 pass, gates vs 3c31c945 and a7648bcf pass, vitest 9053, build OK, e2e 7243 pass; 1 real failure (shell-navigation expects no "Fechamento", stale) + 38 load flakes passed alone | — | frontend-qa fixing the spec on agent/fe-int129, rerun spec + vitest; then PR to main, move build/first-round |
+| #129 deploy 1 verification | — | full §10 on cc36ca07+main: backend 13442 pass, gates vs 3c31c945 and a7648bcf pass, vitest 9053, build OK, e2e 7243 pass; 1 real failure (shell-navigation expects no "Fechamento", stale) + 38 load flakes passed alone | — | integrated: PR #45 (147c39f9), build/first-round moved; waiting on the user's deploy |
 | #87 v6 document templates with variables | PO → Architect + designer | spec merged PR #40 (M-1..M-24 for the user's review); ADR 0035 amendment and screen specs in progress | agent/arch-forms, agent/ux-forms | backend-dev + frontend-dev slice 1 |
 
 ### For the user when back (2026-12-21)

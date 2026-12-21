@@ -54,7 +54,7 @@ function api(overrides: Handlers = {}): Handlers {
 }
 
 test.describe("Anexar pelo assistente", () => {
-  test("shows the preview, attaches one file to the link's company and ends with the chat message", async ({ page }) => {
+  test("shows the preview, attaches one file to the link's company and ends with the chat message", { tag: "@visual" }, async ({ page }) => {
     test.setTimeout(90_000); // axe on a loaded machine is the slow step; the assertions are unchanged
     await storeActiveCompany(page, other.id);
     const headers: string[] = [];

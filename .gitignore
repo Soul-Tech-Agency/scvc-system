@@ -19,3 +19,6 @@ frontend/next-env.d.ts
 .claude/settings.local.json
 
 inbox/
+
+__pycache__/
+*.pyc

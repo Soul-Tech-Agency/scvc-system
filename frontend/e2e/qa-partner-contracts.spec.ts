@@ -67,7 +67,7 @@ async function open(page: Page, path: string, handlers: Handlers = api()) {
 const LIST = "/comercial/contratos-de-socios";
 
 test.describe("QA ADR 0019 S2: list", () => {
-  test("shows the contracts, never overflows, and has no axe violation", async ({ page }) => {
+  test("shows the contracts, never overflows, and has no axe violation", { tag: "@visual" }, async ({ page }) => {
     await open(page, LIST);
     await expect(page.getByRole("heading", { level: 1, name: "Contratos de sócios" })).toBeVisible();
     await expect(page.getByRole("link", { name: /004\/2026 · Marco para Trading Y/ })).toBeVisible();
@@ -87,7 +87,7 @@ test.describe("QA ADR 0019 S2: list", () => {
     await expect(page.getByText("004/2026")).toHaveCount(0);
   });
 
-  test("empty state is announced and accessible", async ({ page }) => {
+  test("empty state is announced and accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page, LIST, api({ "GET /partner-contracts": () => ({ status: 200, body: pageOf([], 20) }) }));
     await expect(page.getByText(/Nenhum contrato de sócio/).first()).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
@@ -114,7 +114,7 @@ test.describe("QA ADR 0019 S2: list", () => {
 });
 
 test.describe("QA ADR 0019 S2: detail", () => {
-  test("shows loads with the harvest note, attachments, no money totals, no NF-e action (AC-9, AC-11, AC-14), and passes axe", async ({ page }) => {
+  test("shows loads with the harvest note, attachments, no money totals, no NF-e action (AC-9, AC-11, AC-14), and passes axe", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${LIST}/${PARTNER_CONTRACT_ID}`);
     await expect(page.getByRole("heading", { level: 1, name: /Contrato de sócio 004\/2026/ })).toBeVisible();
     await expect(page.getByText(/Carga lançada na safra Soja 2024\/25/)).toBeVisible();
@@ -125,7 +125,7 @@ test.describe("QA ADR 0019 S2: detail", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("Remover is unavailable with linked loads (AC-7) and the close dialog is keyboard operable with focus return", async ({ page }) => {
+  test("Remover is unavailable with linked loads (AC-7) and the close dialog is keyboard operable with focus return", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${LIST}/${PARTNER_CONTRACT_ID}`);
     const more = page.getByRole("button", { name: "Mais ações" });
     await more.focus();
@@ -173,7 +173,7 @@ async function pickOption(page: Page, combobox: string, option: string | RegExp)
 }
 
 test.describe("QA ADR 0019 S2: new form", () => {
-  test("labels, axe, keyboard-only registration, and no overflow", async ({ page }) => {
+  test("labels, axe, keyboard-only registration, and no overflow", { tag: "@visual" }, async ({ page }) => {
     let posted: Record<string, unknown> | null = null;
     await open(
       page,
@@ -203,7 +203,7 @@ test.describe("QA ADR 0019 S2: new form", () => {
     expect(posted).toMatchObject({ seller_id: SELLER_ID, buyer_id: BUYER_ID, quantity: 5000 * SACK, price_per_sack: 12_100 });
   });
 
-  test("validation errors are linked to their fields and pass axe", async ({ page }) => {
+  test("validation errors are linked to their fields and pass axe", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${LIST}/novo`);
     await page.getByRole("button", { name: "Cadastrar contrato de sócio" }).click();
     await expect(page.getByText("Escolha o sócio que vende.")).toBeVisible();
@@ -236,7 +236,7 @@ test.describe("QA ADR 0019 S2: harvest position section (AC-26..AC-28)", () => {
       "GET /finance/reports/receiving-capacity": () => ({ status: 200, body: { data: null } }),
     });
 
-  test("shows the separate section with the sentence, and passes axe", async ({ page }) => {
+  test("shows the separate section with the sentence, and passes axe", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`, handlers(true));
     await expect(page.getByRole("heading", { level: 2, name: "Contratos de sócios" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Estes contratos são dos sócios e não entram nas vendas nem no resultado da empresa.")).toBeVisible();

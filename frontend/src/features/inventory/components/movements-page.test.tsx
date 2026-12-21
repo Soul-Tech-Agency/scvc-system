@@ -4,7 +4,7 @@ import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { delay } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aCompany, aMovement, aMovementLine, aPartner, errorBody } from "@/test/factories";
+import { aCompany, aMovement, aMovementLine, errorBody, aPartnerDetail } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -120,7 +120,7 @@ describe("MovementsPage", () => {
     server.use(
       http.get("/partners/{id}", async ({ response }) => {
         await delay(300);
-        return response(200).json({ data: aPartner({ id: "p9", name: "Maria Souza" }) });
+        return response(200).json({ data: aPartnerDetail({ id: "p9", name: "Maria Souza" }) });
       }),
     );
     serveMovements(() => [ticketEntry]);

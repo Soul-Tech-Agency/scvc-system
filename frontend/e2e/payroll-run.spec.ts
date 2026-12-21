@@ -37,7 +37,7 @@ const detail = (run = RUN) => json({ data: run, versions: versions(run.current_n
 const isNarrow = (width: number | undefined) => (width ?? 1280) < 768;
 
 test.describe("Folha (detalhe)", () => {
-  test("header, totals with difference, removed employee last, axe + overflow", async ({ page }) => {
+  test("header, totals with difference, removed employee last, axe + overflow", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, `/folha/${RUN_ID}`, { handlers: { [`GET /payroll/runs/*`]: () => detail() } });
     await expect(page.getByRole("heading", { name: "Folha de 10/2026" })).toBeVisible();
     await expect(page.getByText(/Registrada em/)).toBeVisible();
@@ -54,7 +54,7 @@ test.describe("Folha (detalhe)", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("removed employee sheet explains the removal, never links to partner, no id shown", async ({ page }) => {
+  test("removed employee sheet explains the removal, never links to partner, no id shown", { tag: "@visual" }, async ({ page }) => {
     const calls = await openPayroll(page, `/folha/${RUN_ID}?funcionario=re2`, { handlers: { [`GET /payroll/runs/*`]: () => detail() } });
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByText("Este funcionário foi removido do cadastro. O nome e o cargo não estão mais disponíveis; os valores continuam na folha.")).toBeVisible();
@@ -64,7 +64,7 @@ test.describe("Folha (detalhe)", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("tabs: Rubricas grouped, Versões lists current/superseded and compares with the current", async ({ page }) => {
+  test("tabs: Rubricas grouped, Versões lists current/superseded and compares with the current", { tag: "@visual" }, async ({ page }) => {
     const diffs: string[] = [];
     await openPayroll(page, `/folha/${RUN_ID}?aba=versoes`, {
       handlers: {
@@ -101,7 +101,7 @@ test.describe("Folha (detalhe)", () => {
     await expect(page.getByRole("link", { name: "Ver versão atual" }).or(page.getByRole("button", { name: "Ver versão atual" }))).toBeVisible();
   });
 
-  test("reversed run shows the notice and no Corrigir/Estornar", async ({ page }) => {
+  test("reversed run shows the notice and no Corrigir/Estornar", { tag: "@visual" }, async ({ page }) => {
     await openPayroll(page, `/folha/${RUN_ID}`, {
       handlers: { "GET /payroll/runs/*": () => detail({ ...RUN, void: true, kind: "reversal", totals_status: "void", reported: null, employees: [] }) },
     });

@@ -95,7 +95,7 @@ async function expectAccessibleAndInside(page: Page) {
 const ALL = ["field_cost:read", "contract:read", "harvest:read"];
 
 test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
-  test("shows the four figures and the safra's contracts, with no merchant content (AC-9)", async ({ page }) => {
+  test("shows the four figures and the safra's contracts, with no merchant content (AC-9)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL);
     await open(page, company, handlers(company));
     await expect(page.getByRole("heading", { level: 1, name: "Posição da safra" })).toBeVisible();
@@ -113,7 +113,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expectAccessibleAndInside(page);
   });
 
-  test("shows the excess above the table and zero to sell (AC-10)", async ({ page }) => {
+  test("shows the excess above the table and zero to sell (AC-10)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL);
     await open(page, company, handlers(company, { rep: report([aRow("p1", 300_000)]) }));
     await expect(page.getByRole("group", { name: "A vender", exact: true })).toContainText(/0,00\s*sc|0\s*sc/);
@@ -125,7 +125,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expectAccessibleAndInside(page);
   });
 
-  test("keeps contracts and says the production is unavailable without field_cost:read (AC-11)", async ({ page }) => {
+  test("keeps contracts and says the production is unavailable without field_cost:read (AC-11)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith("contract:read", "harvest:read");
     await open(page, company, handlers(company));
     await expect(page.getByRole("group", { name: "Produzido", exact: true })).toContainText("Você não tem permissão para ver a produção.");
@@ -135,7 +135,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expectAccessibleAndInside(page);
   });
 
-  test("keeps the production and says the contracts are unavailable without contract:read (AC-11)", async ({ page }) => {
+  test("keeps the production and says the contracts are unavailable without contract:read (AC-11)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith("field_cost:read", "harvest:read");
     await open(page, company, handlers(company));
     await expect(page.getByRole("group", { name: "Vendido em contrato", exact: true })).toContainText("Você não tem permissão para ver os contratos.");
@@ -145,7 +145,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expectAccessibleAndInside(page);
   });
 
-  test("says there is no permission to see the safras, with no endless skeleton (without harvest:read, no ?safra)", async ({ page }) => {
+  test("says there is no permission to see the safras, with no endless skeleton (without harvest:read, no ?safra)", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith("field_cost:read", "contract:read");
     await open(page, company, handlers(company), "/comercial/posicao-da-safra");
     await expect(page.getByText("Você não tem permissão para ver as safras.")).toBeVisible();
@@ -196,7 +196,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expect(page.getByText("Não foi possível carregar a produção.")).toHaveCount(0);
   });
 
-  test("shows the empty state when the safra has no sale contract", async ({ page }) => {
+  test("shows the empty state when the safra has no sale contract", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL, "contract:create");
     await open(page, company, handlers(company, { contracts: [] }));
     await expect(page.getByText("Nenhum contrato de venda nesta safra.")).toBeVisible();
@@ -205,7 +205,7 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
     await expectAccessibleAndInside(page);
   });
 
-  test("keeps long buyer names and an unnumbered contract inside the screen", async ({ page }) => {
+  test("keeps long buyer names and an unnumbered contract inside the screen", { tag: "@visual" }, async ({ page }) => {
     const company = farmWith(...ALL);
     const contracts = [
       aContract({ id: "c7", kind: "sale", number: null, partner_name: LONG_NAME, quantity: sacks(1234.56), pricing: "fixed", fixed: 0 }),

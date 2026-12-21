@@ -6,10 +6,11 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::transaction_repository::{
-    TransactionEntry, TransactionFilter, TransactionRepository,
+    PeriodBalance, TransactionEntry, TransactionFilter, TransactionRepository,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionRecord};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 macro_rules! select_transactions {
@@ -216,6 +217,47 @@ impl TransactionRepository for PgTransactionRepository {
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError> {
         self.entries(company_id, filter, None, page).await
+    }
+
+    async fn period_balances(
+        &self,
+        company_id: Uuid,
+        account_id: Option<Uuid>,
+        period: &DatePeriod,
+    ) -> Result<Vec<PeriodBalance>, RepositoryError> {
+        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+            "SELECT a.id, a.name,
+                    (a.opening_balance + COALESCE(SUM(
+                       CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END
+                     ) FILTER (WHERE t.occurred_on < $3::date), 0))::bigint,
+                    (a.opening_balance + COALESCE(SUM(
+                       CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END
+                     ) FILTER (WHERE $4::date IS NULL OR t.occurred_on <= $4), 0))::bigint
+             FROM finance.accounts a
+             LEFT JOIN finance.transactions t
+               ON t.account_id = a.id AND t.company_id = a.company_id AND t.deleted_at IS NULL
+             WHERE a.company_id = $1 AND a.deleted_at IS NULL
+               AND ($2::uuid IS NULL OR a.id = $2)
+             GROUP BY a.id, a.name, a.opening_balance
+             ORDER BY a.name, a.id",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(period.from())
+        .bind(period.to())
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(account_id, account_name, opening, closing)| PeriodBalance {
+                    account_id,
+                    account_name,
+                    opening,
+                    closing,
+                },
+            )
+            .collect())
     }
 
     async fn of_transfer(

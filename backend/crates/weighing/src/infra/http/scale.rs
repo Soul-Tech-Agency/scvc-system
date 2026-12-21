@@ -15,6 +15,7 @@ use crate::application::usecases::scale::list::ListScalesRequest;
 use crate::application::usecases::scale::purge::PurgeScaleRequest;
 use crate::application::usecases::scale::register::RegisterScaleRequest;
 use crate::application::usecases::scale::remove::RemoveScaleRequest;
+use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalRequest;
 use crate::application::usecases::scale::update::UpdateScaleRequest;
 use crate::enterprise::entities::scale::Scale;
 
@@ -32,6 +33,44 @@ pub struct UpdateScaleBody {
     responsible_user_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoReversalBody {
+    enabled: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AutoReversalData {
+    enabled: bool,
+    #[schema(required = true)]
+    since: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    enabled_by_user_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    enabled_by_name: Option<String>,
+    #[schema(example = 3)]
+    daily_cap: i64,
+    #[schema(example = 0)]
+    used_last_24h: i64,
+}
+
+impl AutoReversalData {
+    fn new(scale: &Scale, labels: &ScaleLabels) -> Self {
+        let usage = labels.auto_reversal(scale.id());
+        Self {
+            enabled: scale.auto_resolve_since().is_some(),
+            since: scale.auto_resolve_since(),
+            enabled_by_user_id: scale.auto_resolve_enabled_by_user_id(),
+            enabled_by_name: scale
+                .auto_resolve_enabled_by_user_id()
+                .and_then(|id| labels.user_name(id))
+                .map(str::to_string),
+            daily_cap: usage.daily_cap,
+            used_last_24h: usage.used_last_24h,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ScaleData {
     id: Uuid,
@@ -45,6 +84,7 @@ pub struct ScaleData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    auto_reversal: AutoReversalData,
 }
 
 impl ScaleData {
@@ -59,6 +99,7 @@ impl ScaleData {
             last_ticket_at: labels.last_ticket_at(scale.id()),
             created_at: scale.created_at(),
             deleted_at: scale.deleted_at(),
+            auto_reversal: AutoReversalData::new(scale, labels),
         }
     }
 }
@@ -295,6 +336,46 @@ pub async fn purge(
     let response = usecases
         .purge_scale
         .handle(&actor, PurgeScaleRequest { id })
+        .await?;
+    Ok(Json(ScaleBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/scales/{id}/auto-reversal",
+    operation_id = "weighing_scale_auto_reversal_set",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The scale's id")),
+    request_body(
+        content = AutoReversalBody,
+        description = "`enabled: true` turns the automatic reversal of tickets deleted at the scale on from the server's current time (only what is detected from then on); `false` turns it off. Repeating the current state changes nothing"
+    ),
+    responses(
+        (status = 200, description = "The scale with its `auto_reversal`: `since` and who turned it on (`enabled_by_name` is `null` for a former member), the daily cap from the scale's volume and the automatic reversals of the last 24 hours", body = ScaleBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner switches it; an integration key never does (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The scale was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_auto_reversal(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<AutoReversalBody>,
+) -> Result<Json<ScaleBody>, UseCaseError> {
+    let response = usecases
+        .set_scale_auto_reversal
+        .handle(
+            &actor,
+            SetScaleAutoReversalRequest {
+                id,
+                enabled: body.enabled,
+            },
+        )
         .await?;
     Ok(Json(ScaleBody::new(&response.data, &response.labels)))
 }

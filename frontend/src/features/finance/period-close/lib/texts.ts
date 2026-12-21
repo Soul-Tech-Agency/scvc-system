@@ -1,0 +1,399 @@
+import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
+import { formatYearMonth, spokenMonth } from "@/lib/month";
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? one : many;
+}
+
+export const STATE_TEXTS = {
+  accountOpen: "Aberta",
+  accountReconciled: "Conciliada",
+  accountClosed: "Fechada",
+  accountReopened: "Reaberta",
+  monthOpen: "Aberto",
+  monthClosed: "Fechado no financeiro",
+  monthReopened: "Reaberto",
+  changedMark: "Alterado após o fechamento",
+  noStatement: "Sem extrato",
+  notRequired: "Ainda não exigida",
+  removed: "(removida)",
+} as const;
+
+export const LOCK_TEXTS = {
+  account: (account: string, month: string) =>
+    `A conta ${account} está fechada em ${formatYearMonth(month)}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.`,
+  month: (month: string) =>
+    `O mês ${formatYearMonth(month)} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.`,
+  inlineMonth: "Mês fechado",
+  inlineAccount: "Conta fechada",
+  goToClose: "Ir para o fechamento",
+} as const;
+
+export const MONTHS_TEXTS = {
+  title: "Fechamento",
+  lastClosed: (month: string) => `Último mês fechado no financeiro: ${spokenMonth(month)}`,
+  noneClosed: "Nenhum mês fechado ainda.",
+  year: "Ano",
+  caption: "Meses do fechamento, do mais recente para o mais antigo",
+  month: "Mês",
+  closedAccounts: "Contas fechadas",
+  state: "Estado",
+  action: "Ação",
+  open: "Abrir",
+  view: "Ver",
+  openMonth: (month: string) => `Abrir ${spokenMonth(month)}`,
+  ofTotal: (closed: number, total: number) => `${closed} de ${total}`,
+  closedHidden: " contas fechadas",
+  phoneCount: (closed: number, total: number) => `${closed} de ${total} contas fechadas`,
+  emptyTitle: "Nenhuma conta para fechar",
+  emptyText:
+    "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar.",
+  newAccount: "Cadastrar conta",
+  count: (count: number) => (count === 1 ? "1 mês." : `${count} meses.`),
+} as const;
+
+export const MONTH_TEXTS = {
+  crumb: "Fechamento",
+  closedCount: (closed: number, total: number) => `${closed} de ${total} contas fechadas.`,
+  closesAlone: "O mês fecha sozinho quando a última conta fechar.",
+  reopenMonth: "Reabrir mês",
+  closeMonth: "Fechar mês",
+  missing: "Falta fechar: ",
+  stockNotice: "Neste mês o estoque ainda não fica travado.",
+  changedTitle: "Alterado após o fechamento",
+  changedText: (month: string) =>
+    `Depois do fechamento de ${formatYearMonth(month)}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.`,
+  markLine: (date: string, number: number | null) => `${date} · Nota ${number ?? ""} cancelada na SEFAZ`.replace("  ", " "),
+  reopened: (withFunrural: boolean) =>
+    withFunrural
+      ? "Este mês está reaberto: notas, Funrural, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações."
+      : "Este mês está reaberto: notas, folha, encontros de contas e pagamentos entre companhias voltam a aceitar alterações.",
+  accounts: "Contas",
+  caption: (month: string) => `Contas exigidas em ${spokenMonth(month)}`,
+  account: "Conta",
+  statement: "Extrato",
+  difference: "Diferença",
+  state: "Estado",
+  action: "Ação",
+  sentOn: (date: string) => `Enviado em ${date}`,
+  missingStatement: "Falta enviar",
+  notRequiredFrom: (month: string) => `Entra no fechamento a partir de ${formatYearMonth(month)}.`,
+  reconcile: "Conciliar",
+  sendStatement: "Enviar extrato",
+  checkBalance: "Conferir saldo",
+  close: "Fechar",
+  view: "Ver",
+  ownerCloses: "Falta o dono fechar.",
+  closeOrder: (month: string) => `Feche ${formatYearMonth(month)} desta conta antes.`,
+  firstMonth: "Escolha o primeiro mês a fechar desta conta.",
+  beforeFirstMonth: "Esta conta só fecha a partir do primeiro mês escolhido nas configurações.",
+  menu: (account: string) => `Ações da conta ${account}`,
+  monthMovements: "Ver lançamentos do mês",
+  settings: "Configurar fechamento",
+  reopen: "Reabrir",
+  rowAction: (label: string, account: string, month: string) => `${label} ${account} em ${formatYearMonth(month)}`,
+  locksTitle: "O que este mês trava",
+  locked: "Travado",
+  unlocked: "Aberto",
+  historyTitle: "Histórico do fechamento",
+  historyEmpty: "Nada foi fechado nem reaberto neste mês ainda.",
+  reasonLine: (reason: string) => `Motivo: “${reason}”`,
+  noAccountsTitle: "Nenhuma conta exigida neste mês",
+  noAccountsText: (month: string) => `Nenhuma conta estava ativa em ${spokenMonth(month)}. Não há o que fechar.`,
+  backToList: "Fechamento",
+  accountClosedStatus: (account: string) => `Conta ${account} fechada.`,
+  monthClosedStatus: "Mês fechado.",
+} as const;
+
+export const LOCK_LINES = [
+  {
+    key: "money",
+    name: "Dinheiro das contas",
+    closed: "Travado: lançamentos, baixas e transferências de cada conta fechada",
+    open: "Trava conta por conta, quando a conta fecha",
+    grainMerchantOnly: false,
+    stockOnly: false,
+  },
+  {
+    key: "invoices",
+    name: "Notas fiscais recebidas",
+    closed: "Travado: anexar, importar, alterar e remover notas deste mês",
+    open: "Trava quando o mês fecha",
+    grainMerchantOnly: false,
+    stockOnly: false,
+  },
+  {
+    key: "funrural",
+    name: "Funrural",
+    closed: "Travado: a competência deste mês",
+    open: "Trava quando o mês fecha",
+    grainMerchantOnly: true,
+    stockOnly: false,
+  },
+  {
+    key: "payroll",
+    name: "Folha de pagamento",
+    closed: "Travado: lançar ou corrigir a folha desta competência",
+    open: "Trava quando o mês fecha",
+    grainMerchantOnly: false,
+    stockOnly: false,
+  },
+  {
+    key: "offsets",
+    name: "Encontros de contas e pagamentos entre companhias",
+    closed: "Travado: com data neste mês",
+    open: "Trava quando o mês fecha",
+    grainMerchantOnly: false,
+    stockOnly: false,
+  },
+  {
+    key: "stock",
+    name: "Estoque",
+    closed: "Travado: movimentos, tickets e aplicações deste mês",
+    open: "Trava quando o mês fecha",
+    grainMerchantOnly: false,
+    stockOnly: true,
+  },
+] as const;
+
+export function historyText(entry: {
+  kind: string;
+  account_name: string | null;
+  invoice_number: number | null;
+}): string {
+  switch (entry.kind) {
+    case "account_closed":
+      return `Conta ${entry.account_name ?? ""} fechada`;
+    case "account_reopened":
+      return `Conta ${entry.account_name ?? ""} reaberta`;
+    case "month_closed":
+      return "Mês fechado";
+    case "month_reopened":
+      return "Mês reaberto";
+    default:
+      return `Alterado após o fechamento: nota ${entry.invoice_number ?? ""} cancelada na SEFAZ`;
+  }
+}
+
+export const RECONCILIATION_TEXTS = {
+  title: (account: string, month: string) => `${account} · ${spokenMonth(month)}`,
+  statementLine: (date: string, name: string | null, count: number) =>
+    `Extrato enviado em ${date}${name ? ` por ${name}` : ""} · ${count} ${plural(count, "lançamento", "lançamentos")}`,
+  send: "Enviar extrato",
+  replace: "Substituir extrato",
+  closeButton: (account: string, month: string) => `Fechar ${account} em ${formatYearMonth(month)}`,
+  differences: (count: number) => (count === 1 ? "Ainda há 1 diferença." : `Ainda há ${count} diferenças.`),
+  balanceDiffers: (cents: number) => `O saldo do sistema difere do extrato em ${formatMoney(cents)}.`,
+  typeBalance: "Informe o saldo do extrato.",
+  sendToReconcile: "Envie o extrato para conciliar.",
+  closeOrder: (month: string) => `Feche ${formatYearMonth(month)} desta conta antes.`,
+  firstMonth: "Escolha o primeiro mês a fechar desta conta.",
+  beforeFirstMonth: "Esta conta só fecha a partir do primeiro mês escolhido nas configurações.",
+  settings: "Configurar fechamento",
+  ownerCloses: "Falta o dono fechar.",
+  closedLine: (date: string, name: string | null) => `Fechada em ${date}${name ? ` por ${name}` : ""}.`,
+  reopen: "Reabrir",
+  statementBalance: (date: string) => `Saldo do extrato em ${date}`,
+  systemBalance: (date: string) => `Saldo do sistema em ${date}`,
+  countedBalance: (date: string) => `Saldo contado em ${date}`,
+  difference: "Diferença",
+  equal: "Saldos iguais",
+  notEqual: "Não bate",
+  fromFile: "Do arquivo",
+  typedBy: (name: string | null) => `Digitado por ${name ?? ""}`.trim(),
+  fix: "Corrigir",
+  balanceMissing: (date: string) =>
+    `O extrato não traz o saldo de ${date}. Digite o saldo impresso no extrato.`,
+  saveBalance: "Salvar saldo",
+  savingBalance: "Salvando…",
+  balanceSaved: "Saldo informado.",
+  missingInSystem: "No extrato, falta no sistema",
+  missingInStatement: "No sistema, falta no extrato",
+  listCount: (count: number, total: number) => `${count} · ${formatMoney(total)}`,
+  missingInSystemCaption: "Lançamentos do extrato que faltam no sistema",
+  missingInStatementCaption: "Lançamentos do sistema que faltam no extrato",
+  date: "Data",
+  description: "Descrição",
+  amount: "Valor",
+  select: "Selecionar",
+  selectRow: (date: string, amount: string) => `Selecionar ${date}, ${amount}`,
+  openTransaction: (date: string, amount: string) => `Abrir lançamento de ${date}, ${amount}`,
+  suggestions: (count: number) => (count === 1 ? "Sugestão: 1 lançamento" : `Sugestão: ${count} lançamentos`),
+  tooManySuggestions: "Mais de 10 sugestões",
+  seeSuggestions: "Ver",
+  nothingMissingInSystem: "Nada falta no sistema.",
+  nothingMissingInStatement: "Nada falta no extrato.",
+  allMatched: "Tudo conciliado. Saldos iguais.",
+  barRegion: "Conciliação da seleção",
+  barSums: (statement: number, system: number) => `Extrato ${formatMoney(statement)} · Sistema ${formatMoney(system)}`,
+  pickSystem: "Escolha também um lançamento do sistema.",
+  pickStatement: "Escolha também uma linha do extrato.",
+  manyToMany: "Escolha uma linha de um lado e uma ou mais do outro. Não dá para conciliar várias com várias.",
+  tooMany: (count: number, side: "statement" | "system") =>
+    `Dá para conciliar até 50 de cada vez. Você escolheu ${count} ${side === "statement" ? "no extrato" : "no sistema"}.`,
+  canMatch: (statement: number, system: number) =>
+    `Pode conciliar: extrato ${formatMoney(statement)}, sistema ${formatMoney(system)}.`,
+  noMovementsTitle: (month: string) => `Sem movimentos em ${spokenMonth(month)}`,
+  noMovementsText: "Nenhum lançamento nesta conta no mês. Se o saldo contado for igual ao saldo do sistema, você pode fechar.",
+  totalsDiffer: (statement: number, system: number) =>
+    `Os valores não batem: extrato ${formatMoney(statement)}, sistema ${formatMoney(system)}.`,
+  match: "Conciliar",
+  matching: "Conciliando…",
+  matched: "Conciliado.",
+  matchedStatus: (lines: number, transactions: number, difference: number | null) =>
+    `Conciliado: ${lines} ${plural(lines, "linha do extrato", "linhas do extrato")} com ${transactions} ${plural(
+      transactions,
+      "lançamento",
+      "lançamentos",
+    )}. Diferença ${formatMoney(difference)}.`,
+  matchedTitle: "Conciliados",
+  statementDate: "Data do extrato",
+  statementDescription: "Descrição do extrato",
+  how: "Como",
+  automatic: "Automática",
+  manual: "Manual",
+  manualBy: (name: string | null, date: string) => `por ${name ?? ""} em ${date}`.replace("por  em", "em"),
+  undo: "Desfazer conciliação",
+  undone: "Conciliação desfeita.",
+  matchDropped: "Uma conciliação foi desfeita porque o lançamento mudou.",
+  emptyTitle: (month: string) => `Envie o extrato de ${spokenMonth(month)}`,
+  emptyText: "Use o arquivo OFX do banco. O sistema compara com os lançamentos da conta e mostra o que falta.",
+  emptyNoPermission: "Peça a quem pode enviar extratos para enviar o arquivo.",
+  readCounts: (read: number, auto: number) =>
+    `${read} ${plural(read, "lançamento lido", "lançamentos lidos")} · ${auto} ${plural(
+      auto,
+      "conciliado sozinho",
+      "conciliados sozinhos",
+    )}`,
+  duplicates: (count: number) =>
+    count === 1
+      ? "1 lançamento repetido no arquivo foi ignorado."
+      : `${count} lançamentos repetidos no arquivo foram ignorados.`,
+  droppedAfterReplace: (count: number) =>
+    count === 1
+      ? "1 conciliação feita à mão foi desfeita porque a linha mudou no novo extrato:"
+      : `${count} conciliações feitas à mão foram desfeitas porque a linha mudou no novo extrato:`,
+  dismiss: "Fechar",
+  noPermissionFull: "Para conciliar, você também precisa ver lançamentos e contas. Peça a um dono da companhia.",
+  countedMissing: "Informe o saldo contado.",
+  countedDiffers: (counted: number, system: number) =>
+    `O saldo contado (${formatMoney(counted)}) difere do saldo do sistema (${formatMoney(system)}). Acerte os lançamentos antes de fechar.`,
+  ownerCounts: "Falta o dono informar o saldo contado.",
+  movements: (month: string, count: number) => `Movimentos de ${spokenMonth(month)} (${formatCount(count)})`,
+  partialList: (shown: number, total: number) => `Mostrando ${formatCount(shown)} de ${formatCount(total)}`,
+  balanceAfter: "Saldo",
+  fullStatement: "Ver no extrato completo",
+  listsToggle: "Listas",
+  phoneInStatement: (count: number) => `No extrato (${count})`,
+  phoneInSystem: (count: number) => `No sistema (${count})`,
+  phoneMatched: (count: number) => `Conciliados (${count})`,
+  payableSettlement: "Baixa de conta a pagar",
+  receivableSettlement: "Baixa de conta a receber",
+  transferTo: (account: string) => `Transferência para ${account}`,
+  transferFrom: (account: string) => `Transferência de ${account}`,
+  manualOrigin: (category: string | null) => (category ? `Manual · ${category}` : "Manual"),
+  intercompany: "Pagamento entre companhias",
+  removedAccount: "uma conta removida",
+} as const;
+
+export const DIALOG_TEXTS = {
+  network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+  conflict: "Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo.",
+  cancel: "Cancelar",
+  uploadTitle: "Enviar extrato",
+  uploadDescription: (account: string, month: string) => `${account} · ${spokenMonth(month)}`,
+  file: "Arquivo do extrato",
+  fileHelp: "Arquivo OFX do banco, até 2 MB e 5.000 lançamentos, de uma só conta.",
+  replaceNotice:
+    "Este extrato troca o que já foi enviado. As conciliações feitas à mão continuam quando a linha for a mesma no novo arquivo.",
+  send: "Enviar extrato",
+  replace: "Substituir extrato",
+  sending: "Enviando…",
+  sent: "Extrato enviado.",
+  replaced: "Extrato substituído.",
+  countsToast: (replaced: boolean, read: number, auto: number) =>
+    `${replaced ? "Extrato substituído." : "Extrato enviado."} ${read} ${plural(read, "lançamento lido", "lançamentos lidos")}, ${auto} ${plural(
+      auto,
+      "conciliado sozinho",
+      "conciliados sozinhos",
+    )}.`,
+  droppedCount: (count: number) =>
+    count === 1 ? "1 conciliação feita à mão foi desfeita." : `${count} conciliações feitas à mão foram desfeitas.`,
+  closeTitle: (account: string, month: string) => `Fechar ${account} em ${formatYearMonth(month)}?`,
+  closeConsequence: (month: string) =>
+    `Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em ${spokenMonth(month)}. Só o dono pode reabrir, com um motivo.`,
+  closeSummaryStatement: (cents: number) => `Saldo do sistema e do extrato: ${formatMoney(cents)}.`,
+  closeSummaryCounted: (cents: number) => `Saldo contado e do sistema: ${formatMoney(cents)}.`,
+  lastAccount: (month: string, withFunrural: boolean, withStock: boolean) =>
+    `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withFunrural, withStock)}.`,
+  stockNotice: "Neste mês o estoque ainda não fica travado.",
+  closeAccount: "Fechar conta",
+  closing: "Fechando…",
+  accountClosed: "Conta fechada.",
+  accountAndMonthClosed: (month: string) => `Conta fechada. O mês ${formatYearMonth(month)} também foi fechado.`,
+  goToMonth: (month: string) => `Ir para ${formatYearMonth(month)}`,
+  reopenAccountTitle: (account: string, month: string) => `Reabrir ${account} em ${formatYearMonth(month)}?`,
+  closedBy: (date: string, name: string | null) => `Fechada em ${date}${name ? ` por ${name}` : ""}.`,
+  reason: "Motivo",
+  reasonInvalid: "O motivo precisa ter de 10 a 200 caracteres.",
+  alsoReopens: "Isto também reabre:",
+  alsoAccount: (account: string, month: string) => `${account} em ${formatYearMonth(month)}`,
+  alsoMonth: (month: string, detail: string | null) =>
+    `O mês ${formatYearMonth(month)}${detail ? ` (${detail})` : ""}`,
+  alsoMonthDetail: (withFunrural: boolean) => lockedList(withFunrural, false),
+  ownersTold: "Os outros donos serão avisados por e-mail e WhatsApp, com o seu nome e o motivo.",
+  onlyOwner: "Fica registrado quem reabriu e o motivo.",
+  reopenAccount: "Reabrir conta",
+  reopening: "Reabrindo…",
+  accountReopened: "Conta reaberta.",
+  alreadyReopened: "Essa conta já tinha sido reaberta.",
+  monthAlreadyReopened: "Esse mês já tinha sido reaberto.",
+  closeMonthTitle: (month: string) => `Fechar o mês de ${spokenMonth(month)}?`,
+  closeMonthBody: (withFunrural: boolean, withStock: boolean) =>
+    `O mês volta a travar ${lockedList(withFunrural, withStock)}. As contas continuam fechadas.`,
+  closeMonth: "Fechar mês",
+  monthClosed: "Mês fechado.",
+  reopenMonthTitle: (month: string) => `Reabrir o mês de ${spokenMonth(month)}?`,
+  monthClosedOn: (date: string) => `Fechado em ${date}.`,
+  reopenMonthBody: (withFunrural: boolean, withStock: boolean) =>
+    `Só o mês reabre: ${lockedList(withFunrural, withStock)} deste mês voltam a aceitar alterações. As contas continuam fechadas.`,
+  reopenMonth: "Reabrir mês",
+  monthReopened: "Mês reaberto.",
+  settingsTitle: (account: string) => `Configurar o fechamento de ${account}`,
+  mode: "Como esta conta é conferida",
+  withStatement: "Com extrato do banco",
+  withStatementHint: "Você envia o extrato OFX todo mês.",
+  bankOnly: "Só contas bancárias recebem extrato.",
+  withoutStatement: "Sem extrato",
+  withoutStatementHint: "Você confere o saldo contado, como no caixa.",
+  modeRequired: "Escolha como a conta é conferida.",
+  firstMonth: "Primeiro mês a fechar",
+  firstMonthHint:
+    "Os meses antes deste também ficam travados enquanto a conta tiver mês fechado. Feche os seguintes em ordem. A conta só é exigida a partir deste mês.",
+  firstMonthAfterFixes: "Escolha depois de acertar os lançamentos antigos.",
+  settingsLocked: "Não dá para mudar com meses fechados. Reabra a conta antes.",
+  save: "Salvar",
+  saving: "Salvando…",
+  saved: "Configuração salva.",
+} as const;
+
+function lockedList(withFunrural: boolean, withStock: boolean): string {
+  const items = [
+    "notas fiscais",
+    ...(withFunrural ? ["Funrural"] : []),
+    "folha",
+    "encontros de contas",
+    "pagamentos entre companhias",
+    ...(withStock ? ["estoque"] : []),
+  ];
+  const last = items.pop() ?? "";
+  return `${items.join(", ")} e ${last}`;
+}
+
+export function formatShortDate(date: string): string {
+  return formatCalendarDate(date).slice(0, 5);
+}
+
+export function formatShortInstant(instant: string): string {
+  return formatDate(instant).slice(0, 5);
+}

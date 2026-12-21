@@ -99,7 +99,7 @@ test.describe("Financeiro and the session", () => {
     await expect(page).toHaveURL(new RegExp(`/entrar\\?retorno=%2Ffinanceiro%2Fcontas-a-pagar%2F${TITLE_ID}&motivo=sessao$`));
   });
 
-  test("shows the forbidden state on a 403 from the extrato", async ({ page }) => {
+  test("shows the forbidden state on a 403 from the extrato", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/lancamentos", {
       "GET /transactions": () => ({
         status: 403,
@@ -111,7 +111,7 @@ test.describe("Financeiro and the session", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a server failure on the contas with a retry that loads them", async ({ page }) => {
+  test("shows a server failure on the contas with a retry that loads them", { tag: "@visual" }, async ({ page }) => {
     let failing = true;
     await open(page, "/financeiro/contas-a-pagar", {
       "GET /titles": (request) => {
@@ -168,7 +168,7 @@ test.describe("Financeiro and the session", () => {
     await expect(page.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
   });
 
-  test("shows the connection failure of a baixa inside the dialog and keeps the values", async ({ page }) => {
+  test("shows the connection failure of a baixa inside the dialog and keeps the values", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`);
     await page.route("**/settlements", (route) =>
       route.request().method() === "POST" ? route.abort("failed") : route.fallback(),
@@ -200,7 +200,7 @@ test.describe("Financeiro and the session", () => {
     await expect(page.getByRole("textbox", { name: "Valor" })).toHaveValue("38,00");
   });
 
-  test("puts the API's date refusal under Data and focuses it", async ({ page }) => {
+  test("puts the API's date refusal under Data and focuses it", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/lancamentos/novo?tipo=saida&conta=${ACCOUNT_ID}`, {
       "POST /transactions": () => ({
         status: 422,
@@ -270,7 +270,7 @@ test.describe("Financeiro and the session", () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test("shows the not-found state of a conta, a freight, and a purchase that are gone", async ({ page }) => {
+  test("shows the not-found state of a conta, a freight, and a purchase that are gone", { tag: "@visual" }, async ({ page }) => {
     const gone = () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") });
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, { "GET /titles/*": gone });
     await expect(page.getByRole("heading", { name: "Registro não encontrado" })).toBeVisible();

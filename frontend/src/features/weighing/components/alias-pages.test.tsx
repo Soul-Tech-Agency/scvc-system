@@ -4,7 +4,7 @@ import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, aProduct, errorBody } from "@/test/factories";
+import { aProduct, errorBody, aPartnerListItem } from "@/test/factories";
 import { notify } from "@/lib/notify";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -102,7 +102,7 @@ describe("ParticipantAliasesPage", () => {
     serveParticipantAliases([pedro]);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p7", name: "Pedro Transportes" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     const bodies: unknown[] = [];

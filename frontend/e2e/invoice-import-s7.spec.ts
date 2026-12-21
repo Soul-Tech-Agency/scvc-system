@@ -67,7 +67,7 @@ async function expectAccessible(page: Page) {
 const unverified = { source: "xml", signature: "invalid", signature_problem: "digest_mismatch", protocol: null };
 
 test.describe("Invoice import S7: notes", () => {
-  test("the list shows the marks and the Sem operação badge", async ({ page }) => {
+  test("the list shows the marks and the Sem operação badge", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas", unverified);
     await expect(page.getByText("Agro Insumos Ltda").locator("visible=true").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Assinatura não verificada").first()).toBeVisible();
@@ -75,13 +75,13 @@ test.describe("Invoice import S7: notes", () => {
     await expectAccessible(page);
   });
 
-  test("the list filters by Sem operação from the URL", async ({ page }) => {
+  test("the list filters by Sem operação from the URL", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas?operacao=none", unverified);
     await expect(page.getByText("Sem operação").locator("visible=true").first()).toBeVisible();
     await expectAccessible(page);
   });
 
-  test("a typed note says Sem XML, not the signature mark", async ({ page }) => {
+  test("a typed note says Sem XML, not the signature mark", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/fiscal/notas/${ID}`, { source: "pdf_typed", signature: "absent" });
     await expect(page.getByText("Digitados: sem XML")).toBeVisible();
     await expect(page.getByText("Sem XML").first()).toBeVisible();
@@ -89,7 +89,7 @@ test.describe("Invoice import S7: notes", () => {
     await expectAccessible(page);
   });
 
-  test("the detail shows the signature verdict and the link suggestion", async ({ page }) => {
+  test("the detail shows the signature verdict and the link suggestion", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/fiscal/notas/${ID}`, {
       ...unverified,
       signature_kept_by_name: "Ana Souza",
@@ -104,7 +104,7 @@ test.describe("Invoice import S7: notes", () => {
     await expectAccessible(page);
   });
 
-  test("the duplicatas dialog previews the installments", async ({ page }) => {
+  test("the duplicatas dialog previews the installments", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/fiscal/notas/${ID}`, {
       source: "xml",
       signature: "valid",

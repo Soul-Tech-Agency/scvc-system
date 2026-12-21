@@ -6,6 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, invalid};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -95,7 +96,7 @@ impl TransferBetweenAccountsUseCase {
         let mut changes = Changes::audited(action);
         changes.transactions.push(Stored::New(outgoing.clone()));
         changes.transactions.push(Stored::New(incoming.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         Ok(TransferBetweenAccountsResponse {
             data: Transfer {

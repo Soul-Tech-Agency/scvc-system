@@ -20,7 +20,9 @@ use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUse
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
-use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+use crate::application::usecases::title::update::{
+    TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
+};
 use crate::application::usecases::title::{InstallmentInput, TitleView};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
@@ -82,7 +84,12 @@ pub struct InstallmentData {
     number: i16,
     due_on: NaiveDate,
     amount: i64,
+    /// Every live settlement, "Não cobrar" included (the stored truth; `open` = `amount` − `settled`)
     settled: i64,
+    /// The money part of `settled` (display)
+    settled_money: i64,
+    /// The live "Não cobrar" part of `settled` (display, #140)
+    not_charged: i64,
     open: i64,
     #[schema(example = "open")]
     status: String,
@@ -173,8 +180,13 @@ pub struct TitleData {
     #[schema(required = true, example = "Talhão A · Soja 2025/26")]
     planting_name: Option<String>,
     amount: i64,
+    /// What was settled with money (payments, inter-company, barter): every live settlement but
+    /// the "Não cobrar" ones
     settled_amount: i64,
+    /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
+    not_charged_amount: i64,
     open_amount: i64,
+    /// `open`, `partial`, `settled`, or `not_charged` (closed only by "Não cobrar", #140 W-8 (a))
     #[schema(example = "partial")]
     status: String,
     overdue: bool,
@@ -200,6 +212,8 @@ impl TitleData {
     pub fn new(title: &Title, labels: &Labels) -> Self {
         let today = today();
         let category = labels.category(title.category_id());
+        let not_charged = labels.not_charged_share(title.id(), None);
+        let status = crate::enterprise::entities::title::title_status(title, not_charged);
         Self {
             id: title.id(),
             kind: title.kind().as_str().to_string(),
@@ -229,9 +243,10 @@ impl TitleData {
             planting_id: title.planting_id(),
             planting_name: title.planting_id().and_then(|id| labels.planting(id)),
             amount: title.amount(),
-            settled_amount: title.settled(),
+            settled_amount: title.settled() - not_charged,
+            not_charged_amount: not_charged,
             open_amount: title.open_amount(),
-            status: title.status().as_str().to_string(),
+            status: status.to_string(),
             overdue: title.is_overdue(today),
             has_settlements: title.has_settlements(),
             next_due_on: title.next_due_on(),
@@ -239,14 +254,20 @@ impl TitleData {
             installments: title
                 .installments()
                 .iter()
-                .map(|installment| InstallmentData {
-                    number: installment.number(),
-                    due_on: installment.due_on(),
-                    amount: installment.amount(),
-                    settled: installment.settled(),
-                    open: installment.open(),
-                    status: installment.status().as_str().to_string(),
-                    overdue: installment.is_overdue(today),
+                .map(|installment| {
+                    let not_charged =
+                        labels.not_charged_share(title.id(), Some(installment.number()));
+                    InstallmentData {
+                        number: installment.number(),
+                        due_on: installment.due_on(),
+                        amount: installment.amount(),
+                        settled: installment.settled(),
+                        settled_money: installment.settled() - not_charged,
+                        not_charged,
+                        open: installment.open(),
+                        status: installment.status().as_str().to_string(),
+                        overdue: installment.is_overdue(today),
+                    }
                 })
                 .collect(),
             created_at: title.created_at(),
@@ -256,16 +277,106 @@ impl TitleData {
     }
 }
 
+/// Who reversed a "Não cobrar", when, and why
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedReversalData {
+    #[schema(required = true, example = "Maria")]
+    by_name: Option<String>,
+    at: DateTime<Utc>,
+    #[schema(required = true, example = "Lançado na conta errada.")]
+    reason: Option<String>,
+}
+
+/// A "Não cobrar" on the title, live or reversed (#140 A2.6): "Não cobrado: {valor} · {motivo} ·
+/// {quem}, {data}"; the reason is answered to whoever reads the title
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotChargedData {
+    offset_id: Uuid,
+    /// `not_charged`, `creditor_forgave`, or `intercompany_not_charged`
+    #[schema(example = "not_charged")]
+    purpose: String,
+    /// The pair, for `intercompany_not_charged` (not built yet: always `null`)
+    #[schema(required = true)]
+    intercompany_settlement_id: Option<Uuid>,
+    /// What it closed on this title
+    #[schema(example = 120_000)]
+    amount: i64,
+    settled_on: NaiveDate,
+    #[schema(
+        required = true,
+        example = "Combinado com o dono: este serviço não será cobrado."
+    )]
+    reason: Option<String>,
+    /// `null` when the member is no longer found
+    #[schema(required = true, example = "João")]
+    created_by_name: Option<String>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    reversed: Option<NotChargedReversalData>,
+}
+
+impl NotChargedData {
+    fn of(title_id: Uuid, labels: &Labels) -> Vec<Self> {
+        labels
+            .not_charged_of(title_id)
+            .iter()
+            .map(|entry| {
+                let offset = &entry.offset;
+                Self {
+                    offset_id: offset.id(),
+                    purpose: offset.purpose().as_str().to_string(),
+                    intercompany_settlement_id: None,
+                    amount: entry
+                        .settlements
+                        .iter()
+                        .map(|settlement| settlement.amount())
+                        .sum(),
+                    settled_on: offset.settled_on(),
+                    reason: offset.reason().map(str::to_string),
+                    created_by_name: offset
+                        .created_by()
+                        .and_then(|id| labels.member(id))
+                        .map(str::to_string),
+                    created_at: offset.created_at(),
+                    reversed: offset.deleted_at().map(|at| NotChargedReversalData {
+                        by_name: offset
+                            .reversed_by()
+                            .and_then(|id| labels.member(id))
+                            .map(str::to_string),
+                        at,
+                        reason: offset.reversal_reason().map(str::to_string),
+                    }),
+                }
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleDetailData {
     #[serde(flatten)]
     title: TitleData,
     settlements: Vec<TitleSettlementData>,
+    /// Every "Não cobrar" on the title, live and reversed, oldest first (#140)
+    not_charged: Vec<NotChargedData>,
+    /// Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
+    /// open title of an allowed origin, no broker's commission); the screen hides the action
+    /// otherwise, the server still checks
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    can_not_charge: Option<bool>,
 }
 
 impl TitleDetailData {
+    pub fn with_can_not_charge(mut self, can: bool) -> Self {
+        self.can_not_charge = Some(can);
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
+            not_charged: NotChargedData::of(view.title.id(), labels),
+            can_not_charge: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -297,6 +408,47 @@ impl TitleDetailData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleBody {
     data: TitleDetailData,
+}
+
+/// #140 A16.2, A16.6: a forgiven payable ("Perdoado pelo credor") moved into the withheld-taxes or
+/// a payroll category. Informational: the update is never refused
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateWarningData {
+    /// `forgiven_moved_to_withheld_tax` or `forgiven_moved_to_payroll`
+    code: &'static str,
+    /// The title's live `creditor_forgave` amount after the update, in cents
+    amount: i64,
+    /// The new category
+    category_id: Uuid,
+    /// The new category's current name
+    category_name: String,
+    /// The text to show, in pt-BR
+    message: String,
+}
+
+impl From<TitleUpdateWarning> for TitleUpdateWarningData {
+    fn from(warning: TitleUpdateWarning) -> Self {
+        Self {
+            code: warning.code.as_str(),
+            amount: warning.amount,
+            category_id: warning.category_id,
+            category_name: warning.category_name,
+            message: warning.message,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateData {
+    #[serde(flatten)]
+    title: TitleDetailData,
+    /// Always present, `[]` when none (#140 A16.2)
+    warnings: Vec<TitleUpdateWarningData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleUpdateBody {
+    data: TitleUpdateData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -372,6 +524,20 @@ pub struct TitleWithPaymentAccountData {
     title: TitleDetailData,
     #[schema(required = true)]
     partner_payment_account: Option<TitlePaymentAccountData>,
+    #[schema(required = true)]
+    shareholder_mark: Option<TitleShareholderMarkData>,
+}
+
+/// "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
+/// `shareholder_account:read`; `null` otherwise.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TitleShareholderMark)]
+pub struct TitleShareholderMarkData {
+    id: Uuid,
+    partner_id: Uuid,
+    #[schema(required = true, example = "Marco Antônio Martins Ramos")]
+    partner_name: Option<String>,
+    marked_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -441,6 +607,8 @@ pub struct TitleListQuery {
     /// Searches the description, case-insensitively
     #[param(example = "energia")]
     q: Option<String>,
+    /// `true`: only the titles with a live "Não cobrado" or "Perdoado pelo credor" (#140)
+    not_charged: Option<bool>,
 }
 
 #[utoipa::path(
@@ -495,7 +663,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), or `settled`; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, or `not_charged` (closed only by \"Não cobrar\", never in `settled`); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, or `monthly_withholding`. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -528,6 +696,7 @@ pub async fn list(
                 mismatch: query.mismatch,
                 payroll: query.payroll,
                 q: query.q,
+                not_charged: query.not_charged,
             },
         )
         .await?;
@@ -560,7 +729,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The title's id")),
     responses(
-        (status = 200, description = "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable", body = TitleWithPaymentAccountBody),
+        (status = 200, description = "The title, with its installments and its settlements not removed, and `partner_payment_account`: on a payable, the partner's primary payment account, `null` when he has none or when the caller lacks `partner_payment_account:read`; always `null` on a receivable; and `shareholder_mark`: the live \"Pago em nome do sócio\" mark, `null` when there is none or the caller is neither an owner nor holds `shareholder_account:read`", body = TitleWithPaymentAccountBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -579,10 +748,19 @@ pub async fn get(
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
-                .with_documents(response.documents.as_ref(), &response.settlement_documents),
+                .with_documents(response.documents.as_ref(), &response.settlement_documents)
+                .with_can_not_charge(response.can_not_charge),
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),
+            shareholder_mark: response
+                .shareholder_mark
+                .map(|named| TitleShareholderMarkData {
+                    id: named.mark.id(),
+                    partner_id: named.mark.partner_id(),
+                    partner_name: named.partner_name,
+                    marked_at: named.mark.marked_at(),
+                }),
         },
     }))
 }
@@ -599,13 +777,13 @@ pub async fn get(
         description = "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
     ),
     responses(
-        (status = 200, description = "The title with the changes", body = TitleBody),
+        (status = 200, description = "The title with the changes, and `warnings` (always present, `[]` when none): a payable with a live \"Perdoado pelo credor\" moved into the withheld-taxes category (`forgiven_moved_to_withheld_tax`) or from a non-payroll into a payroll category (`forgiven_moved_to_payroll`), with the live forgiven `amount`, the new category and the `message` to show; the move is never refused (#140 A16.2, A16.6)", body = TitleUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -614,7 +792,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateTitleBody>,
-) -> Result<Json<TitleBody>, UseCaseError> {
+) -> Result<Json<TitleUpdateBody>, UseCaseError> {
     let response = UpdateTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
@@ -629,8 +807,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(TitleBody {
-        data: TitleDetailData::new(&response.data, &response.labels),
+    Ok(Json(TitleUpdateBody {
+        data: TitleUpdateData {
+            title: TitleDetailData::new(&response.data, &response.labels),
+            warnings: response.warnings.into_iter().map(Into::into).collect(),
+        },
     }))
 }
 
@@ -648,7 +829,7 @@ pub async fn update(
         (status = 403, description = "Missing `title:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -679,7 +860,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A settlement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A generated title (`title_generated`), or one with settlements (`title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -92,7 +92,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     });
   });
 
-  test("sends the cursor to the first field in error and reads its message", async ({ page }) => {
+  test("sends the cursor to the first field in error and reads its message", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=exit");
 
@@ -142,7 +142,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     await expect(page.getByRole("button", { name: "Registrar saída" })).toBeVisible();
   });
 
-  test("walks a transfer with Enter and Voltar, ending on the button that registers it", async ({ page }) => {
+  test("walks a transfer with Enter and Voltar, ending on the button that registers it", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
@@ -169,7 +169,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
 });
 
 test.describe("The estorno dialog with the keyboard only", () => {
-  test("opens on Cancelar, closes with Escape back on Estornar, and confirms with Enter", async ({ page }) => {
+  test("opens on Cancelar, closes with Escape back on Estornar, and confirms with Enter", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
     test.slow();
     let reversed = false;
@@ -209,7 +209,7 @@ test.describe("The estorno dialog with the keyboard only", () => {
     await expect(page.getByRole("link", { name: "Ver o estorno" })).toBeVisible();
   });
 
-  test("keeps the focus inside the dialog when the API refuses and reads the refusal", async ({ page }) => {
+  test("keeps the focus inside the dialog when the API refuses and reads the refusal", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/m1", {
       "POST /movements/*/reverse": () => ({
         status: 422,

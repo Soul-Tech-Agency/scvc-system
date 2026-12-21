@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { aMember, aPartner, errorBody } from "@/test/factories";
+import { aMember, errorBody, aPartnerDetail } from "@/test/factories";
 import { notify } from "@/lib/notify";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -23,7 +23,7 @@ configure({ asyncUtilTimeout: 5_000 });
 function servePartner() {
   server.use(
     http.get("/partners/{id}", ({ response }) =>
-      response(200).json({ data: aPartner({ id: PARTNER_ID, name: "José da Silva", phone: "+5514999999999", types: ["employee"] }) }),
+      response(200).json({ data: aPartnerDetail({ id: PARTNER_ID, name: "José da Silva", phone: "+5514999999999", types: ["employee"] }) }),
     ),
   );
 }
@@ -57,7 +57,7 @@ describe("EmployeePage", () => {
     serveEmployee(anEmployee());
     server.use(
       http.get("/partners/{id}", ({ response }) =>
-        response(200).json({ data: aPartner({ id: PARTNER_ID, name: "José da Silva", phone: null, types: ["employee"] }) }),
+        response(200).json({ data: aPartnerDetail({ id: PARTNER_ID, name: "José da Silva", phone: null, types: ["employee"] }) }),
       ),
     );
     renderPage(<EmployeePage id={anEmployee().id} />);
@@ -71,7 +71,7 @@ describe("EmployeePage", () => {
     serveEmployee(anEmployee());
     server.use(
       http.get("/partners/{id}", ({ response }) =>
-        response(200).json({ data: aPartner({ id: PARTNER_ID, name: "José da Silva", phone: null, types: ["employee"] }) }),
+        response(200).json({ data: aPartnerDetail({ id: PARTNER_ID, name: "José da Silva", phone: null, types: ["employee"] }) }),
       ),
     );
     renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read", "employee:update", "partner:read") });

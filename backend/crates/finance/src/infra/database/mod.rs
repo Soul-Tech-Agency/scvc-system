@@ -1,5 +1,6 @@
 pub mod account_repository;
 pub mod allocations;
+pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;
@@ -20,10 +21,12 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod intercompany_repository;
+pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
+pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 #[cfg(test)]
@@ -35,8 +38,11 @@ pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
+pub mod statement_retention_repository;
+pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -130,6 +136,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         sharing: Arc::new(sharing_repository::PgSharingRepository::new(pool.clone())),
+        shareholders: Arc::new(shareholder_repository::PgShareholderRepository::new(
+            pool.clone(),
+        )),
         competence: Arc::new(competence::PgCompetence::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
@@ -173,9 +182,17 @@ mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
 #[cfg(test)]
+mod grain_debt_tests;
+#[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
+mod not_charged_tests;
+#[cfg(test)]
+mod offset_purpose_migration_tests;
+#[cfg(test)]
 mod partner_contract_tests;
+#[cfg(test)]
+mod period_lock_tests;
 #[cfg(test)]
 mod qa_74_s2_settled_tests;
 #[cfg(test)]
@@ -185,6 +202,8 @@ mod salary_amount_tests;
 #[cfg(test)]
 mod salary_month_tests;
 #[cfg(test)]
+mod sale_allocation_read_tests;
+#[cfg(test)]
 mod sale_allocation_tests;
 #[cfg(test)]
 mod scheduled_salary_intercompany_tests;
@@ -192,6 +211,10 @@ mod scheduled_salary_intercompany_tests;
 mod scheduled_salary_settled_tests;
 #[cfg(test)]
 mod service_contract_tests;
+#[cfg(test)]
+mod shareholder_fee_tests;
+#[cfg(test)]
+mod shareholder_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
@@ -215,7 +238,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 4] = [
+    const LATEST: [(&str, &str, &str); 12] = [
         (
             "20261202100000",
             include_str!(
@@ -244,6 +267,64 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261202100400_validate_waiver_charge_constraints.down.sql"
+            ),
+        ),
+        (
+            "20261203100000",
+            include_str!(
+                "../../../migrations/20261203100000_add_shareholder_withdrawal_fee_exemption.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261203100000_add_shareholder_withdrawal_fee_exemption.down.sql"
+            ),
+        ),
+        (
+            "20261203100100",
+            include_str!(
+                "../../../migrations/20261203100100_validate_shareholder_fee_exemption.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261203100100_validate_shareholder_fee_exemption.down.sql"
+            ),
+        ),
+        (
+            "20261211100000",
+            include_str!("../../../migrations/20261211100000_add_shareholder_position.up.sql"),
+            include_str!("../../../migrations/20261211100000_add_shareholder_position.down.sql"),
+        ),
+        (
+            "20261211120000",
+            include_str!("../../../migrations/20261211120000_add_offsets_sale_company_fkey.up.sql"),
+            include_str!(
+                "../../../migrations/20261211120000_add_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261211120100",
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261211120100_validate_offsets_sale_company_fkey.down.sql"
+            ),
+        ),
+        (
+            "20261215100000",
+            include_str!("../../../migrations/20261215100000_generalize_offsets.up.sql"),
+            include_str!("../../../migrations/20261215100000_generalize_offsets.down.sql"),
+        ),
+        (
+            "20261215100100",
+            include_str!("../../../migrations/20261215100100_validate_offsets.up.sql"),
+            include_str!("../../../migrations/20261215100100_validate_offsets.down.sql"),
+        ),
+        (
+            "20261215100200",
+            include_str!(
+                "../../../migrations/20261215100200_add_offsets_not_charged_reason.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261215100200_add_offsets_not_charged_reason.down.sql"
             ),
         ),
     ];

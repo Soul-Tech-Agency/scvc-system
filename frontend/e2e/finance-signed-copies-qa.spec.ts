@@ -68,7 +68,7 @@ async function goToContract(page: Page, state: Parameters<typeof handlersFor>[0]
 }
 
 test.describe("Vias assinadas do contrato", () => {
-  test("lists the copies and the removed line, counts them, and is accessible", async ({ page }) => {
+  test("lists the copies and the removed line, counts them, and is accessible", { tag: "@visual" }, async ({ page }) => {
     const state = {
       attachments: [copy(1), copy(2, { kind: "photo", content_type: "image/jpeg", file_name: "contrato-004-2026-2.jpg" }), copy(3, { removed_at: "2026-10-30T18:00:00Z", removed_by: { user_id: id(902), name: "Beto" } })],
       uploads: 0,
@@ -83,7 +83,7 @@ test.describe("Vias assinadas do contrato", () => {
     await expectAccessible(page);
   });
 
-  test("uploads a PDF from the sheet and shows it in the list", async ({ page }) => {
+  test("uploads a PDF from the sheet and shows it in the list", { tag: "@visual" }, async ({ page }) => {
     const state = { attachments: [] as Attachment[], uploads: 0, removed: [] as string[] };
     await goToContract(page, state);
     await expect(page.getByRole("heading", { level: 2, name: "Vias assinadas (0)" })).toBeVisible();
@@ -100,7 +100,7 @@ test.describe("Vias assinadas do contrato", () => {
     await expect(page.getByText("contrato-004-2026-1.pdf").first()).toBeVisible();
   });
 
-  test("offers Reenviar when the upload is cut by the connection, and stores nothing", async ({ page }) => {
+  test("offers Reenviar when the upload is cut by the connection, and stores nothing", { tag: "@visual" }, async ({ page }) => {
     const state = { attachments: [] as Attachment[], uploads: 0, removed: [] as string[] };
     await goToContract(page, state);
     await page.route("**/contracts/*/attachments", (route) =>
@@ -128,7 +128,7 @@ test.describe("Vias assinadas do contrato", () => {
     await expect(page.getByText("Este contrato já tem 10 arquivos. Remova um para enviar outro.")).toBeVisible();
   });
 
-  test("removes a copy only after confirming, naming the file", async ({ page }) => {
+  test("removes a copy only after confirming, naming the file", { tag: "@visual" }, async ({ page }) => {
     const state = { attachments: [copy(1), copy(2)], uploads: 0, removed: [] as string[] };
     await goToContract(page, state);
     await page.getByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }).click();
@@ -157,7 +157,7 @@ test.describe("Vias assinadas do contrato", () => {
     await expect(page.getByRole("menuitem", { name: "Remover" })).toHaveCount(0);
   });
 
-  test("keeps the phone usable: one menu per row and no horizontal scroll", async ({ page }) => {
+  test("keeps the phone usable: one menu per row and no horizontal scroll", { tag: "@visual" }, async ({ page }) => {
     test.skip(!onPhone(page), "phone layout only");
     const state = { attachments: [copy(1)], uploads: 0, removed: [] as string[] };
     await goToContract(page, state);
@@ -170,7 +170,7 @@ test.describe("Vias assinadas do contrato", () => {
 });
 
 test.describe("Resumo e filtro 'Via assinada'", () => {
-  test("shows the count with the link to the filtered list, accessible", async ({ page }) => {
+  test("shows the count with the link to the filtered list, accessible", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/", SHORT, {
       "GET /contracts": () => ({ status: 200, body: { ...pageOf([], 1), meta: { page: 1, per_page: 1, total: 12 } } }),
     });
@@ -181,7 +181,7 @@ test.describe("Resumo e filtro 'Via assinada'", () => {
     await expectAccessible(page);
   });
 
-  test("shows the zero state in words with no link", async ({ page }) => {
+  test("shows the zero state in words with no link", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/", SHORT, {
       "GET /contracts": () => ({ status: 200, body: { ...pageOf([], 1), meta: { page: 1, per_page: 1, total: 0 } } }),
     });

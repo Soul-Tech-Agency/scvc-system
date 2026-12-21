@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::product_json;
+use super::{product_json, residue_product_refusal};
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::product::Product;
@@ -38,6 +38,13 @@ impl RemoveProductUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("product"))?;
+        if let Some(grain_name) = self
+            .product_repository
+            .residue_of(actor.company_id(), product.id())
+            .await?
+        {
+            return Err(residue_product_refusal(&grain_name));
+        }
         if self
             .product_repository
             .has_stock(actor.company_id(), product.id())
@@ -109,6 +116,34 @@ mod tests {
                 ..
             }))
         ));
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn refuses_the_residue_product_of_a_grain_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(
+            FakeProductRepository::with(vec![product.clone()])
+                .residue_of_grain(product.id(), "Milho"),
+        );
+
+        let result = RemoveProductUseCase::new(repository.clone())
+            .handle(
+                &member(company_id, &["product:delete"]),
+                RemoveProductRequest { id: product.id() },
+            )
+            .await;
+
+        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = result else {
+            panic!("expected a rule refusal");
+        };
+        assert_eq!(code, "product_is_residue_product");
+        assert_eq!(
+            message,
+            "Este produto é o resíduo da limpeza de Milho. Tire-o da configuração antes de remover."
+        );
+        assert!(!repository.stored(product.id()).unwrap().is_removed());
         assert!(repository.actions().is_empty());
     }
 

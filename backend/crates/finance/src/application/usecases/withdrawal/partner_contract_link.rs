@@ -343,6 +343,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn linking_a_fee_exempt_shareholder_withdrawal_keeps_it_priced_at_zero_with_no_title() {
+        let kit = ready();
+        let (contract, withdrawal) = (
+            registered(&kit).await,
+            kit.withdrawal(300, "2026-03-10T15:00:00Z"),
+        );
+        kit.store.seed(|state| {
+            let slot = state
+                .withdrawals
+                .iter_mut()
+                .find(|stored| stored.id() == withdrawal.id())
+                .unwrap();
+            slot.exempt_as_shareholder().unwrap();
+        });
+
+        let answered = link(&kit)
+            .handle(&member(&kit), put(withdrawal.id(), contract.id(), None))
+            .await
+            .unwrap();
+
+        assert_eq!(answered.data.partner_contract_id(), Some(contract.id()));
+        assert_eq!(
+            answered.data.fee_exemption(),
+            Some(crate::enterprise::value_objects::fee_exemption::FeeExemption::Shareholder)
+        );
+        assert_eq!(answered.data.charge().unwrap().value(), 0);
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
     async fn the_audit_names_the_contracts_but_only_partner_contract_read_may_see_them() {
         let kit = ready();
         let (a, b) = (registered(&kit).await, registered(&kit).await);

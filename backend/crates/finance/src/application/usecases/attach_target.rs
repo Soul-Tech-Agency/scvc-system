@@ -7,7 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
-use super::document::may_attach;
+use super::document::{may_attach, sees_payroll};
 use super::invalid;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::document_repository::TargetInfo;
@@ -18,7 +18,6 @@ use crate::enterprise::entities::document::{
     LIMIT_PER_TARGET, LinkTarget, limit_reached, settlement_reversed,
 };
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
-use shared_kernel::value_objects::PAYROLL_READ;
 
 pub const MAX_IDS: usize = 50;
 pub const LIMIT: i64 = LIMIT_PER_TARGET;
@@ -266,7 +265,7 @@ impl ListAttachTargetsUseCase {
         let documents = &self.repositories.documents;
         let infos = documents.targets(company_id, &links).await?;
         let labels = documents.target_labels(company_id, &links).await?;
-        let payroll_ok = actor.is_owner() || actor.has(PAYROLL_READ);
+        let payroll_ok = sees_payroll(actor);
         let title_ids: Vec<Uuid> = infos.iter().map(|info| info.title_id).collect();
         let restricted: HashMap<Uuid, bool> = if !payroll_ok {
             documents

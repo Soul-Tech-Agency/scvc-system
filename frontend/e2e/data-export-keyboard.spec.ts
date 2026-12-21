@@ -75,7 +75,7 @@ test.describe("company data exports, keyboard", () => {
     await expect(page.getByRole("link", { name: DOWNLOAD_NAME })).toBeFocused();
   });
 
-  test("shows a focus indicator on every stop of the page", async ({ page }) => {
+  test("shows a focus indicator on every stop of the page", { tag: "@visual" }, async ({ page }) => {
     await openExports(page);
     await expect(page.getByRole("link", { name: DOWNLOAD_NAME })).toBeVisible();
 
@@ -91,7 +91,7 @@ test.describe("company data exports, keyboard", () => {
     await expect(main.getByRole("button")).toHaveCount(0);
   });
 
-  test("opens the user menu with the keyboard, offers Dados exportados, and gives the focus back on Escape", async ({
+  test("opens the user menu with the keyboard, offers Dados exportados, and gives the focus back on Escape", { tag: "@visual" }, async ({
     page,
   }) => {
     await openExports(page, { presence: reply(exportsPage([ready])) });

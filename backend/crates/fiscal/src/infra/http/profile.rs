@@ -11,6 +11,7 @@ use utoipa::ToSchema;
 use zeroize::Zeroizing;
 
 use super::{FiscalState, bad_request, double_option};
+use crate::application::repositories::traits::fiscal_profile_repository::CounterLocks;
 use crate::application::usecases::profile::get::GetProfileRequest;
 use crate::application::usecases::profile::set_certificate::{
     MAX_PFX_BYTES, SetCertificateRequest,
@@ -82,10 +83,12 @@ pub struct UpdateProfileBody {
     #[schema(example = "normal")]
     tax_regime: Option<String>,
     address: Option<AddressBody>,
-    #[schema(example = 1)]
+    #[schema(example = 1, minimum = 0, maximum = 889)]
     series: Option<i32>,
-    #[schema(example = 1)]
-    next_number: Option<i64>,
+    #[schema(example = 1234, minimum = 0, maximum = 999_999_998)]
+    last_homologation_number: Option<i64>,
+    #[schema(example = 1234, minimum = 0, maximum = 999_999_998)]
+    last_production_number: Option<i64>,
 }
 
 #[derive(Debug, ToSchema)]
@@ -127,8 +130,14 @@ pub struct ProfileData {
     address: AddressBody,
     #[schema(example = "homologation")]
     environment: String,
-    series: i32,
-    next_number: i64,
+    #[schema(required = true, example = 1)]
+    series: Option<i32>,
+    #[schema(required = true, example = 1235)]
+    next_number: Option<i64>,
+    #[schema(required = true, example = 1235)]
+    next_production_number: Option<i64>,
+    next_number_locked: bool,
+    next_production_number_locked: bool,
     #[schema(required = true)]
     certificate: Option<CertificateData>,
     updated_at: DateTime<Utc>,
@@ -139,7 +148,7 @@ pub struct ProfileBody {
     data: ProfileData,
 }
 
-fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
+fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> ProfileBody {
     ProfileBody {
         data: ProfileData {
             company_id: profile.company_id(),
@@ -157,6 +166,9 @@ fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
             environment: profile.environment().as_str().to_string(),
             series: profile.series(),
             next_number: profile.next_number(),
+            next_production_number: profile.next_production_number(),
+            next_number_locked: locks.homologation,
+            next_production_number_locked: locks.production,
             certificate: profile.certificate().map(|certificate| CertificateData {
                 owner: certificate.owner().to_string(),
                 expires_at: certificate.expires_at(),
@@ -173,7 +185,7 @@ fn body(profile: &FiscalProfile, document: &Document) -> ProfileBody {
     tag = "fiscal",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate", body = ProfileBody),
+        (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued)", body = ProfileBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only an owner reads it (`forbidden`)", body = ErrorBody),
@@ -190,7 +202,11 @@ pub async fn get(
         .get_profile
         .handle(&actor, GetProfileRequest)
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[utoipa::path(
@@ -201,7 +217,7 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateProfileBody,
-        description = "Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series` (default 1), and `next_number` (default 1). `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400"
+        description = "Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400"
     ),
     responses(
         (status = 200, description = "The profile with the changes", body = ProfileBody),
@@ -210,7 +226,7 @@ pub async fn get(
         (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company was not found in party (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), or `next_number` changed after the first issued note (`next_number_locked`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -231,11 +247,16 @@ pub async fn update(
                 tax_regime: body_in.tax_regime,
                 address: body_in.address.map(AddressFields::from),
                 series: body_in.series,
-                next_number: body_in.next_number,
+                last_homologation_number: body_in.last_homologation_number,
+                last_production_number: body_in.last_production_number,
             },
         )
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[allow(clippy::result_large_err)]
@@ -315,7 +336,9 @@ pub async fn set_certificate(
         Err(response) => return response,
     };
     match usecases.set_certificate.handle(&actor, request).await {
-        Ok(response) => Json(body(&response.data, &response.document)).into_response(),
+        Ok(response) => {
+            Json(body(&response.data, &response.document, response.locks)).into_response()
+        }
         Err(error) => error.into_response(),
     }
 }
@@ -334,7 +357,7 @@ pub async fn set_certificate(
         (status = 403, description = "Only an owner changes it (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An unknown environment (`invalid`), or production without a valid certificate (`fiscal_profile_incomplete`)", body = ErrorBody),
+        (status = 422, description = "An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -353,7 +376,11 @@ pub async fn set_environment(
             },
         )
         .await?;
-    Ok(Json(body(&response.data, &response.document)))
+    Ok(Json(body(
+        &response.data,
+        &response.document,
+        response.locks,
+    )))
 }
 
 #[cfg(test)]

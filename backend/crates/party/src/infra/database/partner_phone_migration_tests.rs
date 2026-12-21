@@ -406,7 +406,7 @@ async fn the_down_files_undo_both_migrations_and_the_up_files_redo_them(pool: Pg
     migrate_to(&pool, FILL_VERSION - 1).await;
     let farm = company(&pool, "11444777000161").await;
     let joao = partner(&pool, farm, "+5514988887777", "52998224725", false).await;
-    sqlx::migrate!().run(&pool).await.unwrap();
+    sqlx::migrate!().run_to(FILL_VERSION, &pool).await.unwrap();
 
     run_sql(&pool, FILL_DOWN).await.unwrap();
     assert_eq!(phone_count(&pool).await, 0);

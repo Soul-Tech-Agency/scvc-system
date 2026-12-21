@@ -23,6 +23,7 @@ pub struct UpdateSettingsRequest {
     pub buyer_payment_business_days: Option<Option<i32>>,
     pub producer_payment_business_days: Option<Option<i32>>,
     pub shortfall_charge_term_business_days: Option<Option<i32>>,
+    pub shareholder_withdrawals_fee_free: Option<bool>,
 }
 
 pub struct UpdateSettingsResponse {
@@ -74,6 +75,9 @@ impl UpdateSettingsUseCase {
         }
         if let Some(days) = request.shortfall_charge_term_business_days {
             settings.set_shortfall_charge_term(days)?;
+        }
+        if let Some(on) = request.shareholder_withdrawals_fee_free {
+            settings.set_shareholder_withdrawals_fee_free(on);
         }
         if let Some(ids) = request.shareholder_ids {
             settings.set_shareholders(ids);
@@ -211,6 +215,7 @@ mod tests {
             buyer_payment_business_days: None,
             producer_payment_business_days: None,
             shortfall_charge_term_business_days: None,
+            shareholder_withdrawals_fee_free: None,
         }
     }
 
@@ -490,6 +495,74 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_shareholder_switch_is_owner_only_audited_kept_when_absent_and_revalues_nothing() {
+        let kit = Kit::new();
+        let usecase = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let switch = |on: Option<bool>| UpdateSettingsRequest {
+            shareholder_withdrawals_fee_free: on,
+            ..request(None, None)
+        };
+        let charged = Withdrawal::new(WithdrawalDraft {
+            company_id: kit.company_id,
+            movement_id: Uuid::now_v7(),
+            ticket_id: None,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(300),
+            occurred_at: moment("2026-03-10T15:00:00Z"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .map(|mut withdrawal| {
+            withdrawal.charge_fee(150).unwrap();
+            withdrawal
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.withdrawals.push(charged.clone()));
+
+        assert!(matches!(
+            usecase.handle(&kit.member(&[]), switch(Some(true))).await,
+            Err(UseCaseError::Forbidden("owner"))
+        ));
+        let on = usecase
+            .handle(&kit.owner(), switch(Some(true)))
+            .await
+            .unwrap()
+            .data;
+        let action = kit.store.actions().pop().unwrap();
+        let kept = usecase
+            .handle(&kit.owner(), switch(None))
+            .await
+            .unwrap()
+            .data;
+        let off = usecase
+            .handle(&kit.owner(), switch(Some(false)))
+            .await
+            .unwrap()
+            .data;
+
+        assert!(on.shareholder_withdrawals_fee_free());
+        assert_eq!(action.action, "finance.settings.update");
+        assert_eq!(
+            action.before.unwrap()["shareholder_withdrawals_fee_free"],
+            false
+        );
+        assert_eq!(
+            action.after.unwrap()["shareholder_withdrawals_fee_free"],
+            true
+        );
+        assert!(kept.shareholder_withdrawals_fee_free());
+        assert!(!off.shareholder_withdrawals_fee_free());
+        assert_eq!(kit.store.state().withdrawals, [charged]);
+        assert!(
+            kit.store
+                .action_names()
+                .iter()
+                .all(|name| name == "finance.settings.update")
+        );
     }
 
     #[tokio::test]

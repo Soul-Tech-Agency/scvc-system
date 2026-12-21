@@ -115,6 +115,7 @@ mod tests {
         let event = EventEnvelope::new(
             &Caller::system(None),
             &TicketAwaitingLinkDetected {
+                owner_to_confirm: false,
                 company_id,
                 scale_id,
                 scale_name: "Entrada".to_string(),

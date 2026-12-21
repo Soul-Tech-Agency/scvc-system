@@ -61,5 +61,6 @@ pub fn settings_json(settings: &Settings) -> serde_json::Value {
         "buyer_payment_business_days": settings.buyer_payment_business_days(),
         "producer_payment_business_days": settings.producer_payment_business_days(),
         "shortfall_charge_term_business_days": settings.shortfall_charge_term_business_days(),
+        "shareholder_withdrawals_fee_free": settings.shareholder_withdrawals_fee_free(),
     })
 }

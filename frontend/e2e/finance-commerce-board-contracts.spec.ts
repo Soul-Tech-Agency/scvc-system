@@ -19,7 +19,7 @@ import { wcagViolations } from "./support/axe";
 
 for (const dataset of DATASETS) {
   test.describe(`Lousa with ${dataset.name}`, () => {
-    test("explains a company that never posted a lousa", async ({ page }) => {
+    test("explains a company that never posted a lousa", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/lousa", dataset, { "GET /board-prices": () => ({ status: 200, body: pageOf([]) }) });
       await expect(page.getByRole("heading", { name: "Nenhuma lousa lançada" })).toBeVisible();
       await expect(
@@ -30,7 +30,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("tells the filtered history from the lousa in effect", async ({ page }) => {
+    test("tells the filtered history from the lousa in effect", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/lousa?produto=${SOY_ID}&periodo=hoje`, dataset, (world) => ({
         "GET /board-prices": (request) => {
           const query = new URL(request.url()).searchParams;
@@ -43,7 +43,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("shows the error of the history with a way to try again", async ({ page }) => {
+    test("shows the error of the history with a way to try again", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/lousa", dataset, (world) => ({
         "GET /board-prices": (request) => {
           const query = new URL(request.url()).searchParams;
@@ -57,7 +57,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("shows the lousa read only to a member who can only read it", async ({ page }) => {
+    test("shows the lousa read only to a member who can only read it", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/lousa", dataset, {}, { company: memberWith("board_price:read") });
       await expect(page.getByRole("heading", { level: 2, name: "Histórico" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Lançar lousa" })).toHaveCount(0);
@@ -65,7 +65,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("keeps the post dialog readable with the past alert, the difference and the conflict", async ({ page }) => {
+    test("keeps the post dialog readable with the past alert, the difference and the conflict", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/lousa", dataset, {
         "POST /board-prices": () => ({
           status: 409,
@@ -101,7 +101,7 @@ for (const dataset of DATASETS) {
       await expect(dialog.getByRole("textbox", { name: "Preço por saca" })).toHaveValue(/12\.000,00|120,00/);
     });
 
-    test("keeps the remove confirmation and the refusal of a lousa in use inside the screen", async ({ page }) => {
+    test("keeps the remove confirmation and the refusal of a lousa in use inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/lousa", dataset, {
         "DELETE /board-prices/*": () => ({
           status: 422,
@@ -125,7 +125,7 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Contratos with ${dataset.name}`, () => {
-    test("says there is no contract at all, and then that none is open", async ({ page }) => {
+    test("says there is no contract at all, and then that none is open", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/contratos", dataset, { "GET /contracts": () => ({ status: 200, body: pageOf([]) }) });
       await expect(page.getByRole("heading", { name: "Nenhum contrato cadastrado" })).toBeVisible();
       await expectAccessible(page);
@@ -142,7 +142,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("says nothing matches a filter and opens the filters on a phone", async ({ page }) => {
+    test("says nothing matches a filter and opens the filters on a phone", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/contratos?tipo=sale", dataset, { "GET /contracts": () => ({ status: 200, body: pageOf([]) }) });
       await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
       await expectAccessible(page);
@@ -155,7 +155,7 @@ for (const dataset of DATASETS) {
       }
     });
 
-    test("lists the contracts and opens every row menu inside the screen", async ({ page }) => {
+    test("lists the contracts and opens every row menu inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/contratos", dataset);
       await expect(page.getByText("6 contratos", { exact: true })).toBeVisible();
       await expectAccessible(page);
@@ -170,7 +170,7 @@ for (const dataset of DATASETS) {
       }
     });
 
-    test("opens the close and the remove confirmations of a contract from its row", async ({ page }) => {
+    test("opens the close and the remove confirmations of a contract from its row", { tag: "@visual" }, async ({ page }) => {
       await open(page, "/comercial/contratos", dataset, {
         "DELETE /contracts/*": () => ({
           status: 422,
@@ -197,7 +197,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("shows a closed contract as history, without actions", async ({ page }) => {
+    test("shows a closed contract as history, without actions", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${id(3)}`, dataset);
       await expect(page.getByRole("heading", { level: 1, name: `Contrato de compra · ${dataset.partner}` })).toBeVisible();
       await expect(
@@ -211,7 +211,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("warns about a fixed date that passed and deliveries above the contract", async ({ page }) => {
+    test("warns about a fixed date that passed and deliveries above the contract", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${id(4)}`, dataset);
       await expect(page.getByText(/^A data de vencimento do contrato \(01\/01\/2020\) já passou\./)).toBeVisible();
       await expect(page.getByText("As entregas passam do que o contrato prevê em 150,00 sc.")).toBeVisible();
@@ -219,14 +219,14 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("shows a purchase contract a fixar with its purchases as fixations", async ({ page }) => {
+    test("shows a purchase contract a fixar with its purchases as fixations", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${id(2)}`, dataset);
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();
       await expect(page.getByText("Fixado e entregue")).toBeVisible();
       await expectAccessible(page);
     });
 
-    test("keeps the dialogs of a sale contract inside the screen", async ({ page }) => {
+    test("keeps the dialogs of a sale contract inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         "DELETE /fixations/*": () => ({
           status: 422,
@@ -247,7 +247,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("changes the quantity of a link and asks before removing it", async ({ page }) => {
+    test("changes the quantity of a link and asks before removing it", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset);
       await page.getByRole("button", { name: `Ações da ligação com ${dataset.partner}` }).click();
       await page.getByRole("menuitem", { name: "Alterar a quantidade" }).click();
@@ -266,7 +266,7 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("tells a member who may not read the lists inside the contract", async ({ page }) => {
+    test("tells a member who may not read the lists inside the contract", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {}, { company: memberWith("contract:read") });
       await expect(page.getByText("Você não tem permissão para ver as fixações.")).toBeVisible();
       await expect(page.getByText("Você não tem permissão para ver as ligações.")).toBeVisible();
@@ -274,7 +274,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("keeps the new contract form inside the screen with the sentence of the payment", async ({ page }) => {
+    test("keeps the new contract form inside the screen with the sentence of the payment", { tag: "@visual" }, async ({ page }) => {
       test.slow(); // six axe scans of the form (~6 s each under load) outlast the 30 s default
       await open(page, "/comercial/contratos/novo?tipo=sale", dataset, nextNumberReads);
       await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
@@ -306,14 +306,14 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("keeps the edit form of a contract in use inside the screen", async ({ page }) => {
+    test("keeps the edit form of a contract in use inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`, dataset);
       await expect(page.getByText("Não podem mudar depois do cadastro.")).toBeVisible();
       await expect(page.getByText("Já há entregas ou fixações neste contrato.").first()).toBeVisible();
       await expectAccessible(page);
     });
 
-    test("opens a closed contract read only in the edit form", async ({ page }) => {
+    test("opens a closed contract read only in the edit form", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${id(3)}/editar`, dataset);
       await expect(
         page.getByText("Este contrato foi encerrado em 20/03/2026. Ele não pode mais ser alterado."),

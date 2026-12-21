@@ -56,7 +56,7 @@ async function chooseDiesel(page: Page) {
 }
 
 test.describe("Registrar movimento", () => {
-  test("starts on the kind and walks the two steps of an exit, accessible at every width", async ({ page }) => {
+  test("starts on the kind and walks the two steps of an exit, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     await expect(page).toHaveTitle("Registrar movimento · SCVC Sistemas");
@@ -76,7 +76,7 @@ test.describe("Registrar movimento", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("asks for the kind before leaving the first step", async ({ page }) => {
+  test("asks for the kind before leaving the first step", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -109,7 +109,7 @@ test.describe("Registrar movimento", () => {
     });
   });
 
-  test("shows the errors of the form and of the API accessibly", async ({ page }) => {
+  test("shows the errors of the form and of the API accessibly", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=loss", {
       "POST /movements": () => ({ status: 422, body: errorBody("insufficient_stock", "Saldo insuficiente.") }),
     });
@@ -129,7 +129,7 @@ test.describe("Registrar movimento", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a missing record at the top with Atualizar listas", async ({ page }) => {
+  test("shows a missing record at the top with Atualizar listas", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=exit", {
       "POST /movements": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),
     });
@@ -143,7 +143,7 @@ test.describe("Registrar movimento", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows the transfer in three steps, one side on each", async ({ page }) => {
+  test("shows the transfer in three steps, one side on each", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
     await expect(page.getByText("Etapa 1 de 3", { exact: true })).toBeVisible();
@@ -210,7 +210,7 @@ test.describe("Registrar movimento, the draft of this tab", () => {
     expect(await page.evaluate((key) => window.localStorage.getItem(key), DRAFT_KEY)).toBeNull();
   });
 
-  test("restores a draft on the step where the person was, tells so, and starts again on request", async ({
+  test("restores a draft on the step where the person was, tells so, and starts again on request", { tag: "@visual" }, async ({
     page,
   }) => {
     await seedDraft(page, DRAFT_KEY, {
@@ -251,7 +251,7 @@ test.describe("Registrar movimento, the draft of this tab", () => {
     await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toHaveCount(0);
   });
 
-  test("throws the draft away with Cancelar and Descartar", async ({ page }) => {
+  test("throws the draft away with Cancelar and Descartar", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
     await page.getByRole("radio", { name: "Perda" }).check();

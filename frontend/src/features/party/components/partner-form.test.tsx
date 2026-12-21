@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aPartner, errorBody } from "@/test/factories";
+import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -83,7 +83,7 @@ function servePartner(partner = full) {
   server.use(
     http.get("/partners/{id}", ({ response }) => {
       reads += 1;
-      return response(200).json({ data: partner });
+      return response(200).json({ data: aPartnerDetail(partner) });
     }),
   );
   return () => reads;
@@ -392,7 +392,7 @@ describe("PartnerEditPage", { timeout: 20_000 }, () => {
   it("explains a conflict and loads the partner again on Atualizar", async () => {
     let name = "João da Silva";
     server.use(
-      http.get("/partners/{id}", ({ response }) => response(200).json({ data: { ...full, name } })),
+      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail({ ...full, name }) })),
       http.patch("/partners/{id}", ({ response }) =>
         response(409).json(
           errorBody("conflict", "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente."),
@@ -512,7 +512,7 @@ describe("PartnerEditPage", { timeout: 20_000 }, () => {
       http.get("/partners/{id}", ({ response }) =>
         fail
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: full }),
+          : response(200).json({ data: aPartnerDetail(full) }),
       ),
     );
     renderEdit();

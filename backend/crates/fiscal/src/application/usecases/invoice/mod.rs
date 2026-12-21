@@ -37,12 +37,13 @@ use crate::application::usecases::unique;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceDirection, InvoiceOperation};
 
-pub const PERSONAL_FIELDS: [&str; 5] = [
+pub const PERSONAL_FIELDS: [&str; 6] = [
     "/issuer_document",
     "/issuer_name",
     "/recipient_document",
     "/issue/additional_info",
     "/issue/cancellation/reason",
+    "/issue/unanswered_cancellation/reason",
 ];
 
 pub fn today_brasilia() -> chrono::NaiveDate {
@@ -91,6 +92,12 @@ pub fn invoice_json(invoice: &Invoice) -> Value {
                 "reason": cancellation.reason(),
                 "protocol": cancellation.protocol(),
                 "canceled_at": cancellation.canceled_at(),
+            })),
+            "unanswered_cancellation": issue.unanswered_cancellation.as_ref().map(|mark| json!({
+                "reason": mark.reason,
+                "sent_at": mark.sent_at,
+                "failed_queries": mark.failed_queries,
+                "queried_at": mark.queried_at,
             })),
         })),
         "created_at": invoice.created_at(),
@@ -194,7 +201,7 @@ pub async fn load_labels(
     } else {
         sources
             .tax_rules
-            .find_many(company_id, &rule_ids)
+            .find_many(company_id, &rule_ids, today_brasilia())
             .await?
             .into_iter()
             .map(|rule| (rule.id(), rule.name().to_string()))
@@ -244,7 +251,13 @@ pub async fn load_labels(
 mod hotfix_xml_qa_tests;
 
 #[cfg(test)]
+mod numbering_tests;
+#[cfg(test)]
 mod partner_incomplete_qa_tests;
+#[cfg(test)]
+mod vehicles_tests;
+#[cfg(test)]
+mod version_tests;
 
 #[cfg(test)]
 mod tests {
@@ -298,6 +311,10 @@ mod tests {
             })
             .unwrap();
         invoice
+            .mark_cancellation_unanswered("Venda desfeita a pedido do João", Utc::now())
+            .unwrap();
+        let marked = invoice_json(&invoice);
+        invoice
             .cancel(
                 Cancellation::new(
                     "Venda desfeita a pedido do João",
@@ -312,9 +329,15 @@ mod tests {
 
         for path in PERSONAL_FIELDS {
             assert!(
-                json.pointer(path).is_some_and(|value| !value.is_null()),
+                [&json, &marked]
+                    .iter()
+                    .any(|json| json.pointer(path).is_some_and(|value| !value.is_null())),
                 "{path}"
             );
         }
+        assert_eq!(
+            marked["issue"]["unanswered_cancellation"]["reason"],
+            "Venda desfeita a pedido do João"
+        );
     }
 }

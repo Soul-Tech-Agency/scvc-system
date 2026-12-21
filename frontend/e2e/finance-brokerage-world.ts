@@ -16,6 +16,7 @@ import {
 import { aCompany, aPartner, pageOf } from "@/test/factories";
 
 import { baseHandlers, open, worldOf, type Dataset, type World } from "./finance-commerce-world";
+import { chooseFirstOption } from "./support/combobox";
 import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
@@ -255,10 +256,8 @@ export async function continueTo(page: Page, step: string): Promise<void> {
 
 export async function walkToExtras(page: Page, kind: "Venda" | "Compra", harvest: string): Promise<void> {
   await page.getByRole("radio", { name: kind }).check();
-  await page.getByRole("combobox", { name: kind === "Venda" ? "Comprador" : "Produtor" }).click();
-  await page.getByRole("option").first().click();
-  await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await page.getByRole("option").first().click();
+  await chooseFirstOption(page, page.getByRole("combobox", { name: kind === "Venda" ? "Comprador" : "Produtor" }));
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(harvest);
   await continueTo(page, "Quantidade e preço");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
@@ -272,10 +271,8 @@ export async function walkToExtras(page: Page, kind: "Venda" | "Compra", harvest
 
 export async function walkToPayment(page: Page, harvest: string): Promise<void> {
   await page.getByRole("radio", { name: "Venda" }).check();
-  await page.getByRole("combobox", { name: "Comprador" }).click();
-  await page.getByRole("option").first().click();
-  await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await page.getByRole("option").first().click();
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Comprador" }));
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(harvest);
   await continueTo(page, "Quantidade e preço");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
@@ -285,10 +282,8 @@ export async function walkToPayment(page: Page, harvest: string): Promise<void> 
 
 export async function walkToDelivery(page: Page, harvest: string): Promise<void> {
   await page.getByRole("radio", { name: "Venda" }).check();
-  await page.getByRole("combobox", { name: "Comprador" }).click();
-  await page.getByRole("option").first().click();
-  await page.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await page.getByRole("option").first().click();
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Comprador" }));
+  await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto", exact: true }));
   await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(harvest);
   await continueTo(page, "Quantidade e preço");
   await page.getByRole("textbox", { name: "Quantidade" }).fill("500");

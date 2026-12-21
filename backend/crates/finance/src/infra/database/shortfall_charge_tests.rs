@@ -115,6 +115,13 @@ impl Pg {
 
     async fn exit(&self, sacks_count: i64) -> Result<(), UseCaseError> {
         let exit = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,
@@ -569,6 +576,7 @@ async fn the_migration_widens_the_origin_with_or_without_sale_allocation_and_goe
     run(&pool, VALIDATE_UP).await.unwrap();
     let widened = origins().await;
     assert!(widened.contains("sale_allocation") && widened.contains("waiver_shortfall_charge"));
+    super::testing::reapply_after(&pool, "20261202100400").await;
 
     let contract = pg.contract().await.id();
     let first = pg.ticket(100);
@@ -604,6 +612,13 @@ async fn the_migration_refuses_an_unknown_origin_set(pool: PgPool) {
 impl Pg {
     fn exit_movement(&self, sacks_count: i64) -> MovementRegistered {
         MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
             movement_id: Uuid::now_v7(),
             company_id: self.kit.company_id,
             product_id: self.kit.soybean.id,

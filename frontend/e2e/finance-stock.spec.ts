@@ -116,7 +116,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Compras de insumos: the list", () => {
-  test("lists the row actions in the spec's order and opens the estorno from the row", async ({ page }) => {
+  test("lists the row actions in the spec's order and opens the estorno from the row", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos");
 
     await expect(page.getByText("3 compras")).toBeVisible();
@@ -136,7 +136,7 @@ test.describe("Compras de insumos: the list", () => {
     await expect(page.getByRole("button", { name: "Ações da compra de insumos de Posto Boa Estrada" }).first()).toBeFocused();
   });
 
-  test("offers only the actions that fit a canceled purchase", async ({ page }) => {
+  test("offers only the actions that fit a canceled purchase", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos?situacao=canceled", {
       ...operations(),
       "GET /input-purchases": () => ({ status: 200, body: pageOf([canceled], 20) }),
@@ -154,7 +154,7 @@ test.describe("Compras de insumos: the list", () => {
     await expectAccessible(page);
   });
 
-  test("filters by situation and by the period and clears them", async ({ page }) => {
+  test("filters by situation and by the period and clears them", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -182,7 +182,7 @@ test.describe("Compras de insumos: the list", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty period with its two ways out and the filtered empty list", async ({ page }) => {
+  test("shows the empty period with its two ways out and the filtered empty list", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos", {
       ...operations(),
       "GET /input-purchases": () => ({ status: 200, body: pageOf([], 20) }),
@@ -203,7 +203,7 @@ test.describe("Compras de insumos: the list", () => {
 });
 
 test.describe("Uma compra de insumos: the status block", () => {
-  test("waits for the stock and says so when the entries appear", async ({ page }) => {
+  test("waits for the stock and says so when the entries appear", { tag: "@visual" }, async ({ page }) => {
     test.setTimeout(60_000);
     let reads = 0;
     await open(page, `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`, {
@@ -227,7 +227,7 @@ test.describe("Uma compra de insumos: the status block", () => {
     await expectAccessible(page);
   });
 
-  test("explains a canceled purchase", async ({ page }) => {
+  test("explains a canceled purchase", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/compras-de-insumos/${canceled.id}`, {
       ...operations(),
       "GET /input-purchases/*": () => ({ status: 200, body: { data: canceled } }),
@@ -241,7 +241,7 @@ test.describe("Uma compra de insumos: the status block", () => {
     await expectAccessible(page);
   });
 
-  test("explains an undone purchase", async ({ page }) => {
+  test("explains an undone purchase", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/compras-de-insumos/${reverted.id}`, {
       ...operations(),
       "GET /input-purchases/*": () => ({ status: 200, body: { data: reverted } }),
@@ -257,7 +257,7 @@ test.describe("Uma compra de insumos: the status block", () => {
     await expectAccessible(page);
   });
 
-  test("warns that a baixa keeps the conta when the purchase is reversed", async ({ page }) => {
+  test("warns that a baixa keeps the conta when the purchase is reversed", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`, {
       ...operations(),
       "GET /input-purchases/*": () => ({
@@ -278,7 +278,7 @@ test.describe("Uma compra de insumos: the status block", () => {
     await expectAccessible(page);
   });
 
-  test("shows the status block without the stock lines to a member without movement:read", async ({ page }) => {
+  test("shows the status block without the stock lines to a member without movement:read", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c-clerk",
       membership: {
@@ -303,7 +303,7 @@ test.describe("Uma compra de insumos: the status block", () => {
 });
 
 test.describe("Registrar compra de insumos", () => {
-  test("pays the purchase right away from an account, following the purchase date", async ({ page }) => {
+  test("pays the purchase right away from an account, following the purchase date", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -356,7 +356,7 @@ test.describe("Registrar compra de insumos", () => {
     });
   });
 
-  test("adds, removes and totals items and shows the grain product disabled", async ({ page }) => {
+  test("adds, removes and totals items and shows the grain product disabled", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos/nova");
 
     await page.getByRole("button", { name: "Adicionar item" }).click();
@@ -378,7 +378,7 @@ test.describe("Registrar compra de insumos", () => {
     await expect(page.getByRole("button", { name: /^Remover o item/ })).toHaveCount(0);
   });
 
-  test("places the grain refusal under the product and keeps what was typed", async ({ page }) => {
+  test("places the grain refusal under the product and keeps what was typed", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/compras-de-insumos/nova",
@@ -406,7 +406,7 @@ test.describe("Registrar compra de insumos", () => {
     await expectAccessible(page);
   });
 
-  test("keeps the button disabled without permission to read the products", async ({ page }) => {
+  test("keeps the button disabled without permission to read the products", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c-clerk",
       membership: {
@@ -427,7 +427,7 @@ test.describe("Registrar compra de insumos", () => {
     await expectAccessible(page);
   });
 
-  test("refuses a total of zero and an item without a product", async ({ page }) => {
+  test("refuses a total of zero and an item without a product", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos/nova");
 
     await page.getByRole("button", { name: "Registrar compra de insumos" }).click();
@@ -441,7 +441,7 @@ test.describe("Registrar compra de insumos", () => {
 });
 
 test.describe("Fretes: the list", () => {
-  test("lists the row actions and says why a freight with a baixa is not removed", async ({ page }) => {
+  test("lists the row actions and says why a freight with a baixa is not removed", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/fretes");
 
     await expect(page.getByText("3 fretes")).toBeVisible();
@@ -468,7 +468,7 @@ test.describe("Fretes: the list", () => {
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Editar", "Ver histórico", "Remover"]);
   });
 
-  test("explains the refusal for a baixa inside the dialog with the way to the conta", async ({ page }) => {
+  test("explains the refusal for a baixa inside the dialog with the way to the conta", { tag: "@visual" }, async ({ page }) => {
     await open(
       page,
       "/financeiro/fretes",
@@ -543,7 +543,7 @@ test.describe("Fretes: the list", () => {
     await expect.poll(() => queries.at(-1)).toMatch(/from=\d{4}-\d{2}-\d{2}/);
   });
 
-  test("filters by who pays", async ({ page }) => {
+  test("filters by who pays", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await open(
       page,
@@ -566,7 +566,7 @@ test.describe("Fretes: the list", () => {
     await expectAccessible(page);
   });
 
-  test("shows the empty period and the empty filter", async ({ page }) => {
+  test("shows the empty period and the empty filter", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/fretes", {
       ...operations(),
       "GET /freights": () => ({ status: 200, body: pageOf([], 20) }),
@@ -584,7 +584,7 @@ test.describe("Fretes: the list", () => {
 test.describe("Registrar ou editar frete", () => {
   const farm = aCompany({ id: "c-farm", kind: "farm", name: "Fazenda Santa Luzia" });
 
-  test("registers a fixed freight the company pays, with no ticket on a farm", async ({ page }) => {
+  test("registers a fixed freight the company pays, with no ticket on a farm", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -625,7 +625,7 @@ test.describe("Registrar ou editar frete", () => {
     });
   });
 
-  test("works the value out by km and records the informed value when the other side pays", async ({ page }) => {
+  test("works the value out by km and records the informed value when the other side pays", { tag: "@visual" }, async ({ page }) => {
     const bodies: unknown[] = [];
     await open(
       page,
@@ -678,7 +678,7 @@ test.describe("Registrar ou editar frete", () => {
     });
   });
 
-  test("finds the ticket by its code and decides who pays from it", async ({ page }) => {
+  test("finds the ticket by its code and decides who pays from it", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -716,7 +716,7 @@ test.describe("Registrar ou editar frete", () => {
     expect(body).toBeNull();
   });
 
-  test("locks the payment of a freight whose conta has a baixa", async ({ page }) => {
+  test("locks the payment of a freight whose conta has a baixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await open(
       page,
@@ -744,7 +744,7 @@ test.describe("Registrar ou editar frete", () => {
     expect(body).toBeNull();
   });
 
-  test("shows the freight read-only to a member who may only read it", async ({ page }) => {
+  test("shows the freight read-only to a member who may only read it", { tag: "@visual" }, async ({ page }) => {
     const reader = aCompany({
       id: "c-reader",
       membership: { member_id: "m-reader", role: "restricted", permissions: ["freight:read"], effective_permissions: ["freight:read"] },
@@ -762,7 +762,7 @@ test.describe("Registrar ou editar frete", () => {
     await expectAccessible(page);
   });
 
-  test("asks for what is missing with the spec's words", async ({ page }) => {
+  test("asks for what is missing with the spec's words", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/financeiro/fretes/novo");
 
     await page.getByRole("button", { name: "Registrar frete" }).click();

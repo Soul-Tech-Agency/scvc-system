@@ -7,7 +7,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
-test("opens the day shift of the only dryer with one tap, accessible at every width", async ({ page }) => {
+test("opens the day shift of the only dryer with one tap, accessible at every width", { tag: "@visual" }, async ({ page }) => {
   let body: unknown = null;
   const shift = aShift({ id: "shift-9" });
   await page.clock.setFixedTime(new Date("2026-03-15T09:12:00-03:00"));

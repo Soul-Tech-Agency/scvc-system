@@ -1998,7 +1998,7 @@ impl Store {
                  WHERE {SHOWN_PRESENCE_FAILED} AND p.last_code = 'invalid' AND p.last_field = 'observed_at'"
             ))? > 0,
             waiting_route: count(
-                "SELECT COUNT(*) FROM presence_reports WHERE state IN ('pending', 'sending') AND (last_status = 405 OR (last_status = 404 AND (last_code IS NULL OR last_code = 'not_found')))",
+                "SELECT COUNT(*) FROM presence_reports WHERE state IN ('pending', 'sending') AND (last_status = 405 OR (last_status = 404 AND (last_code IS NULL OR last_code IN ('not_found', 'route_not_found'))))",
             )? > 0,
         })
     }

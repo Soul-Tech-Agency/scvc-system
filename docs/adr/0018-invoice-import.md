@@ -372,6 +372,9 @@ Notes attached before this ADR have no row, and the API answers `signature: "not
 ## Decision 5: PDF (DANFE): stored, key read in the browser, fields confirmed by the member
 
 **Choice.** The **frontend** reads the PDF's text layer with **`pdfjs-dist`** (Apache-2.0, exact version pinned ≥ 4.2.67, the fix for CVE-2024-4367). It runs with `isEvalSupported: false`, in its worker, and with no fonts or scripts from the network.
+
+  > **Amendment (2026-12-11, PR #7): pdfjs-dist 6.** The text above stays as the original decision. From pdfjs-dist 6.x the version is still pinned exactly (≥ the CVE-2024-4367 fix), but `isEvalSupported` no longer exists. The no-eval guarantee now comes from the library itself, whose builds have no `eval` or `Function` code, plus the production CSP, which has neither `'unsafe-eval'` nor `'wasm-unsafe-eval'`. The reader passes `useWasm: false` and sets no `wasmUrl`, `cMapUrl` or `standardFontDataUrl`, so nothing is fetched from the network. Any change that adds `'wasm-unsafe-eval'` to the CSP needs a QA [Security] review.
+
 - **The search.** It looks for 44 digits, allowing spaces and dots between groups, on the first two pages. It accepts a candidate only if it passes mod-11 and has model `55` at positions 21–22 (the same check as the kernel `AccessKey`).
 - **What the key pre-fills.** From `AccessKey::parts()`: the issuer document, series, number, and year and month. The issuer name comes from the partner match.
 - **What the member types or confirms.** Issue date and total, as in today's PDF-only attach.

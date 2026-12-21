@@ -140,7 +140,7 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("Notas", () => {
-  test("lists the notes with the attention strip, accessible at every width", async ({ page }) => {
+  test("lists the notes with the attention strip, accessible at every width", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas");
 
     await expect(page).toHaveTitle("Notas · SCVC Sistemas");
@@ -150,7 +150,7 @@ test.describe("Notas", () => {
     await expectAccessible(page);
   });
 
-  test("opens an authorized note with its answers", async ({ page }) => {
+  test("opens an authorized note with its answers", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/n1");
 
     await expect(page.getByRole("heading", { level: 1, name: "Nota 12" })).toBeVisible();
@@ -166,7 +166,7 @@ test.describe("Notas", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("explains a rejected note and where to fix it", async ({ page }) => {
+  test("explains a rejected note and where to fix it", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/n2");
 
     const status = page.getByRole("region", { name: "Situação: Rejeitada" });
@@ -175,7 +175,7 @@ test.describe("Notas", () => {
     await expectAccessible(page);
   });
 
-  test("shows a received note and the not-found state", async ({ page }) => {
+  test("shows a received note and the not-found state", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/notas/n3");
 
     await expect(page.getByText("Nota recebida: a companhia guarda os arquivos e os dados.")).toBeVisible();
@@ -188,7 +188,7 @@ test.describe("Notas", () => {
 });
 
 test.describe("Regras fiscais", () => {
-  test("shows the grid with what is missing", async ({ page }) => {
+  test("shows the grid with what is missing", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/regras");
 
     await expect(page).toHaveTitle("Regras fiscais · SCVC Sistemas");
@@ -198,7 +198,7 @@ test.describe("Regras fiscais", () => {
     await expectAccessible(page);
   });
 
-  test("opens the form from an empty cell and an existing rule", async ({ page }) => {
+  test("opens the form from an empty cell and an existing rule", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/fiscal/regras/nova?operacao=sale&perfil=${ruralProducer.id}&destino=out_of_state`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Nova regra fiscal" })).toBeVisible();
@@ -214,7 +214,7 @@ test.describe("Regras fiscais", () => {
 });
 
 test.describe("Perfis de cliente", () => {
-  test("lists the profiles and opens the dialog", async ({ page }) => {
+  test("lists the profiles and opens the dialog", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfis");
 
     await expect(page).toHaveTitle("Perfis fiscais de cliente · SCVC Sistemas");
@@ -229,7 +229,7 @@ test.describe("Perfis de cliente", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("lists the partners with a profile chosen", async ({ page }) => {
+  test("lists the partners with a profile chosen", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfis/parceiros");
 
     await expect(page).toHaveTitle("Perfil fiscal dos parceiros · SCVC Sistemas");
@@ -254,7 +254,7 @@ test.describe("Perfis de cliente", () => {
 });
 
 test.describe("Dados fiscais dos produtos", () => {
-  test("lists the products without NCM first and opens the dialog", async ({ page }) => {
+  test("lists the products without NCM first and opens the dialog", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/produtos");
 
     await expect(page).toHaveTitle("Dados fiscais dos produtos · SCVC Sistemas");

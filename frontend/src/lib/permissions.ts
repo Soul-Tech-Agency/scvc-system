@@ -20,6 +20,45 @@ export function hasPermission(
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
+export const SHAREHOLDER_ACCOUNT_READ = "shareholder_account:read";
+export const SHAREHOLDER_ACCOUNT_POST = "shareholder_account:post";
+
+export type OwnerGrantedPermission = {
+  code: string;
+  label: string;
+  description?: string;
+};
+
+export const MANUAL_TICKET_CREATE = "manual_ticket:create";
+export const MANUAL_TICKET_CREATE_LABEL = "Criar ticket manual";
+
+export const MANUAL_TICKET_PERMISSION: OwnerGrantedPermission = {
+  code: MANUAL_TICKET_CREATE,
+  label: MANUAL_TICKET_CREATE_LABEL,
+};
+
+export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
+  {
+    code: SHAREHOLDER_ACCOUNT_READ,
+    label: "Ver conta corrente de sócios",
+    description: "Ver quanto cada sócio deve à Cerealista e quanto ela deve a ele.",
+  },
+  {
+    code: SHAREHOLDER_ACCOUNT_POST,
+    label: "Lançar na conta corrente de sócios",
+    description:
+      "Marcar contas pagas em nome de um sócio. Exige também Ver conta corrente de sócios e Ver em Contas a pagar.",
+  },
+];
+
+export function isOwnerGrantedPermission(code: string): boolean {
+  return (
+    code === SHARED_ACCOUNT_USE ||
+    code === MANUAL_TICKET_CREATE ||
+    SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
+  );
+}
+
 export const PERMISSION_ACTIONS = ["read", "create", "update", "delete"] as const;
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
@@ -38,6 +77,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   change_record: "Registros de alterações",
   scale: "Balanças",
   ticket: "Tickets",
+  manual_ticket: "Tickets manuais",
   participant_alias: "Participantes da balança",
   product_alias: "Produtos da balança",
   discount_alias: "Descontos da balança",
@@ -147,6 +187,10 @@ export function extraPermission(code: string): ExtraPermission | null {
 export function permissionLabel(code: string): string {
   const extra = extraPermission(code);
   if (extra) return extra.label;
+  if (code === SHARED_ACCOUNT_USE) return SHARED_ACCOUNT_USE_LABEL;
+  if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
+  const shareholder = SHAREHOLDER_PERMISSIONS.find((permission) => permission.code === code);
+  if (shareholder) return shareholder.label;
   const parsed = parsePermission(code);
   return parsed ? `${actionLabel(parsed.resource, parsed.action)} ${resourceLabel(parsed.resource)}` : code;
 }
@@ -195,7 +239,7 @@ export function permissionLines(permissions: readonly string[]): string[] {
   const byResource = new Map<string, PermissionAction[]>();
   for (const code of permissions) {
     const parsed = parsePermission(code);
-    if (!parsed) continue;
+    if (!parsed || isOwnerGrantedPermission(code)) continue;
     byResource.set(parsed.resource, [...(byResource.get(parsed.resource) ?? []), parsed.action]);
   }
   const lines = [...byResource.entries()].map(
@@ -203,8 +247,12 @@ export function permissionLines(permissions: readonly string[]): string[] {
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
   const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
-  const all = [...lines, ...extras];
-  return permissions.includes(SHARED_ACCOUNT_USE) ? [...all, SHARED_ACCOUNT_USE_LABEL] : all;
+  const manual = permissions.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_CREATE_LABEL] : [];
+  const shared = permissions.includes(SHARED_ACCOUNT_USE) ? [SHARED_ACCOUNT_USE_LABEL] : [];
+  const shareholder = SHAREHOLDER_PERMISSIONS.filter((permission) => permissions.includes(permission.code)).map(
+    (permission) => permission.label,
+  );
+  return [...lines, ...extras, ...manual, ...shared, ...shareholder];
 }
 
 export type AppModule =
@@ -252,6 +300,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   change_record: "audit",
   scale: "weighing",
   ticket: "weighing",
+  manual_ticket: "weighing",
   participant_alias: "weighing",
   product_alias: "weighing",
   discount_alias: "weighing",
@@ -304,6 +353,7 @@ export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = 
   withdrawal: ["grain_merchant"],
   withholding_tax: ["grain_merchant"],
   harvest_closing: ["grain_merchant"],
+  shareholder_account: ["grain_merchant"],
 };
 
 export function servesKind(
@@ -321,7 +371,7 @@ export function permissionsForKind(
   kind: CompanyKind,
 ): string[] {
   return catalog.filter((code) => {
-    const parsed = parsePermission(code);
-    return parsed === null || servesKind(parsed.resource, kind);
+    const separator = code.lastIndexOf(":");
+    return separator <= 0 || servesKind(code.slice(0, separator), kind);
   });
 }

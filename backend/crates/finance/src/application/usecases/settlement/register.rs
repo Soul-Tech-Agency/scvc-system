@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::{label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
@@ -102,7 +103,7 @@ impl RegisterSettlementUseCase {
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         let labels = load_labels(
             &self.repositories,

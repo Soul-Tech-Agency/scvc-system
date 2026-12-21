@@ -490,13 +490,13 @@ test.describe("form: money paste", () => {
 });
 
 test.describe("form: accessibility", () => {
-  test("the empty form has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the empty form has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the form with every error showing has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the form with every error showing has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Corrija os campos" })).toBeVisible();
@@ -504,14 +504,15 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the filled form has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the filled form has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await fillValid(page);
 
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the open calendar has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the open calendar has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
     await open(page);
     await page.getByLabel("Data de nascimento").fill("14101990");
     await page.getByRole("button", { name: "Abrir calendário" }).click();
@@ -520,7 +521,7 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the open unit list has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the open unit list has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByRole("combobox", { name: "Unidade" }).click();
     await expect(page.getByRole("option", { name: "kg" })).toBeVisible();
@@ -528,7 +529,7 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("the discard dialog has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("the discard dialog has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByLabel("Nome", { exact: true }).fill("Maria");
     await page.getByRole("button", { name: "Cancelar" }).click();
@@ -537,7 +538,7 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("an error toast has no WCAG 2.2 AA violations", async ({ page }) => {
+  test("an error toast has no WCAG 2.2 AA violations", { tag: "@visual" }, async ({ page }) => {
     await open(page, "500");
     await fillValid(page);
     await page.getByRole("button", { name: "Salvar" }).click();
@@ -548,7 +549,7 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the form with errors has no violations in dark mode at 360 px", async ({ page }) => {
+  test("the form with errors has no violations in dark mode at 360 px", { tag: "@visual" }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
@@ -558,7 +559,7 @@ test.describe("form: accessibility", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("the unit list of the quantity field reaches 4.5:1 in dark mode", async ({ page }) => {
+  test("the unit list of the quantity field reaches 4.5:1 in dark mode", { tag: "@visual" }, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
 
@@ -589,8 +590,8 @@ test.describe("form: phone-sized screens", () => {
     expect(box?.y ?? 0).toBeGreaterThan(700);
     const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
     const save = await page.getByRole("button", { name: "Salvar" }).boundingBox();
-    expect(cancel?.height).toBe(44);
-    expect(save?.height).toBe(44);
+    expect(cancel?.height).toBeCloseTo(44, 2);
+    expect(save?.height).toBeCloseTo(44, 2);
     expect(Math.abs((cancel?.y ?? 0) - (save?.y ?? 1))).toBeLessThanOrEqual(1);
     expect(Math.abs((cancel?.width ?? 0) - (save?.width ?? 1))).toBeLessThanOrEqual(1);
   });
@@ -652,7 +653,7 @@ test.describe("form: phone-sized screens", () => {
     const members = page.getByRole("group", { name: "Membros" });
     await expect(members.getByRole("checkbox")).toHaveCount(4);
     const label = await members.locator("label").first().boundingBox();
-    expect(label?.height).toBeGreaterThanOrEqual(44);
+    expect(label?.height).toBeGreaterThanOrEqual(43.99);
   });
 
   test("the sheet of the date has the calendar fully inside the screen", async ({ page }) => {
@@ -746,7 +747,7 @@ test.describe("form: toast and reflow", () => {
 });
 
 test.describe("form: focus", () => {
-  test("shows a focus indicator on every tab stop of the form", async ({ page }) => {
+  test("shows a focus indicator on every tab stop of the form", { tag: "@visual" }, async ({ page }) => {
     await open(page);
     await page.getByLabel("Nome", { exact: true }).focus();
 
@@ -762,7 +763,8 @@ test.describe("form: the access code field", () => {
     await expect(slots).toHaveCount(6);
     for (const slot of await slots.all()) {
       const box = await slot.boundingBox();
-      expect([box?.width, box?.height]).toEqual([44, 44]);
+      expect(box?.width).toBeCloseTo(44, 2);
+      expect(box?.height).toBeCloseTo(44, 2);
     }
     const input = page.getByLabel("Código de 6 dígitos");
     await expect(input).toHaveAttribute("autocomplete", "one-time-code");

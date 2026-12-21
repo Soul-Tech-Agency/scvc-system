@@ -8,12 +8,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{corrupt, foreign_key_conflict};
-use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::repositories::traits::scale_repository::{
+    AutoReversalVolume, ScaleRepository,
+};
 use crate::enterprise::entities::scale::{Scale, ScaleRecord};
 
 macro_rules! select_scales {
     () => {
-        "SELECT id, company_id, name, responsible_user_id, created_at, deleted_at
+        "SELECT id, company_id, name, responsible_user_id, auto_resolve_since,
+                auto_resolve_enabled_by_user_id, auto_cap_notified_at,
+                presence_first_accepted_at, created_at, deleted_at
          FROM weighing.scales"
     };
 }
@@ -24,6 +28,10 @@ struct ScaleRow {
     company_id: Uuid,
     name: String,
     responsible_user_id: Uuid,
+    auto_resolve_since: Option<DateTime<Utc>>,
+    auto_resolve_enabled_by_user_id: Option<Uuid>,
+    auto_cap_notified_at: Option<DateTime<Utc>>,
+    presence_first_accepted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -35,6 +43,10 @@ impl ScaleRow {
             company_id: self.company_id,
             name: self.name,
             responsible_user_id: self.responsible_user_id,
+            auto_resolve_since: self.auto_resolve_since,
+            auto_resolve_enabled_by_user_id: self.auto_resolve_enabled_by_user_id,
+            auto_cap_notified_at: self.auto_cap_notified_at,
+            presence_first_accepted_at: self.presence_first_accepted_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })
@@ -71,8 +83,53 @@ impl PgScaleRepository {
     }
 }
 
+pub(crate) async fn ensure_manual(
+    tx: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    responsible_user_id: Uuid,
+) -> Result<Scale, RepositoryError> {
+    let candidate = Scale::new_manual(company_id, responsible_user_id);
+    sqlx::query(
+        "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at, kind)
+         VALUES ($1, $2, '', $3, $4, 'manual')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(candidate.id())
+    .bind(company_id)
+    .bind(responsible_user_id)
+    .bind(candidate.created_at())
+    .execute(&mut *tx)
+    .await?;
+    let (id, responsible_user_id, created_at): (Uuid, Uuid, DateTime<Utc>) = sqlx::query_as(
+        "SELECT id, responsible_user_id, created_at FROM weighing.scales
+         WHERE company_id = $1 AND kind = 'manual'",
+    )
+    .bind(company_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Scale::restore_manual(
+        id,
+        company_id,
+        responsible_user_id,
+        created_at,
+    ))
+}
+
 #[async_trait]
 impl ScaleRepository for PgScaleRepository {
+    async fn manual(&self, company_id: Uuid) -> Result<Option<Scale>, RepositoryError> {
+        let row: Option<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT id, responsible_user_id, created_at FROM weighing.scales
+             WHERE company_id = $1 AND kind = 'manual'",
+        )
+        .bind(company_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(id, responsible_user_id, created_at)| {
+            Scale::restore_manual(id, company_id, responsible_user_id, created_at)
+        }))
+    }
+
     async fn find_by_id(
         &self,
         company_id: Uuid,
@@ -81,7 +138,7 @@ impl ScaleRepository for PgScaleRepository {
         self.fetch(
             concat!(
                 select_scales!(),
-                " WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL"
+                " WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL AND kind = 'scale'"
             ),
             company_id,
             id,
@@ -91,7 +148,10 @@ impl ScaleRepository for PgScaleRepository {
 
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Scale>, RepositoryError> {
         self.fetch(
-            concat!(select_scales!(), " WHERE company_id = $1 AND id = $2"),
+            concat!(
+                select_scales!(),
+                " WHERE company_id = $1 AND id = $2 AND kind = 'scale'"
+            ),
             company_id,
             id,
         )
@@ -105,7 +165,7 @@ impl ScaleRepository for PgScaleRepository {
     ) -> Result<Vec<Scale>, RepositoryError> {
         sqlx::query_as::<_, ScaleRow>(concat!(
             select_scales!(),
-            " WHERE company_id = $1 AND id = ANY($2)"
+            " WHERE company_id = $1 AND id = ANY($2) AND kind = 'scale'"
         ))
         .bind(company_id)
         .bind(ids)
@@ -123,7 +183,7 @@ impl ScaleRepository for PgScaleRepository {
     ) -> Result<Page<Scale>, RepositoryError> {
         let items = sqlx::query_as::<_, ScaleRow>(concat!(
             select_scales!(),
-            " WHERE company_id = $1 AND deleted_at IS NULL
+            " WHERE company_id = $1 AND deleted_at IS NULL AND kind = 'scale'
               ORDER BY name, id LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
@@ -135,7 +195,8 @@ impl ScaleRepository for PgScaleRepository {
         .map(ScaleRow::into_scale)
         .collect::<Result<_, _>>()?;
         let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM weighing.scales WHERE company_id = $1 AND deleted_at IS NULL",
+            "SELECT count(*) FROM weighing.scales
+             WHERE company_id = $1 AND deleted_at IS NULL AND kind = 'scale'",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -152,7 +213,7 @@ impl ScaleRepository for PgScaleRepository {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM weighing.scales
-               WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL
+               WHERE company_id = $1 AND name = $2 AND deleted_at IS NULL AND kind = 'scale'
                  AND ($3::uuid IS NULL OR id <> $3))",
         )
         .bind(company_id)
@@ -168,9 +229,10 @@ impl ScaleRepository for PgScaleRepository {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DateTime<Utc>>, RepositoryError> {
         let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT scale_id, max(created_at) FROM weighing.tickets
-             WHERE company_id = $1 AND scale_id = ANY($2)
-             GROUP BY scale_id",
+            "SELECT t.scale_id, max(t.created_at) FROM weighing.tickets t
+             JOIN weighing.scales s ON s.id = t.scale_id AND s.kind = 'scale'
+             WHERE t.company_id = $1 AND t.scale_id = ANY($2)
+             GROUP BY t.scale_id",
         )
         .bind(company_id)
         .bind(ids)
@@ -181,12 +243,90 @@ impl ScaleRepository for PgScaleRepository {
 
     async fn has_tickets(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM weighing.tickets WHERE company_id = $1 AND scale_id = $2)",
+            "SELECT EXISTS (
+               SELECT 1 FROM weighing.tickets t
+               JOIN weighing.scales s ON s.id = t.scale_id AND s.kind = 'scale'
+               WHERE t.company_id = $1 AND t.scale_id = $2)",
         )
         .bind(company_id)
         .bind(id)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn auto_reversal_volumes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        now: DateTime<Utc>,
+    ) -> Result<HashMap<Uuid, AutoReversalVolume>, RepositoryError> {
+        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
+            "SELECT s.id,
+                    (SELECT count(*) FROM weighing.tickets t
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND t.second_weighing_at > $3 - interval '30 days'
+                       AND t.second_weighing_at <= $3),
+                    (SELECT count(DISTINCT (t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date)
+                     FROM weighing.tickets t
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND t.second_weighing_at > $3 - interval '30 days'
+                       AND t.second_weighing_at <= $3),
+                    (SELECT count(*) FROM weighing.ticket_scale_removal_events e
+                     JOIN weighing.ticket_scale_removals r ON r.id = e.episode_id
+                     JOIN weighing.tickets t ON t.id = r.ticket_id
+                     WHERE t.company_id = s.company_id AND t.scale_id = s.id
+                       AND e.kind = 'reversal_requested' AND e.actor_kind = 'system'
+                       AND e.at > $3 - interval '24 hours')
+                    + (SELECT count(*) FROM weighing.ticket_scale_changes g
+                       JOIN weighing.tickets t ON t.id = g.ticket_id
+                       WHERE t.company_id = s.company_id AND t.scale_id = s.id AND g.automatic
+                         AND g.reversal_requested_at > $3 - interval '24 hours')
+             FROM weighing.scales s
+             WHERE s.company_id = $1 AND s.id = ANY($2) AND s.kind = 'scale'",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, tickets, days_with_tickets, used_last_24h)| {
+                (
+                    id,
+                    AutoReversalVolume {
+                        tickets,
+                        days_with_tickets,
+                        used_last_24h,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn set_auto_reversal(
+        &self,
+        scale: &Scale,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE weighing.scales
+             SET auto_resolve_since = $3, auto_resolve_enabled_by_user_id = $4
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND kind = 'scale'",
+        )
+        .bind(scale.id())
+        .bind(scale.company_id())
+        .bind(scale.auto_resolve_since())
+        .bind(scale.auto_resolve_enabled_by_user_id())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict());
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn register(
@@ -217,7 +357,7 @@ impl ScaleRepository for PgScaleRepository {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
             "UPDATE weighing.scales SET name = $3, responsible_user_id = $4, deleted_at = $5
-             WHERE id = $1 AND company_id = $2",
+             WHERE id = $1 AND company_id = $2 AND kind = 'scale'",
         )
         .bind(scale.id())
         .bind(scale.company_id())
@@ -238,7 +378,7 @@ impl ScaleRepository for PgScaleRepository {
         let mut tx = self.pool.begin().await?;
         let deleted = sqlx::query(
             "DELETE FROM weighing.scales s
-             WHERE s.id = $1 AND s.company_id = $2
+             WHERE s.id = $1 AND s.company_id = $2 AND s.kind = 'scale'
                AND NOT EXISTS (SELECT 1 FROM weighing.tickets t WHERE t.scale_id = s.id)",
         )
         .bind(scale.id())
@@ -350,6 +490,10 @@ mod tests {
                         company_id: other,
                         name: "Invasora".to_string(),
                         responsible_user_id: Uuid::now_v7(),
+                        auto_resolve_since: None,
+                        auto_resolve_enabled_by_user_id: None,
+                        auto_cap_notified_at: None,
+                        presence_first_accepted_at: None,
                         created_at: matriz.created_at(),
                         deleted_at: None,
                     })

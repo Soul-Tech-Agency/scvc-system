@@ -71,6 +71,7 @@ pub fn alert_request(
     let event = EventEnvelope::new(
         actor,
         &TicketAwaitingLinkDetected {
+            owner_to_confirm: false,
             company_id: ticket.company_id(),
             scale_id: ticket.scale_id(),
             scale_name: scale.name().to_string(),

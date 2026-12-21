@@ -94,7 +94,7 @@ test.describe("Apagar a companhia, keyboard only", () => {
     await expect(page.getByRole("radio", { name: "E-mail" })).toBeFocused();
   });
 
-  test("shows a visible focus on every stop of the code step", async ({ page }) => {
+  test("shows a visible focus on every stop of the code step", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, "c1");
     const { handlers } = activePurgeApi();
     await mockApi(page, handlers);

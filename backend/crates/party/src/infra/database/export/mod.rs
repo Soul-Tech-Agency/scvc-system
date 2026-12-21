@@ -14,6 +14,7 @@ use crate::enterprise::value_objects::member::role::Role;
 const COMPANY: &str = "companhia/companhia.csv";
 const MEMBERS: &str = "companhia/membros.csv";
 const PARTNERS: &str = "companhia/parceiros.csv";
+const PARTNER_DOCUMENTS: &str = "companhia/documentos_fiscais.csv";
 const PAYMENT_ACCOUNTS: &str = "companhia/contas_de_pagamento_dos_parceiros.csv";
 const COMPANY_LINKS: &str = "companhia/vinculos_entre_companhias.csv";
 
@@ -29,6 +30,7 @@ pub async fn export_company(
         company(&mut tx, company_id).await?,
         members(&mut tx, company_id).await?,
         partners(&mut tx, company_id).await?,
+        partner_documents(&mut tx, company_id).await?,
         payment_accounts(&mut tx, company_id).await?,
         company_links(&mut tx, company_id).await?,
     ];
@@ -239,6 +241,83 @@ async fn partners(
         ]);
     }
     csv.finish(PARTNERS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct PartnerDocumentRow {
+    id: Uuid,
+    partner_id: Uuid,
+    unit_name: Option<String>,
+    document: String,
+    state_registration: Option<String>,
+    zip: Option<String>,
+    street: Option<String>,
+    number: Option<String>,
+    complement: Option<String>,
+    district: Option<String>,
+    state: Option<String>,
+    city: Option<String>,
+    city_code: Option<String>,
+    created_at: DateTime<Utc>,
+    removed_at: Option<DateTime<Utc>>,
+}
+
+async fn partner_documents(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<PartnerDocumentRow> = sqlx::query_as(
+        "SELECT d.id, d.partner_id, d.unit_name, d.document, d.state_registration,
+                a.zip, a.street, a.number, a.complement, a.district, a.state, a.city, a.city_code,
+                d.created_at, d.removed_at
+         FROM party.partner_documents d
+         LEFT JOIN party.partner_document_addresses a
+           ON a.document_id = d.id AND a.company_id = d.company_id
+         WHERE d.company_id = $1
+         ORDER BY d.created_at, d.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do parceiro",
+        "Nome da unidade",
+        "Documento",
+        "Inscrição estadual",
+        "CEP",
+        "Rua",
+        "Número",
+        "Complemento",
+        "Bairro",
+        "UF",
+        "Município",
+        "Código IBGE do município",
+        "Criado em",
+        "Removido em",
+    ]);
+    for row in rows {
+        let text = |value: Option<String>| value.map(CsvField::text).unwrap_or_default();
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.partner_id),
+            text(row.unit_name),
+            CsvField::text(labels::document(&row.document)),
+            text(row.state_registration),
+            text(row.zip.as_deref().map(labels::zip)),
+            text(row.street),
+            text(row.number),
+            text(row.complement),
+            text(row.district),
+            text(row.state),
+            text(row.city),
+            text(row.city_code),
+            CsvField::date_time(row.created_at),
+            row.removed_at.map(CsvField::date_time).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(PARTNER_DOCUMENTS).map_err(corrupt)
 }
 
 async fn payment_accounts(
@@ -795,6 +874,99 @@ mod tests {
         );
     }
 
+    async fn fiscal_document(
+        pool: &PgPool,
+        (company_id, partner_id): (Uuid, Uuid),
+        document: &str,
+        unit_name: Option<&str>,
+        created_at: &str,
+        removed_at: Option<&str>,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO party.partner_documents
+               (id, company_id, partner_id, unit_name, document, state_registration, created_at,
+                removed_at)
+             VALUES ($1, $2, $3, $4, $5, 'ISENTO', $6, $7)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(unit_name)
+        .bind(document)
+        .bind(at(created_at))
+        .bind(removed_at.map(at))
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_every_fiscal_document_removed_ones_included_with_its_address(pool: PgPool) {
+        let s = scenario(&pool).await;
+        let matriz = fiscal_document(
+            &pool,
+            (s.company, s.joao),
+            "52998224725",
+            Some("Fazenda A"),
+            "2026-03-05T12:00:00Z",
+            None,
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO party.partner_document_addresses
+               (document_id, company_id, street, number, complement, district, city, city_code,
+                state, zip)
+             VALUES ($1, $2, 'Rua das Flores', '120', NULL, 'Centro', 'Bauru', '3506003', 'SP',
+                     '17010000')",
+        )
+        .bind(matriz)
+        .bind(s.company)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let gone = fiscal_document(
+            &pool,
+            (s.company, s.formula),
+            "11444777000161",
+            None,
+            "2026-03-06T12:00:00Z",
+            Some("2026-04-01T12:00:00Z"),
+        )
+        .await;
+        fiscal_document(
+            &pool,
+            (s.other_company, s.other_partner),
+            "11222333000181",
+            None,
+            "2026-03-07T12:00:00Z",
+            None,
+        )
+        .await;
+
+        let files = export_company(&pool, s.company).await.unwrap();
+
+        assert_eq!(
+            file(&files, "companhia/documentos_fiscais.csv"),
+            csv(&[
+                "Id;Id do parceiro;Nome da unidade;Documento;Inscrição estadual;CEP;Rua;\
+                 Número;Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
+                 Removido em"
+                    .to_string(),
+                format!(
+                    "{matriz};{};Fazenda A;529.982.247-25;ISENTO;17010-000;Rua das Flores;120;;\
+                     Centro;SP;Bauru;3506003;05/03/2026 09:00;",
+                    s.joao
+                ),
+                format!(
+                    "{gone};{};;11.444.777/0001-61;ISENTO;;;;;;;;;06/03/2026 09:00;01/04/2026 09:00",
+                    s.formula
+                ),
+            ])
+        );
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_partner_without_a_phone_has_empty_phone_cells(pool: PgPool) {
         let s = scenario(&pool).await;
@@ -1058,6 +1230,12 @@ mod tests {
                 (
                     "companhia/parceiros.csv",
                     "Id;Nome;Documento;Telefone;Outros telefones;Tipos;Inscrição estadual;CEP;Rua;\
+                     Número;Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
+                     Removido em",
+                ),
+                (
+                    "companhia/documentos_fiscais.csv",
+                    "Id;Id do parceiro;Nome da unidade;Documento;Inscrição estadual;CEP;Rua;\
                      Número;Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
                      Removido em",
                 ),

@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aHarvest, aPartner, errorBody } from "@/test/factories";
+import { aHarvest, errorBody, aPartnerListItem } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -70,7 +70,7 @@ describe("TicketPage", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Ticket 48213" })).toBeInTheDocument();
     expect(screen.getByText(/Corrigido em 14\/10\/2026 14:40 por Ana Souza\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#correcoes");
+    expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#historico");
     const block = await findStatus("No estoque");
     expect(block).toHaveTextContent(
       "O estoque registrou a entrada de 17.460 kg de Milho para João da Silva.",
@@ -105,14 +105,14 @@ describe("TicketPage", () => {
       "/estoque/produtos/01960000-0000-7000-8000-0000000000d1",
     );
     expect(codes).toHaveTextContent("MILHO EM GRAO cód. 3");
-    const driver = within(codes).getByRole("rowheader", { name: "Motorista" }).closest("tr");
-    expect(driver).toHaveTextContent("Sem vínculo");
-    expect(within(driver as HTMLElement).getByRole("button", { name: "Vincular: Motorista" })).toBeInTheDocument();
+    const transport = screen.getByRole("heading", { level: 2, name: "Transporte" }).closest("section") as HTMLElement;
+    expect(within(transport).getByText("Sem vínculo")).toBeInTheDocument();
+    expect(within(transport).getByRole("button", { name: "Vincular: Motorista" })).toBeInTheDocument();
 
-    const corrections = screen.getByRole("table", { name: "Correções do ticket" });
-    expect(corrections).toHaveTextContent("Placa do cavalo, unknown_field");
-    expect(corrections).toHaveTextContent("Placa digitada errada");
-    expect(within(corrections).getByText("unknown_field")).toHaveClass("text-muted-foreground");
+    const history = screen.getByRole("heading", { level: 2, name: "Histórico (1)" }).closest("section") as HTMLElement;
+    expect(history).toHaveTextContent("Corrigido por Ana Souza em 14/10/2026 14:40");
+    expect(history).toHaveTextContent("Campos alterados: Placa do cavalo, unknown_field.");
+    expect(history).toHaveTextContent("Motivo: Placa digitada errada");
     expect(screen.getByRole("link", { name: "Ver o histórico deste ticket" })).toHaveAttribute(
       "href",
       `/auditoria/alteracoes?entidade=ticket&registro=${TICKET_ID}`,
@@ -136,13 +136,13 @@ describe("TicketPage", () => {
     );
     renderPage(<TicketPage id={TICKET_ID} />);
 
-    const corrections = await screen.findByRole("table", { name: "Correções do ticket" });
-    expect(corrections).toHaveTextContent("Balança");
-    expect(corrections).toHaveTextContent("Corrigido pela balança");
+    const heading = await screen.findByRole("heading", { level: 2, name: "Histórico (1)" });
+    const corrections = heading.closest("section") as HTMLElement;
+    expect(corrections).toHaveTextContent("Alterado na balança em 14/10/2026 14:40");
     expect(corrections).not.toHaveTextContent("Ex-membro");
     expect(document.body).not.toHaveTextContent("undefined");
     expect(await screen.findByText(/Corrigido pela balança em/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#correcoes");
+    expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#historico");
   });
 
   it("marks the final weight as the weight of the stock, and the net weight for a ticket sent before the rule", async () => {
@@ -480,7 +480,7 @@ describe("TicketPage", () => {
     serveTicket(() => ticket);
     server.use(
       http.get("/partners", ({ response }) =>
-        response(200).json({ data: [aPartner({ id: "p1" })], meta: { page: 1, per_page: 20, total: 1 } }),
+        response(200).json({ data: [aPartnerListItem({ id: "p1" })], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     const bodies: unknown[] = [];
@@ -491,7 +491,7 @@ describe("TicketPage", () => {
         return response(200).json({
           data: {
             id: "01960000-0000-7000-8000-000000000c15",
-            scale_id: ticket.scale_id,
+            scale_id: ticket.scale_id ?? "",
             scale_name: ticket.scale_name,
             partner_type: "producer",
             external_id: "15",

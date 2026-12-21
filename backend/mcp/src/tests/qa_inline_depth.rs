@@ -173,15 +173,13 @@ fn realistic_bodies() -> Vec<(&'static str, Value)> {
                 { "name": "Avariados", "limit": { "kind": "text", "text": "até 8%" } } ] }),
         ),
         (
-            "staff_employee_register",
-            json!({ "partner_id": ID, "kind": "registered", "job_title": "Operador",
-            "admitted_on": "2026-02-01", "pay_day": 5, "salary": 300000, "salary_category_id": null,
-            "user_id": null, "notes": null }),
+            "farming_field_register",
+            json!({ "name": "Talhão A", "area_m2": 2420000, "property_id": ID }),
         ),
         (
             "fiscal_profile_update",
             json!({ "legal_name": "Fazenda Boa Ltda", "trade_name": null,
-            "state_registration": "123", "tax_regime": "simples", "series": 1, "next_number": 10,
+            "state_registration": "123", "tax_regime": "simples", "series": 1, "last_homologation_number": 9,
             "address": address.clone() }),
         ),
         (

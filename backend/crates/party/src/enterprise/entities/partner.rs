@@ -6,6 +6,7 @@ use shared_kernel::value_objects::{Address, Document, PartnerType, Phone};
 use uuid::Uuid;
 
 use super::required_name;
+use crate::enterprise::entities::partner_documents::{DocumentMirror, MirrorAddress};
 use crate::enterprise::value_objects::partner::missing_field::MissingField;
 use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::partner::person_kind::PersonKind;
@@ -208,6 +209,17 @@ impl Partner {
 
     pub fn change_address(&mut self, address: Option<Address>) {
         self.address = address;
+    }
+
+    pub fn apply_mirror(&mut self, mirror: &DocumentMirror) {
+        if let Some(document) = &mirror.document {
+            self.person_kind = PersonKind::of(document);
+        }
+        self.document = mirror.document.clone();
+        self.state_registration = mirror.state_registration.clone();
+        if let MirrorAddress::Set(address) = &mirror.address {
+            self.address = address.clone();
+        }
     }
 
     pub fn remove(&mut self) {
@@ -591,5 +603,51 @@ mod tests {
         let without = Partner::restore(record(None, Some(PersonKind::Company))).unwrap();
         assert_eq!(without.person_kind(), PersonKind::Company);
         assert!(Partner::restore(record(None, None)).is_err());
+    }
+
+    #[test]
+    fn a_mirror_with_a_document_sets_it_its_ie_its_kind_and_its_address() {
+        let mut partner = new_partner("João", vec![PartnerType::Producer]).unwrap();
+        let cnpj = Document::new("11444777000161").unwrap();
+        let address = shared_kernel::value_objects::Address::new(
+            shared_kernel::value_objects::AddressFields {
+                street: "Rua A".to_string(),
+                number: "1".to_string(),
+                complement: None,
+                district: "Centro".to_string(),
+                city: "Bauru".to_string(),
+                city_code: "3506003".to_string(),
+                state: "SP".to_string(),
+                zip: "17010000".to_string(),
+            },
+        )
+        .unwrap();
+
+        partner.apply_mirror(&DocumentMirror {
+            document: Some(cnpj.clone()),
+            state_registration: Some(StateRegistration::new("123").unwrap()),
+            address: MirrorAddress::Set(Some(address.clone())),
+        });
+
+        assert_eq!(partner.document(), Some(&cnpj));
+        assert_eq!(partner.person_kind(), PersonKind::Company);
+        assert_eq!(partner.state_registration().unwrap().as_str(), "123");
+        assert_eq!(partner.address(), Some(&address));
+    }
+
+    #[test]
+    fn an_empty_mirror_clears_the_document_and_ie_keeping_the_kind_and_address() {
+        let mut partner = new_partner("João", vec![PartnerType::Producer]).unwrap();
+        partner.change_state_registration(Some(StateRegistration::new("ISENTO").unwrap()));
+
+        partner.apply_mirror(&DocumentMirror {
+            document: None,
+            state_registration: None,
+            address: MirrorAddress::Keep,
+        });
+
+        assert_eq!(partner.document(), None);
+        assert_eq!(partner.state_registration(), None);
+        assert_eq!(partner.person_kind(), PersonKind::Individual);
     }
 }

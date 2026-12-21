@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
-import { aCompany, aHarvest, aPartner, aProduct, aStockBalance } from "@/test/factories";
+import { aCompany, aHarvest, aPartner, aPartnerDetail, aPartnerListItem, aProduct, aStockBalance } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
@@ -383,11 +383,11 @@ export const boaSafra = aPartner({ id: BOA_SAFRA_ID, name: "Cerealista Boa Safra
 export function servePartners(rows = [boaSafra]) {
   server.use(
     http.get("/partners", ({ request, response }) =>
-      response(200).json({ data: rows, meta: meta(new URL(request.url).searchParams, rows.length) }),
+      response(200).json({ data: rows.map(aPartnerListItem), meta: meta(new URL(request.url).searchParams, rows.length) }),
     ),
     http.get("/partners/{id}", ({ params, response }) => {
       const partner = rows.find((row) => row.id === params.id);
-      return partner ? response(200).json({ data: partner }) : response(404).json(NOT_FOUND);
+      return partner ? response(200).json({ data: aPartnerDetail(partner) }) : response(404).json(NOT_FOUND);
     }),
   );
 }

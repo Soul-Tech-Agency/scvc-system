@@ -5,7 +5,7 @@ default-members = ["crates/core", "crates/secrets", "crates/source-bj", "crates/
 
 [workspace.package]
 edition = "2024"
-version = "0.1.0"
+version = "0.1.1"
 publish = false
 license = "UNLICENSED"
 

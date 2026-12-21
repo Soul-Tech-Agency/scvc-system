@@ -382,6 +382,13 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     let linked = ticket(&pg.kit);
     pg.link(&contract, vec![linked.id]).await;
     let exit = shared_kernel::events::MovementRegistered {
+        origin: None,
+        grain_debt_action_id: None,
+        price_per_sack: None,
+        due_on: None,
+        residue_of_ticket_id: None,
+        reverses_transfer_purpose: None,
+        actor_user_id: None,
         movement_id: Uuid::now_v7(),
         company_id: pg.kit.company_id,
         product_id: pg.kit.soybean.id,
@@ -456,7 +463,8 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     .to_string();
     let header = withdrawals.lines().next().unwrap();
     assert!(header.ends_with(
-        "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg)"
+        "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg);\
+         Isenção da taxa"
     ));
     assert!(withdrawals.contains(&contract.id().to_string()));
 
@@ -528,4 +536,60 @@ async fn the_list_filters_in_sql_and_another_company_sees_nothing(pool: PgPool) 
     assert_eq!(found.meta.total, 1);
     assert_eq!(found.data[0].contract.id(), numbered.id());
     assert!(foreign.is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_open_client_products_leave_out_closed_removed_and_other_companies_contracts(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let other = Pg {
+        pool: pool.clone(),
+        kit: Kit::new(),
+        repositories: pg_repositories(&pool),
+    };
+    let ana = Uuid::now_v7();
+    pg.kit.partners.set(pg.kit.company_id, ana, "Ana");
+    pg.register(request(&pg.kit)).await;
+    pg.register(request(&pg.kit)).await;
+    let closed = pg
+        .register(RegisterServiceContractRequest {
+            product_id: pg.kit.corn.id,
+            harvest_id: pg.kit.corn_harvest.id,
+            ..request(&pg.kit)
+        })
+        .await;
+    let removed = pg
+        .register(RegisterServiceContractRequest {
+            partner_id: ana,
+            ..request(&pg.kit)
+        })
+        .await;
+    sqlx::query("UPDATE finance.service_contracts SET closed_at = now() WHERE id = $1")
+        .bind(closed.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE finance.service_contracts SET deleted_at = now() WHERE id = $1")
+        .bind(removed.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    other.register(request(&other.kit)).await;
+
+    let open = pg
+        .repositories
+        .service_contracts
+        .open_client_products(pg.kit.company_id)
+        .await
+        .unwrap();
+    let foreign = other
+        .repositories
+        .service_contracts
+        .open_client_products(other.kit.company_id)
+        .await
+        .unwrap();
+
+    assert_eq!(open, [(pg.kit.producer, pg.kit.soybean.id)]);
+    assert_eq!(foreign, [(other.kit.producer, other.kit.soybean.id)]);
 }

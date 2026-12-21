@@ -13,7 +13,7 @@ const marked = aProductAlias({ id: "a51", external_id: "51", name: "LENHA MARCAD
 const linked = aProductAlias({ id: "a52", external_id: "52", name: "SOJA", product_id: "p9", product_name: "Soja", no_stock: false });
 
 test.describe("Códigos de produtos: não vai ao estoque", () => {
-  test("filter offers four views, marked code has badge and no link button, axe + no overflow", async ({ page }) => {
+  test("filter offers four views, marked code has badge and no link button, axe + no overflow", { tag: "@visual" }, async ({ page }) => {
     const queries: string[] = [];
     await openAs(page, "/balanca/codigos/produtos?vinculado=sem-estoque", weighing({
       "GET /product-aliases": (request) => {
@@ -36,7 +36,7 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
-  test("marks an unlinked code via keyboard-reachable menu, sends only no_stock", async ({ page }) => {
+  test("marks an unlinked code via keyboard-reachable menu, sends only no_stock", { tag: "@visual" }, async ({ page }) => {
     let patch: unknown = null;
     await openAs(page, "/balanca/codigos/produtos?vinculado=todos", weighing({
       "GET /product-aliases": () => ({ status: 200, body: pageOf([lenha, linked], 20) }),
@@ -64,7 +64,7 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
     await expect(page.getByText("Desfaça o vínculo antes.")).toBeVisible();
   });
 
-  test("unmark sends no_stock false; 422 no_stock_with_product shows the API message", async ({ page }) => {
+  test("unmark sends no_stock false; 422 no_stock_with_product shows the API message", { tag: "@visual" }, async ({ page }) => {
     let patch: unknown = null;
     let fail = true;
     await openAs(page, "/balanca/codigos/produtos?vinculado=todos", weighing({

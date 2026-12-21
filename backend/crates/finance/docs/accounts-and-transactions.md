@@ -18,6 +18,8 @@
 
 The balance is never stored: it is `opening_balance` plus the account's transactions not removed, computed in `get` and `list`.
 
+Decided, not built (#129): an account may be closed per month; while it has a closed month, no transaction, transfer side or settlement of it dated up to the end of its last closed month (earlier months included, Q-31) is created, changed or removed, its `opening_balance` and `opening_on` don't change, and no account opens in a closed month (`period_closed`; see The finance lock in `docs/period-close.md`).
+
 ### Transaction
 
 Money in or out of an account.
@@ -68,6 +70,7 @@ Money in or out of an account.
 ## Routes
 
 - A transaction carries `balance_after`, the account's balance after it (the opening balance plus the account's transactions not removed up to it, by `occurred_on`, `created_at`, then `id`), `title_id` for a settlement's transaction, and `counterpart_account_id` and `counterpart_account_name` for a transfer's side, and `version`. `account_name` and `counterpart_account_name` carry the name also when the account was removed (own company only; ADR 0022 Delta 3). A settlement's transaction carries its title's category as `category_id`, and the `category_id` filter finds it too. `POST /accounts/{id}/transfer` takes `to_account_id`, `amount`, `occurred_on`, and `description`, and answers both sides. An account carries its `balance` and `has_transactions`; `GET /accounts/{id}` and `PATCH /accounts/{id}` also carry `first_transaction_on`, the first live transaction's date (`null` when none; the latest allowed `opening_on`), and the list doesn't (DBA review of ADR 0022).
+- For the assistant only (#111 AC-8c, Security F-5, user 2026-12-12), `GET /transactions` also answers `period_balances`: one `{ account_id, account_name, opening, closing }` per account not removed (only `account_id`'s when that filter is given), by name then id, in cents. `opening` is the account's balance before every transaction dated `from` (without `from`, its opening balance) and `closing` its balance after every transaction dated up to `to` (without `to`, all of them); both count every transaction not removed, payroll ones included, and `direction`, `category_id` and `planting_id` don't change them. The MCP drops every `balance_after` the assistant would get (consecutive ones would show each payroll transaction it hides), so these are the only balances of the listed period it sees. Only when the period covers whole calendar months (user 2026-12-13, Security L-1): `from` is the first day of a month, `to` the last day of a month, and `to` before today (São Paulo date; a month counts only from the day after its last day). For any other period (a missing `from` or `to`, a partial first or last month, a single day, a month not over yet) the assistant gets the transactions without `period_balances` (the field is absent): over a short period the closing minus the opening minus the visible rows would show the hidden payroll rows' net, and one employee's pay with it. Screens and integration keys never get `period_balances`.
 
 ## Errors
 

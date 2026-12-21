@@ -7,7 +7,7 @@ import { setActiveCompanyId } from "@/lib/active-company";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderWithProviders } from "@/test/render";
@@ -55,7 +55,7 @@ function serve({
       return response(200).json(pageOf(state.links));
     }),
     http.get("/companies", ({ response }) => response(200).json(pageOf(companies))),
-    http.get("/partners", ({ response }) => response(200).json(pageOf(partners))),
+    http.get("/partners", ({ response }) => response(200).json(pageOf(partners.map(aPartnerListItem)))),
     http.post("/company-links", async ({ request, response }) => {
       const body = await request.json();
       state.posted.push(body);
