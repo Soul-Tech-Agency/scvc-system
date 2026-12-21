@@ -550,3 +550,191 @@ async fn the_reconciliation_preview_names_the_closed_months_and_whether_the_clos
         .unwrap();
     assert!(!august.close.unwrap().month_closed);
 }
+
+fn bank_account(bench: &Bench, index: usize) -> Account {
+    let account = Account::new(
+        bench.company_id,
+        &format!("Banco {index:02}"),
+        AccountKind::Bank,
+        Some(BankDetails::new("748", "0101", &format!("{index}")).unwrap()),
+        1_000,
+        date("2026-01-01"),
+    )
+    .unwrap();
+    bench.add_account(account.clone(), StatementMode::WithStatement);
+    account
+}
+
+#[tokio::test]
+async fn exactly_twenty_with_statement_accounts_are_still_reconciled() {
+    let bench = Bench::new();
+    for index in 0..19 {
+        bank_account(&bench, index);
+    }
+
+    let detail = bench.month(&bench.owner(), JULY).await.unwrap();
+
+    assert_eq!(
+        detail
+            .accounts
+            .iter()
+            .filter(|view| view.account.mode == StatementMode::WithStatement)
+            .count(),
+        20
+    );
+    for view in &detail.accounts {
+        assert!(view.can_close.is_some(), "{}", view.account.name);
+        assert!(view.difference.is_none() || view.balances.statement.is_some());
+    }
+}
+
+#[tokio::test]
+async fn one_more_than_twenty_with_statement_accounts_drops_every_computed_field() {
+    let bench = Bench::new();
+    for index in 0..20 {
+        bank_account(&bench, index);
+    }
+
+    let detail = bench.month(&bench.owner(), JULY).await.unwrap();
+
+    for view in &detail.accounts {
+        assert!(view.can_close.is_none(), "{}", view.account.name);
+        assert!(view.difference.is_none(), "{}", view.account.name);
+        assert_eq!(view.state, AccountState::Open);
+        if view.account.name.starts_with("Banco") {
+            assert_eq!(view.balances.system, 1_000);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_month_page_takes_one_read_slot_whatever_the_number_of_accounts() {
+    let bench = Bench::new();
+    for index in 0..12 {
+        bank_account(&bench, index);
+    }
+    let reader = bench.reader();
+    let held = reader.gate().enter(bench.company_id).await.unwrap();
+
+    let detail = GetMonthUseCase::new(reader.clone(), bench.repository.clone())
+        .handle(&bench.owner(), GetMonthRequest { month: date(JULY) })
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(detail.accounts.len(), 13);
+    drop(held);
+    assert_eq!(reader.gate().tracked(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_month_page_answers_busy_when_both_company_slots_are_taken() {
+    let bench = Bench::new();
+    let reader = bench.reader();
+    let first = reader.gate().enter(bench.company_id).await.unwrap();
+    let second = reader.gate().enter(bench.company_id).await.unwrap();
+
+    let error = GetMonthUseCase::new(reader.clone(), bench.repository.clone())
+        .handle(&bench.owner(), GetMonthRequest { month: date(JULY) })
+        .await
+        .unwrap_err();
+
+    assert!(
+        crate::application::usecases::bank_statement::read_gate::is_busy(&error),
+        "{error:?}"
+    );
+    drop((first, second));
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_company_holding_its_slots_does_not_block_this_month_page() {
+    let bench = Bench::new();
+    let reader = bench.reader();
+    let other = Uuid::now_v7();
+    let first = reader.gate().enter(other).await.unwrap();
+    let second = reader.gate().enter(other).await.unwrap();
+
+    let detail = GetMonthUseCase::new(reader.clone(), bench.repository.clone())
+        .handle(&bench.owner(), GetMonthRequest { month: date(JULY) })
+        .await;
+
+    assert!(detail.is_ok());
+    drop((first, second));
+}
+
+#[tokio::test]
+async fn without_any_month_close_every_month_reads_open_and_the_account_close_did_not_close_the_month()
+ {
+    let bench = Bench::new();
+    bench.first_month_of(bench.account.id(), JULY);
+    bench.close_of(bench.account.id(), JULY, false);
+
+    let rows = bench.months(&bench.owner(), 2026).await.unwrap();
+    let detail = bench.month(&bench.owner(), JULY).await.unwrap();
+
+    assert!(rows.iter().all(|row| row.state == MonthState::Open));
+    assert!(rows.iter().all(|row| !row.changed_after_close));
+    assert_eq!(detail.state, MonthState::Open);
+    assert!(detail.closed_at.is_none() && detail.closed_by_name.is_none());
+    let view = &detail.accounts[0];
+    assert_eq!(view.state, AccountState::Closed);
+    assert_eq!(view.reopen_preview.as_ref().unwrap().company_months, []);
+    let reconciliation = crate::application::usecases::bank_statement::reconciliation::GetReconciliationUseCase::new(bench.reader())
+        .handle(
+            &bench.owner(),
+            crate::application::usecases::bank_statement::reconciliation::GetReconciliationRequest {
+                account_id: bench.account.id(),
+                month: date(JULY),
+            },
+        )
+        .await;
+    let view = reconciliation.unwrap().data;
+    assert!(!view.close.unwrap().month_closed);
+    assert_eq!(view.reopen_preview.unwrap().company_months, []);
+}
+
+#[tokio::test]
+async fn an_account_opened_in_the_middle_of_the_month_counts_from_that_month_on() {
+    let bench = Bench::new();
+    bench.first_month_of(bench.account.id(), JULY);
+    let mid = bench.cash_account("Caixa de agosto", "2026-08-15");
+    let last_day = bench.cash_account("Caixa do dia 31", "2026-08-31");
+    let next_day = bench.cash_account("Caixa de setembro", "2026-09-01");
+    for account in [&mid, &last_day, &next_day] {
+        bench.first_month_of(account.id(), JULY);
+    }
+
+    let rows = bench.months(&bench.owner(), 2026).await.unwrap();
+    let july = bench.month(&bench.owner(), JULY).await.unwrap();
+    let august = bench.month(&bench.owner(), AUGUST).await.unwrap();
+    let september = bench.month(&bench.owner(), "2026-09-01").await.unwrap();
+
+    assert_eq!(row(&rows, JULY).required_accounts, 1);
+    assert_eq!(row(&rows, AUGUST).required_accounts, 3);
+    assert_eq!(row(&rows, "2026-09-01").required_accounts, 4);
+    assert_eq!(july.accounts.len(), 1);
+    assert_eq!(august.accounts.len(), 3);
+    assert_eq!(september.accounts.len(), 4);
+    assert!(august.accounts.iter().all(|view| view.required));
+}
+
+#[tokio::test]
+async fn a_removed_account_with_the_earliest_first_month_starts_the_months_list() {
+    let bench = Bench::new();
+    bench.first_month_of(bench.account.id(), AUGUST);
+    let mut gone = bench.cash_account("Caixa antigo", "2026-01-01");
+    bench.first_month_of(gone.id(), "2026-03-01");
+    gone.remove();
+    bench.repository.with(|state| {
+        state
+            .accounts
+            .iter_mut()
+            .find(|found| found.account.id() == gone.id())
+            .unwrap()
+            .account = gone.clone();
+    });
+
+    let rows = bench.months(&bench.owner(), 2026).await.unwrap();
+
+    assert_eq!(rows.last().unwrap().month, date("2026-03-01"));
+}
