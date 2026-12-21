@@ -80,6 +80,16 @@ impl payroll::CompanyDirectory for PartyCompanyDirectory {
     }
 }
 
+#[async_trait]
+impl printable_forms::CompanyDirectory for PartyCompanyDirectory {
+    async fn kind(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<shared_kernel::value_objects::CompanyKind>, UseCaseError> {
+        payroll::CompanyDirectory::kind(self, company_id).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::CompanyDirectory;
@@ -193,6 +203,33 @@ mod tests {
         );
         assert_eq!(
             procurement::CompanyDirectory::name(&directory, removed)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test]
+    async fn printable_forms_gets_the_kind_of_the_company_not_removed(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let removed = company_of(&pool, ana, "11.444.777/0001-61").await;
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyCompanyDirectory::new(pool);
+
+        assert_eq!(
+            printable_forms::CompanyDirectory::kind(&directory, company_id)
+                .await
+                .unwrap(),
+            Some(shared_kernel::value_objects::CompanyKind::GrainMerchant)
+        );
+        assert_eq!(
+            printable_forms::CompanyDirectory::kind(&directory, removed)
                 .await
                 .unwrap(),
             None

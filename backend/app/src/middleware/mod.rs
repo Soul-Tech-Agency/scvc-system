@@ -9,6 +9,7 @@ pub mod company_kind;
 mod cors;
 mod csrf;
 mod media_auth_rate;
+pub mod printable_forms;
 mod rate_limit;
 mod request_id;
 mod response_headers;
@@ -245,6 +246,7 @@ mod tests {
             inventory_batch: inventory::BatchLimits::default(),
             cameras_enabled: false,
             media: None,
+            typeset_concurrency: shared_kernel::typeset::DEFAULT_CONCURRENCY,
         }
     }
 

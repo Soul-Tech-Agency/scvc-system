@@ -31,7 +31,6 @@ hex.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tower.workspace = true
-typst-render.workspace = true
 
 [lints]
 workspace = true

@@ -28,6 +28,11 @@ pub const PERMISSIONS: &[&str] = &[
     "printable_form:read",
 ];
 
+pub const RECORD_PERMISSIONS: &[&str] = &[
+    enterprise::services::record_permissions::CONTRACT_READ,
+    enterprise::services::record_permissions::PARTNER_READ,
+];
+
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {

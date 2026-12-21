@@ -20,10 +20,13 @@ const PRESENCE_LIMIT: usize = 60;
 const PRESENCE_WINDOW: Duration = Duration::from_secs(60);
 const DUPLICATE_CHECK_LIMIT: usize = 60;
 const DUPLICATE_CHECK_WINDOW: Duration = Duration::from_secs(60);
+const PREVIEW_LIMIT: usize = 120;
+const PREVIEW_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 enum Path {
     Exact(&'static str),
     ScalePresence,
+    TemplateAction(&'static str),
 }
 
 impl Path {
@@ -36,6 +39,14 @@ impl Path {
                     segments.as_slice(),
                     ["", "scales", scale, "tickets", ticket, "presence"]
                         if !scale.is_empty() && !ticket.is_empty()
+                )
+            }
+            Path::TemplateAction(action) => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "printable-forms", "templates", id, last]
+                        if !id.is_empty() && last == action
                 )
             }
         }
@@ -56,6 +67,7 @@ pub struct UserRateLimit {
 
 impl UserRateLimit {
     pub fn new() -> Self {
+        let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
         Self {
             routes: Arc::new([
                 RouteLimit {
@@ -81,6 +93,24 @@ impl UserRateLimit {
                     path: Path::Exact("/manual-tickets/duplicate-check"),
                     limiter: RateLimiter::shared(DUPLICATE_CHECK_LIMIT, DUPLICATE_CHECK_WINDOW),
                     retry_after: DUPLICATE_CHECK_WINDOW.as_secs(),
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/printable-forms/templates/document-preview"),
+                    limiter: previews.clone(),
+                    retry_after: PREVIEW_WINDOW.as_secs(),
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::TemplateAction("issue-preview"),
+                    limiter: previews.clone(),
+                    retry_after: PREVIEW_WINDOW.as_secs(),
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::TemplateAction("publish"),
+                    limiter: previews,
+                    retry_after: PREVIEW_WINDOW.as_secs(),
                 },
             ]),
         }
@@ -143,6 +173,22 @@ mod tests {
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
+            .route(
+                "/printable-forms/templates/document-preview",
+                post(|| async { "ok" }),
+            )
+            .route(
+                "/printable-forms/templates/{id}/issue-preview",
+                post(|| async { "ok" }),
+            )
+            .route(
+                "/printable-forms/templates/{id}/publish",
+                post(|| async { "ok" }),
+            )
+            .route(
+                "/printable-forms/templates/{id}/archive",
+                post(|| async { "ok" }),
+            )
             .route(
                 "/scales/{scale_id}/tickets/{external_id}/presence",
                 put(|| async { "ok" }),
@@ -427,5 +473,53 @@ mod tests {
         let refused = last.unwrap();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(refused.headers()[RETRY_AFTER], "600");
+    }
+
+    const TEMPLATE: &str = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+    #[tokio::test]
+    async fn a_user_previews_and_publishes_120_documents_in_ten_minutes_and_then_gets_429() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let issue_preview = format!("/printable-forms/templates/{TEMPLATE}/issue-preview");
+        let publish = format!("/printable-forms/templates/{TEMPLATE}/publish");
+
+        let mut allowed = statuses(
+            &router,
+            Method::POST,
+            "/printable-forms/templates/document-preview",
+            user,
+            40,
+        )
+        .await;
+        allowed.extend(statuses(&router, Method::POST, &issue_preview, user, 40).await);
+        allowed.extend(statuses(&router, Method::POST, &publish, user, 40).await);
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, &issue_preview, user))
+            .await
+            .unwrap();
+        let other_user = statuses(
+            &router,
+            Method::POST,
+            &publish,
+            Some(CallerKind::User(Uuid::now_v7())),
+            1,
+        )
+        .await;
+        let archive = statuses(
+            &router,
+            Method::POST,
+            &format!("/printable-forms/templates/{TEMPLATE}/archive"),
+            user,
+            1,
+        )
+        .await;
+
+        assert!(allowed.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        assert_eq!(other_user, [StatusCode::OK]);
+        assert_eq!(archive, [StatusCode::OK]);
     }
 }

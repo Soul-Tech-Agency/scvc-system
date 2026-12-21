@@ -27,6 +27,7 @@ pub struct Gateways {
     pub client_metadata: Arc<dyn auth::ClientMetadataGateway>,
     pub scale_program: Arc<dyn weighing::ScaleProgramSource>,
     pub media_server: Option<Arc<dyn monitoring::MediaServer>>,
+    pub typesetter: shared_kernel::typeset::Typesetter,
 }
 
 impl Gateways {
@@ -43,8 +44,15 @@ impl Gateways {
             ),
             scale_program: scale_program(config.scale_app_download_base_url.as_deref())?,
             media_server: config.cameras().map(media_server).transpose()?,
+            typesetter: typesetter(config.typeset_concurrency)?,
         })
     }
+}
+
+fn typesetter(concurrency: usize) -> Result<shared_kernel::typeset::Typesetter, BoxError> {
+    shared_kernel::typeset::Typesetter::new(concurrency).map_err(|error| {
+        format!("the document renderer could not start (TYPESET_CONCURRENCY): {error}").into()
+    })
 }
 
 fn local_storage_root() -> PathBuf {

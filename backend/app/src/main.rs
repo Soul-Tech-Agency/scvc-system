@@ -220,6 +220,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     payroll::migrate(pool).await?;
     data_export::migrate(pool).await?;
     monitoring::migrate(pool).await?;
+    printable_forms::migrate(pool).await?;
     Ok(())
 }
 
@@ -283,6 +284,10 @@ fn subscribers(
     subscribers.extend(monitoring::subscribers(
         pool.clone(),
         gateways.media_server.clone(),
+    ));
+    subscribers.extend(printable_forms::subscribers(
+        pool.clone(),
+        adapters::printable_forms_pdfs(gateways.file_storage.clone()),
     ));
     subscribers
 }
@@ -512,6 +517,10 @@ mod tests {
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,
+            typesetter: shared_kernel::typeset::Typesetter::new(
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+            )
+            .unwrap(),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -563,6 +572,10 @@ mod tests {
                 client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
                 scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
                 media_server: None,
+                typesetter: shared_kernel::typeset::Typesetter::new(
+                    shared_kernel::typeset::DEFAULT_CONCURRENCY,
+                )
+                .unwrap(),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

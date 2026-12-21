@@ -445,6 +445,28 @@ payroll_run_list                           closed     -        Listar folhas
 payroll_run_record                         closed     -        Lançar folha
 payroll_run_reverse                        closed     soft     Estornar folha
 payroll_run_versions                       closed     -        Listar versões da folha
+printable_forms_document_catalog           closed     -        -
+printable_forms_issued_form_get            closed     -        -
+printable_forms_issued_form_issue          closed     -        -
+printable_forms_issued_form_list           closed     -        -
+printable_forms_issued_form_pdf            closed     -        -
+printable_forms_limits                     closed     -        -
+printable_forms_template_archive           closed     -        -
+printable_forms_template_contract_list     closed     -        -
+printable_forms_template_copy              closed     -        -
+printable_forms_template_create            closed     -        -
+printable_forms_template_delete            closed     physical -
+printable_forms_template_document_preview  closed     -        -
+printable_forms_template_draft_discard     closed     physical -
+printable_forms_template_draft_save        closed     -        -
+printable_forms_template_draft_start       closed     -        -
+printable_forms_template_get               closed     -        -
+printable_forms_template_issue_preview     closed     -        -
+printable_forms_template_list              closed     -        -
+printable_forms_template_publish           closed     -        -
+printable_forms_template_reactivate        closed     -        -
+printable_forms_template_rename            closed     -        -
+printable_forms_template_version_get       closed     -        -
 procurement_purchase_request_approve       write      -        Aprovar pedido de compra
 procurement_purchase_request_buy           write      -        Marcar pedido de compra como comprado
 procurement_purchase_request_cancel        write      soft     Cancelar pedido de compra
