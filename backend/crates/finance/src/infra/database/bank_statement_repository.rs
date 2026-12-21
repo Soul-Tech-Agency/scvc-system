@@ -10,13 +10,14 @@ use uuid::Uuid;
 
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, CloseRecord, DroppedMatch, MatchWrite, NewExclusion, NewMatch,
-    PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry, SystemOrigin,
+    BankStatementRepository, CloseRecord, DroppedMatch, LiveMonthClose, MatchWrite, NewExclusion,
+    NewMatch, PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry, SystemOrigin,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::entities::bank_statement::{
     BankStatement, BankStatementRecord, StatementLine, TypedBalance, last_day,
 };
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::ofx::LedgerBalance;
 use crate::enterprise::statement::pairing::paired_lines;
 use crate::enterprise::statement::reconcile::{Exclusion, ManualMatch};
@@ -984,9 +985,33 @@ impl BankStatementRepository for PgBankStatementRepository {
         .bind(month)
         .fetch_all(&self.pool)
         .await?;
+        let month_closes: Vec<(NaiveDate, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT month, close_cause, closed_at FROM finance.month_closes
+             WHERE company_id = $1 AND month >= $2 AND reopened_at IS NULL
+             ORDER BY month",
+        )
+        .bind(company_id)
+        .bind(month)
+        .fetch_all(&self.pool)
+        .await?;
+        let month_closes = month_closes
+            .into_iter()
+            .map(|(month, cause, closed_at)| {
+                MonthCloseCause::parse(&cause)
+                    .map(|cause| LiveMonthClose {
+                        month,
+                        cause,
+                        closed_at,
+                    })
+                    .ok_or_else(|| {
+                        RepositoryError::Unexpected("an unknown month close cause".into())
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(PeriodRecord {
             first_close_month,
             last_live_close,
+            month_closes,
             closes: rows
                 .into_iter()
                 .map(|row| CloseRecord {

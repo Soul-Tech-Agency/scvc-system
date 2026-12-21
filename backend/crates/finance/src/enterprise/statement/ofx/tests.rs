@@ -790,3 +790,25 @@ fn reads_an_empty_open_memo_as_empty_and_falls_back_to_the_name() {
     .unwrap();
     assert_eq!(empty.lines[0].memo, "");
 }
+
+#[test]
+fn p12_normalizes_the_memo_and_the_fitid_removing_hidden_characters_before_composing() {
+    let text = sample()
+        .replacen("ENCODING:USASCII", "ENCODING:UTF-8", 1)
+        .replacen("CHARSET:1252", "CHARSET:NONE", 1)
+        .replacen(
+            "CESTA DE RELACIONAMENTO-          ",
+            "JOA\u{200B}\u{0303}O\u{0007} DA SILVA",
+            1,
+        )
+        .replacen(
+            "<FITID>22948916623</FITID>",
+            "<FITID>F\u{200B}A\u{FEFF}\u{0301}1</FITID>",
+            1,
+        );
+
+    let statement = parse(text.as_bytes()).unwrap();
+
+    assert_eq!(statement.lines[0].memo, "JO\u{00C3}O DA SILVA");
+    assert_eq!(statement.lines[0].fitid, "F\u{00C1}1");
+}

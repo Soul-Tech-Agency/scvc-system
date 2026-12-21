@@ -195,6 +195,14 @@ mod tests {
     }
 
     #[test]
+    fn removes_a_hidden_character_between_a_letter_and_its_accent_before_composing() {
+        assert_eq!(
+            name("Joa\u{200B}\u{0303}o.pdf").as_deref(),
+            Some("João.pdf")
+        );
+    }
+
+    #[test]
     fn dots_alone_are_kept_as_a_display_name() {
         assert_eq!(name(".").as_deref(), Some("."));
         assert_eq!(name("..").as_deref(), Some(".."));

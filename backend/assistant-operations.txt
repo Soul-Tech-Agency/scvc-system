@@ -198,6 +198,8 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_period_month                       read       -        Consultar fechamento do mês
+finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
 finance_producer_withholding_update        write      -        Atualizar retenção do produtor
 finance_purchase_get                       read       -        Consultar compra

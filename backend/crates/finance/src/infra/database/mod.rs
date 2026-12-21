@@ -21,6 +21,7 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod intercompany_repository;
+pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;

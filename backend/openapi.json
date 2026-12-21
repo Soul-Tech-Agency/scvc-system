@@ -40346,6 +40346,208 @@
         ]
       }
     },
+    "/period-closes/months": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_period_months",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 2000 to 2100",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 2100,
+              "minimum": 2000
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months of the year with their state, newest first: from the current month back to the oldest month any account may close (the earliest first month to close, else the earliest opening date). At most 12 rows, not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSummariesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed year (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`year` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/period-closes/months/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_period_month",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One month: its state, its accounts (each with what its buttons and dialogs need), what it locks, its marks and its history (reasons null for the assistant and integration keys)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthDetailBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A future month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/permissions": {
       "get": {
         "tags": [
@@ -76333,6 +76535,30 @@
           }
         }
       },
+      "LiveCloseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "closed_at",
+          "closed_by_name"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ManualPartnersBody": {
         "type": "object",
         "properties": {
@@ -76665,6 +76891,380 @@
           "document",
           "phone"
         ]
+      },
+      "MonthAccountData": {
+        "type": "object",
+        "required": [
+          "account",
+          "statement_mode",
+          "required",
+          "first_close_month",
+          "last_closed_month",
+          "close_settings_version",
+          "state",
+          "statement",
+          "balances",
+          "difference_cents",
+          "close",
+          "can_close",
+          "reopen_preview"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MonthAccountRefData"
+          },
+          "balances": {
+            "$ref": "#/components/schemas/BalancesData",
+            "description": "Always given, also above the 20-account cap"
+          },
+          "can_close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CanCloseData",
+                "description": "Null only above the 20 `with_statement` accounts cap, where the account's own read has it"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveCloseData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "close_settings_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`balances.difference_cents`; null above the 20 `with_statement` accounts cap"
+          },
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-07"
+          },
+          "last_closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10"
+          },
+          "reopen_preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReopenedMonthsData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `reconciled`, `closed` or `reopened`",
+            "example": "open"
+          },
+          "statement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonthStatementData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement`",
+            "example": "with_statement"
+          }
+        }
+      },
+      "MonthAccountRefData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bank`, `cash` or `card`",
+            "example": "bank"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MonthDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonthDetailData"
+          }
+        }
+      },
+      "MonthDetailData": {
+        "type": "object",
+        "required": [
+          "month",
+          "state",
+          "changed_after_close",
+          "closed_at",
+          "closed_by_name",
+          "locks",
+          "marks",
+          "accounts",
+          "history",
+          "owner_count"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthAccountData"
+            }
+          },
+          "changed_after_close": {
+            "type": "boolean",
+            "description": "Marks of the live close (Q-26 (a))"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthHistoryData"
+            },
+            "description": "Newest first"
+          },
+          "locks": {
+            "$ref": "#/components/schemas/MonthLocksData"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthMarkData"
+            }
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "owner_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Owners of the company (a count, no names), for the reopen dialogs",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `closed` or `reopened`",
+            "example": "closed"
+          }
+        }
+      },
+      "MonthHistoryData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "by_name",
+          "account_name",
+          "reason",
+          "invoice_number"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`account_closed`, `account_reopened`, `month_closed`, `month_reopened` or `changed_after_close`",
+            "example": "month_closed"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Personal field; null for the assistant and for integration keys"
+          }
+        }
+      },
+      "MonthLocksData": {
+        "type": "object",
+        "required": [
+          "stock"
+        ],
+        "properties": {
+          "stock": {
+            "type": "boolean",
+            "description": "False until the stock lock ships (Q-21 (a)); the screen then shows the notice"
+          }
+        }
+      },
+      "MonthMarkData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "invoice_id",
+          "invoice_number",
+          "occurred_at"
+        ],
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`sefaz_cancellation`",
+            "example": "sefaz_cancellation"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MonthStatementData": {
+        "type": "object",
+        "required": [
+          "uploaded_at",
+          "uploaded_by_name"
+        ],
+        "properties": {
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MonthSummariesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthSummaryData"
+            }
+          }
+        }
+      },
+      "MonthSummaryData": {
+        "type": "object",
+        "required": [
+          "month",
+          "state",
+          "changed_after_close",
+          "required_accounts",
+          "closed_accounts"
+        ],
+        "properties": {
+          "changed_after_close": {
+            "type": "boolean"
+          },
+          "closed_accounts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "required_accounts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `closed` or `reopened`",
+            "example": "open"
+          }
+        }
       },
       "MovementBatchBody": {
         "type": "object",

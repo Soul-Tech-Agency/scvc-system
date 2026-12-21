@@ -135,16 +135,9 @@ impl Bench {
     }
 
     fn month_close(&self, month: &str) -> Uuid {
-        let id = Uuid::now_v7();
-        let company_id = self.company_id;
-        self.repository.with(|state| {
-            state.month_closes.push(FakeMonthClose {
-                id,
-                company_id,
-                month: date(month),
-                reopened: false,
-            })
-        });
+        let close = FakeMonthClose::live(self.company_id, date(month));
+        let id = close.id;
+        self.repository.with(|state| state.month_closes.push(close));
         id
     }
 

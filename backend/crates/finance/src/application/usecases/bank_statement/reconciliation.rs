@@ -19,6 +19,7 @@ use crate::enterprise::entities::bank_statement::{
     BalanceSource, BankStatement, StatementLine, first_day, last_day,
 };
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock, CloseFacts};
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::{
     Exclusion, ListTotal, MAX_SYSTEM_ROWS, ManualMatch, MatchKind, PoolLine, PoolTransaction,
     Reconciliation, reconcile,
@@ -104,6 +105,48 @@ pub struct ReconciliationView {
     pub reopen_preview: Option<ReopenPreview>,
     pub owner_count: u32,
     pub automatic_matches: usize,
+}
+
+pub const MONTH_RECONCILIATIONS: usize = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountMonthRead {
+    pub statement: Option<BankStatement>,
+    pub balances: Balances,
+    pub facts: Option<CloseFacts>,
+}
+
+impl PeriodRecord {
+    pub fn reopen_preview(&self, month: NaiveDate) -> ReopenPreview {
+        let account_months: Vec<NaiveDate> = self
+            .closes
+            .iter()
+            .filter(|close| close.month >= month && !close.reopened)
+            .map(|close| close.month)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let company_months = self
+            .month_closes
+            .iter()
+            .map(|close| close.month)
+            .filter(|closed| account_months.contains(closed))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        ReopenPreview {
+            account_months,
+            company_months,
+        }
+    }
+
+    pub fn closed_the_month(&self, close: &CloseRecord) -> bool {
+        self.month_closes.iter().any(|month_close| {
+            month_close.month == close.month
+                && month_close.cause == MonthCloseCause::LastAccount
+                && month_close.closed_at == close.closed_at
+        })
+    }
 }
 
 pub struct Loaded {
@@ -214,6 +257,79 @@ impl ReconciliationReader {
 
     pub fn members(&self) -> &Arc<dyn MemberDirectory> {
         &self.members
+    }
+
+    pub fn owners(&self) -> &Arc<dyn OwnerCount> {
+        &self.owners
+    }
+
+    pub async fn month_accounts(
+        &self,
+        company_id: Uuid,
+        month: NaiveDate,
+        accounts: &[(Uuid, StatementMode)],
+    ) -> Result<Vec<AccountMonthRead>, UseCaseError> {
+        let month = first_day(month);
+        let as_of = last_day(month);
+        let over_cap = accounts
+            .iter()
+            .filter(|(_, mode)| *mode == StatementMode::WithStatement)
+            .count()
+            > MONTH_RECONCILIATIONS;
+        let _permit = self.gate.enter(company_id).await?;
+        let mut reads = Vec::with_capacity(accounts.len());
+        for (account_id, mode) in accounts {
+            let system = self
+                .statements
+                .system_balance(company_id, *account_id, as_of)
+                .await?;
+            let loaded = if over_cap && *mode == StatementMode::WithStatement {
+                None
+            } else {
+                match self.load_inside(company_id, *account_id, month).await {
+                    Ok(loaded) => Some(loaded),
+                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                        code: "reconciliation_too_large",
+                        ..
+                    })) => None,
+                    Err(error) => return Err(error),
+                }
+            };
+            reads.push(match loaded {
+                Some(loaded) => {
+                    let facts = loaded.facts(*mode, month, system);
+                    AccountMonthRead {
+                        balances: Balances {
+                            as_of,
+                            statement: loaded.statement_balance(*mode),
+                            system,
+                            difference: facts.difference(),
+                        },
+                        statement: loaded.statement,
+                        facts: Some(facts),
+                    }
+                }
+                None => {
+                    let statement = self.statements.find(company_id, *account_id, month).await?;
+                    let balance = statement
+                        .as_ref()
+                        .filter(|_| *mode == StatementMode::WithStatement)
+                        .and_then(|statement| statement.compared_balance())
+                        .map(|(amount, _)| amount);
+                    AccountMonthRead {
+                        balances: Balances {
+                            as_of,
+                            statement: balance,
+                            system,
+                            difference: balance.map(|balance| balance - system),
+                        },
+                        statement,
+                        facts: None,
+                    }
+                }
+            });
+        }
+        Ok(reads)
     }
 
     #[cfg(test)]
@@ -342,18 +458,10 @@ impl ReconciliationReader {
                 .is_some_and(|close| close.reopened);
         let statement_balance = loaded.statement_balance(found.mode);
         let facts = loaded.facts(found.mode, month, system);
-        let reopen_preview = live.as_ref().map(|_| ReopenPreview {
-            account_months: loaded
-                .period
-                .closes
-                .iter()
-                .filter(|close| close.month >= month && !close.reopened)
-                .map(|close| close.month)
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
-            company_months: Vec::new(),
-        });
+        let reopen_preview = live.as_ref().map(|_| loaded.period.reopen_preview(month));
+        let month_closed = live
+            .as_ref()
+            .is_some_and(|close| loaded.period.closed_the_month(close));
 
         let users: Vec<Uuid> = loaded
             .statement
@@ -482,7 +590,7 @@ impl ReconciliationReader {
             close: live.map(|record| LiveClose {
                 closed_by_name: names.get(&record.closed_by).cloned(),
                 record,
-                month_closed: false,
+                month_closed,
             }),
             can_close: facts.check(),
             reopen_preview,

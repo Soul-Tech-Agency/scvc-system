@@ -650,6 +650,7 @@ mod tests {
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
     mod qa_partner_incomplete;
+    mod qa_s1i_statements;
     mod qa_s2_small_upload;
     mod service_contracts_served;
 
