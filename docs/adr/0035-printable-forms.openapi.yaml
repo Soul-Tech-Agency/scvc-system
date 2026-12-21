@@ -8,9 +8,11 @@
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm?, conflicting_template_id?, page_count? } } (kernel UseCaseError::Detailed, D12, A2.11).
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
-# Documents also need partner:read (data_source partner) or contract:read (a contract source) on the issue preview, the issue and the contract picker (A2.6).
+# Documents also need partner:read (data_source partner) or contract:read (a contract source), plus partner:read on a contract source whose version uses a
+# partner.* key other than partner.name, on the issue preview, the issue and the contract picker (A2.6); each template's required_permissions lists them.
+# Counts (characters, lengths) are in Unicode scalar values, not UTF-16 units (A2.3).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 7 + Amendment 2), version: "0035.8" }
+info: { title: ADR 0035 printable forms fragment (rev 7 + Amendment 2, round 2), version: "0035.9" }
 paths:
   /printable-forms/limits:
     get:
@@ -86,7 +88,8 @@ paths:
       description: >-
         M. Builder preview of an unsaved document definition (A2.7): every variable as its bracketed name, highlighted; footer "Nº ____" and
         "Página x de y". Reads no record. Level-1 rules are a hard 422 before any compile (A2.3); incompleteness comes back in details.
-        At most 10 pages are returned; past 10, too_long is true and the screen draws the warning over an 11th placeholder.
+        At most 10 pages are returned; past 10, too_long is true and the screen draws the warning over an 11th placeholder. Over the render budget
+        or past the 10th page break nothing beyond is compiled: too_long is true and page_count is null (A2.7). Reads only the company kind.
         purchase_contract on a Farm company: 404. Shares the preview budget and the one-at-a-time rule (D8).
       requestBody:
         required: true
@@ -103,7 +106,9 @@ paths:
     post:
       operationId: printable_forms_document_issue_preview
       description: >-
-        I, plus partner:read (data_source partner) or contract:read (a contract source), else 403 before any record is read (A2.6).
+        I, plus partner:read (data_source partner) or contract:read (a contract source), and partner:read too on a contract source whose version
+        uses a partner.* key other than partner.name; else 403 "Você não tem permissão para ver contratos." / "Você não tem permissão para ver parceiros.",
+        before any record is read (A2.6). An archived template: 422 template_archived.
         Renders a published document with the real values of the record and the free values; stores nothing, takes no number.
         Free values over their limits and unprintable characters are a hard 422; required free fields empty come back in invalid as warnings.
         missing lists the variables printed as a line (AC-61), in body order, without repeats.
@@ -127,8 +132,10 @@ paths:
     get:
       operationId: printable_forms_document_contracts
       description: >-
-        I and contract:read (403 otherwise). The contract picker of a published document with a contract source (AC-59): the company's contracts
-        of that kind not removed, open and closed, newest first, 20 per page. A document without a contract source: 422 invalid.
+        I and contract:read, plus partner:read when the version uses a partner.* key other than partner.name (403 otherwise, A2.6). The contract
+        picker of a published document with a contract source (AC-59): the company's contracts of that kind not removed, open and closed, newest
+        first, 20 per page. A partner search matches at most 200 partners by name (narrow the term). A document without a contract source: 422
+        invalid; an archived template: 422 template_archived.
         The partner picker is party's GET /partners?search= (partner:read; name, or the start of the CPF/CNPJ with or without punctuation).
       responses:
         "200":
@@ -145,12 +152,12 @@ paths:
                   per_page: { type: integer }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
-        "422": { $ref: '#/components/responses/Invalid' }
+        "422": { $ref: '#/components/responses/InvalidOrArchived' }
   /printable-forms/templates/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_template_get
-      description: R or I get the newest published definition (A2.6); M also gets the draft.
+      description: R or I get the newest published definition (A2.6), also of an archived template (200 with archived true, so the issue screen shows it); M also gets the draft.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
@@ -178,7 +185,9 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     put:
       operationId: printable_forms_template_draft_save
-      description: M. Saves the draft (shape validation only, no compile; an incomplete draft is saved, as is one over a page or with options that don't fit).
+      description: >-
+        M. Saves the draft (shape validation only, no compile; an incomplete draft is saved, as is one over a page or with options that don't fit).
+        Documents: the free-field removal guard runs here only (A2.3); 404 for another company's template; 413 over 512 KB.
       requestBody:
         required: true
         content:
@@ -189,7 +198,9 @@ paths:
               properties: { definition: { $ref: '#/components/schemas/Definition' }, row_version: { type: integer } }
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/TooLarge' }
         "422": { $ref: '#/components/responses/Invalid' }
     post:
       operationId: printable_forms_template_draft_start
@@ -223,13 +234,13 @@ paths:
         "409": { $ref: '#/components/responses/Conflict' }
         "422":
           description: >-
-            Fichas: `invalid` with details, or `template_overflow` with block and excess_mm. Documents (A2.10): `document_too_long` with page_count
-            when the page count is the only problem; otherwise `invalid` "O modelo tem itens incompletos." with every detail, the page count among them on body.
+            Fichas: `invalid` with details, or `template_overflow` with block and excess_mm. Documents (A2.10): always `invalid` "O modelo tem itens
+            incompletos." with every detail at once, the 10-page one among them on body (checked by the render budget and the page breaks before
+            any compile, then by a compile even when level 2 failed); publish never answers document_too_long.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
-                document_too_long: { value: { error: { code: document_too_long, message: "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.", page_count: 12 } } }
                 document_invalid:
                   value:
                     error:
@@ -417,9 +428,9 @@ paths:
     post:
       operationId: printable_forms_issued_create
       description: >-
-        Documents (A2.10): I plus the record permission (403); record_id required with a record source, refused with none; free_values only
+        Documents (A2.10): I plus the record permission, partner:read included when the version needs it (403); record_id required with a record source, refused with none; free_values only
         (values refused); a removed record 422 record_unavailable; over 10 pages with the real values 422 document_too_long; the values
-        printed are frozen in document_values (M-8). Fichas:
+        printed are frozen in document_values (M-8); over the render budget document_too_long without a compile (page_count absent). Fichas:
         I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
         takes the render slot (up to 10 s, else 503), then in the transaction rechecks the template, takes the next number,
         renders, stores the PDF, records the form (D12). Gap-free; a repeated request_id answers 200 with the form already issued.
@@ -482,6 +493,7 @@ paths:
                 document_required: { value: { error: { code: invalid, message: "Corrija os campos marcados.", field: free_values.f_produtox, details: [{ path: free_values.f_produtox, message: "Preencha Produto." }] } } }
                 record_unavailable: { value: { error: { code: record_unavailable, message: "Este contrato não está mais disponível. Escolha outro." } } }
                 document_too_long: { value: { error: { code: document_too_long, message: "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.", page_count: 11 } } }
+                partner_permission: { value: { error: { code: forbidden, message: "Você não tem permissão para ver parceiros." } } }
     get:
       operationId: printable_forms_issued_list
       description: R. Newest first, 20 per page.
@@ -589,7 +601,12 @@ components:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   responses:
     NotFound: { description: "`not_found`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
-    Forbidden: { description: "`forbidden`: no permission, or no partner:read / contract:read for a document's record (the screen shows \"Você não tem permissão para ver {contratos|parceiros}.\")", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+    Forbidden:
+      description: "`forbidden`: no permission; for a document's record, \"Você não tem permissão para ver contratos.\" or \"Você não tem permissão para ver parceiros.\" (A2.6)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          example: { error: { code: forbidden, message: "Você não tem permissão para ver parceiros." } }
     DocumentRefused:
       description: "`invalid` (details), `record_unavailable`, `template_archived`"
       content:
@@ -659,7 +676,7 @@ components:
             block: { type: string, description: "template_overflow: the first block that doesn't fit" }
             excess_mm: { type: string }
             conflicting_template_id: { type: string, format: uuid, description: "template_name_in_use: the active template that holds the name (Amendment 1)" }
-            page_count: { type: integer, description: "document_too_long: the pages the document would have (A2.11)" }
+            page_count: { type: integer, description: "document_too_long: the pages a compile counted; absent when the render budget refused before compiling (A2.7, A2.11)" }
     PathMessage:
       type: object
       required: [path, message]
@@ -704,6 +721,8 @@ components:
           signature_lines: { min: 1, max: 4 }
           signature_label: 40
           signature_caption: 60
+          long_text_line_feeds: 50
+          render_budget: { weighted_chars: 60000, weights: { char: 1, break: 40, block: 80, list_item: 80, signature_line: 200 } }
     TemplateSummary:
       type: object
       required: [id, name, kind, status, published_version, has_draft, archived]
@@ -712,6 +731,7 @@ components:
         name: { type: string }
         kind: { enum: [document, form], description: "fixed at creation (A2.2); the list's column Tipo" }
         data_source: { type: [string, "null"], enum: [none, partner, purchase_contract, sale_contract, null], description: "documents: the newest published version's, else the draft's; null for fichas" }
+        required_permissions: { type: array, items: { enum: ["partner:read", "contract:read"] }, description: "documents: the record permissions the newest published version needs besides printable_form:issue (A2.6); [] for fichas and for none" }
         status: { enum: [draft, published], description: "draft = never published" }
         published_version: { type: [integer, "null"] }
         has_draft: { type: boolean }
@@ -1044,21 +1064,19 @@ components:
         - date.today_words
         - document.number
     FreeField:
-      type: object
-      description: "A2.3. id stable across versions, never reused with another type. label unique in the template (normalize_for_search)."
-      required: [id, label, type, required]
-      additionalProperties: false
-      properties:
-        id: { type: string, pattern: '^f_[a-z2-7]{8}$' }
-        label: { type: string, description: "up to 40; empty in a draft = incompleteness" }
-        type: { enum: [short_text, long_text, number, money, date] }
-        max_chars: { type: integer, description: "short_text 1..200 (default 60); long_text 1..1000 (default 1000); absent on the other types" }
-        decimals: { type: integer, minimum: 0, maximum: 3, description: "number only (default 2)" }
-        required: { type: boolean, description: "Obrigatório para emitir" }
+      description: "A2.3. One shape per type; the server fills no default (the editor proposes 60, 1000, 2 and false). id stable across versions, never reused with another type; label (up to 40, empty in a draft = incompleteness) unique in the template (normalize_for_search)."
+      oneOf:
+        - { type: object, required: [id, label, type, max_chars, required], additionalProperties: false, properties: { id: { $ref: '#/components/schemas/FreeFieldId' }, label: { type: string }, type: { const: short_text }, max_chars: { type: integer, minimum: 1, maximum: 200 }, required: { type: boolean } } }
+        - { type: object, required: [id, label, type, max_chars, required], additionalProperties: false, properties: { id: { $ref: '#/components/schemas/FreeFieldId' }, label: { type: string }, type: { const: long_text }, max_chars: { type: integer, minimum: 1, maximum: 1000 }, required: { type: boolean } } }
+        - { type: object, required: [id, label, type, decimals, required], additionalProperties: false, properties: { id: { $ref: '#/components/schemas/FreeFieldId' }, label: { type: string }, type: { const: number }, decimals: { type: integer, minimum: 0, maximum: 3 }, required: { type: boolean } } }
+        - { type: object, required: [id, label, type, required], additionalProperties: false, properties: { id: { $ref: '#/components/schemas/FreeFieldId' }, label: { type: string }, type: { const: money }, required: { type: boolean } } }
+        - { type: object, required: [id, label, type, required], additionalProperties: false, properties: { id: { $ref: '#/components/schemas/FreeFieldId' }, label: { type: string }, type: { const: date }, required: { type: boolean } } }
+      discriminator: { propertyName: type }
+    FreeFieldId: { type: string, pattern: '^f_[a-z2-7]{8}$' }
     FreeValues:
       type: object
       description: >-
-        Keyed by free-field id (unknown ids refused). short_text/long_text: string (LF only in long_text; CRLF/CR normalized to LF);
+        Keyed by free-field id (unknown ids refused). short_text/long_text: string (LF only in long_text, at most 50; CRLF/CR normalized to LF);
         number: canonical decimal string (dot), at most the field's decimals, 0..100000000000 (non-negative, up to the system cap, ruling 2026-12-21); money: integer cents, 0..10^13; date: YYYY-MM-DD.
         Absent or null = empty.
       propertyNames: { pattern: '^f_[a-z2-7]{8}$' }
@@ -1075,7 +1093,7 @@ components:
       required: [pages, page_count, too_long, details]
       properties:
         pages: { type: array, maxItems: 10, items: { type: string }, description: "one SVG per page, at most 10; show each as an image from a blob: URL (no scripts)" }
-        page_count: { type: integer, description: "the pages the document has, may pass 10" }
+        page_count: { type: [integer, "null"], description: "the pages the document has, may pass 10; null when the render budget or the 10th page break stopped the compile (A2.7)" }
         too_long: { type: boolean, description: "page_count > 10: the screen draws \"O documento passa de 10 páginas.\" over an 11th placeholder; Publicar disabled" }
         details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "incompleteness warnings (A2.3), refused at publish" }
     DocumentIssuePreview:
@@ -1084,8 +1102,9 @@ components:
       properties:
         template_version: { type: integer }
         pages: { type: array, maxItems: 10, items: { type: string } }
-        page_count: { type: integer }
+        page_count: { type: [integer, "null"], description: "null when the render budget stopped the compile" }
         too_long: { type: boolean, description: "the issue would answer document_too_long" }
+        record_label: { type: [string, "null"], example: "Contrato 004/2026 · João da Silva", description: "the Dados the issue would keep; null with none" }
         missing: { type: array, items: { type: string }, example: ["Vendedor › Inscrição estadual", "Contrato › Número"], description: "AC-61: variables printed as a line, in body order, no repeats; the screen writes \"Em branco no cadastro: …\"" }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "warnings on free_values.<id> (e.g. a required field empty, \"Preencha {rótulo}.\")" }
     ContractPick:
@@ -1103,7 +1122,7 @@ components:
         created_at: { type: string, format: date-time }
     DocumentValues:
       type: object
-      description: "A2.4: the frozen snapshot of an issued document (M-8), stored in field_values. Only the variables the version uses."
+      description: "A2.4: the frozen snapshot of an issued document (M-8), stored in field_values. Only the variables the version uses, date.today, date.today_words and document.number included; a registered value empty or blank is null, never \"\"."
       required: [record, today, variables, free_fields]
       properties:
         record:

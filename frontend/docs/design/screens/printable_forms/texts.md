@@ -87,6 +87,111 @@ Every text the user reads is pt-BR, short, in the business's words (`voice-tone.
 | Buttons and toasts | "Enviar logotipo", "Trocar logotipo", "Salvar logotipo", "Salvando…", "Remover logotipo", "Removendo…", "Cancelar"; toasts "Logotipo salvo.", "Logotipo removido." |
 | Remove dialog | "Remover o logotipo da companhia?"; "As fichas que usam o logotipo da companhia passam a sair sem logotipo. As fichas já emitidas não mudam." |
 
+## v6, slice 1: documents with variables (2026-12-21)
+
+New texts for the document screens, for the user's review. Texts that come from the v6 spec (AC-51 to AC-72 and its errors table) are in "Texts that come from the v6 spec, used verbatim" at the end of this file. The words: **documento, variável, campo livre, dados do documento, em branco no cadastro, Emitir documento**; "Preencher" stays for fichas; "template" never appears.
+
+### Modelos with documents (`templates.md`)
+
+| Where | Text |
+|---|---|
+| Column and filter | badges "Documento", "Ficha"; filter "Tipo" with "Todos", "Documento", "Ficha"; chip "Tipo: Documento (remover filtro)" |
+| Row | "Emitir documento"; accessible "Emitir documento {nome}" |
+| Novo modelo, only Documento | description "Dê um nome para o modelo. Você escreve o texto do documento na próxima tela."; helper "Este nome é o do modelo na lista. O título do documento é o que você escrever no texto." |
+| Novo modelo, with the kind (slice 3) | "Tipo do modelo"; description "Escolha o tipo e dê um nome. O tipo não muda depois."; error "Escolha o tipo do modelo." |
+| Copy (document) | "Cria um modelo novo com o mesmo texto de “{nome}”. A numeração começa em Nº 0001." |
+| Rename (document) | "Os documentos já emitidos mantêm o nome com que foram impressos." |
+| Archive (document) | "Ele sai da lista de modelos para emitir. Os documentos já emitidos continuam na lista e podem ser reimpressos." |
+| Empty, builder (documents only) | "Nenhum modelo ainda"; "Escreva um contrato ou outro documento uma vez, com variáveis no lugar dos dados, e emita quantos precisar."; "Novo modelo" |
+| Empty, who only fills | "Nenhum modelo para emitir"; "Peça a quem monta os modelos para publicar o primeiro." |
+| Empty, filtered | "Nada encontrado"; "Nenhum modelo com este nome, tipo ou situação." |
+
+### Editor de documento (`document-editor.md`)
+
+| Where | Text |
+|---|---|
+| Panes | "Dados e campos do modelo"; "Texto do documento"; "Prévia das páginas"; tabs "Texto", "Dados e campos", "Prévia"; badge "Documento" |
+| Toolbar | group name "Formatação do texto"; "Estilo do texto"; "Parágrafo", "Subtítulo", "Título"; "Negrito", "Itálico", "Sublinhado"; "Alinhar à esquerda", "Centralizar", "Alinhar à direita", "Justificar"; "Lista numerada", "Lista com marcadores"; "Quebra de página"; "Desfazer", "Refazer"; "Inserir variável"; "Mais formatação"; "Atalhos do teclado"; tooltips "Negrito (Ctrl+B)", "Itálico (Ctrl+I)", "Sublinhado (Ctrl+U)" |
+| Shortcuts list | "Ctrl+B negrito", "Ctrl+I itálico", "Ctrl+U sublinhado", "[ abre as variáveis", "Shift+Enter quebra a linha", "Alt+F10 vai para a barra de ferramentas", "Esc volta para o texto" |
+| Under the text | counters "{n} de 50.000 caracteres · {v} de 300 variáveis"; hint "Digite [ ou use “Inserir variável” para colocar no texto um dado do sistema."; "A página impressa aparece na prévia."; placeholder "Escreva o texto aqui…" |
+| Paste | "Colado só com a formatação que o documento usa. Fontes, cores, imagens e tabelas ficaram de fora."; "Fechar" |
+| Text error | "Ir ao caractere" (the message is the spec's) |
+| Preview | "{n} páginas" / "1 página"; "Página {n} de {total}"; alt "Prévia da página {n} de {total} do modelo {nome}, com os nomes das variáveis entre colchetes"; "O documento tem {n} páginas."; "O documento passa de 10 páginas." (the box); the alert is the spec's publish text; "Montando a prévia…", "Atualizando a prévia…" (v5) |
+| Publish | "Publicar a versão {n} de {nome}?"; "Depois de publicada, a versão não muda. Para alterar, você cria uma nova versão."; (v2 on) "Quem estiver emitindo este documento agora precisará conferir a prévia e emitir de novo."; "Cancelar", "Publicar", "Publicando…"; toast "Modelo publicado." |
+| Problems | title "O modelo tem itens incompletos." (spec); "{n} problemas"; links "Texto: Escreva o texto do documento.", "Texto, variável {nome}: {mensagem}", "Texto, campo livre {rótulo}: {mensagem}", "Assinaturas, linha {n}: {mensagem}", "Documento: {mensagem}"; "Todos os problemas foram corrigidos."; "Fechar" |
+| Statuses | "Variável inserida: {nome}."; "Variável removida: {nome}." |
+| Chip names | "Variável: {grupo}, {item}"; with a problem, the sentence of the problem after it; removed free field "Campos livres › (removido)" |
+| Data source on a farm | "Contratos de compra não existem em uma fazenda." |
+
+### Painel e variáveis (`document-editor-panel.md`)
+
+| Where | Text |
+|---|---|
+| Picker | "Buscar variável"; "ex.: {exemplo}" after an item; "Nenhuma variável encontrada."; "Os dados de um contrato ou de um parceiro aparecem quando você escolhe os dados do documento."; "Novo campo livre…"; groups "Empresa", "{Vendedor\|Comprador\|Produtor\|Parceiro}", "Contrato", "Data", "Documento", "Campos livres" |
+| Dados do documento | "Dados do documento"; options "Nenhum registro", "Um parceiro", "Contrato de compra", "Contrato de venda"; helpers "O documento não usa um cadastro. Use campos livres para o que muda.", "Quem emite escolhe um parceiro.", "Quem emite escolhe um contrato."; "Como o parceiro é chamado no documento"; "Vendedor", "Comprador", "Produtor", "Parceiro" |
+| Chips that no longer apply | "{n} variável não existe para os dados escolhidos." / "{n} variáveis não existem para os dados escolhidos."; "Ir à primeira" |
+| Campos livres | "Campos livres"; "{n} de 30"; "Novo campo livre"; "Nenhum campo livre."; "Use campos livres para o que muda a cada documento e não está no cadastro, como o local de entrega."; use "no texto {k} vezes", "no texto 1 vez", "fora do texto"; badge "Obrigatório"; "Inserir no texto"; accessible "Inserir {rótulo} no texto", "Ações do campo livre {rótulo}", "Editar", "Remover"; "Remover o campo livre {rótulo}?"; "Ele sai do modelo."; status "Campo livre removido.", "Campo livre atualizado."; "Campos livres do modelo" |
+| Free field dialog | titles "Novo campo livre", "Editar campo livre"; "Rótulo"; "Tipo"; "Texto curto", "Texto longo", "Número", "Valor em R$", "Data"; "Limite de caracteres"; "Casas decimais"; "Obrigatório para emitir"; "O documento só sai se este campo estiver preenchido."; helpers "Aceita quebras de linha, até 1.000 caracteres.", "Valor em reais, de R$ 0,00 a R$ 100.000.000.000,00.", "Sai como dd/mm/aaaa."; errors "Escreva o rótulo do campo livre.", "O rótulo pode ter no máximo 40 caracteres.", "Use de 1 a 200 caracteres."; buttons "Criar campo", "Criar e inserir no texto", "Salvar", "Criando…", "Salvando…", "Cancelar" |
+| Assinaturas | "Assinaturas"; "O documento não tem linhas de assinatura."; "Adicionar assinaturas"; "Rótulo", "Legenda (opcional)"; "Subir a linha {n}", "Descer a linha {n}", "Remover a linha {n}", "Adicionar linha"; "Remover assinaturas"; "Remover as linhas de assinatura?"; "Elas saem do documento."; helper "As assinaturas saem depois do texto, na ordem de cima para baixo, e nunca ficam partidas entre duas páginas. O texto de cada linha pode crescer se o nome for longo."; "Exemplo: rótulo VENDEDOR, legenda [Vendedor › Nome] — CPF/CNPJ [Vendedor › CPF/CNPJ]."; "Inserir variável no rótulo da linha {n}" |
+
+### Emitir documento (`document-issue.md`)
+
+| Where | Text |
+|---|---|
+| Header | badge "Documento"; "Versão {n} · Nº ____ (o número sai ao emitir)" (v5's); tabs "Dados", "Prévia" |
+| Form | "Contrato"; "Dados para preencher"; "Este documento não precisa de dados. Confira a prévia e emita."; " (obrigatório)" |
+| Picker | "Escolha o contrato"; "Escolha o {vendedor\|comprador\|produtor\|parceiro}"; row "{número ou sem número} · {parceiro} · {produto} {safra} · {quantidade} sc"; badge "Encerrado"; "Mostrar mais"; "Nenhum contrato encontrado."; "Nenhum parceiro encontrado."; errors "Escolha o contrato.", "Escolha o vendedor." (and the other roles) |
+| No record in the company | "Nenhum contrato de compra" / "Nenhum contrato de venda" / "Nenhum parceiro"; "Cadastre um para emitir este documento."; "Ver contratos", "Ver parceiros" |
+| Pages | "A prévia usa os dados de agora. Ao emitir, eles ficam gravados no documento."; "Escolha o contrato para ver as páginas." / "Escolha o vendedor para ver as páginas."; alt "Prévia da página {n} de {total} com os dados escolhidos" |
+| Em branco no cadastro | title "Em branco no cadastro"; items "{grupo} › {nome}"; the closing sentence is the spec's; "Atualizar a prévia"; "Abrir o parceiro (abre em outra aba)", "Abrir o contrato (abre em outra aba)" |
+| Bar and status | "Emitir", "Emitindo…", "Cancelar"; "{n} dados em branco no cadastro."; "Ver"; "Corrija {n} campos para emitir."; "O documento passa de 10 páginas." |
+| No permission | title and text: "Você não tem permissão para ver contratos." / "…parceiros." (the spec's) and "Para emitir este documento é preciso poder ver {contratos\|parceiros}. Peça a um dono da companhia."; "Voltar para Modelos" |
+| Errors | "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro." (the spec's); the others are the spec's |
+| Not published | "Este modelo ainda não foi publicado"; "Só dá para emitir depois que ele for publicado."; "Abrir o editor" |
+| Leaving | "Descartar o que você preencheu?"; "O que você digitou será perdido."; "Continuar preenchendo", "Descartar" (as fichas) |
+
+### Formulários emitidos e um documento (`issued-forms.md`, `issued-document.md`)
+
+| Where | Text |
+|---|---|
+| List | title "Formulários emitidos"; count "{n} formulários" / "1 formulário"; headers "Nº", "Tipo", "Modelo", "Dados", "Emitido em", "Emitido por", "Origem"; "Buscar por nome, contrato ou texto"; "Mostra também os formulários emitidos com o nome antigo do modelo."; menu "Ações do documento Nº {n}"; link "Documento Nº {n}" |
+| Empty | "Nenhum formulário emitido"; "Os documentos e as fichas que você emitir aparecem aqui, do mais novo para o mais antigo."; filtered "Nenhum formulário com estes filtros. Confira o número, o período ou o texto." |
+| Detail | sections "Emissão", "Dados do documento", "Valores impressos", "Campos livres"; rows "Modelo", "Versão", "Emitido em", "Emitido por", "Arquivo", "Origem", "Registro"; "Um parceiro ({papel})"; "PDF, {n} páginas, {tamanho}"; "em branco no cadastro"; "O cadastro pode ter mudado depois da emissão."; "Abrir o contrato", "Abrir o parceiro" (with "(abre em outra aba)" in the name); "Documentos emitidos não mudam. Se o contrato ou o cadastro mudar, emita de novo para imprimir os dados novos." |
+| After issuing | "Documento Nº {n} emitido."; "Imprima agora ou baixe o PDF. O número já é deste documento."; "Emitir outro documento", "Ver todos os documentos", "Voltar ao contrato" |
+| Errors | "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." (v5's); "Este documento não existe mais." (ruling of 2026-12-21) |
+
+### Imprimir contrato (`../finance/contract-print.md`)
+
+| Where | Text |
+|---|---|
+| Button | "Imprimir contrato" |
+| Dialog | "Qual modelo?"; "Escolha o documento para o contrato {número · parceiro}."; row "{nome}" with "Versão {n}"; "Buscar modelo"; "Cancelar"; empty "Nenhum modelo disponível para este contrato."; "Fechar" |
+
+### M-25 and M-26: partner data and the permissions screen
+
+| Where | Text |
+|---|---|
+| Issue screen, contract source without `partner:read` (title is the API's) | "Você não tem permissão para ver parceiros."; "Este documento usa dados do parceiro do contrato. Para emitir, é preciso poder ver parceiros. Peça a um dono da companhia."; "Voltar para Modelos" |
+| Permissions screen, resource "Formulários", hint line of "Ver" (M-26) | "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles." |
+
+### Texts of ADR 0035 Amendment 2 (A2.11, A2.14, A2.15), used verbatim
+
+| Where | Text |
+|---|---|
+| Archived document (issue preview, issue, "Emitir outro documento") | "Este modelo está arquivado. Reative-o para emitir." |
+| Record not chosen | "Escolha o contrato." / "Escolha o {papel}." (the role in lowercase: "Escolha o vendedor.") |
+| Free field label | "Escreva o rótulo do campo livre."; "O rótulo pode ter no máximo 40 caracteres."; "Já existe um campo livre com este rótulo." |
+| Signatures | "As assinaturas têm de 1 a 4 linhas."; "Escreva o rótulo da assinatura."; "O rótulo pode ter no máximo 40 caracteres."; "A legenda pode ter no máximo 60 caracteres." |
+| Paragraph limit | "O texto pode ter no máximo 1.000 parágrafos." |
+| Free field "Número" | "Informe um valor entre 0 e 100.000.000.000." |
+| Not found (a document) | "Este documento não existe mais." |
+| Payment condition, 0 days (printed in the document) | "A prazo, no dia de cada entrega"; "Por fixação, no dia de cada fixação" |
+| Premium | "Adicional por saca" is offered only with "Contrato de compra" |
+
+## Texts that come from the v6 spec, used verbatim
+
+AC-51 "Documento — texto com variáveis (contratos, fichas de compra)" and "Ficha — formulário em blocos (fichas de campo)"; AC-52 "O texto tem caracteres que não podem ser impressos.", "O texto pode ter no máximo 50.000 caracteres.", "O texto pode ter no máximo 300 variáveis."; AC-53 "Nos contratos de compra, o parceiro é o vendedor.", "Nos contratos de venda, o parceiro é o comprador principal.", "Esta variável não existe para os dados escolhidos.", "Como o parceiro é chamado no documento"; AC-54 "Inserir variável", the chip name "Variável: Vendedor, CPF/CNPJ"; AC-55 "Já existe um campo livre com este rótulo.", "Este campo está no texto. Remova-o do texto antes.", "O modelo pode ter no máximo 30 campos livres.", "Novo campo livre", "Rótulo", "Obrigatório para emitir"; AC-56 "O modelo tem itens incompletos.", "Escreva o texto do documento.", "Este campo livre foi removido.", "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos."; AC-57 "O documento passa de 10 páginas.", "Página {n} de {total}"; AC-58 "Adicionar assinaturas"; AC-59 "Escolha o contrato", "Escolha o {papel em minúsculas}"; AC-61 "Em branco no cadastro: … Corrija o cadastro e atualize a prévia, ou emita assim e preencha à mão.", "Preencha {rótulo}."; AC-62 "Este contrato não está mais disponível. Escolha outro.", "Este parceiro não está mais disponível. Escolha outro.", "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.", "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro."; AC-60 "Informe um valor entre R$ 0,00 e R$ 100.000.000.000,00."; AC-64 the footer "Nº {n}" and "Página {n} de {total}"; AC-65 "Qual modelo?", "Imprimir contrato"; AC-67 "Você não tem permissão para ver {contratos|parceiros}."; the buttons "Emitir documento", "Emitir", "Imprimir", "Reimprimir", "Baixar PDF".
+
 ## Texts that come from the spec or the ADR, used verbatim
 
 The error and message texts of the spec's "Errors" table and ACs, in the specs of these screens exactly as written there: AC-1 "Já existe um modelo com este nome."; AC-1 "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual."; AC-2 "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar." and "O modelo tem blocos incompletos."; AC-3 "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo."; AC-5 "O nome pode ter no máximo 60 caracteres."; AC-14 "O modelo pode ter no máximo {n} {campos|tabelas|caixas de texto|blocos}."; AC-18 the two "As opções não cabem…" sentences; AC-20 "Escolha uma coluna de número e um campo de número do cabeçalho." and "Esta coluna é usada no cálculo de {coluna}."; AC-22 "O modelo passa de uma página."; AC-23 "Informe um valor entre {mín} e {máx}.", "Use no máximo {n} casas decimais.", "O texto passa do limite de {n} caracteres.", "Preencha {rótulo}.", "Preencha {coluna} na linha {n}.", "O texto tem caracteres que não podem ser impressos.", "Use vírgula para os decimais.", "Corrija os campos marcados.", "Muitas tentativas. Tente novamente mais tarde."; AC-24 "Este item já está na tabela."; AC-25 "Este item não está mais cadastrado. Escolha outro ou digite o nome.", "Escolha um item da lista.", and the two "O nome cadastrado tem caracteres…"; AC-27 "Não cabe na ficha. Encurte o texto." and "O formulário não cabe em uma página. Encurte os campos marcados."; AC-28 "O modelo foi atualizado. Confira a prévia e emita de novo."; AC-29 the three "…foram mantidos como texto livre / ficaram em branco / não foram copiados" sentences and "Duplicado da Nº {n}"; AC-30 "Este modelo está arquivado. Reative-o para preencher ou duplicar."; AC-35 "O valor calculado fica menor que o mínimo. Confira {coluna} e {campo}."; AC-36 "Alterado à mão", "Voltar ao cálculo", "Use a mesma medida de {coluna} ({unidades})."; AC-39 "A companhia não tem logotipo. Cadastre-o nas configurações da companhia.", "A companhia já enviou o máximo de {n} logotipos de modelos. Use um dos logotipos já enviados.", "Logotipo não encontrado. Envie o logotipo de novo."; AC-46 "Envie uma imagem PNG ou JPEG.", "A imagem deve ter no máximo 1 MB.", "A imagem deve ter no máximo 4096 × 4096 pixels.", "Não foi possível ler esta imagem."; the OpenAPI's "A lista precisa de pelo menos 2 opções.", "O pedido é grande demais."; the button names of the spec: "Fichas e formulários" › "Modelos" › "Novo modelo", "Publicar", "Editar", "Arquivar", "Reativar", "Descartar rascunho", "Excluir modelo", "Copiar modelo", "Renomear modelo", "Obrigatório para emitir", "Limpar ao duplicar", "Aceitar texto livre", "Usar “{texto}” sem cadastro", "Emitir", "Imprimir", "Baixar PDF", "Reimprimir", "Duplicar", "Imprimir em branco", "Formulários emitidos", "Preencher", "Subir", "Descer", "Adicionar bloco", "Enviar logotipo", "Remover logotipo", "Logotipo da companhia", "Logotipo próprio do modelo", "Sem logotipo".

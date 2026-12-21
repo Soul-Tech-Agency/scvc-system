@@ -4,6 +4,8 @@
 
 Rules: `docs/product/features/printable-forms.md` AC-25, AC-29 to AC-32, AC-34, AC-36, AC-40, AC-50; ADR 0035 D5, D11, D12. Patterns: `index.md` (PDF), `design-system.md` 3.5 (Detail), 6.8, 7.2, 7.4, 7.10, 10.
 
+**v6:** this screen is for an issued **ficha**. An issued **document** (kind `document`) opens on the same route with `issued-document.md`.
+
 ## Purpose
 
 Show an issued ficha as it was filled (read-only), reprint the very same paper, and start a duplicate. It is also **the screen where an issue ends**: after "Emitir" the member lands here with "Imprimir" in focus. The ficha is immutable (D-3): nothing on this page edits, cancels, or deletes it.

@@ -2,6 +2,8 @@
 
 **Route:** `/formularios/modelos/{id}/editar` · **Layout:** App, full-width workbench (no `max-w`) · **Users:** the office clerk and the owner · **Permission to open:** `printable_form_template:manage` · **Company kinds:** `farm` and `grain_merchant` (the list "Talhões" only on a farm) · **Desktop-first:** designed for 1280 px and up; works from 360 px with tabs, and the page says so (see "Responsive")
 
+**v6:** this screen is for a **ficha** (kind `form`, slice 3). A **document** template opens `document-editor.md` on the same route.
+
 Companion specs: `builder-properties.md` (what each block and field type asks, the limits, the validation messages per block, the paths of the API's details), `builder-header-logo.md` (the three logo choices and the picker). Rules: `docs/product/features/printable-forms.md` (AC-1 to AC-3, AC-5, AC-8 to AC-14, AC-21, AC-22, AC-39), ADR 0035 D2, D4, D8, D12. Patterns: shared rules of `index.md` (page preview, autosave), `design-system.md` 6.3, 6.4, 6.5, 6.21 (rows that move), 10.
 
 ## Purpose

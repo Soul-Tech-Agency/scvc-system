@@ -2,6 +2,8 @@
 
 Feature spec: `docs/product/features/printable-forms.md` v5 (50 AC, D-1 to D-35). ADR: `docs/adr/0035-printable-forms.md` rev 7 and `docs/adr/0035-printable-forms.openapi.yaml`. Status of these specs: **designed 2026-11-26, provisional until the user approves the texts in `texts.md` and answers the questions in the report**. No design-system file was edited: what the system needs is listed in "Requests" below.
 
+**v6, slice 1 (2026-12-21): documents with variables.** Feature spec v6 (`printable-forms.md`: AC-51 to AC-72, M-1 to M-24; slice 1 is the documents). Designed 2026-12-21 under the user's delegation ("eu vou dormir, não dependa de mim"); every choice the spec left open is listed in "Decided by the designer" below, for the user's review. The block builder (v5, fichas) is slice 3: its screens below stay as written and are built later. ADR 0035 Amendment 2 settled every technical name (A2.14, A2.15): see "Alignment with ADR 0035 Amendment 2".
+
 Language: this file is in English; every text the user reads is in pt-BR and is written exactly as shown.
 
 ## Screens
@@ -13,9 +15,18 @@ Language: this file is in English; every text the user reads is in pt-BR and is 
 | Preencher (fill and issue; also the duplicate) | `/formularios/modelos/{id}/preencher` (`?duplicar={issued_id}`) | `fill.md` | App, two panes | yes, designed at 360 px |
 | Formulários emitidos (list) | `/formularios/emitidos` | `issued-forms.md` | App, List | yes |
 | Uma ficha emitida | `/formularios/emitidos/{id}` | `issued-form.md` | App, Detail | yes |
+| **v6 slice 1** Modelos: the kind, the column and filter "Tipo" | `/formularios/modelos` | `templates.md` ("Documents (v6, slice 1)") | App, List | yes |
+| **v6 slice 1** Editor de documento (text, toolbar, pages, publish) | `/formularios/modelos/{id}/editar` (a Documento) | `document-editor.md` | App, full width workbench | desktop-first; tabs from 360 px |
+| **v6 slice 1** Variables, chips, "Dados do documento", "Campos livres", "Assinaturas" | the same screen | `document-editor-panel.md` | the panel of the editor | tabs from 360 px |
+| **v6 slice 1** Emitir documento | `/formularios/modelos/{id}/emitir` (`?contrato=`, `?parceiro=`) | `document-issue.md` | App, two panes | yes, designed at 360 px |
+| **v6 slice 1** Um documento emitido | `/formularios/emitidos/{id}` (a document) | `issued-document.md` | App, Detail | yes |
+| **v6 slice 1** Formulários emitidos with "Tipo" and "Dados" | `/formularios/emitidos` | `issued-forms.md` ("Documents (v6, slice 1)") | App, List | yes |
+| **v6 slice 1** Imprimir contrato and "Qual modelo?" | `/comercial/contratos/{id}` | `../finance/contract-print.md` (and a row in `../finance/contract.md`) | the contract's header | yes |
 | Logotipo da companhia (a section of Dados da companhia) | `/companhia#logotipo` | `../party/company-logo.md` | App, Settings | yes |
 | The Ficha de Aplicação recreated (acceptance walkthrough, AC-45) | none | `ficha-aplicacao-walkthrough.md` | | |
 | Every new text, with its source | none | `texts.md` | | |
+
+The words of the documents (v6): **documento** (a template of kind Documento, and what is issued from it), **variável** (a piece of data the system fills, shown as a chip), **campo livre** (a field typed at issue), **dados do documento** (the data source: a partner or a contract), **Emitir documento** (not "Preencher", which stays for fichas), **em branco no cadastro**. "Template", "placeholder", "merge field", "tag" and "token" never appear.
 
 The words: **modelo** (the template the office builds), **ficha** or **formulário** (what is filled and printed; the spec says both, the screens say "ficha" for one sheet, "formulário" for the area and the list: "Formulários emitidos"), **bloco**, **campo**, **rascunho**, **publicar**, **emitir**, **reimprimir**, **duplicar**, **arquivar**. "Template", "versionar", "renderizar", "PDF gerado" never appear (the file is "PDF").
 
@@ -38,6 +49,11 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 | `printable_form:issue` | "Preencher", "Duplicar"; the fill preview, the options of system lists, "Emitir" |
 | `printable_form:read` | the list of published templates, "Imprimir em branco", "Formulários emitidos", an issued form, "Reimprimir", "Baixar PDF" |
 | none of the three | the menu group is not drawn; a direct link shows `ForbiddenState` |
+| **v6** `printable_form:issue` + `partner:read` | "Emitir documento" of a document with "Um parceiro": the partner picker, the pages, "Emitir" |
+| **v6** `printable_form:issue` + `contract:read` | the same with a contract source; **"Imprimir contrato"** on the contract's page |
+| **v6** `printable_form:issue` without the record permission | the template is listed; "Emitir documento" opens and shows "Você não tem permissão para ver {contratos\|parceiros}." with no form and no "Emitir" (`document-issue.md`) |
+| **v6** `printable_form:read` | the issued list and an issued document with its values and its PDF; nothing more is needed to read what was printed (AC-67) |
+| **v6** `printable_form_template:manage` | the document editor and its preview, which shows names in brackets and reads **no** partner or contract |
 | owner or `company:update` | sets the company logo (`../party/company-logo.md`); `printable_form_template:manage` alone does not |
 
 A member with `printable_form:issue` and neither `read` nor `manage` cannot list the templates (the API answers 403): the page shows `ForbiddenState`. The permissions matrix should therefore tick "Ver" when "Preencher e emitir" is ticked (Question 6 of the report). An integration key never holds these permissions, and the assistant never reaches them: nothing in these screens is offered to a key or to the assistant.
@@ -57,6 +73,23 @@ flowchart LR
   B2 -->|Publicar| P2[Modelo publicado v2]
   I[Formulários emitidos] --> D
   L -->|Imprimir em branco| PDF[(PDF em branco)]
+```
+
+The flow of a **document** (v6, slice 1):
+
+```mermaid
+flowchart LR
+  L[Modelos] -->|Novo modelo: Documento| N[Dialog: nome]
+  N --> E[Editor de documento: rascunho]
+  E -->|Publicar| P[Modelo publicado v1]
+  P -->|Emitir documento| I[Emitir documento: registro, campos, páginas]
+  C[Contrato] -->|Imprimir contrato| Q{Quantos modelos?}
+  Q -->|um| I
+  Q -->|vários| W[Qual modelo?] --> I
+  I -->|Emitir| D[Documento emitido: Imprimir]
+  D -->|Reimprimir| D
+  X[Formulários emitidos] --> D
+  P -->|Editar| E2[Editor: rascunho v2]
 ```
 
 Every shared rule below is used by two or more of these specs.
@@ -139,6 +172,21 @@ Nothing below was edited; `frontend-dev` and the design-system owner decide wher
 | `SymbolMenu` (optional, question 9 of the report) | a small "Inserir símbolo" button beside a text field that lists `·`, `×`, `°`, `–`, `±`, `≤`, `≥`, `%` and inserts at the cursor; the reference form needs `·`, `×`, and `°`, which a Brazilian keyboard does not type | `builder-properties.md` (subtitle, side note, static note) |
 | `ReorderableRows` | the rows that move with "Subir" and "Descer" and remove (6.21's accessible names and polite statuses, written once): the options of a list, the signature lines, the columns of a table | `builder-properties.md` |
 
+### New for documents (v6, slice 1)
+
+| Name | Where | Does | Used by |
+|---|---|---|---|
+| `PagesPreview` | `components/shared`, over `PagePreview` | the pages one under the other, each a `figure` with the caption "Página {n} de {total}", the page count line, the 10-page stop (an A4-shaped box and no drawing after it), the same states and `notice` of rules 1 and 3, lazy loading after the first page | `document-editor.md`, `document-issue.md` |
+| `EditorToolbar` | `features/printable_forms` (Radix `Toolbar`: roving tabindex) | the closed formatting set | `document-editor.md` |
+| `DocumentEditor` | `features/printable_forms` | the rich-text editor on a **closed schema** with the variable chip as an inline atom, paste cleaning, and the counters | `document-editor.md` |
+| `VariablePicker`, `VariableChip`, `InlineVariableField` | `features/printable_forms` | the picker (`Popover` + `Command`; bottom `Sheet` on phones), the chip, the one-line field with chips for signature labels | `document-editor-panel.md` |
+| `DataSourcePanel`, `FreeFieldsPanel`, `FreeFieldDialog`, `SignaturesPanel` | `features/printable_forms` | the panel "Dados e campos" | `document-editor-panel.md` |
+| `DocumentContractCombobox` | `features/printable_forms` (or `ContractSelect`, 6.12, if it can show the row) | the contract picker, 20 per page, searched by number or partner | `document-issue.md` |
+| `MissingDataAlert` | `features/printable_forms` | "Em branco no cadastro" with the list and the actions | `document-issue.md` |
+| `PrintContractButton`, `ChooseTemplateDialog` ("Qual modelo?") | `features/finance` (the contract's page imports a hook from `printable_forms` through its public entry, never its internals) | the button, the dialog | `../finance/contract-print.md` |
+
+Shared and existing components reused as they are: `PagePreview`, `usePdfFile` and `PdfActions`, `SaveStatus`, `PublishProblems` (now for both kinds), `ReorderableRows`, `PartnerCombobox`, `DecimalInput`, `MoneyInput`, `DateInput`, `TemplateStatusBadge`.
+
 ### Local to `features/printable_forms`
 
 `TemplatesTable`, `TemplateStatusBadge`, `NewTemplateDialog`, `CopyTemplateDialog`, `RenameTemplateDialog`, `ReactivateConflictDialog`, `BuilderShell`, `BlockList`, `BlockListItem`, `AddBlockMenu`, `PropertiesPanel` and one editor per block kind (`HeaderProps`, `FieldRowProps`, `SectionTitleProps`, `StaticNoteProps`, `TableProps`, `TextBoxProps`, `SignaturesProps`) and per field type (`FieldTypeSettings`), `ComputedColumnEditor`, `LogoChoice`, `LogoPickerDialog`, `PublishDialog`, `PublishProblems`, `FillForm` and one renderer per block kind, `FillField` (one per field type), `FillTable`, `ComputedCell`, `DuplicateNotices`, `IssuedFilters`, `IssuedValues` (the read-only rendering of values by the version's definition), `IssuedResultAlert`.
@@ -152,12 +200,68 @@ Nothing below was edited; `frontend-dev` and the design-system owner decide wher
 - **patterns-print.md 6.23:** the exception of rule 2 (a stored PDF, not `window.print()`), and the line of help.
 - **patterns-forms.md 6.3:** rule 4 (mark the required, for a form generated from a definition) and the dirty-form guard applies to the fill screen.
 - **patterns-states.md:** the `notice` line of rule 3 (a message above a preview that kept the last image).
-- **patterns-permissions-matrix.md 6.10:** resource labels "Modelos de formulário" (action "Montar e publicar" = `printable_form_template:manage`) and "Formulários" (actions "Preencher e emitir" = `printable_form:issue`, "Ver" = `printable_form:read`); "Preencher e emitir" ticks "Ver"; **hidden from the integration keys' matrix** (the API refuses them).
+- **patterns-permissions-matrix.md 6.10:** resource labels "Modelos de formulário" (action "Montar e publicar" = `printable_form_template:manage`) and "Formulários" (actions "Preencher e emitir" = `printable_form:issue`, "Ver" = `printable_form:read`); "Preencher e emitir" ticks "Ver"; the hint line under "Formulários" (M-26): "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles."; **hidden from the integration keys' matrix** (the API refuses them).
 - **voice-tone.md glossary:** modelo, ficha, formulário, bloco, campo, rascunho, publicar, emitir, reimprimir, duplicar, "Imprimir em branco", logotipo, "Obrigatório para emitir". "Template" and "layout" are not used.
 - **accessibility.md, accessible names:** the table in each spec's "Accessibility" (builder and fill), to be merged.
 - **screens/party/company-settings.md:** the new section "Logotipo da companhia" (`../party/company-logo.md`) between "Dados" and "Fazendas vinculadas"; its Actions table gets a pointer, and `company:update` now covers the logo.
 - **next.config CSP:** `img-src blob:` (exists), **`frame-src blob:`** (new).
 - **Tokens:** none new. The paper stays white in the dark theme through a `PagePreview` wrapper (`bg-white`, `text-black`, rule 8), not a token.
+
+- **patterns-badges.md 6.9, "Form templates":** add the kind badges `Documento` (`outline`, `FileText`) and `Ficha` (`outline`, `ClipboardList`).
+- **patterns-pickers.md 6.12:** the contract picker for documents (row "{número} · {parceiro} · {produto} {safra} · {quantidade} sc", 20 per page).
+- **patterns-states.md:** the inline "no permission for this record" state (`Empty` with `Lock`, in place of a form), distinct from `ForbiddenState` (a whole page).
+- **components.md 5.2:** `PagesPreview`; a note that the rich-text editor is a closed-schema editor used only for documents.
+- **screen-index.md:** the six v6 screens above. **navigation.md:** no change (the entries "Modelos" and "Formulários emitidos" serve both kinds; the issue is not a menu entry and keeps "Modelos" active).
+- **voice-tone.md glossary:** documento, variável, campo livre, dados do documento, em branco no cadastro, Emitir documento.
+- **accessibility.md, accessible names:** the editor's, in `document-editor.md` and `document-editor-panel.md`, "Accessibility".
+
+### Shared changes needed (for one integration task; nothing here edits `src/lib`, `src/components` or `package.json`)
+
+1. **A dependency for the document editor** (`package.json`, `pnpm-lock.yaml`): a rich-text editor library with a restrictable schema, atom inline nodes, and clipboard hooks (a ProseMirror-based one is the natural fit). **The library is not chosen here**: the library documentation could not be consulted while this was written, so `frontend-dev` verifies the library's current API against the requirements of `document-editor.md` ("The text") before adding it, and the license gate applies.
+2. **`PagesPreview`** in `src/components/shared`, with `PagePreview` already there.
+3. **A hook** exported by `features/printable_forms` for the contract's page (`useUsableDocumentTemplates(kind)`), so `features/finance` never imports its internals.
+4. **`next.config`:** nothing new (`img-src blob:` and `frame-src blob:` already requested for the stored PDFs).
+
+### Decided by the designer under the user's delegation of 2026-12-21, for review
+
+Each one is the option most consistent with the design system where the spec left the choice open. The user may reverse any.
+
+| # | Decision | Why |
+|---|---|---|
+| DD-1 | The column and filter "Tipo" are built in slice 1, and the option "Ficha" and the kind question in "Novo modelo" appear only when `FICHAS_ENABLED` (slice 3) | AC-51 asks for the column and filter; offering a kind that cannot be created is noise |
+| DD-2 | Issue route `/formularios/modelos/{id}/emitir`; `/preencher` and `/emitir` redirect to each other by kind | the pt-BR paths of the area; the word "Emitir documento" |
+| DD-3 | The toolbar: the style is a `Select` (not three buttons); "Desfazer", "Refazer" and "Atalhos do teclado" are added; Alt+F10 goes to the toolbar; on a phone two rows with the secondary controls in "Mais formatação" | one control for three exclusive styles saves width; undo and keyboard help are standard for an editor and cost nothing in the schema |
+| DD-4 | Signature labels and captions may hold any variable, including "Documento › Número do documento" | the spec lists none forbidden |
+| DD-5 | The editor's layout: three panes from 1440 px, two with a tabbed right pane from 1024 px, tabs below | `builder.md`'s approach; the text needs width |
+| DD-6 | Typing `[` opens the picker on a keyboard device only; on a phone the button "Inserir variável" is the way | a sheet would close the touch keyboard mid-word |
+| DD-7 | Changing "Dados do documento" or the role asks no confirmation; the chips that no longer apply are marked at once and counted in an `Alert` with "Ir à primeira" | the text is kept (AC-53), so the change is reversible |
+| DD-8 | On the issued list, from 768 to 1279 px "Emitido por" and "Origem" go to a second line under "Modelo" | keeps six columns without sideways scroll |
+| DD-9 | "Em branco no cadastro" is an `Alert` `warning` with a list (the spec's sentence kept, read as one string), a button "Atualizar a prévia", and links to the registers; empty free fields are **not** listed | the person can act on it; the free field is the person's own |
+| DD-10 | "Imprimir contrato" is an `outline` button after "Editar", kept on closed contracts, hidden (not disabled) when no template exists; "Qual modelo?" is a `Dialog` of links, one tap, no remembered choice | M-13; the contract page is not where templates are taught |
+| DD-11 | A free field in the text has "Remover" disabled with the visible reason; the API's message stays as the fallback | design-system rule on disabled controls |
+| DD-12 | The issue's pages stay empty until a record is chosen ("Escolha o contrato para ver as páginas."); the pages with more than 10 pages disable "Emitir" with the reason, as the editor disables "Publicar" | no data to show without a record; AC-62 refuses it anyway |
+| DD-13 | An issued document shows its values as a list ("Valores impressos") and the PDF through "Imprimir" and "Baixar PDF"; no inline pages | as v5's question 7; the stored PDF is the proof |
+| DD-14 | A document's row has no "Imprimir em branco" in slice 1 | AC-74 is slice 2 |
+| DD-15 | The issued list and its headers become neutral and masculine: "Emitido em", "Emitido por", "Nenhum formulário emitido" | the list holds documents and fichas |
+| DD-16 | The text field of a free field is validated with the same messages as `fill.md` (one vocabulary for both kinds) | same problem, same pattern |
+
+### Alignment with ADR 0035 Amendment 2 (A2.14, A2.15): all resolved
+
+The Architect settled A-1 to A-9; the screens use these names (the `[align]` marks are gone from the specs).
+
+| # | Point | Settled |
+|---|---|---|
+| A-1 | Routes | `POST /printable-forms/templates` `{ name, kind }` (`kind: form` refused until slice 3); `GET /printable-forms/templates?kind=&data_source=&usable=`; builder preview `POST /printable-forms/templates/document-preview`; **issue preview `POST /printable-forms/templates/{id}/issue-preview`**; issue `POST /printable-forms/issued` with `record_id` and **`free_values`**; contract picker `GET /printable-forms/templates/{id}/contracts` (rows with `quantity_text`) |
+| A-2 | Definition names | `data_source`, `partner_role`, free-field `type` as the specs assumed |
+| A-3 | Preview answer | `pages[]` of SVG (**at most 10**), `page_count`, `too_long`; the screen draws the 11th page as an A4 placeholder with the warning; the issue preview adds `missing[]` and `invalid[]` |
+| A-4 | Error paths | `body.<i>.content.<j>`, `body.<i>.items.<k>.content.<j>`, `free_fields.<id>.<prop>`, `signatures.lines.<i>.label`, `free_values.<id>`; an unprintable character adds `offset` |
+| A-5 | Catalog | `GET /printable-forms/document-catalog` (labels, `sample`, sources) |
+| A-6 | Templates for an issue-only member | the templates list and get answer `read` or `issue`; `usable=true` |
+| A-7 | Issued values | `document_values`: `record { source, id, label }`, `variables { key: { group, label, text } }` (`text: null` = blank), `free_fields { id: { label, type, value, text } }`; the list's "Dados" is `record_label` |
+| A-8 | Limits | every document limit is in `GET /printable-forms/limits` under `document` |
+| A-9 | Partner search by CPF/CNPJ | yes, `GET /partners?search=` with or without punctuation |
+
+Also adopted: "Adicional por saca" only with "Contrato de compra"; the archived document's text "Este modelo está arquivado. Reative-o para emitir."; "Este documento não existe mais."; a Word table pasted becomes one paragraph per cell; no inline PDF; the free field "Número" from 0 to 100.000.000.000 ("Informe um valor entre 0 e 100.000.000.000."); the 1.000-paragraph limit; a 0-day payment condition prints "A prazo, no dia de cada entrega" / "Por fixação, no dia de cada fixação". The questions 1 to 5 of the first report are answered by these rulings.
 
 ### Backend requests: answered (ADR 0035 Amendment 1)
 
@@ -165,4 +269,4 @@ All five requests of the first version of these specs were answered and are fold
 
 ## Acceptance criteria covered by the whole feature
 
-AC-1 to AC-14 (`templates.md`, `builder.md`, `builder-properties.md`), AC-15 to AC-22 (`builder-properties.md`, `builder.md`), AC-23 to AC-30 (`fill.md`), AC-31 to AC-34 (`issued-form.md`, `issued-forms.md`), AC-35 to AC-38 (`fill.md`), AC-39 (`builder-header-logo.md`), AC-46 and AC-47 (`../party/company-logo.md`), AC-48, AC-49 (`fill.md`), AC-50 (`templates.md`), AC-45 (`ficha-aplicacao-walkthrough.md`). AC-40 to AC-44 are backend and export rules with no screen; the screens only never show a personal value in a toast, a URL, or a title.
+AC-1 to AC-14 (`templates.md`, `builder.md`, `builder-properties.md`), AC-15 to AC-22 (`builder-properties.md`, `builder.md`), AC-23 to AC-30 (`fill.md`), AC-31 to AC-34 (`issued-form.md`, `issued-forms.md`), AC-35 to AC-38 (`fill.md`), AC-39 (`builder-header-logo.md`), AC-46 and AC-47 (`../party/company-logo.md`), AC-48, AC-49 (`fill.md`), AC-50 (`templates.md`), AC-45 (`ficha-aplicacao-walkthrough.md`). **v6 slice 1:** AC-51 (`templates.md`), AC-52 to AC-58 (`document-editor.md`, `document-editor-panel.md`), AC-59 to AC-64 (`document-issue.md`), AC-65 (`../finance/contract-print.md`), AC-66 (`issued-forms.md`, `issued-document.md`), AC-67 (every v6 screen, the no-permission states), AC-71 and AC-72 (run through the editor and the issue), and from v5 as documents use them: AC-1, AC-3 to AC-6, AC-26, AC-28, AC-31, AC-32, AC-34, AC-50. AC-68 to AC-70 are backend, audit and export rules with no screen (the screens never put a variable value, a free field or a partner's name in a toast, a title or a URL). AC-73 to AC-77 (slice 2) are not specified yet. AC-40 to AC-44 are backend and export rules with no screen; the screens only never show a personal value in a toast, a URL, or a title.
