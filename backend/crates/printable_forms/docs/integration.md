@@ -15,7 +15,7 @@ The module's own adapters: `TypesetFontCoverage` (`typeset::first_uncovered`) an
 
 ## Wiring
 
-`printable_forms::router(pool, PrintableFormsPorts { .. }, typesetter)`, `printable_forms::subscribers(pool, pdfs)`, `printable_forms::migrate`, `ApiDoc`.
+`printable_forms::router(pool, PrintableFormsPorts { .. }, typesetter)`, `printable_forms::subscribers(pool, pdfs)`, `printable_forms::migrate`, `ApiDoc`, and the export source `printable_forms::export_company_page(pool, company_id, page)` (folder `formularios`).
 
 ## Events
 

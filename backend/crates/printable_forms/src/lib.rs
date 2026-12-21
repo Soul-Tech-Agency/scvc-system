@@ -17,6 +17,7 @@ pub use enterprise::value_objects::print_sources::{
     Brokerage, Commission, CompanyPrint, ContractKind, ContractPrint, FiscalPrint, PartnerPrint,
     PaymentModality, Pricing,
 };
+pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, PrintableFormsPorts, router};
 

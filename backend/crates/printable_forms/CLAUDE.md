@@ -25,6 +25,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/templates.md` | templates, drafts, publish, the builder preview, validation levels, limits, catalog, routes and errors | changing templates, the definition, validation or the builder |
 | `docs/issue.md` | issue preview, contract picker, the issue transaction, numbering, the snapshot, issued reads and the PDF | changing the issue or the issued documents |
 | `docs/personal-data.md` | what is personal, where it lives, the legal basis, audit, export and purge | touching personal data, audit, export or purge |
+| `docs/export.md` | the files of the company export (AC-42, AC-70) | changing the export |
 | `docs/integration.md` | ports, adapters `app` provides, events consumed, the inbox | changing what other modules give this module |
 
 ## Glossary
@@ -50,4 +51,3 @@ Record permissions of other modules checked in the usecases (ADR 0035 A2.6, M-25
 ## Pending (do not implement until defined)
 
 1. Fichas (`kind: form`), the header and logos, blank print, "Emitir de novo" and the source `purchase` (slices 2 and 3).
-2. The export source of issued documents (`formularios/emitidos.csv`, AC-70) is not built yet.

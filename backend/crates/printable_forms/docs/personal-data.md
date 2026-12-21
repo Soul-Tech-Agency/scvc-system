@@ -5,4 +5,4 @@
 - **Who reads:** `printable_form:read` reads every printed value of an issued document (M-26).
 - **Legal basis:** LGPD art. 7, V (performance of a contract: the contract and the ficha de compra printed for it) and VI (regular exercise of rights: the signed copy kept as proof), and art. 16, I (kept to meet a legal or regulatory obligation), which is why issued documents stay after a partner's purge.
 - **Retention and purge:** kept as long as the document; `PartnerPurged` and user purges change nothing. `CompanyPurged` deletes the company's PDFs (files first) and then every row, under the `printable_forms.purging_company` bypass, recording its inbox entry in the same transaction.
-- **Export (AC-70):** pending (see the index).
+- **Export (AC-70):** `docs/export.md`; the CSV carries the stored snapshot (`field_values`) and never `search_text`.
