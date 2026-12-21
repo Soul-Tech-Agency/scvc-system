@@ -11,7 +11,7 @@
 #set page(
   paper: "a4",
   margin: 25mm,
-  footer-descent: 6.5mm,
+  footer-descent: 10.9mm,
   footer: context {
     set text(size: 8pt, fill: caption-color)
     grid(
@@ -24,26 +24,29 @@
 
 #let alignment(name) = if name == "center" { center } else if name == "right" { right } else { left }
 
-#let blank(run, bold) = context {
-  let weight = if run.bold or bold { "bold" } else { "regular" }
-  let style = if run.italic { "oblique" } else { "normal" }
+#let flag(flags, value) = calc.rem(calc.quo(flags, value), 2) == 1
+
+#let blank(flags, bold) = context {
+  let weight = if flag(flags, 1) or bold { "bold" } else { "regular" }
+  let style = if flag(flags, 2) { "oblique" } else { "normal" }
   let width = measure(text(weight: weight, style: style, "000000000000")).width
   box(width: width, height: 0.8em, stroke: (bottom: 0.5pt + ink))
 }
 
 #let run-content(run, bold) = {
-  if run.kind == "break" {
+  if type(run) == int {
     linebreak()
-  } else if run.kind == "blank" {
-    blank(run, bold)
+  } else if run.at(0) == none {
+    blank(run.at(1), bold)
   } else {
+    let flags = run.at(1)
     let body = text(
-      weight: if run.bold or bold { "bold" } else { "regular" },
-      style: if run.italic { "oblique" } else { "normal" },
-      run.text,
+      weight: if flag(flags, 1) or bold { "bold" } else { "regular" },
+      style: if flag(flags, 2) { "oblique" } else { "normal" },
+      run.at(0),
     )
-    if run.underline { body = underline(body) }
-    if run.highlight { body = highlight(fill: highlight-fill, body) }
+    if flag(flags, 4) { body = underline(body) }
+    if flag(flags, 8) { body = highlight(fill: highlight-fill, body) }
     body
   }
 }

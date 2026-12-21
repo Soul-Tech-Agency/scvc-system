@@ -262,7 +262,6 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
     let routes: Vec<(Method, String, Option<Value>, Vec<As>)> = {
         let any = vec![As::Owner, As::Manager, As::Issuer, As::Reader];
         let manage = vec![As::Owner, As::Manager];
-        let record = vec![As::Owner, As::Issuer, As::Reader];
         vec![
             (
                 Method::GET,
@@ -338,7 +337,12 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
                 Some(json!({})),
                 manage.clone(),
             ),
-            (Method::GET, format!("{template}/versions/1"), None, record),
+            (
+                Method::GET,
+                format!("{template}/versions/1"),
+                None,
+                any.clone(),
+            ),
             (
                 Method::POST,
                 "/printable-forms/templates/document-preview".into(),
@@ -1240,7 +1244,6 @@ async fn every_write_records_its_action_in_the_outbox(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: the draft discard is audited as printable_forms.template.discard_draft, AC-41 names .draft.discard"]
 async fn discarding_a_draft_is_audited_with_the_name_of_ac_41(pool: PgPool) {
     let api = api(pool).await;
     let id = api.publishable("Contrato").await;

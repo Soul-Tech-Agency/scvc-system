@@ -754,7 +754,6 @@ async fn the_total_of_the_footer_is_the_page_count_and_the_number_changes_one_gl
 }
 
 #[tokio::test]
-#[ignore = "defect: the footer baseline is 16.4 mm above the bottom edge, A2.7 says 12 mm"]
 async fn the_footer_baseline_is_twelve_millimetres_above_the_bottom_edge() {
     let pages = svg_pages(&whole(vec![paragraph(vec![text("a")])], None), "Nº 0001").await;
     let baseline = glyph_runs(&pages[0])
@@ -1065,7 +1064,6 @@ async fn the_busy_answer_is_a_503_with_the_render_busy_code_and_the_pt_br_text()
 }
 
 #[tokio::test]
-#[ignore = "defect: a valid definition of ~19,000 tiny runs builds a tree over MAX_INPUT_BYTES and answers 500"]
 async fn a_tree_of_many_tiny_runs_from_a_valid_definition_still_renders() {
     let runs: Vec<Run> = (0..19_000)
         .map(|index| styled("a", index % 2 == 0, false))
