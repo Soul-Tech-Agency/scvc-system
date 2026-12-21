@@ -121,6 +121,8 @@ CREATE TABLE printable_forms.issued_forms (
                            CONSTRAINT issued_forms_file_sha256_check CHECK (octet_length(file_sha256) = 32),
   file_size                INT NOT NULL
                            CONSTRAINT issued_forms_file_size_check CHECK (file_size > 0),
+  page_count               SMALLINT NOT NULL
+                           CONSTRAINT issued_forms_page_count_check CHECK (page_count >= 1),
   logo_sha256              BYTEA NULL
                            CONSTRAINT issued_forms_logo_sha256_check CHECK (octet_length(logo_sha256) = 32),
   request_id               UUID NOT NULL,

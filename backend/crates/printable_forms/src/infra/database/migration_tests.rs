@@ -111,14 +111,29 @@ impl Fixture {
         record: bool,
         number: i64,
     ) -> String {
+        self.issue_with_pages(template, version, kind, data_source, record, number, 1)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn issue_with_pages(
+        &self,
+        template: Uuid,
+        version: i32,
+        kind: &str,
+        data_source: Option<&str>,
+        record: bool,
+        number: i64,
+        page_count: i16,
+    ) -> String {
         outcome(
             sqlx::query(
                 "INSERT INTO printable_forms.issued_forms
                    (id, company_id, template_id, template_version, kind, data_source, record_id,
                     number, template_name, field_values, search_text, file_id, file_sha256,
-                    file_size, request_id, issued_by, issued_at)
+                    file_size, page_count, request_id, issued_by, issued_at)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Contrato', '{}', '', $9,
-                         decode(repeat('ab', 32), 'hex'), 10, $10, $11, now())",
+                         decode(repeat('ab', 32), 'hex'), 10, $12, $10, $11, now())",
             )
             .bind(Uuid::now_v7())
             .bind(self.company)
@@ -131,6 +146,7 @@ impl Fixture {
             .bind(Uuid::now_v7())
             .bind(Uuid::now_v7())
             .bind(Uuid::now_v7())
+            .bind(page_count)
             .execute(&self.pool)
             .await,
         )
@@ -880,4 +896,43 @@ async fn the_inbox_records_each_event_once_per_subscriber(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(stamped, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_issued_form_has_at_least_one_page(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = fixture
+        .template("document", "Contrato", false)
+        .await
+        .unwrap();
+    fixture
+        .version(template, 1, "document", "published", document("none"))
+        .await;
+
+    assert_eq!(
+        fixture
+            .issue_with_pages(template, 1, "document", Some("none"), false, 1, 0)
+            .await,
+        "issued_forms_page_count_check"
+    );
+    assert_eq!(
+        fixture
+            .issue_with_pages(template, 1, "document", Some("none"), false, 1, 10)
+            .await,
+        "accepted"
+    );
+    let missing = sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size,
+            request_id, issued_by, issued_at)
+         VALUES ($1, $2, $3, 1, 'document', 'none', 2, 'Contrato', '{}', '', $1,
+                 decode(repeat('ab', 32), 'hex'), 10, $1, $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(fixture.company)
+    .bind(template)
+    .execute(&fixture.pool)
+    .await;
+    assert_eq!(outcome(missing), "database error Some(\"23502\")");
 }
