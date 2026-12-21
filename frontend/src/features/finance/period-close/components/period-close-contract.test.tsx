@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { API_URL } from "@/test/msw/http";
+import { restrictedTo } from "@/test/render";
 import { server } from "@/test/msw/server";
 
 import { renderPage } from "@/features/finance/test/helpers";
 
-import { ACCOUNT_ID, MONTH, aMatchedReconciliation, aMonthDetail, aReconciliation, aSampleLine, aSystemRow, sampleOfxFile } from "../test/factories";
+import { ACCOUNT_ID, MONTH, aMatch, aMatchedReconciliation, aMonthDetail, aReconciliation, aSampleLine, aSystemRow, sampleOfxFile } from "../test/factories";
 import { apiError, closeHttp, failWith, serveMonth, serveMovements, serveReconciliation, serveUpload } from "../test/serve";
 import { ReconciliationPage } from "./reconciliation-page";
 
@@ -178,5 +179,44 @@ describe("period close against the generated contract (#129)", () => {
         "O mês 07/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
       ),
     ).toBeInTheDocument();
+  });
+  it("shows the period_closed text without the month link to a member who is not the owner", async () => {
+    servePage(() => aReconciliation({ missing_in_statement: [aSystemRow()], missing_in_system: [aSampleLine()] }));
+    failWith(
+      "post",
+      "/accounts/{id}/reconciliations/{month}/matches",
+      422,
+      apiError("period_closed", ACCOUNT_LOCK, { scope: "account", month: "2026-06", account_id: ACCOUNT_ID }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />, {
+      membership: restrictedTo("bank_statement:reconcile", "transaction:read", "account:read"),
+    });
+
+    await matchTheSampleLine(user);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(ACCOUNT_LOCK);
+    expect(within(alert).queryByRole("link", { name: "Ir para o fechamento" })).not.toBeInTheDocument();
+  });
+
+  it("reads the reconciliation again when an undo answers data null (R8.1)", async () => {
+    let data = aMatchedReconciliation({ matched: [aMatch({ kind: "manual", created_by_name: "Ana", created_at: "2026-08-04T12:00:00Z" })] });
+    const reads = servePage(() => data);
+    server.use(
+      closeHttp.delete("/accounts/{id}/reconciliations/{month}/matches/{match_id}", ({ response }) => {
+        data = aReconciliation({ missing_in_statement: [aSystemRow()], missing_in_system: [aSampleLine()] });
+        return response(200).json({ data: null });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+
+    await user.click(await screen.findByRole("button", { name: "Desfazer conciliação" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conciliação desfeita."));
+    await waitFor(() => expect(reads.requests).toBeGreaterThan(1));
+    expect((await screen.findAllByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 52,00") })).length).toBe(2);
   });
 });
