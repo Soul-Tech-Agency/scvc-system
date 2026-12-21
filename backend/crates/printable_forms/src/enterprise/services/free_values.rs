@@ -840,4 +840,75 @@ mod tests {
             "22/12/2026"
         );
     }
+
+    #[test]
+    fn dates_are_exactly_four_two_two_ascii_digits_with_hyphens() {
+        for sample in [
+            " 2026-1-12",
+            "2026-1-12 ",
+            "2026-01-1a",
+            "2026\u{2013}01\u{2013}12",
+            "٢٠٢٦-01-12",
+            "2026-01-123",
+            "+2026-1-12",
+        ] {
+            assert_eq!(
+                refusal(&[("f_dataentr", text(sample))]),
+                one("free_values.f_dataentr", INVALID_DATE),
+                "{sample:?}"
+            );
+        }
+        for sample in ["0001-01-01", "9999-12-31", "2026-01-12"] {
+            assert!(
+                check_free_values(
+                    &definition(),
+                    &inputs(&[("f_dataentr", text(sample))]),
+                    &LIMITS,
+                    &covered
+                )
+                .is_ok(),
+                "{sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn decimals_are_checked_on_the_text_as_typed_and_trailing_zeros_are_free() {
+        let long_zeros = format!("1.5{}", "0".repeat(40));
+        let tiny = format!("0.{}1", "0".repeat(40));
+        let checked = accepts(&[("f_produtox", text("x")), ("f_qtdsacas", text(&long_zeros))]);
+        assert_eq!(
+            stored(&checked, "f_qtdsacas"),
+            Some(FreeValue::Number(Decimal::from_str("1.5").unwrap()))
+        );
+        for sample in [tiny.as_str(), "1.001", "1.2301", "0.005"] {
+            assert_eq!(
+                refusal(&[("f_qtdsacas", text(sample))]),
+                one("free_values.f_qtdsacas", "Use no máximo 2 casas decimais."),
+                "{sample}"
+            );
+        }
+        for sample in ["1.10", "1.100", "5.000", "0.01", "0.010"] {
+            assert!(
+                check_free_values(
+                    &definition(),
+                    &inputs(&[("f_produtox", text("x")), ("f_qtdsacas", text(sample))]),
+                    &LIMITS,
+                    &covered
+                )
+                .is_ok(),
+                "{sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_over_the_cap_is_a_range_error_and_a_huge_integer_too() {
+        let huge = "9".repeat(40);
+        for sample in ["100000000000.5", huge.as_str()] {
+            let result = refusal(&[("f_qtdsacas", text(sample))]);
+            assert_eq!(result.len(), 1, "{sample}");
+            assert_eq!(result[0].0, "free_values.f_qtdsacas");
+        }
+    }
 }
