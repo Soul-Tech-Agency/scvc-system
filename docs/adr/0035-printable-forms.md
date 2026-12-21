@@ -1,6 +1,7 @@
 # ADR 0035: Printable forms: Typst engine, user-built block templates, issued-form record
 
-**Status:** **accepted (user approval 2026-11-26)**, revision 7 (at b24fe489), together with spec #87 v5. Database Architect, QA [Security] and Code Reviewer approved it (revision 6, plus revision 7's final DBA review). Not built. **Amendment 1 (2026-11-26, after acceptance, additive, no user decision changed):** answers to the designer's requests (#87 screens), see "Amendment 1" before Slices.
+**Status:** **accepted (user approval 2026-11-26)**, revision 7 (at b24fe489), together with spec #87 v5; **Amendment 2 (2026-12-21) proposed** for spec v6 (documents with variables), decided by the Architect under the user's delegation of 2026-12-21, for review; reviews next: Database Architect, Code Reviewer, QA [Security]. Database Architect, QA [Security] and Code Reviewer approved it (revision 6, plus revision 7's final DBA review). Not built. **Amendment 1 (2026-11-26, after acceptance, additive, no user decision changed):** answers to the designer's requests (#87 screens), see "Amendment 1" before Slices.
+- **Amendment 2 (2026-12-21), documents with variables (spec v6, AC-51..AC-77, M-1..M-24):** template kind; the document definition (structured nodes, variables, free fields, data source, partner role, signatures); the multi-page document renderer with its footer and the AC-71 golden test; additive `issued_forms` columns and the frozen snapshot in a create migration; ports and public queries over `finance`, `party`, `fiscal`, `inventory`; the record permission inside the module; pt-BR formatting and money por extenso; the slices re-cut (documents first, the company logo to slice 2, fichas to slice 3); `document_too_long`, `record_unavailable`. See "Amendment 2" before Slices.
 - **Revision 7 (2026-11-26, night), the user's answers and spec v5:** (amended for AC-50: `issued_forms.template_name` stores the name at issue; reprint file names, the issued list and the export read it, D5, D12, D13.) U-a (a) the only draft of a never-published template can't be discarded (D5, D12); U-b (a) `PATCH /printable-forms/templates/{id}` renames a template, also the way out of the reactivate conflict (D5, D12, D13); U-c (a) the 50 template logos per company kept, with a picker served by the new `GET /printable-forms/logos` (D5, D12); spec v5's cap message, `payload_too_large` (413), and an issue's lock-wait timeout answered with the spec's `render_busy` instead of a new `busy` text (D12).
 - **Revision 6 (2026-11-26, evening), round 2 of the reviews folded:** the issued-forms CSV carries `id`, issuer id and `field_values` (CR-N1, D13); a foreign or unknown `logo_id` is a hard 422 everywhere, previews included (CR-N2, Sec-N5, D4); line feeds allowed in text-box values only (CR-N3, D4); `lock_timeout` aligned with the bounded hold and its expiry answered 503 `busy` (CR-N4, D12); export folder suffix from the UUID's random tail (Sec-N1, D13); PNG chunks kept by allow-list (Sec-N2, D10); print rendition built under a render slot with bounded memory, resize/encoder crates pinned (Sec-N3, DBA, D10); `LIKE` escaping (Sec-N4, D5); `definition ? 'format'`, `copied_from_id` frozen except to `NULL`, the permit-while-waiting note (DBA lows, D5, D8); font coverage of system-list labels noted for the PO (CR-N5). U-a and U-b stay pending.
 - **Revision 5 (2026-11-26, evening), the three reviews folded** (Code Reviewer, QA [Security] "approve with changes", Database Architect "changes requested"): schema hardened with the company in every key and FK, the trigger semantics, `name_key`, `field_values`, `file_id`, no trigram (D5); issue transaction ordering, locks and timeouts (D12); every limit a hard 422 before any compile, body limits, preview budget, `comemo` eviction (D4, D8, D10); logos loaded by company, metadata stripped, decoded once, print rendition (D6, D10, D14); actor rules for assistants and integration keys (D12); kernel error-details change named (D12); export paths unique by construction (D13); public queries and their owners named (D6); `copy` takes a name; the duplicate answer splits `dropped`; engine upgrade re-checks published templates (D1); characters outside the fonts refused (D4). Two items are the user's: U-a (discard the only draft) and U-b (rename). Spec-side items are listed in "For the PO".
@@ -10,7 +11,7 @@
 - **Revision 1 (2026-11-26):** folded spec v1's dose/L. BOMBA rules; superseded by v2's generic computed column (D11).
 - **License constraint (decisions 2026-11-23):** no AGPL/GPL/SSPL code without the user's approval; MPL/LGPL need approval. The engine adds no license outside `backend/deny.toml`'s allow-list (measured, D1).
 
-**Spec:** `docs/product/features/printable-forms.md` v5 (backlog #87, `agent/fa-po` @ 3f66f111, 49 AC, D-1..D-32, U-a..U-c), cited as AC-n.
+**Spec:** `docs/product/features/printable-forms.md` v6 for Amendment 2 (PR #40, 52093dcf, AC-51..AC-77, M-1..M-24); v5 (backlog #87, `agent/fa-po` @ 3f66f111, 49 AC, D-1..D-32, U-a..U-c), cited as AC-n.
 **Source:** `inbox/specs/ficha-aplicacao/request.md`, the user's scope change and answers of 2026-11-26 (relayed by the Maestro); the reviews of revision 4 (Code Reviewer, QA [Security], Database Architect).
 **Reference files:** `docs/product/features/printable-forms/` (`ficha-aplicacao-talhao-a.pdf` filled, `ficha-aplicacao-tratorista.pdf` blank, `logo-scvc.png`); measured layout `docs/adr/0035-printable-forms-reference-layout.txt`.
 **Related:** kernel File storage (`backend/crates/shared_kernel/docs/file-storage.md`, #33); kernel errors (`backend/crates/shared_kernel/docs/errors-and-http.md`); `party` companies (`backend/crates/party/docs/companies-and-members.md`, `company-purge.md`, `integration.md`); `backend/docs/production-data.md`, `authorization.md`, `gateways-and-audit.md`; `backend/app/docs/middleware.md`; `fiscal`'s DANFE (`krilla` 0.8); backlog #67 (contract print, the next consumer of the engine and of the company logo); ADR 0033 A14 (license gate).
@@ -384,7 +385,355 @@ Additive precisions for the #87 screens (`frontend/docs/design/screens/printable
 7. **`render_busy` text** is the spec's: "O sistema está ocupado. Tente de novo em instantes." (fragment example updated).
 8. **Block positions for the overlays:** confirmed: `BuilderPreview.blocks[]` holds every block of the definition, in order, each with `id`, `top_mm` and `bottom_mm` (decimal strings, mm from the top edge of the A4 page, one decimal), from the same measure as the one-page check (D3); a block past the page has `bottom_mm` above 297, so the overlay can mark it. All three fields are required in the fragment.
 
+## Amendment 2 (2026-12-21): documents with variables (spec v6)
+
+**Input:** spec #87 v6 (`docs/product/features/printable-forms.md`, PR #40 at 52093dcf): AC-51 to AC-77, M-1 to M-24, the slice plan and "Notes for the Architect". The user is asleep and delegated the decisions (2026-12-21). Items marked **[Arch-21]** are *decided by the Architect under the user's delegation of 2026-12-21, for review*; each takes the option most consistent with the spec and this ADR. Where A2 differs from the text above, A2 wins. D1 to D14 and Amendment 1 stay for fichas. The fragment is updated to `0035.8` (additive for fichas, new for documents). Software Architect (arch-forms). Track **Full** (personal data, record permissions, a new module, a migration). Reviews next: Database Architect (A2.4), Code Reviewer, QA [Security] (A2.6, A2.9).
+
+### A2.1 Checked in the repository (2026-12-21, origin/main 52093dcf)
+
+- `backend/crates/printable_forms` does not exist; no migration of this ADR ever ran. Slice 1's migration is a **create** (A2.4).
+- `shared_kernel` has no `typeset` and no Typst dependency; `UseCaseError::Detailed` does not exist. Both are slice 1 shared work (A2.13).
+- `krilla` 0.8 and `image` 0.25 are in the workspace (fiscal's DANFE). D1's engine choice stands: **Typst 0.15.1 embedded**, through `shared_kernel::typeset`. A document is flowing text with page breaks, a footer and kept-together blocks; Typst's flow layout does this natively (`block(sticky: true)`, `block(breakable: false)`, `pagebreak()`, a `page` footer with `counter(page)`). Hand-placed `krilla` would need a layout engine of our own (rejected in D1).
+- pt-BR formatters exist only privately (`finance::brl`, `finance` `format_date`, fiscal's DANFE data, party's export masks). No money "por extenso" exists anywhere.
+- Public queries already there and reused: `party::find_companies` (name, `Document`, kind), `party::search_partner_ids`, `party::find_partners`, `inventory::find_products`, `inventory::find_harvests`. Missing: a contract for print (`finance`), a partner with phone and removed flag (`party`), the fiscal profile's print data (`fiscal`). Added in A2.6.
+
+### A2.2 Template kind (M-1, AC-51)
+
+- `templates.kind`: `document` or `form`, set at creation, never changed (trigger, A2.4). "Copiar modelo" keeps it.
+- Every definition carries the same `kind` at its top level, so a stored definition says what it is. **D2's form definition gains `"kind": "form"`** (nothing is stored yet, so this is free).
+- The usecases refuse a definition whose `kind` differs from the template's: 422 `invalid` on `kind`.
+- **Slice 1 creates documents only.** `POST /printable-forms/templates` takes `{ name, kind }`; `kind: form` answers 422 `invalid` (`field: kind`) "Este tipo de modelo ainda não está disponível." until slice 3 lifts it. The screen never offers it (AC-51), so the text is API-only. **[Arch-21]**
+- A new document's draft 1 is the empty document of A2.3 (`data_source: none`, no text, no free field, no signatures).
+- `GET /printable-forms/templates` gains filters `kind` and `data_source`, and each item gains `kind` and `data_source` (A2.11).
+
+### A2.3 The document definition (`kind: document`, `format: 1`)
+
+Data only. Structured nodes, **never HTML**; nothing in it is evaluated (D10). Exact JSON Schema: `DocumentDefinition` in the fragment. Example (AC-71, shortened):
+
+```json
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "purchase_contract",
+  "partner_role": "seller",
+  "free_fields": [
+    { "id": "f_localent", "label": "Local de entrega", "type": "short_text", "max_chars": 60, "required": false }
+  ],
+  "body": [
+    { "type": "heading", "level": 1, "align": "center", "content": [
+      { "type": "text", "text": "CONTRATO DE COMPRA E VENDA DE GRÃOS Nº " },
+      { "type": "variable", "key": "contract.number" } ] },
+    { "type": "paragraph", "align": "justify", "content": [
+      { "type": "text", "text": "VENDEDOR: ", "marks": ["bold"] },
+      { "type": "variable", "key": "partner.name", "marks": ["bold"] },
+      { "type": "text", "text": ", CPF/CNPJ " },
+      { "type": "variable", "key": "partner.document" },
+      { "type": "line_break" },
+      { "type": "text", "text": "Entrega em " },
+      { "type": "free_field", "id": "f_localent" } ] },
+    { "type": "list", "style": "numbered", "align": "justify", "items": [
+      { "content": [ { "type": "text", "text": "Primeira condição." } ] } ] },
+    { "type": "page_break" }
+  ],
+  "signatures": { "lines": [
+    { "label": [ { "type": "text", "text": "VENDEDOR" } ],
+      "caption": [ { "type": "variable", "key": "partner.name" } ] } ] }
+}
+```
+
+- **Body blocks** (closed enum): `heading` (`level` 1 = Título, 2 = Subtítulo), `paragraph`, `list` (`style` `numbered` or `bulleted`, one level, `items[].content`), `page_break`. `heading`, `paragraph` and `list` carry `align`: `left`, `center`, `right`, `justify`. The editor writes `align` explicitly (a new paragraph `justify`, a new Título `center`; a style change keeps the block's alignment, as the designer's `document-editor.md`); the server never fills a default.
+- **Inline nodes** (closed enum): `text` (`text`, non-empty), `variable` (`key` from the catalog, A2.5), `free_field` (`id` of a free field), `line_break` (Shift+Enter). `text`, `variable` and `free_field` take optional `marks`: a set of `bold`, `italic`, `underline`. A heading prints bold whatever its marks.
+- **Line feeds never appear inside `text`**: a line break is a `line_break` node. Tab and every `Cc`, `Cf`, `Zl`, `Zp` character are refused (D4); the editor turns a pasted tab into a space and drops soft hyphens and zero-width characters before saving (M-19, the frontend's job). **A table pasted from Word:** each cell becomes a paragraph, in reading order (ruling of 2026-12-21, the frontend's job; the schema has no table).
+- **Unprintable character (designer A-4):** the detail on the `text` node carries `offset`, the 0-based index (Unicode scalar values) of the first character the fonts can't draw in that node's text, so the editor highlights it. `PathMessage.offset` is optional and set only there.
+- **`data_source`** (closed enum): `none`, `partner`, `purchase_contract`, `sale_contract`; `purchase` is reserved for slice 2 and refused (422 `invalid` on `data_source`) until then.
+- **`partner_role`**: `null` with `none`; with `partner`, one of `seller`, `buyer`, `producer`, `partner` (default `partner`, written by the editor); with `purchase_contract`, always `seller`; with `sale_contract`, always `buyer`. Any other combination is 422 `invalid` on `partner_role`. The role is a **label only**: variable keys are role-free (`partner.name`), so a role change renames every chip on screen with no change to the stored body (AC-53).
+- **`free_fields[]`**: `{ id, label, type, max_chars?, decimals?, required }`.
+  - `id`: `f_` + 8 lowercase base32 chars, unique in the template **across all its versions**, never reused with another type (D2's rule).
+  - `type`: `short_text` (`max_chars` 1–200, default 60), `long_text` (`max_chars` 1–1.000, default 1.000; line feeds allowed in its value), `number` (`decimals` 0–3, default 2), `money`, `date`.
+  - `label`: up to 40 characters, unique in the template compared with `normalize_for_search` ("Já existe um campo livre com este rótulo.").
+  - `required`: "Obrigatório para emitir", default `false`.
+- **`signatures`**: `null` or `{ lines: [1..4] }`; each line `{ label: Inline[], caption: Inline[] }`. Inline here means `text` and `variable`/`free_field` chips only, no marks, no `line_break`. Always printed after the body; at most one block.
+- **Limits** (`TemplateLimits::CURRENT`, D2's rules apply: initial values, changeable without a new ADR, checked on save, preview and publish, never on a published version): body 50.000 characters (each `text` character, each chip and each `line_break` counts 1); 300 chips (variables and free fields together, body and signatures); 1.000 body blocks (each heading, paragraph, list item and page break counts 1) **[Arch-21]**, so empty paragraphs can't make unbounded work; 30 free fields; 10 pages; signature label 40 and caption 60 characters, chips not counted.
+- **Validation.** Same two levels as D4.
+  - **Level 1, hard 422 before any compile** (draft save, builder preview, publish): known `format` and `kind`; closed enums; ids well-formed and unique; every limit; characters (no `Cc`/`Cf`/`Zl`/`Zp`, font coverage over the four faces, A2.7); an unknown variable `key` (not in the catalog at all, slice-2 keys included); `data_source: purchase_contract` on a `Farm` company: **404 `not_found`** (AC-53), the kind read through `CompanyPrintSource` (A2.6), an exception recorded in `authorization.md` (A2.9); `partner_role` rules above; **removal guard (AC-55):** a free field present in the stored draft, absent from the saved one, while a chip still uses its id: "Este campo está no texto. Remova-o do texto antes." on `free_fields.<id>`.
+  - **Incompleteness** (saved in a draft, warned in the builder preview's `details`, refused at publish): an empty body, "Escreva o texto do documento." on `body`; a variable the `data_source` doesn't offer, "Esta variável não existe para os dados escolhidos." on its chip; a chip of a free field id not in `free_fields` (and not caught by the removal guard, e.g. pasted from another template), "Este campo livre foi removido." on its chip; an empty free-field label, "Escreva o rótulo do campo livre." **[Arch-21]**; a signature line without label, "Escreva o rótulo da assinatura." **[Arch-21]**; more than 10 pages (A2.7).
+  - **Ids stable across versions** checked at publish, as D4 level 2.
+- **Paths** (`details[].path`). Body nodes have no ids (a rich-text editor can't keep them cheaply), so the body is addressed **by position**, 0-based, in the definition sent: `body` (the text as a whole: empty, character, chip and block counts, too long); `body.<i>` (a block); `body.<i>.content.<j>` (a node of a heading or paragraph); `body.<i>.items.<k>.content.<j>` (a node of a list item); `data_source`; `partner_role`; `kind`; `name`; `free_fields` (count); `free_fields.<id>` (the field as a whole); `free_fields.<id>.<prop>` (`label`, `type`, `max_chars`, `decimals`); `signatures`; `signatures.lines` (count); `signatures.lines.<i>.label|caption` and `.label.<j>`/`.caption.<j>` for a chip. Values at issue: `record_id`, `free_values.<id>`, `variables.<key>` (a registered value the fonts can't print).
+
+### A2.4 Storage and the migration (amends D5)
+
+**One migration, a create** (`backend/crates/printable_forms/migrations/<timestamp>_create_printable_forms.sql`, timestamp taken when written, after every existing migration): schema `printable_forms`, D5's five tables, guards and indexes exactly as D5 and Amendment 1 item 3, plus the columns below. Nothing existing is touched, so it is additive by construction (`production-data.md`). `SET LOCAL lock_timeout = '5s'`; a down file. All five tables are created now (also `logos`, unused until slice 2), so slices 2 and 3 add no table.
+
+- **`templates`** adds `kind TEXT NOT NULL CHECK (kind IN ('document', 'form'))` and `UNIQUE (company_id, id, kind)` (the target of `issued_forms`' kind FK). `forbid_change()` refuses an `UPDATE` of `kind`, as of `id` and `company_id`.
+- **`template_versions.definition`**: `CHECK (jsonb_typeof(definition) = 'object' AND definition ? 'format' AND definition ->> 'kind' IN ('document', 'form'))`. The match with `templates.kind` is the usecase's (A2.2).
+- **`issued_forms`** adds:
+
+| Column | Type | Rules |
+|---|---|---|
+| kind | TEXT NOT NULL | `CHECK (kind IN ('document', 'form'))`; FK `(company_id, template_id, kind)` → `templates (company_id, id, kind)`, so a form's kind always equals its template's |
+| data_source | TEXT NULL | `CHECK (data_source IN ('none', 'partner', 'purchase_contract', 'sale_contract', 'purchase'))` (`purchase` accepted now so slice 2 widens nothing); `CHECK ((kind = 'document') = (data_source IS NOT NULL))` |
+| record_id | UUID NULL | the contract's or partner's id (another module's id, no FK); `CHECK ((record_id IS NOT NULL) = (data_source IS NOT NULL AND data_source <> 'none'))` |
+
+- **`field_values` for a document** is the frozen snapshot (M-8), D5's `CHECK (jsonb_typeof = 'object')` unchanged. Shape (`DocumentValues` in the fragment):
+
+```json
+{
+  "record": { "source": "purchase_contract", "id": "0193…", "label": "Contrato 004/2026 · João da Silva" },
+  "today": "2026-12-21",
+  "variables": {
+    "partner.name": { "group": "Vendedor", "label": "Nome", "text": "João da Silva" },
+    "partner.state_registration": { "group": "Vendedor", "label": "Inscrição estadual", "text": null },
+    "contract.premium_per_sack": { "group": "Contrato", "label": "Adicional por saca", "text": "" }
+  },
+  "free_fields": {
+    "f_localent": { "label": "Local de entrega", "type": "short_text", "value": "Armazém 2", "text": "Armazém 2" }
+  }
+}
+```
+
+  - Only the variables the version uses are resolved and kept (data minimization). `text: null` = empty in the register (printed as a line, AC-61); `""` = doesn't apply (printed as nothing); otherwise the text exactly as printed. `group` and `label` are as the picker showed them at issue (the role's label for the partner group), for the issued document's "Valores impressos" (designer A-7).
+  - `record` is `null` with `none`; `record.label` is AC-66's "Dados" ("Contrato 004/2026 · João da Silva", "Contrato sem número · João da Silva", "João da Silva").
+  - Free fields: every free field of the version, filled or not (`value` `null`); `value` in the API's shape (A2.8), `text` as printed.
+- **`search_text` for a document:** `normalize_for_search` of the record label, every resolved `partner.*` text, the partner's document digits, `contract.number`, and every free-field text, joined by spaces (AC-66).
+- **"Emitir de novo" (slice 2, AC-75)** reuses `duplicated_from_id`: on a document it means "Emitido de novo a partir da Nº {n}". No new column. **[Arch-21]**
+- **Indexes:** D5's and Amendment 1's only. No index on `(data_source, record_id)`: nothing in slice 1 lists by record.
+
+### A2.5 The variable catalog (AC-60, M-12)
+
+One constant in `printable_forms` (`DocumentCatalog::CURRENT`), served by `GET /printable-forms/document-catalog` (any of M, I, R) so the picker and the API can't drift. Each variable carries its picker label, AC-60's printed example as `sample` (designer A-5) and the sources offering it. Keys are stable stored data (`production-data.md`, stored JSON): a key is only ever added.
+
+| Group (label) | Keys (picker label) | Offered with |
+|---|---|---|
+| `company` (Empresa) | `company.name` (Nome), `company.document` (CPF/CNPJ), `company.legal_name` (Razão social), `company.trade_name` (Nome fantasia), `company.state_registration` (Inscrição estadual), `company.address` (Endereço completo), `company.city` (Cidade), `company.state` (UF), `company.zip` (CEP) | every source |
+| `partner` (the role's label: Vendedor, Comprador, Produtor, Parceiro) | `partner.name` (Nome), `partner.document` (CPF/CNPJ), `partner.state_registration` (Inscrição estadual), `partner.address` (Endereço completo), `partner.city` (Cidade), `partner.state` (UF), `partner.zip` (CEP), `partner.phone` (Telefone) | `partner`, `purchase_contract`, `sale_contract` |
+| `contract` (Contrato) | `contract.number` (Número), `contract.date` (Data do contrato), `contract.product` (Produto), `contract.harvest` (Safra), `contract.quantity_sacks` (Quantidade (sacas)), `contract.quantity_kg` (Quantidade (kg)), `contract.pricing` (Forma de preço), `contract.price_per_sack` (Preço por saca), `contract.price_per_sack_words` (Preço por saca por extenso), `contract.total` (Valor total), `contract.total_words` (Valor total por extenso), `contract.payment_modality` (Modalidade de pagamento), `contract.payment_condition` (Condição de pagamento), `contract.payment_term_days` (Prazo (dias)), `contract.payment_due_on` (Data de vencimento), `contract.delivery_from` (Início da entrega), `contract.delivery_until` (Fim da entrega), `contract.delivery_period` (Período de entrega), `contract.notes` (Observações), `contract.broker` (Corretor), `contract.broker_commission` (Comissão do corretor) | `purchase_contract`, `sale_contract` |
+| `contract` | `contract.premium_per_sack` (Adicional por saca) | `purchase_contract` only: a sale contract never has a premium (`finance` `contracts.md`) **[Arch-21]** |
+| `date` (Data) | `date.today` (Hoje), `date.today_words` (Hoje por extenso) | every source |
+| `document` (Documento) | `document.number` (Número do documento) | every source |
+
+- Slice 2 adds `contract.additional_buyers`, `contract.quality_standard` and the `purchase.*` group (AC-76, AC-77). Never offered: margin, links, average linked price, fixations, CADPRO, the other side's contracts.
+- The screen shows a chip as "{group label} › {key label}", the partner group under the role's label ("Vendedor › CPF/CNPJ"); the accessible name is "Variável: {group label}, {key label}".
+
+### A2.6 Ports, public queries, and the record permission (amends D6)
+
+Ports in `printable_forms` (traits in `application`), adapters in `app` over public queries. Every query takes the company. The **contract decides `not_found` vs `record_unavailable`**: a record of another company or that never existed is `None` (404); a removed one comes back with `removed: true` (422 `record_unavailable`).
+
+| Port | Answers | Public queries (crate, new or existing) |
+|---|---|---|
+| `CompanyPrintSource::find(company)` | `CompanyPrint { name, document: Document, kind: CompanyKind, fiscal: Option<{ legal_name, trade_name: Option, state_registration, address: Address }> }` | existing `party::find_companies`; **new** `fiscal::find_profile_for_print(pool, company_id) -> Option<ProfilePrint { legal_name, trade_name, state_registration, address }>`: the profile's four fields only, never the certificate, series or counters |
+| `PartnerPrintSource::find(company, id)` | `Option<PartnerPrint { id, name, document: Option<Document>, state_registration: Option, address: Option<Address>, phone: Option<Phone>, removed }>` | **new** `party::find_partners_for_print(pool, company_id, ids)`: removed partners included with `removed`; the principal phone, `None` for a phoneless partner (`phone = ''`); a stored document that is not valid is `None` (as `find_partner_documents`), never an error |
+| `ContractPrintSource::find(company, id)` | `Option<ContractPrint>`: `id`, `kind`, `number`, `partner_id`, `product_name: Option`, `harvest_name: Option`, `quantity_grams`, `pricing` (`fixed` with `price_per_sack` or `to_be_fixed`), `premium_per_sack: Option`, `total_value: Option` (cents; `None` a fixar), `payment_modality`, `payment_term_days: Option`, `payment_due_on: Option`, `delivery_from`, `delivery_until`, `notes: Option`, `brokerage: Option<{ broker_name: Option, rate }>`, `created_at`, `closed`, `removed` | **new** `finance::find_contract_for_print(pool, company_id, id)` (purchase and sale contracts only, removed ones included with `removed`; the current brokerage, `ended_at IS NULL`; `total_value` computed by `finance`'s own value rule, so the rule keeps one owner); existing `inventory::find_products`, `inventory::find_harvests` for the names (a removed harvest gives `None`); `party::find_partners_for_print` for the broker's name |
+| `ContractPicker::search(company, kind, search, page)` | `Page<ContractPick { id, number, partner_name, product_name, harvest_name, quantity_grams, closed, created_at }>`, 20 per page | **new** `finance::search_contracts_for_print(pool, company_id, kind, number_term, partner_ids, page, per_page)`: not removed, newest first (`created_at DESC, id DESC`); matches `number ILIKE '%term%'` (escaped as D5) **or** `partner_id = ANY(partner_ids)`; no term = all. The adapter fills `partner_ids` from existing `party::search_partner_ids(company, term, 200)`, then the names from `party::find_partners_for_print` and `inventory` |
+
+- **Record pickers (AC-59).** Contracts: a **new route** `GET /printable-forms/templates/{id}/contracts?search=&page=` (I **and** `contract:read`): the template's newest published version must have a contract source, which fixes the kind; it answers `ContractPick` rows plus `quantity_text` ("1.000,00 sc") formatted by the module, so the screen never re-implements it. `GET /contracts` was rejected: it can't search by partner name, carries margins, and doesn't know the template. Partners: **reuse `GET /partners?search=&page=`** (`partner:read`; name or document search as AC-59 asks; it lists partners not removed). Rejected: a new partner route (it would duplicate `party`'s search).
+- **The record permission (M-9, AC-67)** is checked **inside the `printable_forms` usecases**, before any record is read, on the preview, the issue and the contract picker: `partner` → `actor.is_owner() || actor.has("partner:read")`; `purchase_contract`/`sale_contract` → `contract:read`; else 403 `forbidden`. The codes are another module's permissions, held as string constants in `printable_forms` (a module can't import `finance` or `party`). An explicit exception in `authorization.md` (A2.9).
+- **Company data needs nothing more (AC-67):** `CompanyPrintSource` reads the fiscal profile's four print fields without `fiscal_profile:read` or owner. Exception recorded in `authorization.md`; the profile stays owner-only on its own screens.
+- **Builder preview reads no record** (M-18): it calls no port except `CompanyPrintSource` for the kind check.
+- **Templates for a contract and the issue screen (AC-65; ruling Q2 (a) of 2026-12-21):** the templates list and `GET /printable-forms/templates/{id}` (published definition) answer **R or I** (D12 said R). Filters `kind`, `data_source` and `usable=true` (published and not archived): "Imprimir contrato" calls `?kind=document&data_source=purchase_contract&usable=true`. R or I without M always get only usable templates.
+
+### A2.7 The document renderer (amends D3, D7, D8, D9 for documents)
+
+- **One fixed Typst program**, `printable_forms/src/infra/render/document.typ`, embedded; no Typst source is ever generated (D10). It reads `sys.inputs` JSON only: a **render tree** built by Rust from the definition and the resolved values, and `meta` (`number_text`, `preview: bool`).
+- **The render tree** has no variable logic: Rust turns every chip into runs. A run is `{ text, bold, italic, underline, highlight }`, a `blank` (a register value that is empty: a 0,5 pt rule on the baseline, the width of 12 "0" glyphs of the run's font), or a `break`. Text is placed as content only (`text(run.text)`), never through `eval`. D10's injection test runs on documents too.
+- **Builder preview (AC-57):** each chip prints as "[{group label} › {key label}]" (the role's label for the partner group; free fields as "[Campos livres › {rótulo}]"), `highlight: true`; `number_text` "Nº ____".
+- **Issue preview:** real values; `null` texts as `blank`; `""` as nothing; "Nº ____" in the footer and for `document.number`.
+- **Layout revision 1 for documents** (`template_versions.layout_revision` is read per kind; the document table is separate from the form table; pinned per version as D3, Q-A2 (a)). Tuned until the AC-71 golden test is approved:
+
+| Item | Value |
+|---|---|
+| page | A4 portrait; margins 25 mm on every side for the text **[Arch-21]** (AC-64 asks at least 20 mm; the designer may ask a change before the golden approval) |
+| footer | in the bottom margin, baseline 12 mm above the bottom edge; 8 pt, caption color RGB 85,85,85; "Nº 0001" left, "Página {x} de {y}" right; on every page |
+| fonts | DejaVu Sans Regular, Bold, Oblique **and Bold Oblique** (a 4th embedded face, same license, so bold italic is never synthesized); body color RGB 17,17,17 |
+| Parágrafo | 10,5 pt; leading 0,65 em; 6 pt after; `justify` = `par(justify: true)` |
+| Título | 14 pt bold; 12 pt before, 8 pt after; `block(sticky: true)` |
+| Subtítulo | 11,5 pt bold; 10 pt before, 4 pt after; `block(sticky: true)` |
+| lists | one level; numbered "1." or bulleted "•"; indent 6 mm; items as Parágrafo |
+| builder highlight | fill RGB 241,247,242 behind the bracketed name |
+| signatures | 24 pt after the text; 1–4 equal slots, 20 pt gutter; a 0,5 pt rule 28 pt below the block's top; label bold 8,5 pt and caption 7 pt centered under it, wrapping freely; the whole block `block(breakable: false)` |
+
+- **No heading alone at a page's foot (AC-64):** headings are `sticky` blocks, so Typst moves a heading to the next page with the first line that follows it.
+- **Signatures kept together (AC-58):** one unbreakable block; when it doesn't fit, it starts the next page.
+- **Page break:** `pagebreak()`. Two page breaks in a row give an empty page (as typed).
+- **Pages.** One compile in A4 gives the page count. Over 10: the builder preview answers the first 10 pages with `too_long: true` and `page_count`; the screen draws the warning over an 11th placeholder (AC-57); publish refuses (A2.10); the issue answers 422 `document_too_long` (AC-62). D7 (one page) and D3's fixed heights stay for fichas only.
+- **Previews (D8 applies):** same semaphore, 2 s wait, one preview at a time per user (builder preview, issue preview and the fichas' previews together), the per-user budget of 120 per 10 minutes, `comemo` eviction, 3 s compile cap. Answers `pages: [svg]` (at most 10), each shown as an `<img>` from a `blob:` URL.
+- **Body limits:** 512 KB on draft save, publish and the document builder preview (50.000 characters with marks and chips can pass D8's 256 KB) **[Arch-21]**; 256 KB on the issue preview and the issue.
+- **Determinism (D9):** `ident = issued_form_id`, `timestamp = issued_at`; same tree + layout revision + number + id/time = same bytes.
+- **Golden test (AC-71), slice 1:** a fixture company, fiscal profile, partner and contract with AC-71's data; the AC-71 definition as a JSON fixture; `Nº 0001` rendered with `issued_at` 2026-12-21 and a fixed id. Pinned: PDF SHA-256, page PNGs under `tests/golden/documents/` (`typst-render`, test-only), the page count, and the extracted text of each page holding AC-71's sentences and the footer "Nº 0001" / "Página x de y" on every page. The PNGs are **approved once by the user** (AC-71). Plus unit fixtures: a heading at a page's foot moves down; a signature block that doesn't fit moves whole; a page break; exactly 10 pages pass and 11 refuse; a bold italic run uses the 4th face.
+
+### A2.8 Values and pt-BR formatting (amends D11 for documents)
+
+- **Where:** pure functions in `printable_forms::enterprise::format` (no I/O), the module's own. Rejected for now: `shared_kernel` (it would put the kernel's single writer on slice 1's critical path; no other module needs "por extenso" yet). When a second module needs one, it moves to `shared_kernel::text` in that module's change. **[Arch-21]**
+- **Free values at issue** (`free_values`, keyed by free-field id; unknown ids refused): `short_text`, `long_text` → string (CRLF and CR → LF, LF only in `long_text`; D4's character rules); `number` → canonical decimal string (dot, as D11), at most the field's decimals, non-negative and up to the system cap, 100.000.000.000 (ruling of 2026-12-21); `money` → integer cents, 0 to `MONEY_CAP_CENTS` ("Informe um valor entre R$ 0,00 e R$ 100.000.000.000,00."); `date` → `YYYY-MM-DD`. Absent or `null` = empty. The screen parses the pt-BR typing ("1.250,5", D11's rule).
+- **Printed formats** (normative; both suites encode these):
+
+| Value | Printed |
+|---|---|
+| CPF / CNPJ | "529.982.247-25"; "12.345.678/0001-90", alphanumeric CNPJ the same way ("12.ABC.345/01DE-35") |
+| phone | a Brazilian E.164 number as "(64) 99999-1234" or "(64) 3333-2222"; any other as stored |
+| CEP | "75901-000" |
+| address | "{rua}, {número}[, {complemento}], {bairro}, {cidade}/{UF}, CEP {cep}" |
+| money | "R$ 1.234,56" (always 2 decimals) |
+| number | thousands ".", decimal ",", up to its decimals, no trailing zeros ("350,5") |
+| sacas | grams ÷ 60.000, half up to 2 decimals, always 2: "1.000,00 sc" |
+| kg | grams ÷ 1.000, up to 3 decimals, no trailing zeros: "60.000 kg" |
+| date | "dd/mm/aaaa" |
+| date por extenso | "21 de dezembro de 2026"; day 1 as "1º de janeiro de 2027"; months in lowercase |
+| contract date | `created_at` in `America/Sao_Paulo`, "dd/mm/aaaa" |
+| pricing | "Preço fixo" / "A fixar"; on a contract a fixar, `price_per_sack`, `price_per_sack_words`, `total`, `total_words` print "a fixar" |
+| premium | "R$ 2,00 por saca" (purchase a fixar, 0 included); `""` otherwise |
+| payment modality | "A prazo", "Por fixação", "Sobre rodas" |
+| payment condition | `Term` + days: "A prazo, 30 dias após cada entrega" ("após cada fixação" on a sale contract a fixar; "1 dia"; 0 days: "A prazo, no dia de cada entrega" **[Arch-21]**); `Term` + due date: "A prazo, com vencimento em 15/03/2027"; `OnFixation`: "Por fixação, 5 dias após cada fixação" (0: "Por fixação, no dia de cada fixação" **[Arch-21]**); `OnDelivery`: "Sobre rodas" |
+| term days, due date | "30" / "15/03/2027"; `""` where they don't apply |
+| delivery period | "de 01/02/2027 a 31/03/2027" |
+| commission | `PerSack`: "R$ 0,10 por saca"; `Percentage`: "0,5% do valor de cada entrega" (hundredths, no trailing zeros); `Fixed`: "R$ 500,00 pelo contrato"; `""` without a broker |
+| notes, long text | as stored, each LF a `break` |
+| free date | "dd/mm/aaaa" |
+
+- **Empty vs not applicable (M-7, AC-61).** `text: null` (a line, listed in `missing`): a partner without document, IE, address (then also city, UF, CEP) or phone; a contract without number or notes; a removed harvest's name; a broker whose name can't be read; a company without fiscal profile for trade name, IE, address, city, UF, CEP; a profile without trade name. `""` (nothing, not listed): premium, due date, term days, broker and commission where they don't apply. Without a fiscal profile `company.legal_name` prints the company's name (M-6).
+- **Money por extenso** (`money_words(cents)`, 0 to R$ 100 bilhões). Rules:
+  - groups of three digits: units, mil, milhão/milhões, bilhão/bilhões; "mil", never "um mil";
+  - inside a group: "cem" for exactly 100, else "cento"; hundreds, tens and units joined by " e "; 11 to 19 as "onze, doze, treze, quatorze, quinze, dezesseis, dezessete, dezoito, dezenove" ("quatorze" **[Arch-21]**);
+  - between groups: " e " before the last non-zero group when that group is below 100 or a round hundred; else a space ("mil duzentos e trinta e quatro", "mil e quinhentos", "dois milhões e quinhentos mil");
+  - "real"/"reais"; "de reais" when the integer ends in a whole milhão or bilhão ("um milhão de reais"); "centavo"/"centavos"; integer and cents joined by " e "; only cents: "cinquenta centavos"; zero: "zero reais".
+  - **Vectors (AC-60, normative):** 100 → "um real"; 200 → "dois reais"; 50 → "cinquenta centavos"; 150 → "um real e cinquenta centavos"; 123456 → "mil duzentos e trinta e quatro reais e cinquenta e seis centavos"; 12000000 → "cento e vinte mil reais"; 100000000 → "um milhão de reais"; 250000000 → "dois milhões e quinhentos mil reais"; 0 → "zero reais"; 12000 → "cento e vinte reais".
+  - **Extra vectors [Arch-21]:** 1 → "um centavo"; 10000 → "cem reais"; 10100 → "cento e um reais"; 150000 → "mil e quinhentos reais"; 1400 → "quatorze reais"; 100100000 → "um milhão e mil reais"; 100000050 → "um milhão de reais e cinquenta centavos"; 100000000000 → "um bilhão de reais"; 10000000000000 → "cem bilhões de reais".
+- **Registered text and the fonts (AC-62).** A registered value's line feeds become `break`s, a tab a space; other `Cc`/`Cf`/`Zl`/`Zp` characters are dropped (invisible) **[Arch-21]**; a character the fonts can't draw refuses the preview and the issue with 422 `invalid`, detail on `variables.<key>`: "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro." (the spec's text, for every registered value).
+- **Today (M-21):** the preview's date is today in Brasília when the preview runs; the issue's is `issued_at` in Brasília, taken after the counter lock (D12 step 6), so they may differ across midnight.
+
+### A2.9 Permissions, callers, audit, personal data (amends D12, D13)
+
+- D12's caller rules stand: every route `require_user()`, refuses an assistant; integration keys can't hold `printable_form*`; every new `operationId` is `closed` in `assistant-operations.txt`.
+- **Matrix (AC-67).** M: create, draft save, publish, rename, archive, reactivate, copy, delete, builder preview, versions. I: issue preview and issue with `none`; plus `partner:read` with `partner`; plus `contract:read` with a contract source (also the contract picker). R: issued list, issued document, PDF. R or I: templates list and template get (A2.6). Any: limits and the catalog.
+- **`authorization.md` exceptions** (written by the slice-1 integration task, A2.13): (1) `printable_forms`' actions `manage` and `issue` (D12); (2) `printable_forms` checks `partner:read` and `contract:read` in its usecases, a permission of another module, so a print never shows a record its reader can't read (M-9); (3) the usecase reads the company kind (`purchase_contract` on a `Farm` is 404) instead of the route guard; (4) the company's fiscal print data is read without `fiscal_profile:read` (AC-67).
+- **Audit (AC-68):** `printable_forms.template.create` adds `kind`; `printable_forms.form.issue` adds `data_source` and `record_id` (ids, not personal). Never the text, the values or the free fields. The template name stays in `personal_fields` (D13).
+- **Personal data (AC-69, M-10):** the partner's data, the broker's name and the free fields live only in `field_values`, `search_text` and the stored PDF; no `PartnerPurged` subscriber; deleted with the company's purge (D13). Logs and `RequestHandled` never carry them: the pickers' and lists' text filter is `search`.
+- **Export (AC-70):** `formularios/emitidos.csv` appends three columns at the end: `tipo` (`documento`, `ficha`), `dados` (`nenhum`, `parceiro`, `contrato_compra`, `contrato_venda`; empty on a ficha) and the record id (empty when none). `field_values` as JSON holds the snapshot (A2.4). Versions as JSON and PDFs as D13.
+- **Purge:** D13 unchanged.
+
+### A2.10 Routes (slice 1) and the issue transaction
+
+Routes built in slice 1 (the fichas' own routes, `options`, `fill-preview`, `blank`, `duplicate`, the logos, and `POST /templates/preview` for forms, come with their slices):
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /printable-forms/limits` | any | `TemplateLimits` with its `document` part |
+| `GET /printable-forms/document-catalog` | any | groups, keys, labels, sources; roles; free-field types (A2.5) |
+| `GET /printable-forms/templates?status=&kind=&data_source=&usable=&search=&page=` | R or I (usable only) / M (all) | items with `kind`, `data_source` (the newest published version's, else the draft's) |
+| `POST /printable-forms/templates` | M | `{ name, kind }` (A2.2) |
+| `GET`, `PATCH`, `DELETE /printable-forms/templates/{id}` | R or I / M / M | D12 |
+| `PUT`, `POST`, `DELETE /printable-forms/templates/{id}/draft` | M | D12; the body's definition is `DocumentDefinition` for a document |
+| `POST /printable-forms/templates/{id}/publish` | M | A2.3 level 2 and the page count (below) |
+| `POST .../archive`, `.../reactivate`, `.../copy`; `GET .../versions/{n}` | M / M / M / R or I | D12 |
+| `POST /printable-forms/templates/document-preview` | M | `{ definition }` → `DocumentBuilderPreview { pages, page_count, too_long, details }` |
+| `POST /printable-forms/templates/{id}/issue-preview` | I + record permission | `{ template_version, record_id?, free_values }` → `DocumentIssuePreview { template_version, pages, page_count, too_long, missing, invalid }` |
+| `GET /printable-forms/templates/{id}/contracts?search=&page=` | I + `contract:read` | contract picker (A2.6) |
+| `POST /printable-forms/issued` | I (+ record permission for a document) | D12 body plus `record_id`, `free_values`; `values` only for a form |
+| `GET /printable-forms/issued?…&kind=` | R | rows with `kind`, `data_source`, `record_id`, `record_label` |
+| `GET /printable-forms/issued/{id}`, `/pdf` | R | `document_values` for a document (A2.4); a 404 on a document shows "Este documento não existe mais." (ruling of 2026-12-21, screen text) |
+
+- **Publish a document.** Level 1, level 2, then one compile of the bracketed preview. No problem: 200. **Only** the page count over 10: 422 `document_too_long` with `page_count`. Anything else: 422 `invalid` "O modelo tem itens incompletos." with every detail at once, the page count among them as a detail on `body` with the publish text (AC-56). **[Arch-21]**
+- **`missing`** in the issue preview: the labels of the variables printed as a line, in body order, without repeats ("Vendedor › Inscrição estadual"); the screen writes AC-61's sentence. Free fields empty and required come in `invalid` ("Preencha {rótulo}."), as warnings that don't stop the preview (AC-48's rule).
+- **The record.** With a record source, `record_id` is required: missing, 422 `invalid` on `record_id`, "Escolha o contrato." / "Escolha o {papel em minúsculas}." **[Arch-21]**; with `none`, a `record_id` is 422 `invalid`. A contract of the other kind is 404. A removed contract or partner: 422 `record_unavailable` (AC-62's two texts). With a contract source, the contract's partner prints even when that partner was removed later (the contract is the record; a removed partner keeps its data) **[Arch-21]**.
+- **Archived template:** the issue preview and the issue answer 422 `template_archived` with "Este modelo está arquivado. Reative-o para emitir." for a document (AC-30's text names fichas' actions) **[Arch-21]**.
+- **Issue transaction (`IssueDocumentUseCase`, D12's order):** (1) same `request_id` → 200; (2) template by `(company_id, id)` (404), kind `document`, not archived, newest published version (409 `template_version_changed`); (3) record permission (403); (4) record through its port (404, `record_unavailable`); (5) free values and required fields (422 `invalid`, "Corrija os campos marcados."); (6) resolve the used variables, then the character check (422); (7) render permit before `BEGIN` (10 s, else 503); (8) `BEGIN`, D12's timeouts, template `FOR SHARE` and recheck; (9) counter; `issued_at`; today and `document.number` resolved; (10) render: over 10 pages → rollback, 422 `document_too_long` (issue text); (11) `FileStorage::put` (10 s); (12) insert (`kind`, `data_source`, `record_id`, `field_values`, `search_text`, `template_name`), `ActionPerformed`, commit. The record read in (4) is outside the transaction: the document prints what was read (the snapshot is what printed).
+
+### A2.11 Errors (slice 1)
+
+The kernel envelope of D12 (`UseCaseError::Detailed`, built in slice 1, A2.13) gains one optional field, `page_count` (integer, `document_too_long`).
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `invalid` | 422 | publish: "O modelo tem itens incompletos."; issue and issue preview: "Corrija os campos marcados."; other routes: the field's message; every item in `details` | A2.3, A2.8, A2.10 |
+| `document_too_long` | 422 | publish: "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos."; issue: "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo." | publish with only the page count failing; issue (AC-56, AC-62); `page_count` set |
+| `record_unavailable` | 422 | "Este contrato não está mais disponível. Escolha outro." / "Este parceiro não está mais disponível. Escolha outro." | a removed contract or partner at issue preview or issue (AC-62) |
+| `template_archived` | 422 | documents: "Este modelo está arquivado. Reative-o para emitir." **[Arch-21]** | issue preview, issue |
+| `template_version_changed` | 409 | O modelo foi atualizado. Confira a prévia e emita de novo. | AC-28 |
+| `template_name_in_use` | 409 | Já existe um modelo com este nome. | create, copy, rename, reactivate |
+| `conflict` | 409 | Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual. | draft save, publish, "Editar" with a draft |
+| `forbidden` | 403 | the kernel's text | no record permission (AC-67), wrong permission, an assistant, an integration key |
+| `not_found` | 404 | the kernel's text | another company's template, form, contract or partner; a contract of the other kind; `purchase_contract` on a `Farm` |
+| `render_busy` | 503 | O sistema está ocupado. Tente de novo em instantes. | D8, D12 |
+| `too_many_requests` | 429 | Muitas tentativas. Tente novamente mais tarde. | the preview budget |
+| `payload_too_large` | 413 | O pedido é grande demais. | over the route's body limit (A2.7) |
+
+`details` messages, slice 1 (spec texts unless marked):
+
+| Path | Message |
+|---|---|
+| `name` | AC-1's ("O nome pode ter no máximo 60 caracteres.", required) |
+| `kind` | "Este tipo de modelo ainda não está disponível." **[Arch-21]** |
+| `body` | "Escreva o texto do documento."; "O texto pode ter no máximo 50.000 caracteres."; "O texto pode ter no máximo 300 variáveis."; "O texto pode ter no máximo 1.000 parágrafos." **[Arch-21]**; the 10-page publish text |
+| a `text` node | "O texto tem caracteres que não podem ser impressos." |
+| a chip | "Esta variável não existe para os dados escolhidos."; "Este campo livre foi removido." |
+| `free_fields` | "O modelo pode ter no máximo 30 campos livres." |
+| `free_fields.<id>` | "Este campo está no texto. Remova-o do texto antes." |
+| `free_fields.<id>.label` | "Já existe um campo livre com este rótulo."; "Escreva o rótulo do campo livre." **[Arch-21]**; "O rótulo pode ter no máximo 40 caracteres." **[Arch-21]** |
+| `signatures.lines` | "As assinaturas têm de 1 a 4 linhas." **[Arch-21]** |
+| `signatures.lines.<i>.label` / `.caption` | "Escreva o rótulo da assinatura." **[Arch-21]**; "O rótulo pode ter no máximo 40 caracteres." / "A legenda pode ter no máximo 60 caracteres." **[Arch-21]** |
+| `record_id` | "Escolha o contrato." / "Escolha o {papel}." **[Arch-21]** |
+| `free_values.<id>` | "Preencha {rótulo}."; "O texto passa do limite de {n} caracteres."; "Use no máximo {n} casas decimais."; "Informe um valor entre 0 e 100.000.000.000." (ruling of 2026-12-21); "Informe um valor entre R$ 0,00 e R$ 100.000.000.000,00."; "Data inválida. Use dd/mm/aaaa." (the designer's text, DD-16); "O texto tem caracteres que não podem ser impressos." |
+| `variables.<key>` | "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro." |
+
+### A2.12 The PO's contradictions, settled
+
+1. **A contract has no date field.** `contract.date` ("Data do contrato") is `created_at` in Brasília, "dd/mm/aaaa" (as spec v6 already says). No field is added to `finance`.
+2. **Purchase contracts exist only on a `GrainMerchant`.** The source `purchase_contract` is refused on a `Farm` with 404 on draft save, builder preview, publish and copy (a level-1 rule, the kind through `CompanyPrintSource`); since a company never changes kind, a published template never meets the other case. `sale_contract` serves both kinds.
+3. **The company's address and IE live only in `fiscal`.** Read through `fiscal::find_profile_for_print` (four fields, no certificate data), without the profile's owner-only rule (an `authorization.md` exception). No field is added to `party` (M-6). The trade name is optional in the profile: empty prints a line.
+4. **AC-56 vs the `document_too_long` code.** Publish answers `document_too_long` only when the page count is the only problem; otherwise the page count is one detail of `invalid` (A2.10).
+5. **AC-30's archived text names fichas' actions.** Documents get their own text (A2.11).
+6. **AC-60's premium.** Offered only with `purchase_contract` (A2.5).
+7. **AC-64's margins** "set by the designer with the Architect": 25 mm (A2.7), changeable before the golden approval.
+8. **v5's fill permission vs AC-65.** The templates list and get answer R or I (A2.6).
+
+### A2.13 Slices (replaces the Slices table below)
+
+| # | Slice | Delivers | Needs |
+|---|---|---|---|
+| **1** | **Documents** | A2 whole: kernel `typeset` and the error envelope, the module with the migration, the document renderer and its golden test, the four public queries, the slice-1 routes, audit, export, purge; the screens; "Imprimir contrato" | this amendment |
+| **2** | Documents, complete | D14 (`party.company_logos`, `party`'s logo routes and queries, former 3a); the header with logo on documents (AC-73, printed on page 1 only, no top-right number); blank print of a document (AC-74); "Emitir de novo" (AC-75, `duplicated_from_id`); the source `purchase` (AC-76, a new `finance` query); contract extras (AC-77, `find_contract_for_print` gains `additional_buyer_ids` and `quality_items`); `LOGO_POLICY`; the template logos and their routes; the `check-printable-templates` subcommand (D1) | slice 1 |
+| **3** | Fichas | `form.typ` (D3 layout revision 1), D7, the form validation (D4), the computed column (D11), the fichas' routes (fill preview, options, blank, duplicate), the new `farming`, `staff`, `inventory` queries (D6), the AC-45 golden test (D9), the builder screens; `kind: form` accepted on create | slice 1; slice 2 for the logo in the header |
+| 4 | Security | per slice; slice 1: D10 on documents, A2.6's record permissions, A2.9's personal data | each slice |
+
+**Slice 1 build plan.** Each branch at most one day. Four code writers at once at most (`K`, `Q`, `M`, `F`), then `I`.
+
+| Build | Owner (`Owns:`) | Content | Starts | Tests first |
+|---|---|---|---|---|
+| **1-K** Kernel and workspace | backend-dev, **Integration** (owns `shared_kernel`, `Cargo.toml`, `Cargo.lock`, `deny.toml`) | **K1 (first push, ~1 h):** `printable_forms` in the workspace members; the empty crate skeleton (`Cargo.toml`, `lib.rs` with `PERMISSIONS` and `COMPANY_KINDS = [Farm, GrainMerchant]`); `UseCaseError::Detailed` and `ErrorDetail`'s optional fields (`details`, `fields`, `block`, `excess_mm`, `conflicting_template_id`, `page_count`), its mapping test, `errors-and-http.md`. **K2:** Typst 0.15.1 crates pinned in `[workspace.dependencies]`; `shared_kernel::typeset` behind the `typeset` feature (D1: `World` with the four embedded faces and `NOTICE`, no files, network or packages; `compile` → page count, per-page SVG, PDF with `ident`/`timestamp`; metadata query; `covers(text)` font coverage; the semaphore `TYPESET_CONCURRENCY` with the permit moved into `spawn_blocking`; the 3 s abandon; `comemo` eviction); full `cargo deny check`, `cargo tree -i rustybuzz` / `ttf-parser` (rewrite the ignore reasons if pulled); binary size measured | now | permit released after an abandoned compile; no file, network, package or system-font access; coverage refuses an emoji; same inputs, same PDF bytes; memory flat over many distinct compiles |
+| **1-Q** Public queries | backend-dev (owns `finance`, `party`, `fiscal`, **read-only query additions only**; the Maestro confirms no other instance owns these crates tonight) | `finance::find_contract_for_print`, `finance::search_contracts_for_print`; `party::find_partners_for_print`; `fiscal::find_profile_for_print` (A2.6), each with its doc line in the module's `integration.md` | now | tenant isolation (another company's id → none); removed contract and partner come back with `removed`; phoneless partner → `None`; invalid stored document → `None`; current brokerage only; `total_value` equals `finance`'s rule; `%`, `_`, `\` in the number search; newest first; no certificate field in the profile query |
+| **1-M1** Module: schema and domain | backend-dev (owns `backend/crates/printable_forms/`) | the migration (A2.4; Database Architect reviews); the document definition types, both validation levels, limits, the catalog; `format` (A2.8); the render-tree builder; the issued snapshot and `search_text` builder; port traits and fakes | after K1 | each A2.4 guard and CHECK (kind immutable, kind FK, data source/record pairs, D5's guards); every A2.3 rule with its path; every limit hard; removal guard; AC-60 money vectors and the extra ones; date words with "1º"; every row of A2.8's table; AC-61's null vs "" per key |
+| **1-M2** Module: renderer, usecases, routes | the same backend-dev, new branch | `document.typ` (A2.7); usecases (templates, drafts, publish, previews, picker, issue, reads), repositories, handlers, `utoipa` types per the fragment; audit, export source, `CompanyPurged` purge; the module's `CLAUDE.md` and topic files | after M1 and K2 | **AC-71 golden** (user approval of the PNGs); AC-72 one page with the lines and "Preencha Produto."; sticky heading; unbreakable signatures; 10 vs 11 pages; injection strings literal; numbering gap-free on every refusal (`document_too_long`, `record_unavailable`, 403); permission matrix incl. 403 without `contract:read`/`partner:read`; reprint byte-identical after the contract and partner change (AC-63); tenant isolation on `record_id` |
+| **1-I** Integration (app) | backend-dev, **Integration** (owns `app/`, `openapi.json`, `backend/docs/`, `auth`'s integration-key rule, `assistant-operations.txt`) | `printable_forms::migrate` at startup; router mount behind the `COMPANY_KINDS` guard; adapters `CompanyPrintSource`, `PartnerPrintSource`, `ContractPrintSource`, `ContractPicker` (A2.6); the data-export source and the `CompanyPurged` subscriber; body limits (A2.7) and the preview budget and one-at-a-time rule in the limiter; `TYPESET_CONCURRENCY` in `app/docs/startup.md`; `authorization.md` (A2.9's four exceptions); `middleware.md`; integration keys refuse `printable_form*`; every `operationId` `closed`; `openapi.json` regenerated; the whole-backend validation | after Q and M2 | adapters against the real queries (company isolation); a key can't be granted `printable_form*`; assistant 403 on every route; 413 over each limit; 429 over the budget |
+| **1-F** Screens | frontend-dev (owns `frontend/src/features/printable_forms/` and its routes) | the document editor, the side panel, the previews, the issue screen, the issued list, from the designer's specs, on MSW from this fragment; the editor's JSON is converted to `DocumentDefinition` (the stored shape is not the editor library's) | now (MSW), with the designer's specs | AC-54's keyboard and accessible names; paste cleaning (M-19); 11th-page warning; "Em branco no cadastro" from `missing`; the no-permission state |
+| **1-F2** Shared frontend | frontend-dev, **Integration** | the menu entry; `schema.ts` from the regenerated `openapi.json`; the editor dependency in `package.json` (license checked); "Imprimir contrato" and "Qual modelo?" on the contract screen (`finance` feature folder, its owner's slot) | after 1-I | AC-65 |
+
+- **Shared changes, planned first:** kernel (K1, K2), workspace manifest and lockfile (K1, K2), `app` and backend docs (1-I), frontend shared files (1-F2). No module build edits them; anything else a module needs goes in its report under **Shared changes needed**.
+- **Run in parallel now:** 1-K, 1-Q, 1-F (MSW), and the designer. 1-M1 starts on K1's push (the crate must be a workspace member). 1-M2 needs K2. 1-I needs Q and M2. QA per build as usual (backend-qa on Q and M; the full checks and `pnpm e2e` once after 1-I and 1-F2).
+
+### A2.14 Alignment with the designer's slice-1 specs (`agent/ux-forms` at 026a06d6, `index.md` A-1 to A-9) and the rulings of 2026-12-21
+
+| # | Point | Settled |
+|---|---|---|
+| A-1 | Route names | `POST /printable-forms/templates` `{ name, kind }`; `GET /printable-forms/templates?kind=&data_source=&usable=`; builder preview `POST /printable-forms/templates/document-preview`; **issue preview `POST /printable-forms/templates/{id}/issue-preview`** (not `{id}/document-preview`); issue `POST /printable-forms/issued` with `record_id` and **`free_values`** (not `free_fields`, which names the definition's list). The screens rename theirs |
+| A-2 | Definition names | as the screens assumed: `data_source` (`none`, `partner`, `purchase_contract`, `sale_contract`), `partner_role` (`seller`, `buyer`, `producer`, `partner`), free-field `type` (`short_text`, `long_text`, `number`, `money`, `date`); body and signatures as A2.3 |
+| A-3 | Preview answer | `pages[]` of SVG, **at most 10**, `page_count` (may pass 10), `too_long`; the screen draws the 11th page as its own A4 placeholder with the warning. The issue preview adds `missing[]` (labels "Vendedor › Inscrição estadual") and `invalid[]` |
+| A-4 | Error paths | positional (A2.3): `body.<i>.content.<j>`, `body.<i>.items.<k>.content.<j>`, chips by the same path, `free_fields.<id>.<prop>`, `signatures.lines.<i>.label`; an unprintable character adds `offset` in its text node |
+| A-5 | Variable catalog | an endpoint, `GET /printable-forms/document-catalog`, with labels, AC-60's samples (`sample`) and sources (A2.5); not a frontend constant |
+| A-6 | Usable templates for `printable_form:issue` only | ruling Q2 (a): the templates list and get answer R or I; `usable=true`; R or I without M see only usable templates |
+| A-7 | Issued values | `document_values` (A2.4): `record { source, id, label }`, `variables { key: { group, label, text } }` (`text: null` = printed blank), `free_fields { id: { label, type, value, text } }`; the list's "Dados" is `record_label` (the screens' `data_summary`) |
+| A-8 | Limits | every document limit is in `GET /printable-forms/limits` under `document` (characters, chips, blocks, pages, free fields, lengths, number and money bounds) |
+| A-9 | Partner search by CPF/CNPJ | yes: `GET /partners?search=` finds the start of a document, with or without punctuation (`party` `partners.md`) |
+
+Rulings of 2026-12-21 (the Maestro, under the user's delegation) folded here: Q2 (a) (A-6); the issue screen is `/formularios/modelos/{id}/emitir` (a screen route, no API change); "Número" free field non-negative up to the system cap, 100.000.000.000 (A2.8, A2.11); a pasted Word table becomes one paragraph per cell in reading order (A2.3, frontend); no inline PDF in slice 1 (the issued document shows "Valores impressos", "Imprimir" and "Baixar PDF"; the API serves only the attachment); the 404 text on a document "Este documento não existe mais." (screen text).
+
+Other points for the screens: "Adicional por saca" only with "Contrato de compra" (A2.5); page metrics of A2.7 (25 mm margins, footer 8 pt at 12 mm, the 12-"0" blank line, highlight RGB 241,247,242), changes through the Architect before the golden approval; the contract picker is `GET /printable-forms/templates/{id}/contracts` with `quantity_text` (A2.6); "Hoje" may differ between the last preview and the issue across midnight (A2.8); new texts for review in A2.11 marked [Arch-21], in particular "Este modelo está arquivado. Reative-o para emitir.".
+
+### A2.15 Decided by the Architect under the user's delegation of 2026-12-21, for review
+
+Every **[Arch-21]** above, in one list: `kind: form` refused on create until slice 3 (A2.2); the 1.000-block limit (A2.3); the two new incompleteness texts (A2.3); "Emitir de novo" in `duplicated_from_id` (A2.4); the premium only on purchase contracts (A2.5); the 25 mm margins (A2.7); 512 KB body limits (A2.7); formatting in the module, not the kernel (A2.8); 0-day payment conditions (A2.8); "quatorze" and the extra por extenso vectors (A2.8); invisible characters dropped from registered values (A2.8); the publish answer split (A2.10); `record_id` messages (A2.10); a removed contract partner still printed (A2.10); the documents' archived text (A2.11); the other new detail texts (A2.11). No user question is pending.
+
 ## Slices
+
+**Replaced by Amendment 2, A2.13 (2026-12-21).** Kept as the record of revision 7; its tests still apply to the slice that now builds each part (schema and renderer to slice 1 for documents and slice 3 for fichas, 3a to slice 2, 3b to slices 1 and 3).
 
 | # | Slice | Who | Content | Tests first |
 |---|---|---|---|---|
