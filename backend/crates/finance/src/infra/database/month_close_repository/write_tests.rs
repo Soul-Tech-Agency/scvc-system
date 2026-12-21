@@ -964,3 +964,73 @@ async fn an_account_less_write_in_a_closed_month_is_refused_and_a_reopened_month
     assert!(later.is_ok());
     assert!(reopened.is_ok(), "{reopened:?}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_waits_for_an_account_being_removed_and_then_does_not_count_it(pool: PgPool) {
+    let company = Company::new(&pool).await;
+    let closed = company.account("Fechada", Some(JULY)).await;
+    let leaving = company.account("Saindo", Some(JULY)).await;
+    company.raw_close(&closed, JULY).await;
+    assert!(matches!(
+        company.close_month(JULY).await.unwrap(),
+        MonthCloseWrite::OpenAccounts(_)
+    ));
+    let mut remover = pool.acquire().await.unwrap();
+    let mut removing = remover.begin().await.unwrap();
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(leaving.id())
+        .execute(&mut *removing)
+        .await
+        .unwrap();
+
+    let closing = {
+        let pool = pool.clone();
+        let company_id = company.company_id;
+        tokio::spawn(async move {
+            let company = Company {
+                pool: pool.clone(),
+                company_id,
+                closes: PgPeriodCloseRepository::new(pool.clone()),
+                months: PgMonthCloseRepository::new(pool),
+            };
+            company.close_month(JULY).await
+        })
+    };
+    wait_for_a_lock(&pool).await;
+    removing.commit().await.unwrap();
+
+    assert_eq!(bounded(closing).await.unwrap(), MonthCloseWrite::Closed);
+    assert!(company.live_month(JULY).await.is_some());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_account_removal_waits_for_fechar_mes_holding_the_account_row_share_lock(pool: PgPool) {
+    let company = Company::new(&pool).await;
+    let open = company.account("Aberta", Some(JULY)).await;
+    let mut closer = pool.acquire().await.unwrap();
+    let mut closing = closer.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM finance.accounts WHERE id = $1 FOR SHARE")
+        .bind(open.id())
+        .execute(&mut *closing)
+        .await
+        .unwrap();
+    let removing = {
+        let pool = pool.clone();
+        let id = open.id();
+        tokio::spawn(async move {
+            sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+                .bind(id)
+                .execute(&pool)
+                .await
+        })
+    };
+    wait_for_a_lock(&pool).await;
+
+    closing.rollback().await.unwrap();
+
+    bounded(removing).await.unwrap();
+    assert!(matches!(
+        company.close_month(JULY).await.unwrap(),
+        MonthCloseWrite::Closed
+    ));
+}

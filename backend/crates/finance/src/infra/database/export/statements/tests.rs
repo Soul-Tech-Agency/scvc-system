@@ -616,3 +616,35 @@ async fn a_removed_account_s_statement_and_file_are_still_exported(pool: PgPool)
     let (paths, _) = paths_of(&pool, company.id, 1).await;
     assert_eq!(paths, [file_path(id)]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_s_account_close_is_still_exported(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let close_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.account_period_closes
+           (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+            compared_balance, compared_source, matched_lines)
+         VALUES ($1, $2, $3, DATE '2026-07-01', $4, now(), 0, 0, 'counted', 0)",
+    )
+    .bind(close_id)
+    .bind(company.id)
+    .bind(company.account_id)
+    .bind(company.owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(company.account_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let files = export_company(&pool, company.id).await.unwrap();
+
+    let closes = text(&files, "financeiro/fechamentos_das_contas.csv");
+    assert!(closes.contains(&close_id.to_string()), "{closes}");
+    assert!(closes.contains(&company.account_id.to_string()));
+    assert!(text(&files, "financeiro/contas.csv").contains(&company.account_id.to_string()));
+}

@@ -2522,3 +2522,252 @@ async fn the_reasons_are_hidden_from_keys_and_the_assistant_over_http(pool: PgPo
     assert!(reasons(&seen_by_key).iter().all(Value::is_null));
     assert!(reasons(&seen_by_assistant).iter().all(Value::is_null));
 }
+
+impl Api {
+    async fn settings_of(&self, account_id: Uuid, mode: &str, first: &str) {
+        sqlx::query(
+            "INSERT INTO finance.account_close_settings
+               (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+                updated_at)
+             VALUES ($1, $2, $3, $4::date, 1, gen_random_uuid(), now())",
+        )
+        .bind(account_id)
+        .bind(self.company_id)
+        .bind(mode)
+        .bind(first)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn close_of(&self, account_id: Uuid, month: &str) -> (StatusCode, Value) {
+        self.call(
+            &self.owner(),
+            Method::POST,
+            &format!("/accounts/{account_id}/period-closes"),
+            Some(json!({"month": month, "counted_balance_cents": 0})),
+        )
+        .await
+    }
+
+    async fn page(&self, month: &str) -> Value {
+        let (status, body) = self
+            .call(
+                &self.owner(),
+                Method::GET,
+                &format!("/period-closes/months/{month}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].clone()
+    }
+}
+
+fn names_of(page: &Value) -> Vec<String> {
+    page["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["account"]["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_closed_before_its_removal_vanishes_from_the_reads_and_the_month_recloses(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.settings_of(api.account.id(), "without_statement", "2026-07-01")
+        .await;
+    let old = api.other_account("Antiga", "2026-01-01").await;
+    api.settings_of(old, "without_statement", "2026-07-01")
+        .await;
+    let (status, first) = api.close_of(old, "2026-07").await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, last) = api.close_of(api.account.id(), "2026-07").await;
+    assert_eq!(status, StatusCode::CREATED, "{last}");
+    assert_eq!(last["data"]["month_closed"], true);
+    api.remove_on(old, "2026-08-02T12:00:00Z").await;
+
+    let closed = api.page("2026-07").await;
+
+    assert_eq!(closed["state"], "closed");
+    assert_eq!(names_of(&closed), ["Sicredi"]);
+    let history = serde_json::to_string(&closed["history"]).unwrap();
+    assert!(!history.contains("Antiga"), "{history}");
+    let kinds: Vec<&str> = closed["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| **kind == "account_closed")
+            .count(),
+        1
+    );
+    let rows = api.months_of(&api.owner(), 2026).await;
+    assert_eq!(month_row(&rows, "2026-07")["required_accounts"], 1);
+    assert_eq!(month_row(&rows, "2026-07")["closed_accounts"], 1);
+
+    let (status, reopened) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-07/reopen",
+            Some(json!({"reason": REASON})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reopened}");
+    assert_eq!(reopened["data"]["state"], "reopened");
+    assert_eq!(names_of(&reopened["data"]), ["Sicredi"]);
+    let (status, again) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-07/close",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["state"], "closed");
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.account_period_closes
+         WHERE account_id = $1 AND reopened_at IS NULL",
+    )
+    .bind(old)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn fechar_mes_names_only_live_open_accounts_when_a_removed_one_is_open_with_lines(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.settings_of(api.account.id(), "without_statement", "2026-07-01")
+        .await;
+    let live = api.other_account("Viva", "2026-01-01").await;
+    api.settings_of(live, "without_statement", "2026-07-01")
+        .await;
+    let old = api.other_account("Removida", "2026-01-01").await;
+    api.settings_of(old, "with_statement", "2026-07-01").await;
+    sqlx::query(
+        "INSERT INTO finance.bank_statement_files (id, company_id, content, sha256, size_bytes)
+         VALUES ($1, $2, 'OFX', decode(repeat('07', 32), 'hex'), 3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(api.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    api.remove_on(old, "2026-09-02T12:00:00Z").await;
+    let (status, closed) = api.close_of(api.account.id(), "2026-07").await;
+    assert_eq!(status, StatusCode::CREATED, "{closed}");
+
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-07/close",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "month_accounts_open");
+    assert_eq!(
+        body["error"]["message"],
+        "Ainda há contas abertas neste mês: Viva."
+    );
+    assert_eq!(
+        body["error"]["open_accounts"],
+        json!([{"id": live, "name": "Viva"}])
+    );
+    let (status, last) = api.close_of(live, "2026-07").await;
+    assert_eq!(status, StatusCode::CREATED, "{last}");
+    assert_eq!(last["data"]["month_closed"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_period_close_endpoint_answers_404_for_a_removed_account_and_writes_nothing(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    api.settings_of(api.account.id(), "without_statement", "2026-07-01")
+        .await;
+    let old = api.other_account("Antiga", "2026-01-01").await;
+    api.settings_of(old, "without_statement", "2026-07-01")
+        .await;
+    let (status, _) = api.close_of(old, "2026-07").await;
+    assert_eq!(status, StatusCode::CREATED);
+    api.remove_on(old, "2026-08-02T12:00:00Z").await;
+    let before: (i64, i64) = (
+        sqlx::query_scalar(
+            "SELECT count(*) FROM finance.account_period_closes WHERE reopened_at IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+    );
+    let path = |tail: &str| format!("/accounts/{old}{tail}");
+
+    let calls = [
+        (
+            Method::POST,
+            path("/period-closes"),
+            Some(json!({"month": "2026-08", "counted_balance_cents": 0})),
+        ),
+        (
+            Method::POST,
+            path("/period-closes/2026-07/reopen"),
+            Some(json!({"reason": REASON})),
+        ),
+        (Method::GET, path("/reconciliations/2026-07"), None),
+        (
+            Method::PATCH,
+            path("/close-settings"),
+            Some(json!({"first_close_month": "2026-06", "version": 1})),
+        ),
+        (
+            Method::PUT,
+            path("/statements/2026-07/balance"),
+            Some(json!({"balance_cents": 0, "version": 0})),
+        ),
+    ];
+    for (method, uri, body) in calls {
+        let (status, answer) = api.call(&api.owner(), method.clone(), &uri, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri} {answer}");
+    }
+    let upload = api
+        .upload_to(&api.owner(), &path("/statements/2026-07"), &ofx())
+        .await;
+    assert_eq!(upload.0, StatusCode::NOT_FOUND, "{:?}", upload.1);
+
+    let after: (i64, i64) = (
+        sqlx::query_scalar(
+            "SELECT count(*) FROM finance.account_period_closes WHERE reopened_at IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+    );
+    assert_eq!(before, after);
+}
