@@ -119,11 +119,13 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 
 **Vias assinadas (#68 slice 6):** the mark "Assinado" / "Sem via assinada" in the header and the section "Vias assinadas" (after "O contrato") are specified in `contract-signed-copies.md`.
 
+**Imprimir contrato (#87 v6 slice 1, #67):** the button in the header and the dialog "Qual modelo?" are specified in `contract-print.md`. On a phone the second button row reads "Editar", "Imprimir contrato" and the menu side by side.
+
 **Troca por insumos (barter, #60 slice 1):** the section "Troca por insumos" (after "O contrato") and the payment line's prefix is specified in `contract-barter.md`.
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Badge` (6.9), `Alert`, `LabeledValue` (`dl`), `Progress`, `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (fixation, link), `ConfirmDialog` (`simple`: encerrar, remover a fixação, remover a ligação, remover o contrato), `Empty`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Badge` (6.9), `Alert`, `LabeledValue` (`dl`), `Progress`, `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (fixation, link, "Qual modelo?"), `ConfirmDialog` (`simple`: encerrar, remover a fixação, remover a ligação, remover o contrato), `Empty`, `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -135,9 +137,10 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 | Description | "{produto} · {safra} · {quantidade} sc" |
 | Primary button (one at most) | a sale contract a fixar, open: "Registrar fixação" (owner or `fixation:create`) · a purchase contract, open: "Registrar compra" (a contract a fixar: "Registrar fixação"; owner or `purchase:create`), which goes to `/comercial/compras/nova?contrato={id}` · any other open contract: "Ligar a contrato de {venda\|compra}" (owner or `contract_link:create`) |
 | Button "Editar" | `outline`; owner or `contract:update`; goes to `/comercial/contratos/{id}/editar` |
+| Button "Imprimir contrato" | `outline`, `Printer`, **after "Editar"**; owner or (`contract:read` and `printable_form:issue`), and only when the company has a published, not archived document template for this contract's kind; one template goes to its issue with this contract chosen, several ask "Qual modelo?"; **also on a closed contract**. Specified in `contract-print.md` (#87 v6, AC-65) |
 | Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero) |
 
-On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". The one thing it keeps is the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
+On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". It keeps "Imprimir contrato" (a closed contract can be printed, M-13 of #87 v6) and the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
 
 The menu also has, when the contract has a broker, "Ver as comissões deste contrato" (owner or `commission:read`), which goes to `/financeiro/comissoes?contrato={id}&periodo=todos`.
 
@@ -287,6 +290,7 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |
 | Ver as comissões deste contrato | navigates | none |
+| Imprimir contrato | one template: goes to `/formularios/modelos/{template_id}/emitir?contrato={id}`; several: opens "Qual modelo?" (`contract-print.md`) | `GET /printable-forms/templates?...` to know whether and which |
 | Editar; Ver histórico; the links to the deliveries | navigate | none |
 
 After any of them the contract and its sub-lists are fetched again, so the figures are the API's.
