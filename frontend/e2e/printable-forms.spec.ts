@@ -84,6 +84,9 @@ test.describe("Printable forms screens", () => {
 
   test("lists Modelos and Formulários emitidos under Fichas e formulários", async ({ page }) => {
     await enter(page, "/formularios/emitidos");
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+    }
     const menu = page.getByRole("navigation", { name: "Menu principal" });
     await expect(menu.getByRole("link", { name: "Modelos" })).toHaveAttribute("href", "/formularios/modelos");
     await expect(menu.getByRole("link", { name: "Formulários emitidos" })).toHaveAttribute("aria-current", "page");
