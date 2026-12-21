@@ -3,11 +3,16 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use shared_kernel::RepositoryError;
+
 use super::{
-    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, template_action,
+    TemplateDetails, load, name_in_use, not_found, require_manage, template_action,
     template_snapshot,
 };
-use crate::application::repositories::template_repository::TemplateRepository;
+use crate::application::repositories::template_repository::{
+    NAME_TAKEN, Reactivation, TemplateRepository,
+};
+use crate::enterprise::entities::template::Template;
 
 pub struct ReactivateTemplateRequest {
     pub id: Uuid,
@@ -36,31 +41,22 @@ impl ReactivateTemplateUseCase {
     ) -> Result<ReactivateTemplateResponse, UseCaseError> {
         require_manage(actor)?;
         let repository = self.template_repository.as_ref();
-        let state = load(repository, actor, request.id).await?;
-        let mut template = state.template;
-        if template.is_archived() {
-            ensure_name_free(
-                repository,
-                actor.company_id(),
-                template.name(),
-                Some(template.id()),
-            )
-            .await?;
-            let before = template_snapshot(&template);
-            template.reactivate();
-            let action = template_action(actor, "reactivate", &template)
-                .before(before)
-                .after(template_snapshot(&template));
-            if let Err(error) = repository.save_template(&template, &action).await {
-                return Err(on_name_conflict(
-                    repository,
-                    error,
-                    actor.company_id(),
-                    template.name(),
-                    Some(template.id()),
-                )
-                .await);
+        let make_action = |before: &Template, after: &Template| {
+            template_action(actor, "reactivate", after)
+                .before(template_snapshot(before))
+                .after(template_snapshot(after))
+        };
+        match repository
+            .reactivate(actor.company_id(), request.id, &make_action)
+            .await
+        {
+            Ok(Some(Reactivation::NameTaken(holder))) => return Err(name_in_use(Some(holder))),
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(not_found()),
+            Err(RepositoryError::Conflict(what)) if what == NAME_TAKEN => {
+                return Err(name_in_use(None));
             }
+            Err(error) => return Err(error.into()),
         }
         let state = load(repository, actor, request.id).await?;
         Ok(ReactivateTemplateResponse {

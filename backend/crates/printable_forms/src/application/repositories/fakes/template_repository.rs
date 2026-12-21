@@ -2,17 +2,18 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, Publication, StatusFilter, TemplateFilter, TemplateRepository,
-    TemplateSummary,
+    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
+    TemplateRepository, TemplateSummary,
 };
 use crate::enterprise::entities::template::{
-    Template, TemplateState, TemplateVersion, VersionStatus,
+    Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
 };
 use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
@@ -68,6 +69,12 @@ impl FakeTemplateRepository {
 
     pub fn state(&self, id: Uuid) -> Option<TemplateState> {
         self.templates.lock().unwrap().get(&id).map(Stored::state)
+    }
+
+    fn store_template(&self, template: &Template) {
+        if let Some(stored) = self.templates.lock().unwrap().get_mut(&template.id()) {
+            stored.template = template.clone();
+        }
     }
 
     fn record(&self, action: &ActionPerformed) {
@@ -255,22 +262,80 @@ impl TemplateRepository for FakeTemplateRepository {
         Ok(())
     }
 
-    async fn save_template(
+    async fn rename(
         &self,
-        template: &Template,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        if self.name_taken(template) {
+        company_id: Uuid,
+        id: Uuid,
+        name: &TemplateName,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError> {
+        let Some(before) = self.state(id).map(|state| state.template) else {
+            return Ok(None);
+        };
+        if before.company_id() != company_id {
+            return Ok(None);
+        }
+        let mut after = before.clone();
+        after.rename(name.clone());
+        if self.name_taken(&after) {
             return Err(conflict(NAME_TAKEN));
         }
-        let mut templates = self.templates.lock().unwrap();
-        let stored = templates
-            .get_mut(&template.id())
-            .ok_or_else(|| conflict("template"))?;
-        stored.template = template.clone();
-        drop(templates);
-        self.record(action);
-        Ok(())
+        self.store_template(&after);
+        self.record(&make_action(&before, &after));
+        Ok(Some(after))
+    }
+
+    async fn archive(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        at: DateTime<Utc>,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError> {
+        let Some(before) = self
+            .state(id)
+            .map(|state| state.template)
+            .filter(|template| template.company_id() == company_id)
+        else {
+            return Ok(None);
+        };
+        if before.is_archived() {
+            return Ok(Some(before));
+        }
+        let mut after = before.clone();
+        after.archive(at);
+        self.store_template(&after);
+        self.record(&make_action(&before, &after));
+        Ok(Some(after))
+    }
+
+    async fn reactivate(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Reactivation>, RepositoryError> {
+        let Some(before) = self
+            .state(id)
+            .map(|state| state.template)
+            .filter(|template| template.company_id() == company_id)
+        else {
+            return Ok(None);
+        };
+        if !before.is_archived() {
+            return Ok(Some(Reactivation::AlreadyActive(before)));
+        }
+        let mut after = before.clone();
+        after.reactivate();
+        if self.name_taken(&after) {
+            let holder = self
+                .active_name_holder(company_id, after.name().key(), Some(id))
+                .await?;
+            return Ok(holder.map(Reactivation::NameTaken));
+        }
+        self.store_template(&after);
+        self.record(&make_action(&before, &after));
+        Ok(Some(Reactivation::Reactivated(after)))
     }
 
     async fn save_draft(

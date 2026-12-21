@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, Publication, StatusFilter, TemplateFilter, TemplateRepository,
-    TemplateSummary,
+    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
+    TemplateRepository, TemplateSummary,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion, VersionStatus,
@@ -172,6 +172,22 @@ impl PgTemplateRepository {
         .fetch_optional(&mut **tx)
         .await?;
         locked.map(|_| ()).ok_or_else(|| conflict("template"))
+    }
+
+    async fn locked(
+        tx: &mut Transaction<'_, Postgres>,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Template>, RepositoryError> {
+        let row: Option<TemplateRow> = sqlx::query_as(
+            "SELECT id, company_id, kind, name, archived_at, copied_from_id, created_by, created_at
+             FROM printable_forms.templates WHERE company_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        row.map(TemplateRow::into_template).transpose()
     }
 
     async fn insert_version(
@@ -420,28 +436,105 @@ impl TemplateRepository for PgTemplateRepository {
         Ok(())
     }
 
-    async fn save_template(
+    async fn rename(
         &self,
-        template: &Template,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        company_id: Uuid,
+        id: Uuid,
+        name: &TemplateName,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        Self::lock(&mut tx, template.company_id(), template.id()).await?;
+        let Some(before) = Self::locked(&mut tx, company_id, id).await? else {
+            return Ok(None);
+        };
+        let mut after = before.clone();
+        after.rename(name.clone());
         sqlx::query(
-            "UPDATE printable_forms.templates SET name = $3, name_key = $4, archived_at = $5
+            "UPDATE printable_forms.templates SET name = $3, name_key = $4
              WHERE company_id = $1 AND id = $2",
         )
-        .bind(template.company_id())
-        .bind(template.id())
-        .bind(template.name().as_str())
-        .bind(template.name().key())
-        .bind(template.archived_at())
+        .bind(company_id)
+        .bind(id)
+        .bind(name.as_str())
+        .bind(name.key())
         .execute(&mut *tx)
         .await
         .map_err(mapped)?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &make_action(&before, &after), &[]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(Some(after))
+    }
+
+    async fn archive(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        at: DateTime<Utc>,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = Self::locked(&mut tx, company_id, id).await? else {
+            return Ok(None);
+        };
+        if before.is_archived() {
+            return Ok(Some(before));
+        }
+        let mut after = before.clone();
+        after.archive(at);
+        sqlx::query(
+            "UPDATE printable_forms.templates SET archived_at = $3
+             WHERE company_id = $1 AND id = $2 AND archived_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, &make_action(&before, &after), &[]).await?;
+        tx.commit().await?;
+        Ok(Some(after))
+    }
+
+    async fn reactivate(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Reactivation>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = Self::locked(&mut tx, company_id, id).await? else {
+            return Ok(None);
+        };
+        if !before.is_archived() {
+            return Ok(Some(Reactivation::AlreadyActive(before)));
+        }
+        let holder: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM printable_forms.templates
+             WHERE company_id = $1 AND name_key = $2 AND archived_at IS NULL AND id <> $3
+             LIMIT 1",
+        )
+        .bind(company_id)
+        .bind(before.name().key())
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(holder) = holder {
+            return Ok(Some(Reactivation::NameTaken(holder)));
+        }
+        let mut after = before.clone();
+        after.reactivate();
+        sqlx::query(
+            "UPDATE printable_forms.templates SET archived_at = NULL
+             WHERE company_id = $1 AND id = $2 AND archived_at IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(mapped)?;
+        outbox::enqueue(&mut tx, &make_action(&before, &after), &[]).await?;
+        tx.commit().await?;
+        Ok(Some(Reactivation::Reactivated(after)))
     }
 
     async fn save_draft(

@@ -4,7 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::template::{Template, TemplateState, TemplateVersion};
+use crate::enterprise::entities::template::{
+    Template, TemplateName, TemplateState, TemplateVersion,
+};
 use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
@@ -50,6 +52,15 @@ pub struct Publication {
     pub published_at: DateTime<Utc>,
 }
 
+pub type MakeAction<'a> = &'a (dyn Fn(&Template, &Template) -> ActionPerformed + Send + Sync);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reactivation {
+    Reactivated(Template),
+    AlreadyActive(Template),
+    NameTaken(Uuid),
+}
+
 #[async_trait]
 pub trait TemplateRepository: Send + Sync {
     async fn find(
@@ -92,11 +103,28 @@ pub trait TemplateRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    async fn save_template(
+    async fn rename(
         &self,
-        template: &Template,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+        company_id: Uuid,
+        id: Uuid,
+        name: &TemplateName,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError>;
+
+    async fn archive(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        at: DateTime<Utc>,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Template>, RepositoryError>;
+
+    async fn reactivate(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        make_action: MakeAction<'_>,
+    ) -> Result<Option<Reactivation>, RepositoryError>;
 
     async fn save_draft(
         &self,

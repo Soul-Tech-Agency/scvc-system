@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ISSUE, READ, not_found, require_any};
+use super::{ISSUE, MANAGE, READ, not_found, require_any};
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::TemplateVersion;
 
@@ -33,7 +33,7 @@ impl GetTemplateVersionUseCase {
         actor: &Actor,
         request: GetTemplateVersionRequest,
     ) -> Result<GetTemplateVersionResponse, UseCaseError> {
-        require_any(actor, &[READ, ISSUE])?;
+        require_any(actor, &[MANAGE, READ, ISSUE])?;
         let version = self
             .template_repository
             .find_published(actor.company_id(), request.id, request.number)
@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn another_companys_version_is_not_found_and_managers_alone_are_refused() {
+    async fn another_companys_version_is_not_found_and_a_caller_without_the_three_is_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
         let id = seed(
             &repository,
@@ -92,6 +92,11 @@ mod tests {
         assert_eq!(code(&error), "not_found");
         let error = usecase
             .handle(&manager(), GetTemplateVersionRequest { id, number: 1 })
+            .await
+            .unwrap_err();
+        assert_eq!(code(&error), "not_found");
+        let error = usecase
+            .handle(&actor(&[]), GetTemplateVersionRequest { id, number: 1 })
             .await
             .unwrap_err();
         assert_eq!(code(&error), "forbidden");

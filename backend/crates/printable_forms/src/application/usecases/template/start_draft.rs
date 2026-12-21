@@ -49,7 +49,7 @@ impl StartTemplateDraftUseCase {
             user,
             shared_kernel::now(),
         );
-        let action = template_action(actor, "start_draft", &state.template)
+        let action = template_action(actor, "draft.start", &state.template)
             .after(serde_json::json!({ "number": draft.number }));
         repository
             .start_draft(actor.company_id(), request.id, &draft, &action)

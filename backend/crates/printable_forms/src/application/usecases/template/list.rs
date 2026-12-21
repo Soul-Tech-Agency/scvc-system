@@ -1,6 +1,11 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, PageMeta, PageRequest, PathMessage, UseCaseError,
+};
+
+pub const SEARCH_MAX_CHARS: usize = 200;
+pub const SEARCH_TOO_LONG: &str = "A busca pode ter no máximo 200 caracteres.";
 
 use super::{ISSUE, MANAGE, READ, require_any};
 use crate::application::repositories::template_repository::{
@@ -49,6 +54,20 @@ impl ListTemplatesUseCase {
         request: ListTemplatesRequest,
     ) -> Result<ListTemplatesResponse, UseCaseError> {
         require_any(actor, &[MANAGE, ISSUE, READ])?;
+        if request
+            .search
+            .as_deref()
+            .is_some_and(|search| search.chars().count() > SEARCH_MAX_CHARS)
+        {
+            return Err(Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "invalid",
+                SEARCH_TOO_LONG,
+            )
+            .with_field("search")
+            .with_details(vec![PathMessage::new("search", SEARCH_TOO_LONG)])
+            .into());
+        }
         let page = PageRequest::new(request.page, request.per_page)?;
         let manages = actor.has(MANAGE);
         let filter = TemplateFilter {
@@ -220,6 +239,35 @@ mod tests {
         assert_eq!(
             listed.data[0].summary.data_source,
             Some(DataSource::PurchaseContract)
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_search_over_two_hundred_characters() {
+        let repository = world();
+        let usecase = ListTemplatesUseCase::new(repository);
+        let error = usecase
+            .handle(
+                &manager(),
+                ListTemplatesRequest {
+                    search: Some("a".repeat(201)),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(code(&error), "invalid");
+        assert!(
+            usecase
+                .handle(
+                    &manager(),
+                    ListTemplatesRequest {
+                        search: Some("a".repeat(200)),
+                        ..request()
+                    }
+                )
+                .await
+                .is_ok()
         );
     }
 
