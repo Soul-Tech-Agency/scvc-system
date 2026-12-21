@@ -1,0 +1,67 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use super::document::{DocumentRenderer, IssueRender, RenderFailure, RenderWait};
+use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, IssuedPages};
+use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
+use crate::enterprise::value_objects::render_tree::RenderTree;
+
+fn failure(failure: RenderFailure) -> PagesFailure {
+    match failure {
+        RenderFailure::Busy => PagesFailure::Busy,
+        RenderFailure::Failed { errors, line } => PagesFailure::Failed { errors, line },
+    }
+}
+
+#[async_trait]
+impl DocumentPages for DocumentRenderer {
+    async fn preview(
+        &self,
+        company_id: Uuid,
+        tree: &RenderTree,
+    ) -> Result<PreviewPages, PagesFailure> {
+        let permit = self
+            .permit(company_id, RenderWait::Preview)
+            .await
+            .map_err(failure)?;
+        let pages = DocumentRenderer::preview(self, permit, tree, "Nº ____")
+            .await
+            .map_err(failure)?;
+        Ok(PreviewPages {
+            pages: pages.pages,
+            page_count: pages.page_count,
+        })
+    }
+}
+
+#[async_trait]
+impl DocumentIssuer for DocumentRenderer {
+    async fn permit(&self, company_id: Uuid) -> Result<IssuePermit, PagesFailure> {
+        DocumentRenderer::permit(self, company_id, RenderWait::Issue)
+            .await
+            .map(IssuePermit::held)
+            .map_err(failure)
+    }
+
+    async fn render(
+        &self,
+        permit: IssuePermit,
+        tree: &RenderTree,
+        number_text: &str,
+        issued_form_id: Uuid,
+        issued_at: DateTime<Utc>,
+    ) -> Result<IssuedPages, PagesFailure> {
+        let Some(permit) = permit.permit else {
+            return Err(PagesFailure::Busy);
+        };
+        match self
+            .issue(permit, tree, number_text, issued_form_id, issued_at)
+            .await
+            .map_err(failure)?
+        {
+            IssueRender::Pdf { pdf, page_count } => Ok(IssuedPages::Pdf { pdf, page_count }),
+            IssueRender::TooLong { page_count } => Ok(IssuedPages::TooLong { page_count }),
+        }
+    }
+}

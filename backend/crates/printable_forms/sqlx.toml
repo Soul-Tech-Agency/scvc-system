@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["printable_forms"]
+table-name = "printable_forms._sqlx_migrations"

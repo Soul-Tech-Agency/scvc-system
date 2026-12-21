@@ -1,0 +1,53 @@
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
+use crate::enterprise::value_objects::render_tree::RenderTree;
+
+#[derive(Debug, Default)]
+pub struct FakeDocumentPages {
+    page_count: Mutex<Option<usize>>,
+    failure: Mutex<Option<PagesFailure>>,
+    rendered: Mutex<Vec<RenderTree>>,
+}
+
+impl FakeDocumentPages {
+    pub fn with_pages(page_count: usize) -> Self {
+        let pages = FakeDocumentPages::default();
+        *pages.page_count.lock().unwrap() = Some(page_count);
+        pages
+    }
+
+    pub fn failing(failure: PagesFailure) -> Self {
+        let pages = FakeDocumentPages::default();
+        *pages.failure.lock().unwrap() = Some(failure);
+        pages
+    }
+
+    pub fn rendered(&self) -> Vec<RenderTree> {
+        self.rendered.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl DocumentPages for FakeDocumentPages {
+    async fn preview(
+        &self,
+        _company_id: Uuid,
+        tree: &RenderTree,
+    ) -> Result<PreviewPages, PagesFailure> {
+        if let Some(failure) = *self.failure.lock().unwrap() {
+            return Err(failure);
+        }
+        self.rendered.lock().unwrap().push(tree.clone());
+        let page_count = self.page_count.lock().unwrap().unwrap_or(1);
+        Ok(PreviewPages {
+            pages: (0..page_count.min(10))
+                .map(|page| format!("<svg>{page}</svg>"))
+                .collect(),
+            page_count,
+        })
+    }
+}

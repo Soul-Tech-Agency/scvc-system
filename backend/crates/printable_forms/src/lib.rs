@@ -1,4 +1,26 @@
+#[cfg_attr(not(test), expect(dead_code))]
+mod application;
+#[cfg_attr(not(test), expect(dead_code))]
+mod enterprise;
+#[cfg_attr(not(test), expect(dead_code))]
+mod infra;
+
 use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
+
+pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::member_names::MemberNames;
+pub use application::ports::pdf_store::{PdfStore, StoredPdf};
+pub use application::ports::print_sources::{
+    CompanyPrintSource, ContractPick, ContractPicker, ContractPrintSource, PartnerPrintSource,
+};
+pub use enterprise::value_objects::print_sources::{
+    Brokerage, Commission, CompanyPrint, ContractKind, ContractPrint, FiscalPrint, PartnerPrint,
+    PaymentModality, Pricing,
+};
+pub use infra::database::export::export_company_page;
+pub use infra::events::subscribers;
+pub use infra::http::{ApiDoc, PrintableFormsPorts, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "printable_form_template:manage",
@@ -7,6 +29,11 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

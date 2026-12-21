@@ -1,0 +1,234 @@
+use std::sync::Arc;
+
+use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
+
+use super::{
+    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, template_action,
+    template_name, template_snapshot,
+};
+use crate::application::repositories::template_repository::TemplateRepository;
+use crate::enterprise::entities::template::{Template, TemplateVersion};
+use crate::enterprise::services::document_validation::KIND_UNAVAILABLE;
+use crate::enterprise::value_objects::document_definition::DocumentDefinition;
+use crate::enterprise::value_objects::template_kind::TemplateKind;
+
+pub struct CreateTemplateRequest {
+    pub name: String,
+    pub kind: TemplateKind,
+}
+
+#[derive(Debug)]
+pub struct CreateTemplateResponse {
+    pub data: TemplateDetails,
+}
+
+pub struct CreateTemplateUseCase {
+    template_repository: Arc<dyn TemplateRepository>,
+}
+
+impl CreateTemplateUseCase {
+    pub fn new(template_repository: Arc<dyn TemplateRepository>) -> Self {
+        Self {
+            template_repository,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CreateTemplateRequest,
+    ) -> Result<CreateTemplateResponse, UseCaseError> {
+        require_manage(actor)?;
+        if request.kind == TemplateKind::Form {
+            return Err(Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "invalid",
+                KIND_UNAVAILABLE,
+            )
+            .with_field("kind")
+            .with_details(vec![PathMessage::new("kind", KIND_UNAVAILABLE)])
+            .into());
+        }
+        let name = template_name(&request.name)?;
+        let repository = self.template_repository.as_ref();
+        ensure_name_free(repository, actor.company_id(), &name, None).await?;
+        let user = actor.caller().require_user()?;
+        let now = shared_kernel::now();
+        let template = Template::new(actor.company_id(), request.kind, name, None, user, now);
+        let draft = TemplateVersion::draft(1, DocumentDefinition::empty(), user, now);
+        let action =
+            template_action(actor, "create", &template).after(template_snapshot(&template));
+        if let Err(error) = repository.create(&template, &draft, &action).await {
+            return Err(on_name_conflict(
+                repository,
+                error,
+                actor.company_id(),
+                template.name(),
+                None,
+            )
+            .await);
+        }
+        let state = load(repository, actor, template.id()).await?;
+        Ok(CreateTemplateResponse {
+            data: TemplateDetails {
+                state,
+                show_draft: true,
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
+    use crate::application::usecases::template::testing::*;
+
+    fn usecase(repository: &Arc<FakeTemplateRepository>) -> CreateTemplateUseCase {
+        CreateTemplateUseCase::new(repository.clone())
+    }
+
+    fn request(name: &str) -> CreateTemplateRequest {
+        CreateTemplateRequest {
+            name: name.to_string(),
+            kind: TemplateKind::Document,
+        }
+    }
+
+    #[tokio::test]
+    async fn creates_a_document_with_the_empty_draft_one_and_audits_its_kind() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let created = usecase(&repository)
+            .handle(&manager(), request("  Contrato de compra "))
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(created.state.template.name().as_str(), "Contrato de compra");
+        assert_eq!(created.state.template.kind(), TemplateKind::Document);
+        let draft = created.state.draft.unwrap();
+        assert_eq!((draft.number, draft.row_version), (1, 1));
+        assert_eq!(draft.definition, DocumentDefinition::empty());
+        assert!(created.state.published.is_none());
+        let actions = repository.actions();
+        assert_eq!(actions.len(), 1);
+        let envelope = serde_json::to_value(actions[0].envelope()).unwrap();
+        assert!(
+            envelope
+                .to_string()
+                .contains("printable_forms.template.create")
+        );
+        assert!(envelope.to_string().contains("\"kind\":\"document\""));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_form_until_slice_three() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let error = usecase(&repository)
+            .handle(
+                &manager(),
+                CreateTemplateRequest {
+                    name: "Ficha".to_string(),
+                    kind: TemplateKind::Form,
+                },
+            )
+            .await
+            .unwrap_err();
+        let UseCaseError::Detailed(detailed) = error else {
+            panic!("detailed");
+        };
+        assert_eq!(
+            (
+                detailed.code,
+                detailed.field.as_deref(),
+                detailed.message.as_str()
+            ),
+            ("invalid", Some("kind"), KIND_UNAVAILABLE)
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_name_an_active_template_holds_naming_it() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let holder = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
+        let error = usecase(&repository)
+            .handle(&manager(), request("CONTRATO"))
+            .await
+            .unwrap_err();
+        let UseCaseError::Detailed(detailed) = error else {
+            panic!("detailed");
+        };
+        assert_eq!(detailed.code, "template_name_in_use");
+        assert_eq!(detailed.conflicting_template_id, Some(holder));
+    }
+
+    #[tokio::test]
+    async fn an_archived_or_another_companys_name_is_free() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        seed(&repository, company(), "Contrato", Vec::new(), true);
+        seed(&repository, other_company(), "Ficha", Vec::new(), false);
+        assert!(
+            usecase(&repository)
+                .handle(&manager(), request("Contrato"))
+                .await
+                .is_ok()
+        );
+        assert!(
+            usecase(&repository)
+                .handle(&manager(), request("Ficha"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_blank_or_long_name_on_the_name_field() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        for name in ["  ", &"a".repeat(61)] {
+            let error = usecase(&repository)
+                .handle(&manager(), request(name))
+                .await
+                .unwrap_err();
+            let UseCaseError::Detailed(detailed) = error else {
+                panic!("detailed");
+            };
+            assert_eq!(
+                (detailed.code, detailed.field.as_deref()),
+                ("invalid", Some("name"))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn needs_manage_and_refuses_assistants_and_keys() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        for actor in [issuer(), reader()] {
+            let error = usecase(&repository)
+                .handle(&actor, request("A"))
+                .await
+                .unwrap_err();
+            assert_eq!(code(&error), "forbidden");
+        }
+        assert_forbidden_to_assistants_and_keys([
+            usecase(&repository)
+                .handle(&assistant(), request("A"))
+                .await
+                .map(|_| ()),
+            usecase(&repository)
+                .handle(&integration(), request("A"))
+                .await
+                .map(|_| ()),
+        ]);
+        assert!(
+            usecase(&repository)
+                .handle(&owner(), request("A"))
+                .await
+                .is_ok()
+        );
+    }
+}
