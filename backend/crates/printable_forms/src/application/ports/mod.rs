@@ -5,5 +5,6 @@ pub mod document_pages;
 #[cfg(test)]
 pub(crate) mod fakes;
 pub mod font_coverage;
+pub mod member_names;
 pub mod pdf_store;
 pub mod print_sources;
