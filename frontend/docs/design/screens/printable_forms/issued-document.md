@@ -46,7 +46,7 @@ Show an issued document as it was printed (read-only), reprint the very same pap
 +---------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`. Phone: "Imprimir" (primary, full width, 44 px), then "Baixar PDF" under it; the `dl`s are one column; the "Valores impressos" list is a single column of label above value. **The page does not draw the pages** (the stored PDF is the proof; "Imprimir" and "Baixar PDF" open it), as `issued-form.md`; showing the PDF inline is the same open point as v5's question 7, kept **[question 4 of the report]**.
+`max-w-3xl`. Phone: "Imprimir" (primary, full width, 44 px), then "Baixar PDF" under it; the `dl`s are one column; the "Valores impressos" list is a single column of label above value. **The page does not draw the pages** (the stored PDF is the proof; "Imprimir" and "Baixar PDF" open it), as `issued-form.md`; no inline PDF in slice 1 (ruling of 2026-12-21; the API serves only the attachment).
 
 ## What is shown
 
@@ -61,7 +61,7 @@ Show an issued document as it was printed (read-only), reprint the very same pap
 | Origem | the data source by its name: "Nenhum registro", "Um parceiro (Produtor)" with the role, "Contrato de compra", "Contrato de venda" |
 | Registro | **as kept at issue**: "Contrato 004/2026 · João da Silva" or "Contrato sem número · João da Silva" or the partner's name; with `contract:read` (or `partner:read`) and the record still existing, the text is followed by the link "Abrir o contrato" / "Abrir o parceiro" (`link` button, new tab). Without the permission or when the record is gone it is plain text. The link opens the **current** register, which may differ from the paper; the line under it says so: "O cadastro pode ter mudado depois da emissão." (`text-muted-foreground`) |
 
-**Valores impressos** (the snapshot, M-8): a `dl` of every variable the text used, grouped by its group with an `h3` ("Empresa", "Vendedor", "Contrato", "Data", "Documento"), the label as the picker shows it and the value **as printed** (money, quantities, dates as AC-60 formats them: the server's text, never reformatted by the screen). A value that printed a line to write on reads "em branco no cadastro" in `text-muted-foreground` with an icon `Minus` (not "—": a dash means "not applicable"); a variable that did not apply (no premium, no broker) is not listed. The list shows only what the API keeps in the document's values **[align: `field_values`' shape]**; the text clauses are not repeated (the PDF is the document). A document with no variable shows no such section.
+**Valores impressos** (the snapshot, M-8): a `dl` of every variable the text used, grouped by its group with an `h3` ("Empresa", "Vendedor", "Contrato", "Data", "Documento"), the label as the picker shows it and the value **as printed** (money, quantities, dates as AC-60 formats them: the server's text, never reformatted by the screen). A value that printed a line to write on reads "em branco no cadastro" in `text-muted-foreground` with an icon `Minus` (not "—": a dash means "not applicable"); a variable that did not apply (no premium, no broker) is not listed. The list is `document_values.variables` (`{ key: { group, label, text } }`; `text: null` means it printed blank); free fields are `document_values.free_fields` (`{ id: { label, type, value, text } }`); the record is `document_values.record` (`{ source, id, label }`); the text clauses are not repeated (the PDF is the document). A document with no variable shows no such section.
 
 **Campos livres:** each free field's label and the value as typed ("Valor em R$" "R$ 118,50", "Número" "350,5" with its decimals, "Data" `dd/MM/yyyy`, long text with line breaks kept); an empty one "—" with the hidden "não informado".
 
@@ -79,7 +79,7 @@ The print button is **"Imprimir"** right after issuing and **"Reimprimir"** on e
 
 | Action | Call |
 |---|---|
-| Open | `GET /printable-forms/issued/{id}` (`printable_forms_issued_get`) with the document's values **[align]**; no call to the template's version is needed (the values are self-describing) |
+| Open | `GET /printable-forms/issued/{id}` (`printable_forms_issued_get`) with `document_values`; no call to the template's version is needed (the values are self-describing) |
 | Imprimir / Reimprimir | `GET /printable-forms/issued/{id}/pdf` (the stored file, byte-identical, AC-63), "Preparando…" |
 | Baixar PDF | the same, saves with the `Content-Disposition` name (`{nome-do-modelo}-0001.pdf`), "Baixando…", then "Arquivo baixado." |
 | Emitir outro documento, Ver todos os documentos, Voltar ao contrato | navigate |
@@ -91,10 +91,10 @@ The print button is **"Imprimir"** right after issuing and **"Reimprimir"** on e
 | Loading, first | `Skeleton` of the header and the sections |
 | Loaded | as in the layout |
 | The values don't load | `Alert` `warning` in "Valores impressos": "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." with "Tentar de novo" (the buttons work) |
-| The PDF doesn't load | toast with the API's message; 404 "Esta ficha não existe mais." (the v5 text; **[question 5 of the report]**: say "Este documento não existe mais." for a document) |
+| The PDF doesn't load | toast with the API's message; 404 "Este documento não existe mais." (ruling of 2026-12-21) |
 | Another company's, or unknown | `Not found`, "Voltar para Formulários emitidos" |
 | No permission | `ForbiddenState` |
-| Template archived | "Imprimir" and "Baixar PDF" work (AC-4); "Emitir outro documento" is disabled with the visible reason "Este modelo está arquivado. Reative-o para preencher ou duplicar." |
+| Template archived | "Imprimir" and "Baixar PDF" work (AC-4); "Emitir outro documento" is disabled with the visible reason "Este modelo está arquivado. Reative-o para emitir." (the API's text for documents) |
 | Right after issuing | the success `Alert` |
 
 ## Responsive and accessibility

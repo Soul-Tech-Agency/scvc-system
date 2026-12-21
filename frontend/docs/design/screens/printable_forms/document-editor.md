@@ -4,7 +4,7 @@
 
 Companion spec: `document-editor-panel.md` (the variable picker and chips, "Dados do documento", "Campos livres", "Assinaturas"). Rules: `docs/product/features/printable-forms.md` v6: AC-1, AC-3 to AC-6, AC-50, AC-51 to AC-58, M-1 to M-3, M-17 to M-20, M-23; "Notes for the team", "Designer". Patterns: `index.md` (page preview, autosave, `SaveStatus`), `builder.md` (the workbench, autosave, conflict, leaving; **read it first: this file lists only what is different**), `design-system.md` 6.3, 6.4, 6.5, 10.
 
-Technical names that the ADR 0035 amendment (Architect, on `agent/arch-forms`) has not settled are written as the spec says and marked **[align]**; the list is in `index.md`, "Open alignment points with ADR 0035".
+Technical names are those of ADR 0035 Amendment 2 (A2.14, A2.15); the alignment points are resolved, see `index.md`, "Alignment with ADR 0035 Amendment 2".
 
 ## Purpose
 
@@ -82,7 +82,7 @@ Targets: 32 px high on desktop (24 px minimum, WCAG 2.5.8, with 4 px between), 4
 
 | Part | Content |
 |---|---|
-| Counters (`aria-describedby` of the editor) | "{n} de 50.000 caracteres · {v} de 300 variáveis" (a variable counts as one character; the limits come from `GET /printable-forms/limits` **[align]**, never hard-coded). From 90% of a limit the counter is bold with a `TriangleAlert` icon; past it, `text-destructive` with the message "O texto pode ter no máximo 50.000 caracteres." or "O texto pode ter no máximo 300 variáveis." (the API's) |
+| Counters (`aria-describedby` of the editor) | "{n} de 50.000 caracteres · {v} de 300 variáveis" (a variable counts as one character; the limits come from `GET /printable-forms/limits` under `document`, never hard-coded). From 90% of a limit the counter is bold with a `TriangleAlert` icon; past it, `text-destructive` with the message "O texto pode ter no máximo 50.000 caracteres." or "O texto pode ter no máximo 300 variáveis." (the API's) |
 | Hint | "Digite [ ou use “Inserir variável” para colocar no texto um dado do sistema." (shown while the text has no variable, then hidden) |
 | Print note | "A página impressa aparece na prévia." |
 
@@ -91,7 +91,7 @@ Targets: 32 px high on desktop (24 px minimum, WCAG 2.5.8, with 4 px between), 4
 The paste handler turns the clipboard into the closed schema **before** it reaches the document:
 
 - keeps bold, italic, underline, alignment, lists, line breaks; Word "Título 1" becomes Título, "Título 2" and below Subtítulo, every other style Parágrafo;
-- drops fonts, sizes, colors, images, links (the link text stays), table borders (a table's cell texts become one paragraph each, in reading order **[question 3 of the report]**), soft hyphens, zero-width characters and every invisible control; a tab becomes one space;
+- drops fonts, sizes, colors, images, links (the link text stays), table borders (a table's cell texts become one paragraph each, in reading order (ruling of 2026-12-21)), soft hyphens, zero-width characters and every invisible control; a tab becomes one space;
 - after a paste that dropped something other than invisible characters, a polite line under the toolbar (`role="status"`, `Info` icon, closed by the next keystroke or by "Fechar"): "Colado só com a formatação que o documento usa. Fontes, cores, imagens e tabelas ficaram de fora." Nothing is said for a plain paste;
 - a character the print fonts can't draw is **not** removed by the editor (it can't know): the API refuses it as AC-23, see "Errors on the text" below.
 
@@ -101,7 +101,7 @@ A pasted `[Vendedor › Nome]` typed by hand is plain text, not a chip. Copying 
 
 | Error | Where it shows |
 |---|---|
-| "O texto tem caracteres que não podem ser impressos." (422 on save or preview) | `Alert` `destructive` (`role="alert"`) under the editor with the button "Ir ao caractere"; **the first offending character is highlighted in the text** (a wavy underline plus a `bg-destructive/10` background: not color alone, because of the underline and the message) and selected by the button. The position comes from the API's `details[].path` with an offset **[align]** |
+| "O texto tem caracteres que não podem ser impressos." (422 on save or preview) | `Alert` `destructive` (`role="alert"`) under the editor with the button "Ir ao caractere"; **the first offending character is highlighted in the text** (a wavy underline plus a `bg-destructive/10` background: not color alone, because of the underline and the message) and selected by the button. The position comes from the API's `details[].path` (`body.<i>.content.<j>`, or `body.<i>.items.<k>.content.<j>` in a list) plus `offset` inside that text node |
 | "O texto pode ter no máximo 50.000 caracteres." / "…300 variáveis." | the counter (above) and a `FieldError` under it |
 | A chip the data source doesn't offer | the chip itself, see `document-editor-panel.md` |
 
@@ -113,7 +113,7 @@ A new shared component that stacks `PagePreview` (`index.md`, rule 1) pages one 
 
 | Part | Rule |
 |---|---|
-| Source | `POST /printable-forms/templates/preview` with the unsaved `definition` **[align: the amendment says whether it is the same route with `kind`, and the answer's shape; the screen needs `pages[]` of SVG, `page_count`, and the problems]**. Same engine that prints, every variable as its name in brackets and highlighted ("[Vendedor › Nome]", "[Campos livres › Local de entrega]"), the footer "Nº ____" at the left and "Página {n} de {total}" at the right |
+| Source | `POST /printable-forms/templates/document-preview` with the unsaved `definition`; the answer is `pages[]` of SVG (**at most 10**), `page_count` (may pass 10) and `too_long`. When `too_long`, the screen draws the 11th page itself as an A4 placeholder with the warning (no image from the API). Same engine that prints, every variable as its name in brackets and highlighted ("[Vendedor › Nome]", "[Campos livres › Local de entrega]"), the footer "Nº ____" at the left and "Página {n} de {total}" at the right |
 | Debounce | about **400 ms** after the last change; one request at a time; the rest as `index.md`, rules 1 and 3 (the `notice` line, 422, 429, 503, network) |
 | Pages | each page is an `<img>` from a `blob:` URL (ADR D8, never inline SVG), A4 ratio fixed, white in the dark theme (paper). A `figure` per page with a visible `figcaption` "Página {n} de {total}" over it (AC-57). Pages after the first load lazily (`loading="lazy"`), with the A4 skeleton |
 | Zoom | the `ToggleGroup` of `index.md` ("Ajustar", "100%", "150%"), the same names; on a phone the pages open at 100% in a container that scrolls on both axes, with "Ampliar" per page |
@@ -128,7 +128,7 @@ A click on a page does nothing (no block overlays: the document has no blocks to
 
 ## Autosave (as `builder.md`)
 
-Same sequence: `SaveStatus`; the save 800 ms after the last change, one at a time, at once on leaving, on switching tab and on "Publicar"; `PUT /printable-forms/templates/{id}/draft` `{ definition, row_version }` **[align: the definition's shape for a document]**; 409 `conflict` opens the same `AlertDialog` "Este rascunho mudou" with "Recarregar" (the cursor goes to the start of the text); 422 marks the text, the panel and the signature lines by `details[].path` **[align]**, `SaveStatus` reads "Não salvo" and the `Alert` `destructive` at the top of the active pane says "Corrija os campos marcados para salvar o rascunho."; network or 5xx retries in 5, 15 and 45 seconds. Leaving with a failed save asks "Sair sem salvar?" as `builder.md`. Typing is never blocked by a save, and **the editor is never remounted** when a save or a preview ends (the cursor and the selection stay).
+Same sequence: `SaveStatus`; the save 800 ms after the last change, one at a time, at once on leaving, on switching tab and on "Publicar"; `PUT /printable-forms/templates/{id}/draft` `{ definition, row_version }` (the document definition of A2.3); 409 `conflict` opens the same `AlertDialog` "Este rascunho mudou" with "Recarregar" (the cursor goes to the start of the text); 422 marks the text, the panel and the signature lines by `details[].path` (`body.<i>.content.<j>`, `free_fields.<id>.<prop>`, `signatures.lines.<i>.label`), `SaveStatus` reads "Não salvo" and the `Alert` `destructive` at the top of the active pane says "Corrija os campos marcados para salvar o rascunho."; network or 5xx retries in 5, 15 and 45 seconds. Leaving with a failed save asks "Sair sem salvar?" as `builder.md`. Typing is never blocked by a save, and **the editor is never remounted** when a save or a preview ends (the cursor and the selection stay).
 
 A status read by screen readers once per change: "Salvo." only the first time after a failure (as `builder.md`).
 
@@ -172,7 +172,7 @@ flowchart TD
 
 | Action | Call |
 |---|---|
-| Open | `GET /printable-forms/templates/{id}` (with the draft), `GET /printable-forms/limits`, and the variable catalog `GET /printable-forms/variables?data_source=` **[align: or a constant of the frontend generated from the ADR's catalog]** |
+| Open | `GET /printable-forms/templates/{id}` (with the draft), `GET /printable-forms/limits`, and the variable catalog `GET /printable-forms/document-catalog` (labels, samples and sources; the picker's "ex." texts come from its `sample`) |
 | Edit, save | `PUT /printable-forms/templates/{id}/draft` |
 | Preview | `POST /printable-forms/templates/preview` |
 | Publicar | `PUT .../draft`, then `POST /printable-forms/templates/{id}/publish` |
@@ -190,7 +190,7 @@ flowchart TD
 | Published template, no draft | `Empty` "Este modelo está publicado" with "Criar nova versão" (as `builder.md`) |
 | Archived template | `Alert` `info` "Este modelo está arquivado. Reative-o para editar." and every control disabled; the text and the preview still show |
 | 404 / 403 | `Not found` "Voltar para Modelos" / `ForbiddenState` |
-| Data source not available (a `Farm` opens a template whose source is "Contrato de compra" by address) | the API answers `not_found` for the preview; the panel shows "Contratos de compra não existem em uma fazenda." and the preview shows the `notice` of the 404 **[align: only reachable by a hand-made request]** |
+| Data source not available (a `Farm` opens a template whose source is "Contrato de compra" by address) | the API answers `not_found` for the preview; the panel shows "Contratos de compra não existem em uma fazenda." and the preview shows the `notice` of the 404 (only reachable by a hand-made request) |
 
 ## Accessibility (WCAG 2.2 AA)
 

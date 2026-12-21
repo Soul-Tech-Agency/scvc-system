@@ -2,7 +2,7 @@
 
 **Route:** the same as `document-editor.md` (`/formularios/modelos/{id}/editar`) · part of that screen: the **variable picker** and the **chips** (in the text and in the signature lines), and the panel "Dados e campos" with "Dados do documento", "Campos livres" and "Assinaturas" · **Permission:** `printable_form_template:manage` · **Slice 1**
 
-Rules: `docs/product/features/printable-forms.md` v6: AC-53, AC-54, AC-55, AC-58, AC-60 (the catalog), M-4, M-5, M-12, M-17, M-20, M-23. Patterns: `design-system.md` 6.3, 6.4, 6.21 (rows that move), 10. Technical names not settled by the ADR 0035 amendment are marked **[align]** (list in `index.md`).
+Rules: `docs/product/features/printable-forms.md` v6: AC-53, AC-54, AC-55, AC-58, AC-60 (the catalog), M-4, M-5, M-12, M-17, M-20, M-23. Patterns: `design-system.md` 6.3, 6.4, 6.21 (rows that move), 10. Technical names are ADR 0035 Amendment 2's (A2.14); alignment resolved, see `index.md`.
 
 ## The variable catalog the picker shows
 
@@ -15,7 +15,7 @@ The catalog is AC-60's table; the screen shows the labels below and never invent
 | Contrato de compra | Empresa, Vendedor, Contrato, Data, Documento, Campos livres |
 | Contrato de venda | Empresa, Comprador, Contrato, Data, Documento, Campos livres |
 
-"{Papel}" is the role chosen for the partner ("Vendedor", "Comprador", "Produtor" or "Parceiro"). The labels (each is a **catalog key** in the stored text; the key names are the ADR's **[align]**):
+"{Papel}" is the role chosen for the partner ("Vendedor", "Comprador", "Produtor" or "Parceiro"). The labels (each is a **catalog key** in the stored text; the keys, labels, samples and sources come from `GET /printable-forms/document-catalog`; the examples below are the spec's samples and must match its `sample`; "Adicional por saca" is offered **only with "Contrato de compra"**, never with "Contrato de venda"):
 
 | Group | Items (the label as the picker and the chip show it) | Example shown in the picker (AC-60's "printed as"; none when the spec gives none) |
 |---|---|---|
@@ -87,7 +87,7 @@ A column of three sections, each with an `h2`-level heading inside its pane (`h3
 
 ### 1. Dados do documento (AC-53)
 
-| Label | Type | Required | Default | Help and messages | API field **[align]** |
+| Label | Type | Required | Default | Help and messages | API field |
 |---|---|---|---|---|---|
 | Dados do documento | `Select`: "Nenhum registro", "Um parceiro", "Contrato de compra" (**only on a `grain_merchant`**; on a `farm` the option is not drawn), "Contrato de venda" | yes | "Nenhum registro" (a new document) | helper under it, by the option: Nenhum "O documento não usa um cadastro. Use campos livres para o que muda."; Um parceiro "Quem emite escolhe um parceiro."; the contracts "Quem emite escolhe um contrato." | `data_source` (`none`, `partner`, `purchase_contract`, `sale_contract`) |
 | Como o parceiro é chamado no documento | `Select`: "Vendedor", "Comprador", "Produtor", "Parceiro" | yes; **only with "Um parceiro"** | "Parceiro" | none | `partner_role` (`seller`, `buyer`, `producer`, `partner`) |
@@ -118,9 +118,9 @@ Empty list: "Nenhum campo livre." and the sentence "Use campos livres para o que
 
 **`FreeFieldDialog`** (`Dialog`; "Novo campo livre" and "Editar campo livre"; one short task, 6.4):
 
-| Label | Type | Mask | Required | Default | Validation message | API field **[align]** |
+| Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Rótulo | `Input`, counter "0/40" shown from 32 | none | yes | empty | "Informe o rótulo do campo livre." (new) · "O texto passa do limite de 40 caracteres." · 409/422 "Já existe um campo livre com este rótulo." (the client checks the list too, ignoring case and accents) | `label` |
+| Rótulo | `Input`, counter "0/40" shown from 32 | none | yes | empty | "Escreva o rótulo do campo livre." (the API's) · "O rótulo pode ter no máximo 40 caracteres." (the API's) · 409/422 "Já existe um campo livre com este rótulo." (the client checks the list too, ignoring case and accents) | `label` |
 | Tipo | `Select`: "Texto curto", "Texto longo", "Número", "Valor em R$", "Data" | none | yes | "Texto curto" | none | `type` (`short_text`, `long_text`, `number`, `money`, `date`) |
 | Limite de caracteres (Texto curto only) | integer `Input`, `inputMode="numeric"` | digits | yes | 60 | "Use de 1 a 200 caracteres." | `max_chars` |
 | Casas decimais (Número only) | `Select` 0, 1, 2, 3 | none | yes | 2 | none | `decimals` |
@@ -135,14 +135,14 @@ Helper under "Obrigatório para emitir": "O documento só sai se este campo esti
 
 At most one block. Without it: the line "O documento não tem linhas de assinatura." and the button **"Adicionar assinaturas"** (`outline`, `Plus`). With it, a `ReorderableRows` (1 to 4 lines, side by side on paper) in the order the lines print:
 
-| Label | Type | Required | Default | Validation message | API field **[align]** |
+| Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Rótulo (line {n}) | `InlineVariableField` (below), counter "0/40" counting the typed characters only | yes | empty | "Informe o rótulo da assinatura." · "O texto passa do limite de 40 caracteres." | `signatures.lines[].label` |
-| Legenda (opcional) | `InlineVariableField`, counter "0/60" | no | empty | "O texto passa do limite de 60 caracteres." | `signatures.lines[].caption` |
+| Rótulo (line {n}) | `InlineVariableField` (below), counter "0/40" counting the typed characters only | yes | empty | "Escreva o rótulo da assinatura." · "O rótulo pode ter no máximo 40 caracteres." | `signatures.lines[].label` |
+| Legenda (opcional) | `InlineVariableField`, counter "0/60" | no | empty | "A legenda pode ter no máximo 60 caracteres." | `signatures.lines[].caption` |
 
-Per line: "Subir a linha {n}", "Descer a linha {n}", "Remover a linha {n}" (the names and the polite statuses of `ReorderableRows`), "Adicionar linha" (disabled at 4: "Use de 1 a 4 linhas de assinatura."). **"Remover assinaturas"** (`ghost`, `text-destructive`) removes the block: with an empty block it acts at once; otherwise a `simple` `ConfirmDialog` "Remover as linhas de assinatura?" "Elas saem do documento." ("Cancelar", "Remover"). Helper: "As assinaturas saem depois do texto, na ordem de cima para baixo, e nunca ficam partidas entre duas páginas. O texto de cada linha pode crescer se o nome for longo." Example under the lines, as help: "Exemplo: rótulo VENDEDOR, legenda [Vendedor › Nome] — CPF/CNPJ [Vendedor › CPF/CNPJ]." (the spec's example, with the chip words in brackets as in the preview).
+Per line: "Subir a linha {n}", "Descer a linha {n}", "Remover a linha {n}" (the names and the polite statuses of `ReorderableRows`), "Adicionar linha" (disabled at 4 with the visible line "As assinaturas têm de 1 a 4 linhas."). **"Remover assinaturas"** (`ghost`, `text-destructive`) removes the block: with an empty block it acts at once; otherwise a `simple` `ConfirmDialog` "Remover as linhas de assinatura?" "Elas saem do documento." ("Cancelar", "Remover"). Helper: "As assinaturas saem depois do texto, na ordem de cima para baixo, e nunca ficam partidas entre duas páginas. O texto de cada linha pode crescer se o nome for longo." Example under the lines, as help: "Exemplo: rótulo VENDEDOR, legenda [Vendedor › Nome] — CPF/CNPJ [Vendedor › CPF/CNPJ]." (the spec's example, with the chip words in brackets as in the preview).
 
-**`InlineVariableField`** (local): a one-line editor with the same chip, plain text and variables only (no marks, no breaks; Enter does nothing; a pasted break becomes a space), a trailing icon button "Inserir variável" (`Braces`, accessible name "Inserir variável no rótulo da linha {n}") that opens the same picker, and `[` as the trigger on a keyboard. Groups offered are the same as the text's, except "Documento › Número do documento" (kept: the spec doesn't forbid it; designer decision DD-4 in `index.md`). Variables in a line count toward the 300 of the text? **[align: the spec counts "300 variables placed" in the template; the screen sums text and signatures]**.
+**`InlineVariableField`** (local): a one-line editor with the same chip, plain text and variables only (no marks, no breaks; Enter does nothing; a pasted break becomes a space), a trailing icon button "Inserir variável" (`Braces`, accessible name "Inserir variável no rótulo da linha {n}") that opens the same picker, and `[` as the trigger on a keyboard. Groups offered are the same as the text's, except "Documento › Número do documento" (kept: the spec doesn't forbid it; designer decision DD-4 in `index.md`). Variables in a line count toward the 300 placed in the template (the screen sums text and signatures; the API is the authority). The label messages are the API's: "Escreva o rótulo da assinatura.", "O rótulo pode ter no máximo 40 caracteres.", "A legenda pode ter no máximo 60 caracteres.", and "As assinaturas têm de 1 a 4 linhas." for the line count.
 
 ## Problems and their marks (shared with `document-editor.md`)
 

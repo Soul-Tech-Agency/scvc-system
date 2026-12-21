@@ -85,10 +85,10 @@ The list shows **documents and fichas together** (AC-66). The page's title and t
 |                      João Lima · Duplicado da Nº 0038                                               |
 ```
 
-| Column | Content | Alignment | API field **[align]** |
+| Column | Content | Alignment | API field |
 |---|---|---|---|
 | Tipo (new, after "Nº") | `Badge` `outline`, "Documento" (`FileText`) or "Ficha" (`ClipboardList`) | left | `kind` |
-| Dados (new, after "Modelo") | for a document, from the values kept at issue: "Contrato 004/2026 · João da Silva", "Contrato sem número · João da Silva", "João da Silva" ("Um parceiro") or "—" ("Nenhum registro"); for a ficha "—". Truncated with `title` (a name is personal data: no `title` on a phone) | left | `data_summary` |
+| Dados (new, after "Modelo") | for a document, from the values kept at issue: "Contrato 004/2026 · João da Silva", "Contrato sem número · João da Silva", "João da Silva" ("Um parceiro") or "—" ("Nenhum registro"); for a ficha "—". Truncated with `title` (a name is personal data: no `title` on a phone) | left | `record_label` |
 
 - **Width:** at ≥ 1280 px the columns are Nº, Tipo, Modelo, Dados, Emitida em, Emitida por, Origem, actions. From 768 to 1279 px **"Emitida por" and "Origem" move into a second line under "Modelo"** (muted: "Maria Souza · Duplicado da Nº 0038"), so the table keeps six columns without scrolling sideways (designer decision DD-8).
 - **Column headers:** the list holds both kinds and "formulário" is masculine, so the headers "Emitida em" and "Emitida por" of v5 become **"Emitido em"** and **"Emitido por"** (the list's title is "Formulários emitidos").
