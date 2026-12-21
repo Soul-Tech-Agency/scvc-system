@@ -551,6 +551,49 @@ async fn the_reconciliation_preview_names_the_closed_months_and_whether_the_clos
     assert!(!august.close.unwrap().month_closed);
 }
 
+#[tokio::test]
+async fn a_month_outside_2000_to_2100_is_invalid() {
+    let bench = Bench::new();
+    for month in ["1999-12-01", "2101-01-01"] {
+        let error = bench.month(&bench.owner(), month).await.unwrap_err();
+        assert_eq!(code(&error), "invalid");
+    }
+}
+
+#[tokio::test]
+async fn more_than_twenty_cash_accounts_keep_their_pre_check_without_a_reconciliation() {
+    let bench = Bench::new();
+    bench.repository.with(|state| state.accounts.clear());
+    let mut ids = Vec::new();
+    for index in 0..22 {
+        let cash = bench.cash_account(&format!("Caixa {index:02}"), "2026-01-01");
+        bench.first_month_of(cash.id(), JULY);
+        ids.push(cash.id());
+    }
+    bench.close_of(ids[0], JULY, false);
+    bench.close_of(ids[1], JULY, false);
+
+    let detail = bench.month(&bench.owner(), AUGUST).await.unwrap();
+
+    assert_eq!(detail.accounts.len(), 22);
+    for view in &detail.accounts {
+        assert!(view.statement.is_none());
+        assert_eq!(view.balances.system, 10_000);
+        assert_eq!(view.balances.statement, None);
+        assert_eq!(view.difference, None);
+        let expected = if view.account.id == ids[0] || view.account.id == ids[1] {
+            Ok(())
+        } else {
+            Err(CloseBlock::PeriodCloseOrder {
+                month: Some(date(JULY)),
+            })
+        };
+        assert_eq!(view.can_close, Some(expected));
+        assert_eq!(view.state, AccountState::Open);
+    }
+}
+
+
 fn bank_account(bench: &Bench, index: usize) -> Account {
     let account = Account::new(
         bench.company_id,

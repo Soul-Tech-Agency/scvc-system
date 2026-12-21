@@ -69,6 +69,7 @@ pub(crate) async fn month_accounts(
     conn: &mut PgConnection,
     company_id: Uuid,
     from: NaiveDate,
+    to: NaiveDate,
 ) -> Result<Vec<MonthAccount>, RepositoryError> {
     let rows: Vec<AccountRow> = sqlx::query_as(
         "SELECT a.id, a.name, a.kind, a.opening_on,
@@ -91,10 +92,11 @@ pub(crate) async fn month_accounts(
          FROM finance.transactions t
          JOIN finance.accounts a ON a.id = t.account_id AND a.company_id = t.company_id
          WHERE t.company_id = $1 AND a.deleted_at IS NOT NULL AND t.deleted_at IS NULL
-           AND t.occurred_on >= $2",
+           AND t.occurred_on BETWEEN $2 AND $3",
     )
     .bind(company_id)
     .bind(from)
+    .bind(to)
     .fetch_all(&mut *conn)
     .await?;
     let mut moved_months: HashMap<Uuid, BTreeSet<NaiveDate>> = HashMap::new();
@@ -221,13 +223,19 @@ impl MonthCloseRepository for PgMonthCloseRepository {
         &self,
         company_id: Uuid,
         from: NaiveDate,
+        to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        Ok(MonthsRecord {
-            accounts: month_accounts(&mut conn, company_id, from).await?,
-            account_closes: account_closes(&mut conn, company_id, from).await?,
-            month_closes: month_closes(&mut conn, company_id, from).await?,
-        })
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let record = MonthsRecord {
+            accounts: month_accounts(&mut tx, company_id, from, to).await?,
+            account_closes: account_closes(&mut tx, company_id, from).await?,
+            month_closes: month_closes(&mut tx, company_id, from).await?,
+        };
+        tx.commit().await?;
+        Ok(record)
     }
 }
 

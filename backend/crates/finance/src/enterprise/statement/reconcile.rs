@@ -145,6 +145,26 @@ pub fn reconcile(
     manual_matches: &[ManualMatch],
     exclusions: &[Exclusion],
 ) -> Result<Reconciliation, TooLarge> {
+    reconcile_with(lines, transactions, manual_matches, exclusions, true)
+}
+
+pub fn count_differences(
+    lines: &[PoolLine],
+    transactions: &[PoolTransaction],
+    manual_matches: &[ManualMatch],
+    exclusions: &[Exclusion],
+) -> Result<usize, TooLarge> {
+    reconcile_with(lines, transactions, manual_matches, exclusions, false)
+        .map(|reconciliation| reconciliation.differences())
+}
+
+fn reconcile_with(
+    lines: &[PoolLine],
+    transactions: &[PoolTransaction],
+    manual_matches: &[ManualMatch],
+    exclusions: &[Exclusion],
+    suggestions: bool,
+) -> Result<Reconciliation, TooLarge> {
     let lines = sorted_unique(lines, |line| line.id);
     let transactions = sorted_unique(transactions, |transaction| transaction.id);
     if transactions.len() > MAX_SYSTEM_ROWS {
@@ -259,6 +279,9 @@ pub fn reconcile(
                 transaction_ids: vec![transaction_id],
             });
             continue;
+        }
+        if !suggestions {
+            candidates.clear();
         }
         candidates.sort_by_key(|transaction| {
             (
