@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::actor::{Actor, Caller, CallerKind};
-use crate::error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
+use crate::error::{
+    Detailed, DetailedStatus, DomainError, PathMessage, RepositoryError, StockShortfall,
+    UseCaseError,
+};
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
@@ -29,7 +32,7 @@ pub struct ErrorBody {
     pub error: ErrorDetail,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ErrorDetail {
     pub code: String,
     pub message: String,
@@ -45,6 +48,24 @@ pub struct ErrorDetail {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvest_id: Option<uuid::Uuid>,
+    /// ADR 0035 D12: every refused item of `invalid`; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<PathMessage>,
+    /// ADR 0035 D7: the value paths of `form_overflow`, `null` the page itself; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<Option<String>>,
+    /// ADR 0035 D4: the first block that doesn't fit of `template_overflow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+    /// ADR 0035 D4: how far `template_overflow` passes the page, in millimeters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excess_mm: Option<String>,
+    /// ADR 0035 Amendment 1: the active template holding the name of `template_name_in_use`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflicting_template_id: Option<uuid::Uuid>,
+    /// ADR 0035 A2.11: the pages `document_too_long` would have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<u32>,
 }
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
@@ -104,11 +125,7 @@ impl ErrorBody {
             error: ErrorDetail {
                 code: code.to_string(),
                 message: message.to_string(),
-                field: None,
-                reason: None,
-                index: None,
-                balance: None,
-                harvest_id: None,
+                ..ErrorDetail::default()
             },
         }
     }
@@ -179,6 +196,7 @@ impl UseCaseError {
                 body.error.harvest_id = harvest_id;
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
+            UseCaseError::Detailed(detailed) => detailed_parts(*detailed),
             UseCaseError::AtIndex { index, error } => {
                 let (status, mut body) = error.parts();
                 body.error.index = Some(index);
@@ -222,6 +240,41 @@ impl UseCaseError {
             }
         }
     }
+}
+
+fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
+    let Detailed {
+        status,
+        code,
+        message,
+        field,
+        details,
+        fields,
+        block,
+        excess_mm,
+        conflicting_template_id,
+        page_count,
+    } = detailed;
+    let status = match status {
+        DetailedStatus::Conflict => StatusCode::CONFLICT,
+        DetailedStatus::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
+        DetailedStatus::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    let body = ErrorBody {
+        error: ErrorDetail {
+            code: code.to_string(),
+            message,
+            field,
+            details,
+            fields,
+            block,
+            excess_mm,
+            conflicting_template_id,
+            page_count,
+            ..ErrorDetail::default()
+        },
+    };
+    (status, body)
 }
 
 fn internal_error_response() -> Response {
@@ -528,6 +581,146 @@ mod tests {
             json!({ "error": { "code": "movement_not_reversible", "message": "Este movimento já foi estornado.", "reason": "already_reversed" } }),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_error_answers_its_status_with_only_the_fields_it_sets() {
+        assert_error(
+            Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "document_too_long",
+                "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.",
+            )
+            .with_page_count(12)
+            .into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "document_too_long", "message": "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.", "page_count": 12 } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_invalid_carries_the_first_field_and_every_detail_with_its_offset() {
+        let detailed = Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "invalid",
+            "Corrija os campos marcados.",
+        )
+        .with_field("free_values.f_produtox")
+        .with_details(vec![
+            PathMessage::new("free_values.f_produtox", "Preencha Produto."),
+            PathMessage::new(
+                "body.0.content.1",
+                "O texto tem caracteres que não podem ser impressos.",
+            )
+            .at_offset(3),
+        ]);
+        assert_error(
+            detailed.into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "invalid",
+                "message": "Corrija os campos marcados.",
+                "field": "free_values.f_produtox",
+                "details": [
+                    { "path": "free_values.f_produtox", "message": "Preencha Produto." },
+                    { "path": "body.0.content.1", "message": "O texto tem caracteres que não podem ser impressos.", "offset": 3 }
+                ]
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_overflow_names_its_block_excess_and_value_paths() {
+        let mut template = Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "template_overflow",
+            "O modelo passa de uma página.",
+        );
+        template.block = Some("b_tabprodx".to_string());
+        template.excess_mm = Some("12.4".to_string());
+        assert_error(
+            template.into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "template_overflow", "message": "O modelo passa de uma página.", "block": "b_tabprodx", "excess_mm": "12.4" } }),
+        )
+        .await;
+
+        let mut form = Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "form_overflow",
+            "O formulário não cabe em uma página.",
+        );
+        form.fields = vec![Some("values.b_tabprodx.1.f_produtox".to_string()), None];
+        assert_error(
+            form.into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "form_overflow", "message": "O formulário não cabe em uma página.", "fields": ["values.b_tabprodx.1.f_produtox", null] } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_service_unavailable_answers_503_with_its_code() {
+        assert_error(
+            Detailed::new(
+                DetailedStatus::ServiceUnavailable,
+                "render_busy",
+                "O sistema está ocupado. Tente de novo em instantes.",
+            )
+            .into(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": { "code": "render_busy", "message": "O sistema está ocupado. Tente de novo em instantes." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_conflict_answers_409_with_the_conflicting_template() {
+        let holder = Uuid::now_v7();
+        let mut detailed = Detailed::new(
+            DetailedStatus::Conflict,
+            "template_name_in_use",
+            "Já existe um modelo com este nome.",
+        )
+        .with_field("name");
+        detailed.conflicting_template_id = Some(holder);
+        assert_error(
+            detailed.into(),
+            StatusCode::CONFLICT,
+            json!({ "error": { "code": "template_name_in_use", "message": "Já existe um modelo com este nome.", "field": "name", "conflicting_template_id": holder } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_error_inside_a_batch_keeps_its_fields_and_adds_the_index() {
+        assert_error(
+            UseCaseError::from(
+                Detailed::new(DetailedStatus::UnprocessableEntity, "invalid", "Inválido.")
+                    .with_page_count(11),
+            )
+            .at_index(2),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "invalid", "message": "Inválido.", "index": 2, "page_count": 11 } }),
+        )
+        .await;
+    }
+
+    #[test]
+    fn an_error_body_without_the_detailed_fields_reads_them_as_empty() {
+        let body: ErrorBody = serde_json::from_value(
+            json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } }),
+        )
+        .unwrap();
+
+        assert_eq!(
+            body,
+            ErrorBody::new("not_found", "Registro não encontrado.")
+        );
+        assert!(body.error.details.is_empty());
+        assert!(body.error.fields.is_empty());
     }
 
     #[tokio::test]
