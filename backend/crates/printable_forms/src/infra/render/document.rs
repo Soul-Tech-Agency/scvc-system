@@ -126,7 +126,9 @@ impl DocumentRenderer {
         company_id: Uuid,
         wait: RenderWait,
     ) -> Result<RenderPermit, RenderFailure> {
-        Ok(self.typesetter.permit(company_id, wait.duration()).await?)
+        let permit = self.typesetter.permit(company_id, wait.duration()).await?;
+        super::attempts::record_render_slot();
+        Ok(permit)
     }
 
     pub async fn preview(
