@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use chrono::{TimeZone, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use shared_kernel::typeset::testing::{page_texts, render_png};
 use shared_kernel::typeset::{
     DEFAULT_CONCURRENCY, Rendered, TypesetError, Typesetter, assert_program_is_safe,
 };
@@ -204,18 +205,33 @@ async fn a_bold_italic_run_uses_its_own_face() {
     }
 }
 
-#[tokio::test]
-async fn typst_markup_in_a_value_prints_literally() {
-    let rendered = rendered(&whole(
-        vec![paragraph(vec![
-            text("#pagebreak() #pagebreak()"),
-            text("#eval(\"1 + 1\") ] [ $x$ \\ <b>x</b> #read(\"/etc/passwd\")"),
-            text("@ref <lbl> *b* _i_ = h #set page(height: 1cm)"),
-        ])],
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_whitespace())
+        .collect()
+}
+
+#[test]
+fn typst_markup_in_a_value_prints_literally() {
+    let literals = [
+        "#pagebreak() #pagebreak()",
+        "#eval(\"1 + 1\") ] [ $x$ \\ <b>x</b> #read(\"/etc/passwd\")",
+        "@ref <lbl> *b* _i_ = h #set page(height: 1cm)",
+    ];
+    let tree = whole(
+        vec![paragraph(
+            literals.iter().map(|literal| text(literal)).collect(),
+        )],
         None,
-    ))
-    .await;
-    assert_eq!(rendered.page_count, 1);
+    );
+    let pages = page_texts(document_job(&tree, "Nº ____", true)).unwrap();
+    assert_eq!(pages.len(), 1);
+    let drawn = squeezed(&pages[0]);
+    assert!(
+        drawn.starts_with(&squeezed(&literals.concat())),
+        "{}",
+        pages[0]
+    );
 }
 
 fn long_paragraph(characters: usize) -> RenderBlock {
@@ -449,13 +465,45 @@ async fn the_ac_71_document_is_the_golden_pdf() {
     let preview = renderer.preview(permit, &tree, "Nº 0001").await.unwrap();
     assert_eq!(preview.page_count, *page_count);
 
+    let job = document_job(&tree, "Nº 0001", false);
+    let texts = page_texts(job.clone()).unwrap();
+    assert_eq!(texts.len(), *page_count);
+    for (index, text) in texts.iter().enumerate() {
+        assert!(text.contains("Nº 0001"), "page {}: {text}", index + 1);
+        assert!(
+            text.contains(&format!("Página {} de {page_count}", index + 1)),
+            "page {}: {text}",
+            index + 1
+        );
+    }
+    let all = squeezed(&texts.join(" "));
+    for sentence in [
+        "CONTRATO DE COMPRA E VENDA DE GRÃOS Nº 004/2026",
+        "VENDEDOR: João da Silva, CPF/CNPJ 529.982.247-25, inscrição estadual 987654321",
+        "COMPRADORA: Cerealista Rio Verde Ltda.",
+        "1.000,00 sc (60.000 kg) de Soja, safra 2026/27, ao preço de R$ 120,00 (cento e vinte reais) por saca de 60 kg, no total de R$ 120.000,00 (cento e vinte mil reais)",
+        "Entrega de 01/02/2027 a 31/03/2027. Pagamento: A prazo, 30 dias após cada entrega.",
+        "Rio Verde, 21 de dezembro de 2026.",
+    ] {
+        assert!(all.contains(&squeezed(sentence)), "{sentence}");
+    }
+    let pngs = render_png(job, 2.0).unwrap();
+    assert_eq!(pngs.len(), *page_count);
+    let png_digests: Vec<String> = pngs
+        .iter()
+        .map(|png| hex::encode(Sha256::digest(png)))
+        .collect();
+
     let dir = golden_dir();
-    let pinned = format!("{digest}\n{page_count}\n");
+    let pinned = format!("{digest}\n{page_count}\n{}\n", png_digests.join("\n"));
     if std::env::var(UPDATE_GOLDEN).is_ok() {
         std::fs::write(dir.join("ac_71_0001.pinned"), &pinned).unwrap();
         std::fs::write(dir.join("ac_71_0001.pdf"), pdf).unwrap();
         for (index, page) in preview.pages.iter().enumerate() {
             std::fs::write(dir.join(format!("ac_71_0001.page-{}.svg", index + 1)), page).unwrap();
+        }
+        for (index, png) in pngs.iter().enumerate() {
+            std::fs::write(dir.join(format!("ac_71_0001.page-{}.png", index + 1)), png).unwrap();
         }
         return;
     }
