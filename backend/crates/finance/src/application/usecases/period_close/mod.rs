@@ -71,6 +71,7 @@ fn refused(code: &'static str, message: String) -> UseCaseError {
         month: None,
         differences: None,
         difference_cents: None,
+        open_accounts: None,
     }
 }
 
@@ -85,6 +86,7 @@ pub(crate) fn incomplete_period(error: DomainError, month: NaiveDate) -> UseCase
             month: Some(month),
             differences: None,
             difference_cents: None,
+            open_accounts: None,
         },
         other => other.into(),
     }
@@ -115,6 +117,7 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
             month: Some(next),
             differences: None,
             difference_cents: None,
+            open_accounts: None,
         },
         CloseBlock::PeriodCloseOrder { month: None } => refused(
             "period_close_order",
@@ -144,6 +147,7 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
             month: None,
             differences: Some(i64::try_from(differences).unwrap_or(i64::MAX)),
             difference_cents: Some(difference),
+            open_accounts: None,
         },
     }
 }

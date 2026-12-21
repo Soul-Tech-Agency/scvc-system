@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, ErrorOpenAccount, UseCaseError};
 use uuid::Uuid;
 
 use super::months::{MonthDetail, MonthReader, checked_month};
@@ -42,6 +42,14 @@ pub(crate) fn accounts_open(open: &[(Uuid, String)]) -> UseCaseError {
         month: None,
         differences: None,
         difference_cents: None,
+        open_accounts: Some(
+            open.iter()
+                .map(|(id, name)| ErrorOpenAccount {
+                    id: *id,
+                    name: name.clone(),
+                })
+                .collect(),
+        ),
     }
 }
 

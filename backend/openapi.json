@@ -680,7 +680,7 @@
             }
           },
           "422": {
-            "description": "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode)",
+            "description": "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode, `first_close_month` outside 2000 to 2100)",
             "content": {
               "application/json": {
                 "schema": {
@@ -803,7 +803,7 @@
             }
           },
           "422": {
-            "description": "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap)",
+            "description": "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40558,6 +40558,222 @@
         ]
       }
     },
+    "/period-closes/months/{month}/close": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_month_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "\"Fechar mês\": the month closed by hand (cause `manual`) when every required account is closed; answers the month detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthWriteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_already_closed`; `conflict` (a lock timeout or a deadlock: nothing written, try again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`month_accounts_open` (the message names the open required accounts); `period_not_ended`; `invalid` (`month` outside 2000 to 2100, before the oldest month any account may close, or a company without accounts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/period-closes/months/{month}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_month_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenMonthBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Reabrir mês\": only this month's lock lifts; its accounts and every later month stay closed. Answers the month detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthWriteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/permissions": {
       "get": {
         "tags": [
@@ -77276,6 +77492,25 @@
           }
         }
       },
+      "MonthWriteBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonthDetailData",
+                "description": "The month detail after the write; null when it could not be read after the committed write (busy, an error): the write stands and the client refetches `GET /period-closes/months/{month}`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "MovementBatchBody": {
         "type": "object",
         "required": [
@@ -87518,6 +87753,22 @@
           "reason": {
             "type": "string",
             "example": "Compra de 200 sc registrada depois do fechamento"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReopenMonthBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 10 to 200 characters, no line breaks or control characters",
+            "example": "Nota de compra de outubro chegou atrasada.",
+            "maxLength": 200,
+            "minLength": 10
           }
         },
         "additionalProperties": false
