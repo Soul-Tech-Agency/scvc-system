@@ -40170,6 +40170,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -40182,6 +40192,16 @@
           },
           "403": {
             "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40278,6 +40298,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -40300,6 +40330,16 @@
           },
           "422": {
             "description": "A bad page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40489,6 +40529,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -40511,6 +40561,16 @@
           },
           "404": {
             "description": "Another company's document (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40563,6 +40623,16 @@
                     "format": "int32",
                     "minimum": 0
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -40640,6 +40710,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -40652,6 +40732,16 @@
           },
           "403": {
             "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40794,6 +40884,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }
@@ -40877,6 +40977,16 @@
           },
           "422": {
             "description": "A bad name, or kind form until slice 3 (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41058,6 +41168,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -41080,6 +41200,16 @@
           },
           "404": {
             "description": "Another company's template, or never published for read or issue (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41122,6 +41252,16 @@
           "204": {
             "description": "Deleted"
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -41154,6 +41294,16 @@
           },
           "422": {
             "description": "Published or with issued documents (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41273,6 +41423,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }
@@ -41316,6 +41476,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -41338,6 +41508,16 @@
           },
           "404": {
             "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41403,7 +41583,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContractListBody"
+                  "$ref": "#/components/schemas/ContractPickListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -41440,6 +41630,16 @@
           },
           "422": {
             "description": "An archived template (`template_archived`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41560,6 +41760,16 @@
           },
           "422": {
             "description": "A bad name (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41691,6 +41901,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }
@@ -41728,6 +41948,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -41772,6 +42002,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }
@@ -41805,6 +42045,16 @@
         "responses": {
           "204": {
             "description": "Discarded"
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
@@ -41856,6 +42106,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }
@@ -41892,7 +42152,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IssuePreviewBody"
+                "$ref": "#/components/schemas/DocumentIssuePreviewBody"
               }
             }
           },
@@ -41981,6 +42241,16 @@
           },
           "429": {
             "description": "The preview budget (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42119,6 +42389,16 @@
               }
             }
           },
+          "429": {
+            "description": "The preview budget, shared with the builder and issue previews (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -42179,6 +42459,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -42211,6 +42501,16 @@
           },
           "409": {
             "description": "An active template took the name (`template_name_in_use`, with `conflicting_template_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42272,6 +42572,16 @@
               }
             }
           },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not logged in (`unauthenticated`)",
             "content": {
@@ -42294,6 +42604,16 @@
           },
           "404": {
             "description": "Another company's template, or not a published version (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70316,6 +70636,24 @@
           }
         }
       },
+      "ContractPickListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractPickData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ContractPriceBody": {
         "type": "object",
         "required": [
@@ -71488,6 +71826,29 @@
             "$ref": "#/components/schemas/DocumentWarningsData"
           }
         }
+      },
+      "DocumentIssuePreviewBody": {
+        "type": "object",
+        "required": [
+          "template_version"
+        ],
+        "properties": {
+          "free_values": {
+            "type": "object"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "DocumentLimitsData": {
         "type": "object",
