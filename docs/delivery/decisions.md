@@ -1411,3 +1411,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Context: the user asked to speed up period close with OFX. 8 workers on 2026-12-18 gave hundreds of load-only failures.
 - Rejected: keep 2 workers (policy of 2026-11-30, which stays the default).
 - Canonical: docs/ops/delivery-and-resources.md (unchanged; this is a one-run exception).
+
+## 2026-12-21: #129 period close ships in two deploys
+
+- Decision (user): deploy in stages. Deploy 1 is slice 1 (OFX upload, reconciliation, account close and reopen per month) plus the S2-A1 month reads (`GET /period-closes/months`, `GET /period-closes/months/{month}`). "Fechar mês" and "Reabrir mês" stay hidden, and no other module locks yet. Deploy 2 follows with the rest of S2-A1 (month close and reopen, required accounts, the R9 locks).
+- Context: the "Fechamento" screen starts from the month list and the month page, whose routes are S2-A1. Slice 1 alone cannot be opened.
+- Rejected: wait and ship slice 1 and all of S2-A1 together (about one day later, one e2e run).
+- Canonical: docs/adr/0045-period-close.md (slice table); board.
