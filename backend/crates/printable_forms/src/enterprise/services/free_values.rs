@@ -484,4 +484,346 @@ mod tests {
             );
         }
     }
+
+    fn accepts(entries: &[(&str, FreeValueInput)]) -> CheckedFreeValues {
+        check_free_values(&definition(), &inputs(entries), &LIMITS, &covered).unwrap()
+    }
+
+    fn stored(checked: &CheckedFreeValues, id: &str) -> Option<FreeValue> {
+        checked
+            .values
+            .get(&FreeFieldId::parse(id).unwrap())
+            .cloned()
+    }
+
+    #[test]
+    fn a_short_text_of_exactly_max_chars_scalars_passes_for_emoji_and_combining_marks() {
+        for exact in ["😀".repeat(10), "e\u{301}".repeat(5), "ç".repeat(10)] {
+            assert_eq!(accepts(&[("f_produtox", text(&exact))]).values.len(), 1);
+        }
+        for over in ["😀".repeat(11), format!("{}a", "e\u{301}".repeat(5))] {
+            assert_eq!(
+                refusal(&[("f_produtox", text(&over))]),
+                one(
+                    "free_values.f_produtox",
+                    "O texto passa do limite de 10 caracteres."
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_text_counts_a_crlf_as_one_scalar_and_one_line_feed() {
+        let limited = DocumentDefinition {
+            free_fields: vec![field(
+                "f_observac",
+                "Observações",
+                FreeFieldType::LongText { max_chars: 5 },
+                false,
+            )],
+            ..DocumentDefinition::empty()
+        };
+        let check = |value: &str| {
+            check_free_values(
+                &limited,
+                &inputs(&[("f_observac", text(value))]),
+                &LIMITS,
+                &covered,
+            )
+        };
+        assert!(check("a\r\nb\r\nc").is_ok());
+        assert!(check("a\rb\rc").is_ok());
+        assert!(check("a\r\nb\r\ncd").is_err());
+    }
+
+    #[test]
+    fn a_long_text_with_fifty_crlf_passes_and_fifty_one_is_refused() {
+        let fifty = "\r\n".repeat(50) + "x";
+        assert!(
+            check_free_values(
+                &definition(),
+                &inputs(&[("f_observac", text(&fifty))]),
+                &LIMITS,
+                &covered
+            )
+            .is_ok()
+        );
+        let fifty_one = "\r\n".repeat(51) + "x";
+        assert_eq!(
+            refusal(&[("f_observac", text(&fifty_one))]),
+            one(
+                "free_values.f_observac",
+                "O texto pode ter no máximo 50 quebras de linha."
+            )
+        );
+    }
+
+    #[test]
+    fn a_long_text_of_only_blanks_and_line_feeds_is_empty() {
+        let checked = accepts(&[
+            ("f_produtox", text("x")),
+            ("f_qtdsacas", text("1")),
+            ("f_observac", text(" \r\n \n\r ")),
+        ]);
+        assert_eq!(stored(&checked, "f_observac"), None);
+    }
+
+    #[test]
+    fn a_text_is_stored_as_typed_without_trimming() {
+        let checked = accepts(&[("f_produtox", text(" Soja ")), ("f_qtdsacas", text("1"))]);
+        assert_eq!(
+            stored(&checked, "f_produtox"),
+            Some(FreeValue::Text(" Soja ".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_text_value_for_a_money_field_and_an_integer_for_a_text_field_are_invalid() {
+        assert_eq!(
+            refusal(&[
+                ("f_produtox", FreeValueInput::Integer(5)),
+                ("f_dataentr", FreeValueInput::Integer(5)),
+                ("f_observac", FreeValueInput::Other),
+            ]),
+            [
+                ("free_values.f_produtox", INVALID_VALUE),
+                ("free_values.f_dataentr", INVALID_VALUE),
+                ("free_values.f_observac", INVALID_VALUE),
+            ]
+            .map(|(path, message)| (path.to_string(), message.to_string()))
+        );
+    }
+
+    #[test]
+    fn money_accepts_zero_and_the_cap_exactly() {
+        for cents in [0, 1, 10_000_000_000_000] {
+            let checked = accepts(&[
+                ("f_produtox", text("x")),
+                ("f_qtdsacas", text("1")),
+                ("f_precosca", FreeValueInput::Integer(cents)),
+            ]);
+            assert_eq!(
+                stored(&checked, "f_precosca"),
+                Some(FreeValue::Money(cents))
+            );
+        }
+        for cents in [i64::MIN, i64::MAX, -1, 10_000_000_000_001] {
+            assert_eq!(
+                refusal(&[("f_precosca", FreeValueInput::Integer(cents))]).len(),
+                1,
+                "{cents}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_null_money_is_empty_and_a_required_one_is_listed() {
+        let mut required = definition();
+        required.free_fields[2].required = true;
+        let checked = check_free_values(
+            &required,
+            &inputs(&[("f_produtox", text("x")), ("f_qtdsacas", text("1"))]),
+            &LIMITS,
+            &covered,
+        )
+        .unwrap();
+        assert_eq!(
+            checked.required_missing,
+            [PathMessage::new(
+                "free_values.f_precosca",
+                "Preencha Preço por saca."
+            )]
+        );
+    }
+
+    #[test]
+    fn numbers_at_each_boundary() {
+        for (sample, kept) in [
+            ("0", "0"),
+            ("0.00", "0"),
+            ("1.5", "1.5"),
+            ("1.50", "1.5"),
+            ("99999999999.99", "99999999999.99"),
+            ("100000000000", "100000000000"),
+            ("100000000000.00", "100000000000"),
+        ] {
+            let checked = accepts(&[("f_produtox", text("x")), ("f_qtdsacas", text(sample))]);
+            assert_eq!(
+                stored(&checked, "f_qtdsacas"),
+                Some(FreeValue::Number(Decimal::from_str(kept).unwrap())),
+                "{sample}"
+            );
+        }
+        for sample in ["100000000000.01", "100000000001", "-0.01", "-1"] {
+            assert_eq!(
+                refusal(&[("f_qtdsacas", text(sample))]),
+                one(
+                    "free_values.f_qtdsacas",
+                    "Informe um valor entre 0 e 100.000.000.000."
+                ),
+                "{sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_decimals_of_a_number_field_range_from_zero_to_three() {
+        for (decimals, ok, refused) in [
+            (0, "12", "12.1"),
+            (1, "12.5", "12.55"),
+            (3, "12.125", "12.1255"),
+        ] {
+            let limited = DocumentDefinition {
+                free_fields: vec![field(
+                    "f_qtdsacas",
+                    "Q",
+                    FreeFieldType::Number { decimals },
+                    false,
+                )],
+                ..DocumentDefinition::empty()
+            };
+            let run = |value: &str| {
+                check_free_values(
+                    &limited,
+                    &inputs(&[("f_qtdsacas", text(value))]),
+                    &LIMITS,
+                    &covered,
+                )
+            };
+            assert!(run(ok).is_ok(), "{ok}");
+            assert!(run(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    #[ignore = "defect: decimals beyond what rust_decimal holds are rounded away and accepted"]
+    fn a_number_with_more_decimals_than_a_decimal_can_hold_is_never_silently_rounded() {
+        let sample = format!("1.{}1", "0".repeat(30));
+        assert!(
+            check_free_values(
+                &definition(),
+                &inputs(&[("f_produtox", text("x")), ("f_qtdsacas", text(&sample))]),
+                &LIMITS,
+                &covered
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn numbers_with_signs_spaces_or_separators_are_not_canonical() {
+        for sample in ["+5", " 5", "5 ", "1.2.3", "1_000", "--1", "", "-", "٣"] {
+            assert_eq!(
+                refusal(&[("f_qtdsacas", text(sample))]),
+                one("free_values.f_qtdsacas", INVALID_VALUE),
+                "{sample:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dates_accept_real_calendar_days_in_the_canonical_form() {
+        for sample in ["2026-12-22", "2028-02-29", "2026-01-01", "2026-12-31"] {
+            let checked = accepts(&[
+                ("f_produtox", text("x")),
+                ("f_qtdsacas", text("1")),
+                ("f_dataentr", text(sample)),
+            ]);
+            assert_eq!(checked.values.len(), 3, "{sample}");
+        }
+        for sample in [
+            "2026-02-29",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-12-00",
+            "2026-12-32",
+            "2026/12/22",
+            "20261222",
+            "",
+        ] {
+            assert_eq!(
+                refusal(&[("f_dataentr", text(sample))]),
+                one("free_values.f_dataentr", INVALID_DATE),
+                "{sample:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "defect: a ten-character non-canonical date is accepted"]
+    fn a_date_that_is_not_zero_padded_iso_is_refused_even_at_ten_characters() {
+        let accepted: Vec<&str> = ["2026-1-1 1", "2026-1-12 ", " 2026-1-12", "2026-1-012"]
+            .into_iter()
+            .filter(|sample| {
+                check_free_values(
+                    &definition(),
+                    &inputs(&[("f_dataentr", text(sample))]),
+                    &LIMITS,
+                    &covered,
+                )
+                .is_ok()
+            })
+            .collect();
+        assert_eq!(accepted, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn an_unknown_id_is_refused_even_when_its_shape_is_valid_and_all_errors_come_together() {
+        let all = refusal(&[
+            ("f_zzzzzzzz", text("x")),
+            ("f_produtox", text(&"a".repeat(11))),
+            ("f_qtdsacas", text("abc")),
+        ]);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0].0, "free_values.f_zzzzzzzz");
+    }
+
+    #[test]
+    fn every_required_empty_field_is_listed_in_field_order_with_its_label() {
+        let mut required = definition();
+        for field in &mut required.free_fields {
+            field.required = true;
+        }
+        let checked = check_free_values(&required, &BTreeMap::new(), &LIMITS, &covered).unwrap();
+        let labels: Vec<&str> = checked
+            .required_missing
+            .iter()
+            .map(|detail| detail.message.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Preencha Produto.",
+                "Preencha Quantidade (sacas).",
+                "Preencha Preço por saca.",
+                "Preencha Data da entrega.",
+                "Preencha Observações.",
+            ]
+        );
+    }
+
+    #[test]
+    fn printed_texts_follow_the_adr_formats() {
+        use chrono::NaiveDate;
+        let number = |decimals| FreeFieldType::Number { decimals };
+        assert_eq!(
+            printed_text(&FreeValue::Number(Decimal::new(12505, 1)), number(2)),
+            "1.250,5"
+        );
+        assert_eq!(
+            printed_text(&FreeValue::Number(Decimal::new(7, 0)), number(0)),
+            "7"
+        );
+        assert_eq!(
+            printed_text(&FreeValue::Money(123_456), FreeFieldType::Money),
+            "R$ 1.234,56"
+        );
+        assert_eq!(
+            printed_text(
+                &FreeValue::Date(NaiveDate::from_ymd_opt(2026, 12, 22).unwrap()),
+                FreeFieldType::Date
+            ),
+            "22/12/2026"
+        );
+    }
 }

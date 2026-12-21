@@ -303,4 +303,122 @@ mod tests {
         assert_eq!(days(1), "1 dia");
         assert_eq!(days(30), "30 dias");
     }
+
+    #[test]
+    fn money_boundaries_are_always_two_decimals_with_thousands_dots() {
+        for (cents, printed) in [
+            (0, "R$ 0,00"),
+            (1, "R$ 0,01"),
+            (99, "R$ 0,99"),
+            (100_000, "R$ 1.000,00"),
+            (123_456_789, "R$ 1.234.567,89"),
+            (10_000_000_000_000, "R$ 100.000.000.000,00"),
+        ] {
+            assert_eq!(money(cents), printed, "{cents}");
+        }
+    }
+
+    #[test]
+    fn sacks_round_half_up_at_the_third_decimal() {
+        for (grams, printed) in [
+            (0, "0,00 sc"),
+            (299, "0,00 sc"),
+            (300, "0,01 sc"),
+            (60_000, "1,00 sc"),
+            (60_299, "1,00 sc"),
+            (60_300, "1,01 sc"),
+            (90_000, "1,50 sc"),
+            (60_000_000, "1.000,00 sc"),
+        ] {
+            assert_eq!(sacks(grams), printed, "{grams}");
+        }
+    }
+
+    #[test]
+    fn kilograms_keep_up_to_three_decimals_without_trailing_zeros() {
+        for (grams, printed) in [
+            (0, "0 kg"),
+            (1, "0,001 kg"),
+            (1_000, "1 kg"),
+            (1_500, "1,5 kg"),
+            (1_234_567, "1.234,567 kg"),
+            (60_000_000, "60.000 kg"),
+        ] {
+            assert_eq!(kilograms(grams), printed, "{grams}");
+        }
+    }
+
+    #[test]
+    fn percentages_are_in_hundredths_without_trailing_zeros() {
+        for (hundredths, printed) in [
+            (0, "0%"),
+            (1, "0,01%"),
+            (50, "0,5%"),
+            (100, "1%"),
+            (12_345, "123,45%"),
+        ] {
+            assert_eq!(percentage_hundredths(hundredths), printed, "{hundredths}");
+        }
+    }
+
+    #[test]
+    fn decimals_round_half_away_from_zero_and_group_thousands() {
+        assert_eq!(decimal(Decimal::new(125, 3), 2, false), "0,13");
+        assert_eq!(decimal(Decimal::new(124, 3), 2, false), "0,12");
+        assert_eq!(
+            decimal(Decimal::new(1_234_567_891, 3), 2, true),
+            "1.234.567,89"
+        );
+        assert_eq!(decimal(Decimal::new(1000, 0), 0, false), "1.000");
+        assert_eq!(decimal(Decimal::new(350, 0), 2, true), "350,00");
+        assert_eq!(decimal(Decimal::new(3505, 1), 3, false), "350,5");
+    }
+
+    #[test]
+    fn dates_in_words_use_1o_only_for_the_first_of_each_month() {
+        for (month, name) in MONTHS.iter().enumerate() {
+            let first = NaiveDate::from_ymd_opt(2027, month as u32 + 1, 1).unwrap();
+            assert_eq!(date_words(first), format!("1º de {name} de 2027"));
+            let second = NaiveDate::from_ymd_opt(2027, month as u32 + 1, 2).unwrap();
+            assert_eq!(date_words(second), format!("2 de {name} de 2027"));
+        }
+        assert_eq!(
+            date_words(NaiveDate::from_ymd_opt(2028, 2, 29).unwrap()),
+            "29 de fevereiro de 2028"
+        );
+        assert_eq!(
+            date_words(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
+            "31 de dezembro de 2026"
+        );
+        assert_eq!(
+            date(NaiveDate::from_ymd_opt(2027, 3, 5).unwrap()),
+            "05/03/2027"
+        );
+    }
+
+    #[test]
+    fn brasilia_turns_the_day_at_three_in_the_morning_utc() {
+        let before = Utc.with_ymd_and_hms(2026, 12, 22, 2, 59, 59).unwrap();
+        let after = Utc.with_ymd_and_hms(2026, 12, 22, 3, 0, 0).unwrap();
+        assert_eq!(date(brasilia_date(before)), "21/12/2026");
+        assert_eq!(date(brasilia_date(after)), "22/12/2026");
+        let new_year = Utc.with_ymd_and_hms(2027, 1, 1, 2, 59, 59).unwrap();
+        assert_eq!(date(brasilia_date(new_year)), "31/12/2026");
+    }
+
+    #[test]
+    fn the_document_number_is_padded_to_four_digits_and_grows_past_them() {
+        assert_eq!(document_number(Some(1)), "Nº 0001");
+        assert_eq!(document_number(Some(9_999)), "Nº 9999");
+        assert_eq!(document_number(Some(10_000)), "Nº 10000");
+        assert_eq!(document_number(None), "Nº ____");
+    }
+
+    #[test]
+    fn zip_codes_that_are_not_eight_digits_are_kept_as_stored() {
+        assert_eq!(zip("75901000"), "75901-000");
+        assert_eq!(zip("7590100"), "7590100");
+        assert_eq!(zip("759010000"), "759010000");
+        assert_eq!(zip(""), "");
+    }
 }

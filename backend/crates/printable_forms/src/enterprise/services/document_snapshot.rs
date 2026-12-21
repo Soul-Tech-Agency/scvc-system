@@ -1165,4 +1165,276 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn every_kind_of_blank_register_is_null_and_never_an_empty_string() {
+        for blank in ["", "   ", "\t", "\u{200B}", "\u{A0}", " \u{200B}\t\r\n "] {
+            let partner = PartnerPrint {
+                state_registration: Some(blank.to_string()),
+                ..joao()
+            };
+            let record = contract(
+                ContractPrint {
+                    notes: Some(blank.to_string()),
+                    number: Some(blank.to_string()),
+                    harvest_name: Some(blank.to_string()),
+                    product_name: Some(blank.to_string()),
+                    ..contract_004()
+                },
+                partner,
+            );
+            for key in [
+                PartnerStateRegistration,
+                ContractNotes,
+                ContractNumber,
+                ContractHarvest,
+                ContractProduct,
+            ] {
+                assert_eq!(
+                    text_of(key, &company(true), &record),
+                    None,
+                    "{key:?} {blank:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_blank_trade_name_and_a_blank_broker_name_are_null() {
+        let mut with_blank = company(true);
+        if let Some(fiscal) = with_blank.fiscal.as_mut() {
+            fiscal.trade_name = Some("  ".to_string());
+        }
+        let record = contract(
+            ContractPrint {
+                brokerage: Some(Brokerage {
+                    broker_name: Some("\u{200B}".to_string()),
+                    commission: Commission::Fixed { cents: 50_000 },
+                }),
+                ..contract_004()
+            },
+            joao(),
+        );
+        assert_eq!(text_of(CompanyTradeName, &with_blank, &record), None);
+        assert_eq!(text_of(ContractBroker, &company(true), &record), None);
+        assert_eq!(
+            text_of(ContractBrokerCommission, &company(true), &record),
+            some("R$ 500,00 pelo contrato")
+        );
+    }
+
+    #[test]
+    fn today_its_words_and_the_number_are_frozen_like_any_other_variable() {
+        let definition = DocumentDefinition {
+            body: vec![paragraph(vec![
+                v(DateToday),
+                v(DateTodayWords),
+                v(DocumentNumber),
+            ])],
+            ..DocumentDefinition::empty()
+        };
+        let resolve = |today, number| {
+            let record = RecordPrint::None;
+            resolve_variables(
+                &definition,
+                &PrintContext {
+                    company: &company(true),
+                    record: &record,
+                    today,
+                    number,
+                },
+                &covered,
+            )
+            .unwrap()
+        };
+        let issued = resolve(day(2027, 1, 1), Some(12));
+        assert_eq!(issued[&DateToday].text.as_deref(), Some("01/01/2027"));
+        assert_eq!(
+            issued[&DateTodayWords].text.as_deref(),
+            Some("1º de janeiro de 2027")
+        );
+        assert_eq!(issued[&DocumentNumber].text.as_deref(), Some("Nº 0012"));
+        assert_eq!(issued[&DateToday].group, "Data");
+        assert_eq!(issued[&DocumentNumber].group, "Documento");
+        assert_eq!(issued[&DocumentNumber].label, "Número do documento");
+        let preview = resolve(day(2026, 12, 31), None);
+        assert_eq!(preview[&DocumentNumber].text.as_deref(), Some("Nº ____"));
+        assert_eq!(
+            preview[&DateTodayWords].text.as_deref(),
+            Some("31 de dezembro de 2026")
+        );
+    }
+
+    #[test]
+    fn unprintable_registers_are_refused_once_per_variable_on_its_key() {
+        let emoji = |value: &str| value.chars().position(|character| character == '😀');
+        let definition = DocumentDefinition {
+            data_source: DataSource::PurchaseContract,
+            partner_role: Some(PartnerRole::Seller),
+            body: vec![paragraph(vec![
+                v(CompanyName),
+                v(PartnerName),
+                v(PartnerName),
+                v(ContractNotes),
+                v(ContractProduct),
+            ])],
+            ..DocumentDefinition::empty()
+        };
+        let record = contract(
+            ContractPrint {
+                notes: Some("linha ok\nlinha 😀".to_string()),
+                ..contract_004()
+            },
+            PartnerPrint {
+                name: "😀".to_string(),
+                ..joao()
+            },
+        );
+        let named = CompanyPrint {
+            name: "Rio 😀".to_string(),
+            ..company(true)
+        };
+        let refused = resolve_variables(
+            &definition,
+            &PrintContext {
+                company: &named,
+                record: &record,
+                today: day(2026, 12, 21),
+                number: None,
+            },
+            &emoji,
+        )
+        .unwrap_err();
+        let paths: Vec<&str> = refused.iter().map(|detail| detail.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "variables.company.name",
+                "variables.partner.name",
+                "variables.contract.notes"
+            ]
+        );
+        assert!(
+            refused
+                .iter()
+                .all(|detail| detail.message == UNPRINTABLE_REGISTER)
+        );
+        assert!(refused.iter().all(|detail| detail.offset.is_none()));
+    }
+
+    #[test]
+    fn invisible_characters_in_a_register_are_dropped_not_refused() {
+        let record = contract(
+            contract_004(),
+            PartnerPrint {
+                name: "Jo\u{200B}ão\u{AD} da\u{FEFF} Silva".to_string(),
+                ..joao()
+            },
+        );
+        assert_eq!(
+            text_of(PartnerName, &company(true), &record),
+            some("João da Silva")
+        );
+        assert_eq!(clean_registered("a\u{2028}b\u{2029}c"), some("abc"));
+        assert_eq!(clean_registered("a\r\n\r\nb"), some("a\n\nb"));
+        assert_eq!(clean_registered("a\tb"), some("a b"));
+    }
+
+    fn searched(
+        record: &RecordPrint,
+        definition: &DocumentDefinition,
+        free: CheckedFreeValues,
+    ) -> String {
+        let context = PrintContext {
+            company: &company(true),
+            record,
+            today: day(2026, 12, 21),
+            number: None,
+        };
+        let variables = resolve_variables(definition, &context, &covered).unwrap();
+        let values = freeze(definition, &context, variables, &free);
+        search_text(record, &values)
+    }
+
+    #[test]
+    fn the_search_text_of_a_document_without_a_record_holds_only_the_free_texts() {
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![free_field(
+            "f_produtox",
+            "Produto",
+            crate::enterprise::value_objects::document_definition::FreeFieldType::ShortText {
+                max_chars: 20,
+            },
+            false,
+        )];
+        let mut free = CheckedFreeValues::default();
+        free.values.insert(
+            FreeFieldId::parse("f_produtox").unwrap(),
+            FreeValue::Text("Armazém  Três".to_string()),
+        );
+        assert_eq!(
+            searched(&RecordPrint::None, &definition, free),
+            "armazem tres"
+        );
+        assert_eq!(
+            searched(
+                &RecordPrint::None,
+                &definition,
+                CheckedFreeValues::default()
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn the_search_text_never_holds_the_address_ie_phone_or_notes() {
+        let mut definition = ac_71(DataSource::PurchaseContract);
+        definition.body.push(paragraph(vec![
+            v(PartnerStateRegistration),
+            v(PartnerPhone),
+            v(ContractNotes),
+        ]));
+        let record = contract(
+            ContractPrint {
+                notes: Some("observação secreta".to_string()),
+                ..contract_004()
+            },
+            joao(),
+        );
+        let text = searched(&record, &definition, CheckedFreeValues::default());
+        assert!(text.starts_with("joao da silva 52998224725"), "{text}");
+        assert!(text.contains(&normalize_for_search("004/2026")), "{text}");
+        for private in ["palmeiras", "987654321", "99999", "secreta"] {
+            assert!(!text.contains(private), "{private}: {text}");
+        }
+    }
+
+    #[test]
+    fn an_empty_free_field_adds_nothing_to_the_search_text() {
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![
+            free_field(
+                "f_aaaaaaaa",
+                "A",
+                crate::enterprise::value_objects::document_definition::FreeFieldType::ShortText {
+                    max_chars: 5,
+                },
+                false,
+            ),
+            free_field(
+                "f_bbbbbbbb",
+                "B",
+                crate::enterprise::value_objects::document_definition::FreeFieldType::ShortText {
+                    max_chars: 5,
+                },
+                false,
+            ),
+        ];
+        let mut free = CheckedFreeValues::default();
+        free.values.insert(
+            FreeFieldId::parse("f_bbbbbbbb").unwrap(),
+            FreeValue::Text("Soja".to_string()),
+        );
+        assert_eq!(searched(&RecordPrint::None, &definition, free), "soja");
+    }
 }

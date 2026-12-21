@@ -422,4 +422,189 @@ mod tests {
             ]
         );
     }
+
+    fn contract_definition(chips: Vec<Inline>) -> DocumentDefinition {
+        DocumentDefinition {
+            data_source: DataSource::PurchaseContract,
+            partner_role: Some(
+                crate::enterprise::value_objects::document_definition::PartnerRole::Seller,
+            ),
+            body: vec![paragraph(chips)],
+            ..DocumentDefinition::empty()
+        }
+    }
+
+    fn marked(key: VariableKey, bold: bool, italic: bool, underline: bool) -> Inline {
+        Inline::Variable {
+            key,
+            marks: Marks {
+                bold,
+                italic,
+                underline,
+            },
+        }
+    }
+
+    #[test]
+    fn the_bracketed_group_takes_the_role_label_of_the_definition() {
+        use crate::enterprise::value_objects::document_definition::PartnerRole;
+        for (role, label) in [
+            (PartnerRole::Seller, "Vendedor"),
+            (PartnerRole::Buyer, "Comprador"),
+            (PartnerRole::Producer, "Produtor"),
+            (PartnerRole::Partner, "Parceiro"),
+        ] {
+            let definition = DocumentDefinition {
+                data_source: DataSource::Partner,
+                partner_role: Some(role),
+                body: vec![paragraph(vec![
+                    v(VariableKey::PartnerDocument),
+                    v(VariableKey::ContractNumber),
+                    v(VariableKey::DateToday),
+                ])],
+                ..DocumentDefinition::empty()
+            };
+            let tree = build_render_tree(&definition, RenderValues::Bracketed, &LIMITS);
+            assert_eq!(
+                runs(&tree, 0),
+                [
+                    plain(&format!("[{label} › CPF/CNPJ]"), true),
+                    plain("[Contrato › Número]", true),
+                    plain("[Data › Hoje]", true),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_bracketed_mode_ignores_values_and_prints_every_chip_even_the_inapplicable() {
+        let definition = contract_definition(vec![v(VariableKey::ContractPremiumPerSack)]);
+        let tree = build_render_tree(&definition, RenderValues::Bracketed, &LIMITS);
+        assert_eq!(
+            runs(&tree, 0),
+            [plain("[Contrato › Adicional por saca]", true)]
+        );
+    }
+
+    #[test]
+    fn the_resolved_mode_prints_text_line_feeds_blanks_and_nothing_with_the_chip_marks() {
+        let definition = contract_definition(vec![
+            marked(VariableKey::PartnerStateRegistration, true, false, true),
+            marked(VariableKey::ContractPremiumPerSack, true, true, true),
+            marked(VariableKey::ContractNotes, false, true, false),
+        ]);
+        let record = RecordPrint::Contract {
+            contract: Box::new(ContractPrint {
+                notes: Some("a\n\nb".to_string()),
+                ..contract_004()
+            }),
+            partner: Some(
+                crate::enterprise::value_objects::print_sources::PartnerPrint {
+                    state_registration: None,
+                    ..joao()
+                },
+            ),
+        };
+        let values = issued(&definition, &record, CheckedFreeValues::default());
+        let tree = build_render_tree(&definition, RenderValues::Resolved(&values), &LIMITS);
+        let italic = |text: &str| Run::Text {
+            text: text.to_string(),
+            bold: false,
+            italic: true,
+            underline: false,
+            highlight: false,
+        };
+        assert_eq!(
+            runs(&tree, 0),
+            [
+                Run::Blank {
+                    bold: true,
+                    italic: false,
+                    underline: true
+                },
+                italic("a"),
+                Run::Break,
+                Run::Break,
+                italic("b"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_chip_without_a_frozen_value_prints_a_blank_in_the_resolved_mode() {
+        let definition = contract_definition(vec![v(VariableKey::CompanyName), f("f_naoexist")]);
+        let values = DocumentValues {
+            record: None,
+            today: day(2026, 12, 21),
+            variables: std::collections::BTreeMap::new(),
+            free_fields: std::collections::BTreeMap::new(),
+        };
+        let tree = build_render_tree(&definition, RenderValues::Resolved(&values), &LIMITS);
+        let blank = Run::Blank {
+            bold: false,
+            italic: false,
+            underline: false,
+        };
+        assert_eq!(runs(&tree, 0), [blank.clone(), blank]);
+    }
+
+    #[test]
+    fn a_long_text_free_value_becomes_runs_and_breaks_and_a_filled_chip_is_not_highlighted() {
+        let definition = DocumentDefinition {
+            free_fields: vec![free_field(
+                "f_observac",
+                "Obs",
+                FreeFieldType::LongText { max_chars: 100 },
+                false,
+            )],
+            body: vec![paragraph(vec![f("f_observac")])],
+            ..DocumentDefinition::empty()
+        };
+        let mut free = CheckedFreeValues::default();
+        free.values.insert(
+            FreeFieldId::parse("f_observac").unwrap(),
+            FreeValue::Text("um\ndois".to_string()),
+        );
+        let values = issued(&definition, &RecordPrint::None, free);
+        let tree = build_render_tree(&definition, RenderValues::Resolved(&values), &LIMITS);
+        assert_eq!(
+            runs(&tree, 0),
+            [plain("um", false), Run::Break, plain("dois", false)]
+        );
+    }
+
+    #[test]
+    fn signature_chips_resolve_without_marks_and_the_tree_stays_whole() {
+        let definition = ac_71(DataSource::PurchaseContract);
+        let record = RecordPrint::Contract {
+            contract: Box::new(contract_004()),
+            partner: Some(joao()),
+        };
+        let values = issued(&definition, &record, CheckedFreeValues::default());
+        let bounded = build_render_tree(&definition, RenderValues::Resolved(&values), &LIMITS);
+        assert_eq!(bounded.cut_reason(), None);
+        let tree = bounded.into_whole().unwrap();
+        let signatures = tree.signatures().unwrap();
+        assert_eq!(signatures[0].caption, [plain("João da Silva", false)]);
+        assert_eq!(
+            signatures[1].caption,
+            [plain("Cerealista Rio Verde Ltda.", false)]
+        );
+    }
+
+    #[test]
+    fn eleven_pages_of_page_breaks_are_cut_in_both_modes() {
+        let mut definition = DocumentDefinition::empty();
+        definition.body = vec![paragraph(vec![t("x")])];
+        for _ in 0..10 {
+            definition.body.push(BodyBlock::PageBreak);
+        }
+        let record = RecordPrint::None;
+        let values = issued(&definition, &record, CheckedFreeValues::default());
+        for mode in [RenderValues::Bracketed, RenderValues::Resolved(&values)] {
+            let bounded = build_render_tree(&definition, mode, &LIMITS);
+            assert_eq!(bounded.cut_reason(), Some(CutReason::PageBreaks));
+            assert_eq!(bounded.tree().blocks().len(), 10);
+        }
+    }
 }
