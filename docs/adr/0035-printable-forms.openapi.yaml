@@ -1,11 +1,16 @@
-# ADR 0035 revision 7 (2026-11-26; approved by the reviewers, awaiting the user's approval): printable forms built by users (block templates), issue and reprint,
-# and the company's default logo (party, D14). Limits are not repeated here: the screens read GET /printable-forms/limits.
-# Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413).
+# ADR 0035 revision 7 (2026-11-26; accepted) plus Amendment 2 (2026-12-21, proposed): printable forms built by users (block templates, "fichas"),
+# document templates with variables (Amendment 2, slice 1), issue and reprint, and the company's default logo (party, D14).
+# Limits are not repeated here: the screens read GET /printable-forms/limits. The variable catalog: GET /printable-forms/document-catalog.
+# Slice 1 builds the document routes (Amendment 2, A2.10); the fichas' routes (options, fill-preview, blank, duplicate, logos, templates/preview)
+# and party's logo come with slices 3 and 2.
+# Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413);
+# 512 KB on draft save, publish and the document builder preview (A2.7).
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
-# Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm? } } (kernel UseCaseError::Detailed, D12).
+# Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm?, conflicting_template_id?, page_count? } } (kernel UseCaseError::Detailed, D12, A2.11).
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
+# Documents also need partner:read (data_source partner) or contract:read (a contract source) on the issue preview, the issue and the contract picker (A2.6).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 7), version: "0035.7" }
+info: { title: ADR 0035 printable forms fragment (rev 7 + Amendment 2), version: "0035.8" }
 paths:
   /printable-forms/limits:
     get:
@@ -13,12 +18,25 @@ paths:
       description: The template limits (Q-PO-10, approved initial values), TemplateLimits::CURRENT in the backend; may change without a new ADR. Any of M, I, R.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateLimits' } } } }
+  /printable-forms/document-catalog:
+    get:
+      operationId: printable_forms_document_catalog
+      description: "Any of M, I, R. The variable catalog of documents (A2.5): groups, keys, picker labels, AC-60's printed samples and the data sources offering each; the partner roles; the free-field types. Keys are stable stored data, only ever added."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentCatalog' } } } }
   /printable-forms/templates:
     get:
       operationId: printable_forms_template_list
-      description: R sees published templates not archived; M sees all and may filter by status. Ordered by name ascending, case and accents ignored, then id (Amendment 1).
+      description: >-
+        R or I see published templates not archived (A2.6, ruling Q2 (a)); M sees all and may filter by status. Ordered by name ascending,
+        case and accents ignored, then id (Amendment 1). usable=true keeps only published, not archived templates (what can be issued), for
+        any caller. data_source keeps the documents whose newest published version has that source ("Imprimir contrato", AC-65:
+        ?kind=document&data_source=purchase_contract&usable=true).
       parameters:
         - { name: status, in: query, schema: { enum: [draft, published, archived] } }
+        - { name: kind, in: query, schema: { enum: [document, form] } }
+        - { name: data_source, in: query, schema: { enum: [none, partner, purchase_contract, sale_contract] } }
+        - { name: usable, in: query, schema: { type: boolean }, description: "true: published and not archived only" }
         - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "ignoring case and accents (named search: anonymized in RequestHandled)" }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
@@ -35,10 +53,13 @@ paths:
                   per_page: { type: integer }
     post:
       operationId: printable_forms_template_create
-      description: "M. Creates a template with draft 1 holding one header (title = name, logo = { source: company })."
+      description: >-
+        M. kind document: draft 1 is the empty document (data_source none, no text, no free field, no signatures; A2.2).
+        kind form: draft 1 holds one header (title = name, logo = { source: company }); refused with 422 invalid (field kind,
+        "Este tipo de modelo ainda não está disponível.") until slice 3. The kind never changes.
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
+        content: { application/json: { schema: { type: object, required: [name, kind], properties: { name: { type: string, maxLength: 60 }, kind: { enum: [document, form] } } } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "409": { $ref: '#/components/responses/NameInUse' }
@@ -59,11 +80,77 @@ paths:
         "422": { $ref: '#/components/responses/Invalid' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/templates/document-preview:
+    post:
+      operationId: printable_forms_document_preview
+      description: >-
+        M. Builder preview of an unsaved document definition (A2.7): every variable as its bracketed name, highlighted; footer "Nº ____" and
+        "Página x de y". Reads no record. Level-1 rules are a hard 422 before any compile (A2.3); incompleteness comes back in details.
+        At most 10 pages are returned; past 10, too_long is true and the screen draws the warning over an 11th placeholder.
+        purchase_contract on a Farm company: 404. Shares the preview budget and the one-at-a-time rule (D8).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/DocumentDefinition' } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentBuilderPreview' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/Invalid' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+        "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/templates/{id}/issue-preview:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: printable_forms_document_issue_preview
+      description: >-
+        I, plus partner:read (data_source partner) or contract:read (a contract source), else 403 before any record is read (A2.6).
+        Renders a published document with the real values of the record and the free values; stores nothing, takes no number.
+        Free values over their limits and unprintable characters are a hard 422; required free fields empty come back in invalid as warnings.
+        missing lists the variables printed as a line (AC-61), in body order, without repeats.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DocumentIssuePreviewBody' } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentIssuePreview' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/VersionChanged' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/DocumentRefused' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
+        "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/templates/{id}/contracts:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "contract number (contains, case ignored) or partner name (ignoring case and accents); named search: anonymized in RequestHandled" }
+      - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: printable_forms_document_contracts
+      description: >-
+        I and contract:read (403 otherwise). The contract picker of a published document with a contract source (AC-59): the company's contracts
+        of that kind not removed, open and closed, newest first, 20 per page. A document without a contract source: 422 invalid.
+        The partner picker is party's GET /partners?search= (partner:read; name, or the start of the CPF/CNPJ with or without punctuation).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, per_page]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ContractPick' } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/Invalid' }
   /printable-forms/templates/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_template_get
-      description: R gets the newest published definition; M also gets the draft.
+      description: R or I get the newest published definition (A2.6); M also gets the draft.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
@@ -135,11 +222,24 @@ paths:
         "200": { description: Published, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
         "409": { $ref: '#/components/responses/Conflict' }
         "422":
-          description: "`invalid` with details, or `template_overflow` with block and excess_mm"
+          description: >-
+            Fichas: `invalid` with details, or `template_overflow` with block and excess_mm. Documents (A2.10): `document_too_long` with page_count
+            when the page count is the only problem; otherwise `invalid` "O modelo tem itens incompletos." with every detail, the page count among them on body.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
+                document_too_long: { value: { error: { code: document_too_long, message: "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.", page_count: 12 } } }
+                document_invalid:
+                  value:
+                    error:
+                      code: invalid
+                      message: "O modelo tem itens incompletos."
+                      details:
+                        - { path: body.3.content.1, message: "Esta variável não existe para os dados escolhidos." }
+                        - { path: body.7.content.0, message: "Este campo livre foi removido." }
+                        - { path: signatures.lines.1.label, message: "Escreva o rótulo da assinatura." }
+                        - { path: body, message: "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos." }
                 overflow: { value: { error: { code: template_overflow, message: "O modelo passa de uma página. Remova blocos ou diminua linhas antes de publicar.", block: b_tabprodx, excess_mm: "12.4" } } }
                 invalid:
                   value:
@@ -187,7 +287,7 @@ paths:
       - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
     get:
       operationId: printable_forms_template_version_get
-      description: R. A published version's definition.
+      description: R or I. A published version's definition.
       responses:
         "200":
           description: OK
@@ -317,6 +417,9 @@ paths:
     post:
       operationId: printable_forms_issued_create
       description: >-
+        Documents (A2.10): I plus the record permission (403); record_id required with a record source, refused with none; free_values only
+        (values refused); a removed record 422 record_unavailable; over 10 pages with the real values 422 document_too_long; the values
+        printed are frozen in document_values (M-8). Fichas:
         I. Validates and resolves the values, computes the computed cells, resolves the logo (company's, template's or none),
         takes the render slot (up to 10 s, else 503), then in the transaction rechecks the template, takes the next number,
         renders, stores the PDF, records the form (D12). Gap-free; a repeated request_id answers 200 with the form already issued.
@@ -341,15 +444,25 @@ paths:
                   - { f_produtox: { id: 0193a000-0000-7000-8000-000000000101, label: Disperse }, f_lalqxxxx: { amount: "100", unit: ml }, f_lbombaxx: null }
                   - { f_produtox: { id: null, label: "Ubifol Zn + Multimicros" }, f_lalqxxxx: { amount: "600", unit: g }, f_lbombaxx: null }
                   - { f_produtox: { id: null, label: "Miravis Pro" }, f_lalqxxxx: { amount: "1.7", unit: L }, f_lbombaxx: { amount: "18", unit: L, overridden: true } }
+            examples:
+              document:
+                summary: "AC-72: a Ficha de Compra (document, data_source partner)"
+                value:
+                  request_id: 0193a000-0000-7000-8000-0000000000ab
+                  template_id: 0193a000-0000-7000-8000-000000000020
+                  template_version: 1
+                  record_id: 0193a000-0000-7000-8000-000000000301
+                  free_values: { f_produtox: Soja, f_qtdsacas: "350.5", f_precosac: 11850, f_dataentr: "2026-12-22", f_formapag: "À vista", f_obsxxxxx: null }
       responses:
         "201": { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
         "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/VersionChanged' }
         "413": { $ref: '#/components/responses/TooLarge' }
         "503": { $ref: '#/components/responses/RenderBusy' }
         "422":
-          description: "`invalid` with field (the first) and details (every refused value), `form_overflow` with fields, `template_archived`"
+          description: "`invalid` with field (the first) and details (every refused value), `form_overflow` with fields, `template_archived`; documents also `record_unavailable` and `document_too_long` (A2.11)"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
@@ -365,15 +478,20 @@ paths:
                         - { path: values.b_tabprodx.1.f_lalqxxxx, message: "Preencha L. ALQ na linha 2." }
                 overflow: { value: { error: { code: form_overflow, message: "O formulário não cabe em uma página. Encurte os campos marcados.", fields: [values.b_tabprodx.1.f_produtox] } } }
                 archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para preencher ou duplicar." } } }
+                document_archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para emitir." } } }
+                document_required: { value: { error: { code: invalid, message: "Corrija os campos marcados.", field: free_values.f_produtox, details: [{ path: free_values.f_produtox, message: "Preencha Produto." }] } } }
+                record_unavailable: { value: { error: { code: record_unavailable, message: "Este contrato não está mais disponível. Escolha outro." } } }
+                document_too_long: { value: { error: { code: document_too_long, message: "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.", page_count: 11 } } }
     get:
       operationId: printable_forms_issued_list
       description: R. Newest first, 20 per page.
       parameters:
         - { name: template_id, in: query, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, schema: { enum: [document, form] } }
         - { name: number, in: query, schema: { type: integer, minimum: 1 } }
         - { name: from, in: query, schema: { type: string, format: date }, description: "a date in Brasília time (America/Sao_Paulo)" }
         - { name: to, in: query, schema: { type: string, format: date }, description: "a date in Brasília time, inclusive" }
-        - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "any filled text or name, ignoring case and accents" }
+        - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "any filled text or name, ignoring case and accents; on documents also the partner's name and CPF/CNPJ, the contract's number and any free field (AC-66)" }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
         "200":
@@ -391,7 +509,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_issued_get
-      description: R.
+      description: "R. 404 for a document: the screen shows \"Este documento não existe mais.\" (ruling 2026-12-21)."
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
@@ -471,6 +589,16 @@ components:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   responses:
     NotFound: { description: "`not_found`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+    Forbidden: { description: "`forbidden`: no permission, or no partner:read / contract:read for a document's record (the screen shows \"Você não tem permissão para ver {contratos|parceiros}.\")", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+    DocumentRefused:
+      description: "`invalid` (details), `record_unavailable`, `template_archived`"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+          examples:
+            record_unavailable: { value: { error: { code: record_unavailable, message: "Este parceiro não está mais disponível. Escolha outro." } } }
+            unprintable_register: { value: { error: { code: invalid, message: "Corrija os campos marcados.", field: variables.partner.name, details: [{ path: variables.partner.name, message: "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro." }] } } }
+            archived: { value: { error: { code: template_archived, message: "Este modelo está arquivado. Reative-o para emitir." } } }
     Invalid: { description: "`invalid` with field or details", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
     Conflict:
       description: "`conflict`"
@@ -523,7 +651,7 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, description: "invalid, template_overflow, form_overflow, template_version_changed, template_archived, template_name_in_use, conflict, render_busy, not_found, forbidden, too_many_requests, payload_too_large, busy (upload limiter)" }
+            code: { type: string, description: "invalid, template_overflow, form_overflow, document_too_long, record_unavailable, template_version_changed, template_archived, template_name_in_use, conflict, render_busy, not_found, forbidden, too_many_requests, payload_too_large, busy (upload limiter)" }
             message: { type: string }
             field: { type: [string, "null"] }
             fields: { type: array, items: { type: [string, "null"] }, description: "form_overflow: value paths; null = the page itself" }
@@ -531,10 +659,14 @@ components:
             block: { type: string, description: "template_overflow: the first block that doesn't fit" }
             excess_mm: { type: string }
             conflicting_template_id: { type: string, format: uuid, description: "template_name_in_use: the active template that holds the name (Amendment 1)" }
+            page_count: { type: integer, description: "document_too_long: the pages the document would have (A2.11)" }
     PathMessage:
       type: object
       required: [path, message]
-      properties: { path: { type: string, example: blocks.b_tabprodx.columns.f_lbombaxx.computed }, message: { type: string } }
+      properties:
+        path: { type: string, example: blocks.b_tabprodx.columns.f_lbombaxx.computed }
+        message: { type: string }
+        offset: { type: integer, minimum: 0, description: "A2.3: on a document text node refused for an unprintable character, the index (Unicode scalar values, 0-based) of the first offending character in that node's text; absent otherwise" }
     TemplateLimits:
       type: object
       description: Q-PO-10 values approved as initial values (2026-11-26); TemplateLimits::CURRENT, changeable without a new ADR. The example is today's table.
@@ -558,12 +690,28 @@ components:
         quantity: { max_decimals: 3, default_max: "9999" }
         logo: { max_bytes: 1048576, max_px: 4096, types: [png, jpeg] }
         template_logos: 50
+        document:
+          chars: 50000
+          chips: 300
+          body_blocks: 1000
+          pages: 10
+          free_fields: 30
+          free_field_label: 40
+          short_text_max_chars: { min: 1, max: 200, default: 60 }
+          long_text_max_chars: { min: 1, max: 1000, default: 1000 }
+          number: { max_decimals: 3, default_decimals: 2, min: "0", max: "100000000000" }
+          money_max_cents: 10000000000000
+          signature_lines: { min: 1, max: 4 }
+          signature_label: 40
+          signature_caption: 60
     TemplateSummary:
       type: object
-      required: [id, name, status, published_version, has_draft, archived]
+      required: [id, name, kind, status, published_version, has_draft, archived]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        kind: { enum: [document, form], description: "fixed at creation (A2.2); the list's column Tipo" }
+        data_source: { type: [string, "null"], enum: [none, partner, purchase_contract, sale_contract, null], description: "documents: the newest published version's, else the draft's; null for fichas" }
         status: { enum: [draft, published], description: "draft = never published" }
         published_version: { type: [integer, "null"] }
         has_draft: { type: boolean }
@@ -605,11 +753,18 @@ components:
         row_version: { type: integer }
         updated_at: { type: string, format: date-time }
     Definition:
+      description: "A2.2: a template's definition, by kind; the kind equals the template's."
+      oneOf:
+        - { $ref: '#/components/schemas/FormDefinition' }
+        - { $ref: '#/components/schemas/DocumentDefinition' }
+      discriminator: { propertyName: kind, mapping: { form: '#/components/schemas/FormDefinition', document: '#/components/schemas/DocumentDefinition' } }
+    FormDefinition:
       type: object
-      description: ADR 0035 D2, format 1. Data only, never evaluated.
-      required: [format, blocks]
+      description: ADR 0035 D2, format 1, plus kind form (A2.2). Data only, never evaluated.
+      required: [format, kind, blocks]
       properties:
         format: { const: 1 }
+        kind: { const: form }
         blocks: { type: array, items: { $ref: '#/components/schemas/Block' }, description: count limited by TemplateLimits }
     Block:
       type: object
@@ -704,16 +859,19 @@ components:
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' } }
     IssueBody:
       type: object
-      required: [request_id, template_id, template_version, values]
+      description: "A ficha sends values (required for a ficha, refused for a document); a document sends record_id (with a record source) and free_values (A2.10)."
+      required: [request_id, template_id, template_version]
       properties:
         request_id: { type: string, format: uuid }
         template_id: { type: string, format: uuid }
         template_version: { type: integer }
-        duplicated_from_id: { type: [string, "null"], format: uuid }
+        duplicated_from_id: { type: [string, "null"], format: uuid, description: "fichas: Duplicar; documents (slice 2): Emitir de novo" }
         values: { $ref: '#/components/schemas/Values' }
+        record_id: { type: [string, "null"], format: uuid, description: "documents: the contract or partner; required with partner, purchase_contract, sale_contract; refused with none" }
+        free_values: { $ref: '#/components/schemas/FreeValues' }
     IssuedFormRow:
       type: object
-      required: [id, template_id, template_name, template_version, number, number_text, issued_at, issued_by_name]
+      required: [id, template_id, template_name, template_version, number, number_text, issued_at, issued_by_name, kind]
       properties:
         id: { type: string, format: uuid }
         template_id: { type: string, format: uuid }
@@ -725,11 +883,291 @@ components:
         issued_by_name: { type: [string, "null"] }
         duplicated_from_id: { type: [string, "null"], format: uuid }
         duplicated_from_number_text: { type: [string, "null"], example: "Nº 0003", description: "the screens show \"Duplicado da Nº {n}\" (Q-PO-5 (a))" }
+        kind: { enum: [document, form] }
+        data_source: { type: [string, "null"], enum: [none, partner, purchase_contract, sale_contract, purchase, null], description: "documents only" }
+        record_id: { type: [string, "null"], format: uuid }
+        record_label: { type: [string, "null"], example: "Contrato 004/2026 · João da Silva", description: "AC-66's Dados (the designer's data_summary), as kept at issue; null with none and on fichas (the screen shows —)" }
     IssuedForm:
       allOf:
         - { $ref: '#/components/schemas/IssuedFormRow' }
         - type: object
-          required: [values, file_size]
+          required: [file_size]
           properties:
-            values: { $ref: '#/components/schemas/Values' }
+            values: { oneOf: [{ $ref: '#/components/schemas/Values' }, { type: "null" }], description: "fichas; null on a document" }
+            document_values: { oneOf: [{ $ref: '#/components/schemas/DocumentValues' }, { type: "null" }], description: "documents: the frozen snapshot (A2.4, M-8), for \"Valores impressos\"; null on a ficha" }
             file_size: { type: integer }
+    DocumentDefinition:
+      type: object
+      description: >-
+        Amendment 2, A2.3: a document template version. Structured nodes, never HTML; data only, never evaluated (D10).
+        Limits (characters, chips, body blocks, free fields, pages, signature lengths) are in TemplateLimits.document, not repeated here.
+        Incomplete items are saved in a draft and refused at publish; limits, characters, unknown keys and the kind rules are a hard 422 on save.
+      required: [format, kind, data_source, partner_role, free_fields, body, signatures]
+      additionalProperties: false
+      properties:
+        format: { const: 1 }
+        kind: { const: document }
+        data_source: { enum: [none, partner, purchase_contract, sale_contract], description: "purchase_contract only on a GrainMerchant (404 on a Farm); purchase is slice 2 (refused until then)" }
+        partner_role: { type: [string, "null"], enum: [seller, buyer, producer, partner, null], description: "null with none; any of the four with partner (the editor writes partner by default); seller with purchase_contract; buyer with sale_contract. A label only: keys stay partner.*" }
+        free_fields: { type: array, items: { $ref: '#/components/schemas/FreeField' } }
+        body: { type: array, items: { $ref: '#/components/schemas/BodyBlock' }, description: "may be empty in a draft (incompleteness: \"Escreva o texto do documento.\")" }
+        signatures:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [lines]
+              additionalProperties: false
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  items:
+                    type: object
+                    required: [label, caption]
+                    additionalProperties: false
+                    properties:
+                      label: { type: array, items: { $ref: '#/components/schemas/PlainInline' }, description: "empty in a draft = incompleteness (\"Escreva o rótulo da assinatura.\")" }
+                      caption: { type: array, items: { $ref: '#/components/schemas/PlainInline' } }
+      example:
+        format: 1
+        kind: document
+        data_source: purchase_contract
+        partner_role: seller
+        free_fields: [{ id: f_localent, label: Local de entrega, type: short_text, max_chars: 60, required: false }]
+        body:
+          - { type: heading, level: 1, align: center, content: [{ type: text, text: "CONTRATO DE COMPRA E VENDA DE GRÃOS Nº " }, { type: variable, key: contract.number }] }
+          - type: paragraph
+            align: justify
+            content:
+              - { type: text, text: "VENDEDOR: ", marks: [bold] }
+              - { type: variable, key: partner.name, marks: [bold] }
+              - { type: text, text: ", CPF/CNPJ " }
+              - { type: variable, key: partner.document }
+              - { type: line_break }
+              - { type: text, text: "Entrega em " }
+              - { type: free_field, id: f_localent }
+          - { type: list, style: numbered, align: justify, items: [{ content: [{ type: text, text: "Primeira condição." }] }] }
+          - { type: page_break }
+        signatures:
+          lines:
+            - { label: [{ type: text, text: VENDEDOR }], caption: [{ type: variable, key: partner.name }] }
+            - { label: [{ type: text, text: COMPRADORA }], caption: [{ type: variable, key: company.legal_name }] }
+    BodyBlock:
+      description: "A2.3. Paths by position: body.<i>, body.<i>.content.<j>, body.<i>.items.<k>.content.<j>."
+      oneOf:
+        - type: object
+          required: [type, level, align, content]
+          additionalProperties: false
+          properties:
+            type: { const: heading }
+            level: { enum: [1, 2], description: "1 = Título (14 pt bold), 2 = Subtítulo (11,5 pt bold); a sticky block, never alone at a page's foot" }
+            align: { $ref: '#/components/schemas/Align' }
+            content: { type: array, items: { $ref: '#/components/schemas/Inline' } }
+        - type: object
+          required: [type, align, content]
+          additionalProperties: false
+          properties:
+            type: { const: paragraph }
+            align: { $ref: '#/components/schemas/Align' }
+            content: { type: array, items: { $ref: '#/components/schemas/Inline' }, description: "may be empty (a blank paragraph)" }
+        - type: object
+          required: [type, style, align, items]
+          additionalProperties: false
+          properties:
+            type: { const: list }
+            style: { enum: [numbered, bulleted] }
+            align: { $ref: '#/components/schemas/Align' }
+            items:
+              type: array
+              minItems: 1
+              items: { type: object, required: [content], additionalProperties: false, properties: { content: { type: array, items: { $ref: '#/components/schemas/Inline' } } } }
+        - { type: object, required: [type], additionalProperties: false, properties: { type: { const: page_break } } }
+    Align: { enum: [left, center, right, justify], description: "written by the editor (new paragraph justify, new Título center; a style change keeps the alignment); the server fills no default" }
+    Marks: { type: array, uniqueItems: true, items: { enum: [bold, italic, underline] } }
+    Inline:
+      description: "A2.3. text never holds a line feed, tab or any Cc/Cf/Zl/Zp character; every character must be printable with the embedded fonts."
+      oneOf:
+        - { type: object, required: [type, text], additionalProperties: false, properties: { type: { const: text }, text: { type: string, minLength: 1 }, marks: { $ref: '#/components/schemas/Marks' } } }
+        - { type: object, required: [type, key], additionalProperties: false, properties: { type: { const: variable }, key: { $ref: '#/components/schemas/VariableKey' }, marks: { $ref: '#/components/schemas/Marks' } } }
+        - { type: object, required: [type, id], additionalProperties: false, properties: { type: { const: free_field }, id: { type: string, pattern: '^f_[a-z2-7]{8}$' }, marks: { $ref: '#/components/schemas/Marks' } } }
+        - { type: object, required: [type], additionalProperties: false, properties: { type: { const: line_break } } }
+    PlainInline:
+      description: "Signature labels and captions: text and chips, no marks, no line_break (A2.3)."
+      oneOf:
+        - { type: object, required: [type, text], additionalProperties: false, properties: { type: { const: text }, text: { type: string, minLength: 1 } } }
+        - { type: object, required: [type, key], additionalProperties: false, properties: { type: { const: variable }, key: { $ref: '#/components/schemas/VariableKey' } } }
+        - { type: object, required: [type, id], additionalProperties: false, properties: { type: { const: free_field }, id: { type: string, pattern: '^f_[a-z2-7]{8}$' } } }
+    VariableKey:
+      description: "A2.5, slice 1. A key the catalog doesn't know is a hard 422; a key the data source doesn't offer is incompleteness."
+      enum:
+        - company.name
+        - company.document
+        - company.legal_name
+        - company.trade_name
+        - company.state_registration
+        - company.address
+        - company.city
+        - company.state
+        - company.zip
+        - partner.name
+        - partner.document
+        - partner.state_registration
+        - partner.address
+        - partner.city
+        - partner.state
+        - partner.zip
+        - partner.phone
+        - contract.number
+        - contract.date
+        - contract.product
+        - contract.harvest
+        - contract.quantity_sacks
+        - contract.quantity_kg
+        - contract.pricing
+        - contract.price_per_sack
+        - contract.price_per_sack_words
+        - contract.total
+        - contract.total_words
+        - contract.premium_per_sack
+        - contract.payment_modality
+        - contract.payment_condition
+        - contract.payment_term_days
+        - contract.payment_due_on
+        - contract.delivery_from
+        - contract.delivery_until
+        - contract.delivery_period
+        - contract.notes
+        - contract.broker
+        - contract.broker_commission
+        - date.today
+        - date.today_words
+        - document.number
+    FreeField:
+      type: object
+      description: "A2.3. id stable across versions, never reused with another type. label unique in the template (normalize_for_search)."
+      required: [id, label, type, required]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^f_[a-z2-7]{8}$' }
+        label: { type: string, description: "up to 40; empty in a draft = incompleteness" }
+        type: { enum: [short_text, long_text, number, money, date] }
+        max_chars: { type: integer, description: "short_text 1..200 (default 60); long_text 1..1000 (default 1000); absent on the other types" }
+        decimals: { type: integer, minimum: 0, maximum: 3, description: "number only (default 2)" }
+        required: { type: boolean, description: "Obrigatório para emitir" }
+    FreeValues:
+      type: object
+      description: >-
+        Keyed by free-field id (unknown ids refused). short_text/long_text: string (LF only in long_text; CRLF/CR normalized to LF);
+        number: canonical decimal string (dot), at most the field's decimals, 0..100000000000 (non-negative, up to the system cap, ruling 2026-12-21); money: integer cents, 0..10^13; date: YYYY-MM-DD.
+        Absent or null = empty.
+      propertyNames: { pattern: '^f_[a-z2-7]{8}$' }
+      additionalProperties: { oneOf: [{ type: string }, { type: integer }, { type: "null" }] }
+    DocumentIssuePreviewBody:
+      type: object
+      required: [template_version, free_values]
+      properties:
+        template_version: { type: integer }
+        record_id: { type: [string, "null"], format: uuid }
+        free_values: { $ref: '#/components/schemas/FreeValues' }
+    DocumentBuilderPreview:
+      type: object
+      required: [pages, page_count, too_long, details]
+      properties:
+        pages: { type: array, maxItems: 10, items: { type: string }, description: "one SVG per page, at most 10; show each as an image from a blob: URL (no scripts)" }
+        page_count: { type: integer, description: "the pages the document has, may pass 10" }
+        too_long: { type: boolean, description: "page_count > 10: the screen draws \"O documento passa de 10 páginas.\" over an 11th placeholder; Publicar disabled" }
+        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "incompleteness warnings (A2.3), refused at publish" }
+    DocumentIssuePreview:
+      type: object
+      required: [template_version, pages, page_count, too_long, missing, invalid]
+      properties:
+        template_version: { type: integer }
+        pages: { type: array, maxItems: 10, items: { type: string } }
+        page_count: { type: integer }
+        too_long: { type: boolean, description: "the issue would answer document_too_long" }
+        missing: { type: array, items: { type: string }, example: ["Vendedor › Inscrição estadual", "Contrato › Número"], description: "AC-61: variables printed as a line, in body order, no repeats; the screen writes \"Em branco no cadastro: …\"" }
+        invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "warnings on free_values.<id> (e.g. a required field empty, \"Preencha {rótulo}.\")" }
+    ContractPick:
+      type: object
+      required: [id, number, partner_name, product_name, harvest_name, quantity_grams, quantity_text, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: [string, "null"], description: "null: the screen shows \"sem número\"" }
+        partner_name: { type: [string, "null"] }
+        product_name: { type: [string, "null"] }
+        harvest_name: { type: [string, "null"] }
+        quantity_grams: { type: integer }
+        quantity_text: { type: string, example: "1.000,00 sc" }
+        status: { enum: [open, closed] }
+        created_at: { type: string, format: date-time }
+    DocumentValues:
+      type: object
+      description: "A2.4: the frozen snapshot of an issued document (M-8), stored in field_values. Only the variables the version uses."
+      required: [record, today, variables, free_fields]
+      properties:
+        record:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [source, id, label]
+              properties:
+                source: { enum: [partner, purchase_contract, sale_contract, purchase] }
+                id: { type: string, format: uuid }
+                label: { type: string, example: "Contrato 004/2026 · João da Silva" }
+        today: { type: string, format: date, description: "the issue's date in Brasília" }
+        variables:
+          type: object
+          additionalProperties:
+            type: object
+            required: [group, label, text]
+            properties:
+              group: { type: string, example: "Vendedor", description: "the group's label at issue (the role's label for partner)" }
+              label: { type: string, example: "Inscrição estadual" }
+              text: { type: [string, "null"], description: "null: empty in the register, printed as a line; \"\": doesn't apply, printed as nothing" }
+        free_fields:
+          type: object
+          propertyNames: { pattern: '^f_[a-z2-7]{8}$' }
+          additionalProperties:
+            type: object
+            required: [label, type, value, text]
+            properties:
+              label: { type: string }
+              type: { enum: [short_text, long_text, number, money, date] }
+              value: { oneOf: [{ type: string }, { type: integer }, { type: "null" }] }
+              text: { type: [string, "null"], example: "R$ 118,50" }
+    DocumentCatalog:
+      type: object
+      required: [groups, partner_roles, free_field_types]
+      properties:
+        groups:
+          type: array
+          items:
+            type: object
+            required: [key, label, variables]
+            properties:
+              key: { enum: [company, partner, contract, date, document] }
+              label: { type: [string, "null"], description: "null for partner: the screen uses the role's label" }
+              variables:
+                type: array
+                items:
+                  type: object
+                  required: [key, label, sources]
+                  properties:
+                    key: { $ref: '#/components/schemas/VariableKey' }
+                    label: { type: string, example: "CPF/CNPJ" }
+                    sample: { type: string, example: "529.982.247-25", description: "AC-60's \"printed as\" example, for the picker" }
+                    sources: { type: array, items: { enum: [none, partner, purchase_contract, sale_contract] } }
+        partner_roles:
+          type: array
+          items: { type: object, required: [key, label], properties: { key: { enum: [seller, buyer, producer, partner] }, label: { type: string, example: Vendedor } } }
+        free_field_types:
+          type: array
+          items: { type: object, required: [key, label], properties: { key: { enum: [short_text, long_text, number, money, date] }, label: { type: string, example: "Texto curto" } } }
+      example:
+        groups:
+          - { key: company, label: Empresa, variables: [{ key: company.legal_name, label: "Razão social", sources: [none, partner, purchase_contract, sale_contract] }] }
+          - { key: partner, label: null, variables: [{ key: partner.document, label: "CPF/CNPJ", sample: "529.982.247-25", sources: [partner, purchase_contract, sale_contract] }] }
+          - { key: contract, label: Contrato, variables: [{ key: contract.premium_per_sack, label: "Adicional por saca", sources: [purchase_contract] }] }
+        partner_roles: [{ key: seller, label: Vendedor }, { key: buyer, label: Comprador }, { key: producer, label: Produtor }, { key: partner, label: Parceiro }]
+        free_field_types: [{ key: short_text, label: Texto curto }, { key: long_text, label: Texto longo }, { key: number, label: Número }, { key: money, label: Valor em R$ }, { key: date, label: Data }]
