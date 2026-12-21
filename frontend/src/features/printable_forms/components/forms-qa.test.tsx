@@ -100,14 +100,14 @@ describe("issued document, Arquivo row", () => {
     server.use(http.get(url("/printable-forms/issued/:id"), () => envelope(form)));
   }
 
-  it.fails("shows PDF, the page count and the size, as the screen spec says (PDF, 3 páginas, 84 KB)", async () => {
+  it("shows PDF, the page count and the size, as the screen spec says (PDF, 3 páginas, 84 KB)", async () => {
     serveIssued({ ...anIssuedForm(), page_count: 3 });
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: ISSUER });
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByText("PDF, 3 páginas, 84 KB")).toBeInTheDocument();
   });
 
-  it.fails("says 1 página in the singular", async () => {
+  it("says 1 página in the singular", async () => {
     serveIssued({ ...anIssuedForm(), page_count: 1 });
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: ISSUER });
     await screen.findByRole("heading", { level: 1 });

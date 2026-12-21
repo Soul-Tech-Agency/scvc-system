@@ -2,7 +2,7 @@
 
 import { Info, Maximize2, RefreshCw, TriangleAlert } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,11 +33,12 @@ export type PagesPreviewProps = {
 };
 
 function useBlobUrls(pages: readonly string[] | null): string[] {
-  const urls = useMemo(
-    () => (pages ?? []).map((svg) => URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }))),
-    [pages],
-  );
-  useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => {
+    const created = (pages ?? []).map((svg) => URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })));
+    queueMicrotask(() => setUrls(created));
+    return () => created.forEach((url) => URL.revokeObjectURL(url));
+  }, [pages]);
   return urls;
 }
 

@@ -185,6 +185,7 @@ export type IssuedForm = IssuedFormRow & {
   values?: Record<string, unknown> | null;
   document_values?: DocumentValues | null;
   file_size: number;
+  page_count: number;
 };
 
 export type IssuedListQuery = {

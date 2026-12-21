@@ -3,8 +3,8 @@
 import { Archive, CheckCircle2, ClipboardList, FileText, LayoutTemplate, Pencil, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { parseAsString } from "nuqs";
-import { useState } from "react";
+import { parseAsString, useQueryState } from "nuqs";
+import { useEffect, useState } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -116,6 +116,17 @@ function TemplatesList() {
     ...(kind ? { kind } : {}),
   };
   const templates = useTemplates(query);
+  const [published, setPublished] = useQueryState("publicado", parseAsString);
+  const loaded = templates.data !== undefined;
+
+  useEffect(() => {
+    if (!published || !loaded) return;
+    for (const target of document.querySelectorAll<HTMLElement>(`[data-issue-for="${CSS.escape(published)}"]`)) {
+      target.focus();
+      if (document.activeElement === target) break;
+    }
+    void setPublished(null);
+  }, [published, loaded, setPublished]);
 
   if (isApiError(templates.error) && templates.error.status === 403) return <ForbiddenState />;
 
@@ -200,7 +211,7 @@ function TemplatesList() {
   const issueButton = (template: TemplateSummary, className?: string) =>
     canIssue && usable(template) && template.kind === "document" ? (
       <Button asChild variant="outline" size="sm" className={className}>
-        <Link href={issueDocumentHref(template.id)} aria-label={TEMPLATES_TEXTS.issueName(template.name)}>
+        <Link href={issueDocumentHref(template.id)} aria-label={TEMPLATES_TEXTS.issueName(template.name)} data-issue-for={template.id}>
           {TEMPLATES_TEXTS.issue}
         </Link>
       </Button>

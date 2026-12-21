@@ -61,6 +61,12 @@ const heading: NodeSpec = {
   },
 };
 
+function listStyleOf(dom: HTMLElement): "numbered" | "bulleted" {
+  const marked = dom.getAttribute("data-list");
+  if (marked === "numbered" || marked === "bulleted") return marked;
+  return dom.closest("ol") ? "numbered" : "bulleted";
+}
+
 const listItem: NodeSpec = {
   group: "block",
   content: "inline*",
@@ -70,7 +76,7 @@ const listItem: NodeSpec = {
       tag: "li",
       priority: 60,
       getAttrs: (dom) => ({
-        style: dom.getAttribute("data-list") ?? (dom.closest("ol") ? "numbered" : "bulleted"),
+        style: listStyleOf(dom),
         align: readAlign(dom, PARAGRAPH_ALIGN),
       }),
     },

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { ApiError, INTERNAL_ERROR_MESSAGE } from "@/lib/api/api-error";
 import { dataOf } from "@/lib/api/client";
 import { fileNameFromDisposition } from "@/lib/files";
 
@@ -68,7 +69,12 @@ export async function fetchIssuedForm(id: string, signal?: AbortSignal): Promise
 
 export async function fetchIssuedPdf(id: string): Promise<PdfFile> {
   const result = await formsApi.GET("/printable-forms/issued/{id}/pdf", { params: { path: { id } }, parseAs: "blob" });
-  const blob = dataOf(result) as unknown as Blob;
+  const type = (result.response.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/pdf") {
+    throw new ApiError({ status: 500, code: "internal", message: INTERNAL_ERROR_MESSAGE });
+  }
+  const bytes = dataOf(result) as unknown as Blob;
+  const blob = new Blob([bytes], { type: "application/pdf" });
   return { blob, fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")) };
 }
 

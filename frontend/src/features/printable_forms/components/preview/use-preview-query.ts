@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { isApiError, isNetworkError } from "@/lib/api/api-error";
 
@@ -11,6 +11,7 @@ import { TEXTS } from "../../lib/texts";
 import type { PreviewNotice, PreviewStatus } from "./pages-preview";
 
 export const BUSY_RETRY_MS = 3_000;
+export const TOO_MANY_WAIT_MS = 30_000;
 
 export function detailsOf(error: unknown): PathMessage[] {
   if (!isApiError(error)) return [];
@@ -51,10 +52,19 @@ export function usePreviewQuery<TInput, TResult>({
   enabled?: boolean;
 }) {
   const key = input === null ? null : JSON.stringify(input);
+  const [blocked, setBlocked] = useState<PreviewNotice>(null);
+  const [seenError, setSeenError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!blocked) return;
+    const timer = setTimeout(() => setBlocked(null), TOO_MANY_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [blocked]);
+
   const query = useQuery({
     queryKey: [...formsKeys.all, "preview", scope, key],
     queryFn: ({ signal }) => fetcher(input as TInput, signal),
-    enabled: enabled && input !== null,
+    enabled: enabled && input !== null && blocked === null,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     gcTime: 60_000,
@@ -62,6 +72,10 @@ export function usePreviewQuery<TInput, TResult>({
     retry: (count, error) => isBusy(error) && count < 1,
     retryDelay: BUSY_RETRY_MS,
   });
+  if (query.error && query.error !== seenError) {
+    setSeenError(query.error);
+    if (isApiError(query.error) && query.error.status === 429) setBlocked(noticeFor(query.error));
+  }
   const [lastGood, setLastGood] = useState<TResult | undefined>(undefined);
   if (query.data !== undefined && query.data !== lastGood && !query.isPlaceholderData) setLastGood(query.data);
   const stale = latest !== null && JSON.stringify(latest) !== key;
@@ -75,7 +89,7 @@ export function usePreviewQuery<TInput, TResult>({
     data: query.data ?? lastGood,
     error: query.error,
     status,
-    notice: query.isError ? noticeFor(query.error) : null,
+    notice: query.isError ? noticeFor(query.error) : blocked,
     refresh: () => void query.refetch(),
   };
 }

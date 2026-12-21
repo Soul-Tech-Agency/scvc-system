@@ -45,7 +45,8 @@ export function checkNumber(text: string, decimals: number, max: string): Number
   return { value: parsed.value, error: null };
 }
 
-function textError(field: FreeField, value: string, limits: DocumentLimits): string | null {
+function textError(field: FreeField, raw: string, limits: DocumentLimits): string | null {
+  const value = raw.replace(/\r\n?/g, "\n");
   const max = field.max_chars ?? (field.type === "long_text" ? limits.long_text_max_chars.default : limits.short_text_max_chars.default);
   if (Array.from(value).length > max) return ISSUE_TEXTS.tooLong(max);
   const feeds = limits.long_text_line_feeds;

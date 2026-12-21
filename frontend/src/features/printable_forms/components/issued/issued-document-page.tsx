@@ -24,8 +24,9 @@ import { formatFileSize } from "@/lib/files";
 import { formatDateTime, EMPTY_VALUE } from "@/lib/formatters";
 
 import { useIssuedForm } from "../../api/issued";
+import { useTemplate } from "../../api/templates";
 import type { DocumentValues, IssuedForm } from "../../api/types";
-import { ISSUED_PATH, contractHref, issueDocumentHref, partnerHref } from "../../lib/paths";
+import { ISSUED_PATH, contractHref, issueDocumentHref, partnerHref, uuidOrNull } from "../../lib/paths";
 import { TEXTS } from "../../lib/texts";
 import { PDF_TEXTS, PdfActions } from "./pdf-actions";
 
@@ -43,7 +44,7 @@ export const ISSUED_DOCUMENT_TEXTS = {
   issuedAt: "Emitido em",
   issuedBy: "Emitido por",
   file: "Arquivo",
-  fileText: (size: string) => `PDF, ${size}`,
+  fileText: (pages: number, size: string) => `PDF, ${pages === 1 ? "1 página" : `${pages} páginas`}, ${size}`,
   data: "Dados do documento",
   origin: "Origem",
   record: "Registro",
@@ -92,6 +93,8 @@ function DocumentDetail({ form, justIssued, fromContract }: { form: IssuedForm; 
   const canContracts = useCan("contract:read");
   const canPartners = useCan("partner:read");
   const printButton = useRef<HTMLButtonElement>(null);
+  const template = useTemplate(form.template_id, { enabled: justIssued && canIssue });
+  const archived = template.data?.archived === true;
   const values = form.document_values ?? null;
   const record = values?.record ?? null;
   const title = ISSUED_DOCUMENT_TEXTS.title(form.template_name, form.number_text);
@@ -124,7 +127,15 @@ function DocumentDetail({ form, justIssued, fromContract }: { form: IssuedForm; 
           <AlertDescription className="flex flex-col gap-2">
             <p>{ISSUED_DOCUMENT_TEXTS.issuedText}</p>
             <p className="flex flex-wrap gap-x-4 gap-y-1">
-              {canIssue ? <TextLink href={issueDocumentHref(form.template_id)}>{ISSUED_DOCUMENT_TEXTS.issueAnother}</TextLink> : null}
+              {canIssue && !archived ? <TextLink href={issueDocumentHref(form.template_id)}>{ISSUED_DOCUMENT_TEXTS.issueAnother}</TextLink> : null}
+              {canIssue && archived ? (
+                <span className="flex flex-col">
+                  <span aria-disabled="true" className="text-muted-foreground">
+                    {ISSUED_DOCUMENT_TEXTS.issueAnother}
+                  </span>
+                  <span className="text-sm">{TEXTS.archivedForIssue}</span>
+                </span>
+              ) : null}
               <TextLink href={ISSUED_PATH}>{ISSUED_DOCUMENT_TEXTS.seeAll}</TextLink>
               {fromContract && canContracts ? <TextLink href={contractHref(fromContract)}>{ISSUED_DOCUMENT_TEXTS.backToContract}</TextLink> : null}
             </p>
@@ -155,7 +166,7 @@ function DocumentDetail({ form, justIssued, fromContract }: { form: IssuedForm; 
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.versionLabel} value={String(form.template_version)} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedAt} value={<span className="tabular-nums">{formatDateTime(form.issued_at)}</span>} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedBy} value={form.issued_by_name ?? EMPTY_VALUE} />
-          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(formatFileSize(form.file_size))} />
+          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(form.page_count, formatFileSize(form.file_size))} />
         </LabeledValueList>
       </section>
       <section aria-labelledby={`${id}-data`} className="flex flex-col gap-2">
@@ -246,7 +257,7 @@ function IssuedContent({ id }: { id: string }) {
   const router = useRouter();
   const search = useSearchParams();
   const [justIssued] = useState(() => search.get("emitida") === "1");
-  const [fromContract] = useState(() => search.get("contrato"));
+  const [fromContract] = useState(() => uuidOrNull(search.get("contrato")));
   const issued = useIssuedForm(id);
 
   useEffect(() => {

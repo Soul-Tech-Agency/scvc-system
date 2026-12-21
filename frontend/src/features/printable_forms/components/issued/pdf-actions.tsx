@@ -34,19 +34,8 @@ function failureMessage(error: unknown): string {
   return errorMessage(error);
 }
 
-function openInTab(url: string): boolean {
-  const opened = window.open(url, "_blank", "noopener");
-  return opened !== null;
-}
-
-function printBlob(blob: Blob): boolean {
+function printInFrame(blob: Blob): void {
   const url = URL.createObjectURL(blob);
-  const revoke = () => window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  if (isCoarse()) {
-    const ok = openInTab(url);
-    revoke();
-    return ok;
-  }
   const frame = document.createElement("iframe");
   frame.style.position = "fixed";
   frame.style.width = "0";
@@ -60,13 +49,14 @@ function printBlob(blob: Blob): boolean {
       frame.contentWindow?.focus();
       frame.contentWindow?.print();
     } catch {
-      if (!openInTab(url)) notify.error(PDF_TEXTS.blocked);
+      notify.error(PDF_TEXTS.blocked);
     }
-    window.setTimeout(() => frame.remove(), 60_000);
+    window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, 60_000);
   };
   document.body.append(frame);
-  revoke();
-  return true;
 }
 
 export function usePdfFile(fetchFile: () => Promise<PdfFile>) {
@@ -75,6 +65,12 @@ export function usePdfFile(fetchFile: () => Promise<PdfFile>) {
 
   const run = async (mode: "print" | "download") => {
     if (pending) return;
+    const tab = mode === "print" && isCoarse() ? window.open("", "_blank") : undefined;
+    if (tab === null) {
+      notify.error(PDF_TEXTS.blocked);
+      return;
+    }
+    if (tab) tab.opener = null;
     setPending(mode);
     setStatus("");
     try {
@@ -82,10 +78,15 @@ export function usePdfFile(fetchFile: () => Promise<PdfFile>) {
       if (mode === "download") {
         saveBlob(file.blob, file.fileName ?? PDF_TEXTS.defaultName);
         setStatus(PDF_TEXTS.downloaded);
-      } else if (!printBlob(file.blob)) {
-        notify.error(PDF_TEXTS.blocked);
+      } else if (tab) {
+        const url = URL.createObjectURL(file.blob);
+        tab.location.href = url;
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        printInFrame(file.blob);
       }
     } catch (error) {
+      tab?.close();
       if (!isHandledByTheShell(error)) notify.error(failureMessage(error));
     } finally {
       setPending(null);

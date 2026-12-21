@@ -191,6 +191,7 @@ export function anIssuedForm(overrides: Partial<IssuedForm> = {}): IssuedForm {
     ...anIssuedRow(),
     values: null,
     file_size: 86016,
+    page_count: 3,
     document_values: {
       record: { source: "purchase_contract", id: CONTRACT_ID, label: "Contrato 004/2026 · João da Silva" },
       today: "2026-12-21",

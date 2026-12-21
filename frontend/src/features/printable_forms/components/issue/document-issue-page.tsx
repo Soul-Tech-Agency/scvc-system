@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useForm, useWatch, type FieldValues } from "react-hook-form";
 
-import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -35,7 +35,7 @@ import { fetchContractPicks, fetchIssuePreview, useIssueDocument } from "../../a
 import { formsKeys } from "../../api/keys";
 import { reactivateTemplate, useTemplate, useTemplateAction, useCatalog, useLimits } from "../../api/templates";
 import type { DocumentDefinition, DocumentLimits, FreeField, PartnerRole, Template } from "../../api/types";
-import { CONTRACTS_PATH, PARTNERS_PATH, TEMPLATES_PATH, contractHref, editorHref, fillHref, issuedHref, partnerHref } from "../../lib/paths";
+import { CONTRACTS_PATH, PARTNERS_PATH, TEMPLATES_PATH, contractHref, editorHref, fillHref, issuedHref, partnerHref, uuidOrNull } from "../../lib/paths";
 import { TEXTS } from "../../lib/texts";
 import { fieldError, issueDefaults, issueSchema, toFreeValues, type IssueValues } from "../../schemas/issue-form";
 import { PagesPreview } from "../preview/pages-preview";
@@ -43,6 +43,7 @@ import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { ContractCombobox } from "./contract-combobox";
 import { counterText } from "./free-field-input";
 import { FreeFieldInput } from "./free-field-input";
+import { useLeaveGuard } from "../use-leave-guard";
 import { ChooseRecordFirst, MissingDataAlert, NoRecordPermission } from "./issue-states";
 
 export const ISSUE_PAGE_TEXTS = {
@@ -85,6 +86,10 @@ export const ISSUE_PAGE_TEXTS = {
   registerOne: "Cadastre um para emitir este documento.",
   seeContracts: "Ver contratos",
   seePartners: "Ver parceiros",
+  leaveTitle: "Descartar o que você preencheu?",
+  leaveBody: "O que você digitou será perdido.",
+  leaveStay: "Continuar preenchendo",
+  leave: "Descartar",
 };
 
 const ROLE_LABELS: Record<PartnerRole, string> = { seller: "Vendedor", buyer: "Comprador", producer: "Produtor", partner: "Parceiro" };
@@ -113,8 +118,8 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const role = source === "purchase_contract" ? "seller" : source === "sale_contract" ? "buyer" : (definition.partner_role ?? "partner");
   const roleLabel = catalog.data?.partner_roles.find((each) => each.key === role)?.label ?? ROLE_LABELS[role];
   const recordNoun = isContract ? ISSUE_PAGE_TEXTS.contract : roleLabel;
-  const contractParam = search.get("contrato");
-  const partnerParam = search.get("parceiro");
+  const contractParam = uuidOrNull(search.get("contrato"));
+  const partnerParam = uuidOrNull(search.get("parceiro"));
   const fromUrl = isContract ? contractParam : source === "partner" ? partnerParam : null;
 
   const [recordId, setRecordId] = useState<string | null>(fromUrl);
@@ -157,6 +162,8 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const watched = useWatch({ control: form.control }) as IssueValues;
   const freeValues = toFreeValues(fields, watched, limits);
   const needsRecord = source !== "none";
+  const typed = Object.values(freeValues).some((value) => value !== null);
+  const leaveGuard = useLeaveGuard(() => (typed && !issue.isPending && !issue.isSuccess ? "ask" : "leave"));
 
   const [previewValues, setPreviewValues] = useState(freeValues);
   const freeKey = JSON.stringify(freeValues);
@@ -171,8 +178,13 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       if (isContract) return (await fetchContractPicks(template.id, "", 1, signal)).total;
       return (await fetchPartners({ per_page: 1 }, { signal })).meta.total;
     },
-    enabled: needsRecord && fromUrl === null && (isContract ? canContracts : canPartners),
+    enabled: needsRecord && (isContract ? canContracts : canPartners),
   });
+  const [anyRecordError, setAnyRecordError] = useState<unknown>(null);
+  if (anyRecord.error && anyRecord.error !== anyRecordError) {
+    setAnyRecordError(anyRecord.error);
+    if (isApiError(anyRecord.error) && anyRecord.error.status === 403) setForbidden(true);
+  }
 
   const input = needsRecord && recordId === null ? null : { template_version: currentVersion, record_id: needsRecord ? recordId : null, free_values: previewValues };
   const latest = needsRecord && recordId === null ? null : { template_version: currentVersion, record_id: needsRecord ? recordId : null, free_values: freeValues };
@@ -504,6 +516,16 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
         </Tabs>
       )}
       {actions}
+      <ConfirmDialog
+        open={leaveGuard.open}
+        onOpenChange={(open) => !open && leaveGuard.cancel()}
+        variant="default"
+        title={ISSUE_PAGE_TEXTS.leaveTitle}
+        description={ISSUE_PAGE_TEXTS.leaveBody}
+        cancelLabel={ISSUE_PAGE_TEXTS.leaveStay}
+        confirmLabel={ISSUE_PAGE_TEXTS.leave}
+        onConfirm={leaveGuard.leave}
+      />
     </Form>
   );
 }

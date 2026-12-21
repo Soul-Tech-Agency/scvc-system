@@ -102,8 +102,8 @@ export function useUsableDocumentTemplates(dataSource: DataSource, { enabled = t
   return useTemplates({ kind: "document", data_source: dataSource, usable: true }, { enabled });
 }
 
-export function useTemplate(id: string) {
-  return useQuery({ queryKey: formsKeys.template(id), queryFn: ({ signal }) => fetchTemplate(id, signal) });
+export function useTemplate(id: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: formsKeys.template(id), queryFn: ({ signal }) => fetchTemplate(id, signal), enabled });
 }
 
 function useInvalidateTemplates() {

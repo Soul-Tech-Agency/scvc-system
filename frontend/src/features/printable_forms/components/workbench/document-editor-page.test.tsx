@@ -165,7 +165,7 @@ describe("DocumentEditorPage", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Publicar a versão 1 de Contrato de compra de grãos?" });
     expect(within(dialog).getByText("Depois de publicada, a versão não muda. Para alterar, você cria uma nova versão.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Publicar" }));
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/formularios/modelos"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/formularios/modelos?publicado=${TEMPLATE_ID}`));
     expect(published).toBe(true);
   });
 

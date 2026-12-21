@@ -7,8 +7,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
 import type { IssuedFormRow } from "../../api/types";
-import { CONTRACT_ID, ISSUED_ID, TEMPLATE_ID, anIssuedForm, anIssuedRow } from "../../test/factories";
-import { errorJson, member, recorder, renderForms, serveTemplates, url } from "../../test/helpers";
+import { CONTRACT_ID, ISSUED_ID, TEMPLATE_ID, aPublishedTemplate, anIssuedForm, anIssuedRow } from "../../test/factories";
+import { errorJson, member, recorder, renderForms, serveTemplate, serveTemplates, url } from "../../test/helpers";
 import { IssuedDocumentPage } from "./issued-document-page";
 import { IssuedListPage } from "./issued-list-page";
 
@@ -84,6 +84,7 @@ describe("IssuedDocumentPage", () => {
   it("shows the success alert right after issuing, focuses Imprimir and cleans the URL", async () => {
     setLocation(`/formularios/emitidos/${ISSUED_ID}`, `emitida=1&contrato=${CONTRACT_ID}`);
     server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(anIssuedForm())));
+    serveTemplate(aPublishedTemplate());
     renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: READER });
     expect(await screen.findByText("Documento Nº 0001 emitido.")).toBeInTheDocument();
     expect(screen.getByText("Imprima agora ou baixe o PDF. O número já é deste documento.")).toBeInTheDocument();

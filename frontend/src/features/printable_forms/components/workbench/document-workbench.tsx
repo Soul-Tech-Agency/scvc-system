@@ -69,6 +69,7 @@ import { PagesPreview } from "../preview/pages-preview";
 import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { newFreeFieldId } from "../../schemas/free-field";
 import { PublishProblems, PROBLEMS_TEXTS, type Problem } from "./publish-problems";
+import { useLeaveGuard } from "../use-leave-guard";
 import { SaveStatus } from "./save-status";
 import { useAutosave } from "./use-autosave";
 
@@ -117,6 +118,10 @@ export const EDITOR_TEXTS = {
   alt: (page: number, total: number, name: string) =>
     `Prévia da página ${page} de ${total} do modelo ${name}, com os nomes das variáveis entre colchetes`,
   freeFieldUpdated: "Campo livre atualizado.",
+  leaveTitle: "Sair sem salvar?",
+  leaveBody: "O que você mudou depois do último salvamento será perdido.",
+  leaveStay: "Continuar editando",
+  leave: "Sair",
 };
 
 type PickerTarget = { kind: "body"; trigger: number | null } | { kind: "line"; handle: ProseEditorHandle; trigger: number | null };
@@ -223,6 +228,11 @@ export function DocumentWorkbench({
   });
 
   if (autosave.state.kind === "failed" && !failedOnce) setFailedOnce(true);
+
+  const leaveGuard = useLeaveGuard(
+    () => (autosave.state.kind === "failed" ? "ask" : autosave.hasPending() || autosave.state.kind === "saving" ? "flush" : "leave"),
+    () => autosave.flush(),
+  );
 
   const preview = usePreviewQuery({
     scope: `builder:${template.id}`,
@@ -406,7 +416,7 @@ export function DocumentWorkbench({
     try {
       await publishMutation.mutateAsync(autosave.rowVersion());
       notify.success(EDITOR_TEXTS.published);
-      router.push(TEMPLATES_PATH);
+      router.push(`${TEMPLATES_PATH}?publicado=${encodeURIComponent(template.id)}`);
     } catch (error) {
       if (isApiError(error) && error.status === 422) {
         const details = detailsOf(error);
@@ -782,6 +792,16 @@ export function DocumentWorkbench({
           event.preventDefault();
           setProblemsFocus((value) => value + 1);
         }}
+      />
+      <ConfirmDialog
+        open={leaveGuard.open}
+        onOpenChange={(open) => !open && leaveGuard.cancel()}
+        variant="default"
+        title={EDITOR_TEXTS.leaveTitle}
+        description={EDITOR_TEXTS.leaveBody}
+        cancelLabel={EDITOR_TEXTS.leaveStay}
+        confirmLabel={EDITOR_TEXTS.leave}
+        onConfirm={leaveGuard.leave}
       />
       <AlertDialog open={showConflict}>
         <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>

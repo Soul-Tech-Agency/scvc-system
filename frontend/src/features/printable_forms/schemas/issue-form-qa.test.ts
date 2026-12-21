@@ -17,7 +17,7 @@ describe("long text line feeds", () => {
     expect(fieldError(long, "a\r\n".repeat(51), DOCUMENT_LIMITS)).not.toBeNull();
   });
 
-  it.fails("counts a lone CR as a line feed, since it is normalized to one before sending", () => {
+  it("counts a lone CR as a line feed, since it is normalized to one before sending", () => {
     const sent = toFreeValues([long], { f_bbbbbbbb: "a\r".repeat(51) }, DOCUMENT_LIMITS).f_bbbbbbbb as string;
     expect(sent.match(/\n/g)?.length).toBe(51);
     expect(fieldError(long, "a\r".repeat(51), DOCUMENT_LIMITS)).not.toBeNull();
