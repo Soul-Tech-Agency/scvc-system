@@ -1702,6 +1702,18 @@ async fn the_month_detail_answers_the_contract_fields_and_its_statuses(pool: PgP
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    for month in ["1999-12", "2101-01"] {
+        let (status, body) = api
+            .call(
+                &api.owner(),
+                Method::GET,
+                &format!("/period-closes/months/{month}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["field"], "month");
+    }
     let (status, _) = api
         .call(
             &api.member(&["transaction:read"]),
@@ -1727,7 +1739,7 @@ fn the_openapi_lists_the_month_routes_with_their_statuses() {
         (
             "/period-closes/months/{month}",
             "get",
-            vec!["200", "400", "401", "403", "404", "500", "503"],
+            vec!["200", "400", "401", "403", "404", "422", "500", "503"],
         ),
     ];
     for (path, method, statuses) in expect {

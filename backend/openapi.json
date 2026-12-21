@@ -40517,6 +40517,16 @@
               }
             }
           },
+          "422": {
+            "description": "`invalid` (`month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {

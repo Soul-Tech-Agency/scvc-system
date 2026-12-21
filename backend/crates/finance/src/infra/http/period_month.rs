@@ -291,6 +291,7 @@ pub async fn list(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A future month (`not_found`)", body = ErrorBody),
+        (status = 422, description = "`invalid` (`month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )
