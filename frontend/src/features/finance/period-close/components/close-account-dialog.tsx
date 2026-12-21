@@ -10,6 +10,7 @@ import { notify } from "@/lib/notify";
 import { useCloseAccount } from "../api/period-close";
 import type { AccountPeriodClose, StatementMode } from "../api/types";
 import { reconciliationPath } from "../lib/paths";
+import { errorMonth, notReconciledText, withMessage } from "../lib/errors";
 import { DIALOG_TEXTS } from "../lib/texts";
 import { isConflict, withDialogMessage } from "./dialog-parts";
 
@@ -82,10 +83,10 @@ export function CloseAccountDialog({
         ...(mode === "without_statement" && countedCents !== undefined ? { counted_balance_cents: countedCents } : {}),
       });
     } catch (error) {
-      const named = isApiError(error) && error.code === ORDER_CODE ? error.details.month : null;
-      setOrderMonth(typeof named === "string" ? named : null);
+      setOrderMonth(errorMonth(error, ORDER_CODE));
       if (isConflict(error) || (isApiError(error) && REFRESHING.has(error.code))) onRefresh();
-      throw withDialogMessage(error);
+      const differences = notReconciledText(error);
+      throw differences && isApiError(error) ? withMessage(error, differences) : withDialogMessage(error);
     }
     notify.success(result.month_closed ? DIALOG_TEXTS.accountAndMonthClosed(month) : DIALOG_TEXTS.accountClosed);
     onClosed(result);

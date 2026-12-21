@@ -27,7 +27,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useUploadStatement } from "../api/period-close";
 import type { StatementUploadResult } from "../api/types";
-import { PERIOD_CLOSED } from "../lib/errors";
+import { PERIOD_CLOSED, periodLockOf, type PeriodLock } from "../lib/errors";
 import { DIALOG_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 import {
   STATEMENT_ACCEPT,
@@ -62,7 +62,30 @@ const API_ERRORS: ApiErrorOptions<StatementUploadInput> = {
 
 const EMPTY: StatementUploadInput = { file: null };
 
-type Refusal = { kind: "lock" } | { kind: "message"; message: string };
+type Refusal = { kind: "lock"; lock: PeriodLock } | { kind: "message"; message: string };
+
+function LockRefusal({
+  lock,
+  month,
+  accountName,
+  canReopen,
+}: {
+  lock: PeriodLock;
+  month: string;
+  accountName: string;
+  canReopen: boolean;
+}) {
+  if (lock.scope === "intercompany") return <DialogAlert message={lock.message} />;
+  return (
+    <PeriodLockNotice
+      scope={lock.scope ?? "account"}
+      month={lock.month ?? month}
+      accountName={accountName}
+      canReopen={canReopen}
+      tone="destructive"
+    />
+  );
+}
 
 export function uploadToast(result: StatementUploadResult, withCounts: boolean): string {
   if (result.data && !withCounts) return result.replaced ? DIALOG_TEXTS.replaced : DIALOG_TEXTS.sent;
@@ -124,7 +147,8 @@ export function StatementUploadDialog({
     } catch (error) {
       if (isHandledByTheShell(error)) throw error;
       if (isApiError(error) && error.code === "invalid" && error.field === "file") throw error;
-      if (isApiError(error) && error.code === PERIOD_CLOSED) setRefusal({ kind: "lock" });
+      const lock = periodLockOf(error);
+      if (lock) setRefusal({ kind: "lock", lock });
       else setRefusal({ kind: "message", message: dialogMessage(error) });
       throw error;
     }
@@ -164,7 +188,7 @@ export function StatementUploadDialog({
         </DialogHeader>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {refusal?.kind === "lock" ? (
-            <PeriodLockNotice scope="account" month={month} accountName={accountName} canReopen={isOwner} tone="destructive" />
+            <LockRefusal lock={refusal.lock} month={month} accountName={accountName} canReopen={isOwner} />
           ) : null}
           {refusal?.kind === "message" ? <DialogAlert message={refusal.message} /> : null}
           <FormField

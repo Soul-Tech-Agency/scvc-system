@@ -1,6 +1,7 @@
 import { HttpResponse, http as rawHttp } from "msw";
 import { createOpenApiHttp } from "openapi-msw";
 
+import type { paths } from "@/lib/api/schema";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
@@ -9,7 +10,9 @@ import type { Transaction } from "@/features/finance/api/transactions";
 import type { PeriodClosePaths } from "../api/paths";
 import type { MonthDetail, MonthSummary, Reconciliation } from "../api/types";
 
-export const closeHttp = createOpenApiHttp<PeriodClosePaths>({ baseUrl: API_URL });
+type ClosePaths = paths & PeriodClosePaths;
+
+export const closeHttp = createOpenApiHttp<ClosePaths>({ baseUrl: API_URL });
 
 export type Served = { requests: number; bodies: unknown[]; queries: URLSearchParams[] };
 
@@ -93,7 +96,7 @@ export function serveUpload(answer: (form: FormData) => { status: number; body: 
   return record;
 }
 
-export function failWith(method: "get" | "post", path: keyof PeriodClosePaths, status: number, body: unknown): void {
+export function failWith(method: "get" | "post", path: keyof ClosePaths, status: number, body: unknown): void {
   const url = `${API_URL}${path.replace(/\{(\w+)\}/g, ":$1")}`;
   server.use(rawHttp[method](url, () => HttpResponse.json(body as Record<string, unknown>, { status })));
 }

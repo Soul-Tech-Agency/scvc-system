@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { anAccount, anAccountDetail } from "@/features/finance/test/factories";
+
 import type {
+  CloseSettingsAccount,
   MonthAccount,
   MonthDetail,
   MonthSummary,
@@ -199,6 +202,13 @@ export function aMonthSummary(overrides: Partial<MonthSummary> = {}): MonthSumma
     changed_after_close: false,
     required_accounts: 2,
     closed_accounts: 1,
+    ...overrides,
+  };
+}
+
+export function aCloseSettingsAccount(overrides: Partial<CloseSettingsAccount> = {}): CloseSettingsAccount {
+  return {
+    ...anAccountDetail(anAccount({ id: ACCOUNT_ID, name: "Sicredi Principal", kind: "bank" })),
     ...overrides,
   };
 }

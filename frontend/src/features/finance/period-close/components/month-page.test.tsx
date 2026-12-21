@@ -13,6 +13,7 @@ import {
   ACCOUNT_ID,
   MONTH,
   aCashAccount,
+  aCloseSettingsAccount,
   aClosedAccount,
   aMonthAccount,
   aMonthDetail,
@@ -206,15 +207,7 @@ describe("MonthPage", () => {
       closeHttp.patch("/accounts/{id}/close-settings", async ({ request, response }) => {
         body = await request.json();
         return response(200).json({
-          data: {
-            id: ACCOUNT_ID,
-            name: "Sicredi Principal",
-            kind: "bank",
-            statement_mode: "with_statement",
-            first_close_month: "2026-07",
-            last_closed_month: null,
-            close_settings_version: 1,
-          },
+          data: aCloseSettingsAccount({ statement_mode: "with_statement", first_close_month: "2026-07", close_settings_version: 1 }),
         });
       }),
     );
@@ -250,15 +243,7 @@ describe("MonthPage", () => {
       closeHttp.patch("/accounts/{id}/close-settings", async ({ request, response }) => {
         body = await request.json();
         return response(200).json({
-          data: {
-            id: ACCOUNT_ID,
-            name: "Sicredi Principal",
-            kind: "bank",
-            statement_mode: "without_statement",
-            first_close_month: null,
-            last_closed_month: null,
-            close_settings_version: 4,
-          },
+          data: aCloseSettingsAccount({ statement_mode: "without_statement", first_close_month: null, close_settings_version: 4 }),
         });
       }),
     );

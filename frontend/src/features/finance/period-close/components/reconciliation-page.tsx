@@ -12,6 +12,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,7 +30,15 @@ import { isForbidden, isNotFound } from "@/features/finance/lib/page-errors";
 
 import { useCloseMonth, useCreateMatch, useReconciliation, useRemoveMatch } from "../api/period-close";
 import { periodCloseKeys } from "../api/keys";
-import type { Reconciliation, StatementLine, StatementMatch, StatementUploadResult } from "../api/types";
+import {
+  accountStateOf,
+  statementModeOf,
+  type Reconciliation,
+  type StatementLine,
+  type StatementMatch,
+  type StatementUploadResult,
+} from "../api/types";
+import { lockMonthLink, periodLockOf, type PeriodLock } from "../lib/errors";
 import { isLastOpenAccount } from "../lib/months";
 import { PERIOD_CLOSE_PATH, PHONE_LIST_PARAM, closeMonthPath } from "../lib/paths";
 import {
@@ -45,7 +54,7 @@ import {
   toggle,
   type Selection,
 } from "../lib/reconciliation";
-import { MONTH_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+import { LOCK_TEXTS, MONTH_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
 import { isValidCloseMonth } from "./month-page";
@@ -105,6 +114,19 @@ function UploadOutcome({ result, onDismiss }: { result: StatementUploadResult; o
       >
         <X aria-hidden="true" />
       </Button>
+    </Alert>
+  );
+}
+
+function LockAlert({ lock, canReopen }: { lock: PeriodLock; canReopen: boolean }) {
+  const linkMonth = canReopen ? lockMonthLink(lock) : null;
+  return (
+    <Alert variant="destructive" role="alert">
+      <Lock aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <p>{lock.message}</p>
+        {linkMonth ? <TextLink href={closeMonthPath(linkMonth)}>{LOCK_TEXTS.goToClose}</TextLink> : null}
+      </AlertDescription>
     </Alert>
   );
 }
@@ -222,7 +244,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   );
   const [outcomeShown, setOutcomeShown] = useState(true);
   const [droppedShown, setDroppedShown] = useState(true);
-  const [lockMessage, setLockMessage] = useState<string | null>(null);
+  const [lock, setLock] = useState<PeriodLock | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [undoing, setUndoing] = useState<string | null>(null);
   const [matchedOpen, setMatchedOpen] = useState<boolean | null>(null);
@@ -342,8 +364,9 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
 
   const handleWriteError = (error: unknown) => {
     if (isHandledByTheShell(error)) return;
-    if (isApiError(error) && error.code === "period_closed") {
-      setLockMessage(error.message);
+    const refused = periodLockOf(error);
+    if (refused) {
+      setLock(refused);
       refresh();
       return;
     }
@@ -365,7 +388,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       setSelection(EMPTY_SELECTION);
       notify.success(RECONCILIATION_TEXTS.matched);
       setAnnouncement(
-        RECONCILIATION_TEXTS.matchedStatus(lineIds.length, transactionIds.length, next.balances.difference_cents),
+        RECONCILIATION_TEXTS.matchedStatus(lineIds.length, transactionIds.length, next?.balances.difference_cents ?? null),
       );
       window.setTimeout(() => {
         if (!linesPane.current?.focusFirst()) linesHeading.current?.focus();
@@ -550,7 +573,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         title={RECONCILIATION_TEXTS.title(accountName, month)}
         badges={
           <>
-            <AccountStateBadge state={reconciliation.state} />
+            <AccountStateBadge state={accountStateOf(reconciliation.state)} />
             {withStatement ? null : <NoStatementBadge />}
           </>
         }
@@ -573,12 +596,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         {announcement}
       </p>
       {closed ? <PeriodLockNotice scope="account" month={month} accountName={accountName} canReopen={isOwner} /> : null}
-      {lockMessage ? (
-        <Alert variant="destructive" role="alert">
-          <Lock aria-hidden="true" />
-          <AlertDescription>{lockMessage}</AlertDescription>
-        </Alert>
-      ) : null}
+      {lock ? <LockAlert lock={lock} canReopen={isOwner} /> : null}
       {dropNotice ? <MatchDroppedNotice onDismiss={() => setDropNotice(false)} /> : null}
       {outcome && outcomeShown ? <UploadOutcome result={outcome} onDismiss={() => setOutcomeShown(false)} /> : null}
       {outcome && replaced && droppedCount > 0 && droppedShown ? (
@@ -591,8 +609,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
             <StatementFigures
               data={reconciliation}
               editable={editable}
-              onLocked={(message) => {
-                setLockMessage(message);
+              onLocked={(refused) => {
+                setLock(refused);
                 refresh();
               }}
             />
@@ -642,7 +660,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           accountId={accountId}
           accountName={accountName}
           month={month}
-          mode={reconciliation.statement_mode}
+          mode={statementModeOf(reconciliation.statement_mode)}
           balanceCents={reconciliation.balances.system_cents}
           countedCents={countedCents ?? undefined}
           isLastAccount={isLastOpenAccount(detail, accountId)}
@@ -685,7 +703,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           ownerCount={reconciliation.owner_count}
           withFunrural={withFunrural}
           onReopened={() => {
-            setLockMessage(null);
+            setLock(null);
             setFocusHeading(true);
           }}
           onRefresh={refresh}

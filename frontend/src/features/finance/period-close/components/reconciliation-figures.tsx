@@ -12,7 +12,6 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -20,6 +19,7 @@ import { notify } from "@/lib/notify";
 
 import { useSetStatementBalance } from "../api/period-close";
 import type { Reconciliation } from "../api/types";
+import { periodLockOf, type PeriodLock } from "../lib/errors";
 import { RECONCILIATION_TEXTS } from "../lib/texts";
 import {
   statementBalanceSchema,
@@ -71,7 +71,7 @@ function BalanceForm({
 }: {
   data: Reconciliation;
   onSaved: () => void;
-  onLocked: (message: string) => void;
+  onLocked: (lock: PeriodLock) => void;
 }) {
   const save = useSetStatementBalance();
   const date = formatCalendarDate(data.balances.as_of);
@@ -86,7 +86,8 @@ function BalanceForm({
     try {
       next = await save.mutateAsync({ accountId: data.account.id, month: data.month, balanceCents: balance_cents });
     } catch (error) {
-      if (isApiError(error) && error.code === "period_closed") onLocked(error.message);
+      const lock = periodLockOf(error);
+      if (lock) onLocked(lock);
       throw error;
     }
     notify.success(RECONCILIATION_TEXTS.balanceSaved);
@@ -125,7 +126,7 @@ function StatementBalanceFigure({
 }: {
   data: Reconciliation;
   editable: boolean;
-  onLocked: (message: string) => void;
+  onLocked: (lock: PeriodLock) => void;
 }) {
   const [fixing, setFixing] = useState(false);
   const date = formatCalendarDate(data.balances.as_of);
@@ -172,7 +173,7 @@ export function StatementFigures({
 }: {
   data: Reconciliation;
   editable: boolean;
-  onLocked: (message: string) => void;
+  onLocked: (lock: PeriodLock) => void;
 }) {
   const date = formatCalendarDate(data.balances.as_of);
   return (

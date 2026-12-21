@@ -13,6 +13,7 @@ import {
   aMatchedReconciliation,
   aMonthDetail,
   aMonthSummary,
+  aCloseSettingsAccount,
   aReconciliation,
   sampleOfxFile,
 } from "../test/factories";
@@ -174,15 +175,7 @@ describe("period close writes", () => {
       closeHttp.patch("/accounts/{id}/close-settings", async ({ request, response }) => {
         bodies.push(await request.json());
         return response(200).json({
-          data: {
-            id: ACCOUNT_ID,
-            name: "Sicredi Principal",
-            kind: "bank",
-            statement_mode: "with_statement",
-            first_close_month: "2026-06",
-            last_closed_month: null,
-            close_settings_version: 2,
-          },
+          data: aCloseSettingsAccount({ statement_mode: "with_statement", first_close_month: "2026-06", close_settings_version: 2 }),
         });
       }),
     );

@@ -1,1 +1,60 @@
+import { ApiError, isApiError } from "@/lib/api/api-error";
+
+import type { PeriodScope } from "../api/types";
+import { RECONCILIATION_TEXTS } from "./texts";
+
 export const PERIOD_CLOSED = "period_closed";
+export const PERIOD_NOT_RECONCILED = "period_not_reconciled";
+
+const SCOPES: readonly PeriodScope[] = ["account", "month", "intercompany"];
+
+export type PeriodLock = {
+  message: string;
+  scope: PeriodScope | null;
+  month: string | null;
+  accountId: string | null;
+};
+
+function textOf(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+export function periodLockOf(error: unknown): PeriodLock | null {
+  if (!isApiError(error) || error.code !== PERIOD_CLOSED) return null;
+  const { scope, month, account_id } = error.details;
+  return {
+    message: error.message,
+    scope: SCOPES.find((value) => value === scope) ?? null,
+    month: textOf(month),
+    accountId: textOf(account_id),
+  };
+}
+
+export function lockMonthLink(lock: PeriodLock): string | null {
+  return lock.scope === "account" || lock.scope === "month" ? lock.month : null;
+}
+
+export function errorMonth(error: unknown, code: string): string | null {
+  return isApiError(error) && error.code === code ? textOf(error.details.month) : null;
+}
+
+export function notReconciledText(error: unknown): string | null {
+  if (!isApiError(error) || error.code !== PERIOD_NOT_RECONCILED) return null;
+  const { differences, difference_cents } = error.details;
+  if (typeof differences === "number" && differences > 0) return RECONCILIATION_TEXTS.differences(differences);
+  if (typeof difference_cents === "number" && difference_cents !== 0) {
+    return RECONCILIATION_TEXTS.balanceDiffers(Math.abs(difference_cents));
+  }
+  return null;
+}
+
+export function withMessage(error: ApiError, message: string): ApiError {
+  return new ApiError({
+    status: error.status,
+    code: error.code,
+    message,
+    field: error.field,
+    reason: error.reason,
+    details: error.details,
+  });
+}

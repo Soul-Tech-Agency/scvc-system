@@ -1,70 +1,38 @@
+import type { components } from "@/lib/api/schema";
+
 export type StatementMode = "with_statement" | "without_statement";
 export type AccountState = "open" | "reconciled" | "closed" | "reopened";
+
+const STATEMENT_MODES: readonly StatementMode[] = ["with_statement", "without_statement"];
+const ACCOUNT_STATES: readonly AccountState[] = ["open", "reconciled", "closed", "reopened"];
+
+export function statementModeOf(value: string): StatementMode {
+  return STATEMENT_MODES.find((mode) => mode === value) ?? "with_statement";
+}
+
+export function accountStateOf(value: string): AccountState {
+  return ACCOUNT_STATES.find((state) => state === value) ?? "open";
+}
 export type MonthState = "open" | "closed" | "reopened";
 export type CloseAccountKind = "bank" | "cash" | "card";
 
-export type StatementLine = {
-  id: string;
-  posted_on: string;
-  amount_cents: number;
-  memo: string;
-  memo_display: string;
-  suggestions: string[];
-  suggestions_truncated: boolean;
-};
+type Schemas = components["schemas"];
+
+export type StatementLine = Schemas["StatementLineData"];
 
 export type SystemOrigin = "manual" | "settlement" | "transfer" | "intercompany";
 
-export type SystemRow = {
-  transaction_id: string;
-  occurred_on: string;
-  amount_cents: number;
-  origin: SystemOrigin;
-  description: string;
-  partner_name: string | null;
-  counterpart_account_id: string | null;
-  counterpart_account_name: string | null;
-  category_name: string | null;
-  title_id: string | null;
-};
+export type SystemRow = Schemas["SystemRowData"];
 
-export type StatementMatch = {
-  match_id: string;
-  kind: "automatic" | "manual";
-  created_by_name: string | null;
-  created_at: string | null;
-  lines: StatementLine[];
-  transactions: SystemRow[];
-};
+export type StatementMatch = Schemas["StatementMatchData"];
 
-export type ListTotal = { count: number; total_cents: number };
+export type ListTotal = Schemas["ListTotalData"];
 
 export type BalanceSource = "file" | "typed";
 
-export type StatementSummary = {
-  id: string;
-  uploaded_at: string;
-  uploaded_by_name: string | null;
-  line_count: number;
-  period_start: string;
-  period_end: string;
-  balance_source: BalanceSource | null;
-  balance_typed_by_name: string | null;
-  retain_until: string;
-  version: number;
-};
+export type StatementSummary = Schemas["ReconciliationStatementData"];
 
-export type AccountPeriodClose = {
-  id: string;
-  account_id: string;
-  month: string;
-  closed_at: string;
-  closed_by_name: string | null;
-  system_balance_cents: number;
-  compared_balance_cents: number;
-  compared_source: "ledger" | "typed" | "counted";
-  month_closed: boolean;
-};
+export type AccountPeriodClose = Schemas["AccountPeriodCloseData"];
 
 export type CloseRefusal =
   | "period_not_reconciled"
@@ -75,54 +43,23 @@ export type CloseRefusal =
   | "period_not_ended"
   | "period_already_closed";
 
-export type CanClose = {
-  ok: boolean;
-  reason: CloseRefusal | null;
-  differences: number | null;
-  difference_cents: number | null;
-  month: string | null;
-};
+export type CanClose = Schemas["CanCloseData"];
 
-export type Balances = {
-  as_of: string;
-  statement_cents: number | null;
-  system_cents: number;
-  difference_cents: number | null;
-};
+export type Balances = Schemas["BalancesData"];
 
-export type ReopenedMonths = { account_months: string[]; company_months: string[] };
+export type ReopenedMonths = Schemas["ReopenedMonthsData"];
 
 export type LiveClose = { id: string; closed_at: string; closed_by_name: string | null };
 
-export type Reconciliation = {
-  account: { id: string; name: string; kind: CloseAccountKind };
-  month: string;
-  state: AccountState;
-  statement_mode: StatementMode;
-  statement: StatementSummary | null;
-  balances: Balances;
-  matched: StatementMatch[];
-  matched_total: ListTotal;
-  missing_in_system: StatementLine[];
-  missing_in_system_total: ListTotal;
-  missing_in_statement: SystemRow[];
-  missing_in_statement_total: ListTotal;
-  close: AccountPeriodClose | null;
-  can_close: CanClose;
-  reopen_preview: ReopenedMonths | null;
-  owner_count: number;
-};
+export type Reconciliation = Schemas["StatementReconciliationData"];
 
-export type DroppedMatch = { match_id: string; posted_on: string; total_cents: number; line_count: number };
+export type DroppedMatch = Schemas["DroppedMatchData"];
 
-export type StatementUploadResult = {
-  data: Reconciliation | null;
-  replaced: boolean;
-  lines_read: number;
-  auto_matched: number;
-  dropped_matches: DroppedMatch[];
-  duplicates: number;
-};
+export type StatementUploadResult = Schemas["StatementUploadBody"];
+
+export type ErrorDetail = Schemas["ErrorDetail"];
+
+export type PeriodScope = Schemas["PeriodScope"];
 
 export type MonthSummary = {
   month: string;
@@ -184,20 +121,8 @@ export type MonthDetail = {
   owner_count: number;
 };
 
-export type CloseSettingsAccount = {
-  id: string;
-  name: string;
-  kind: CloseAccountKind;
-  statement_mode: StatementMode;
-  first_close_month: string | null;
-  last_closed_month: string | null;
-  close_settings_version: number;
-};
+export type CloseSettingsAccount = Schemas["AccountCloseSettingsData"];
 
-export type CloseSettingsBody = {
-  statement_mode?: StatementMode;
-  first_close_month?: string;
-  version: number;
-};
+export type CloseSettingsBody = Schemas["UpdateCloseSettingsBody"];
 
-export type CloseAccountBody = { month: string; counted_balance_cents?: number };
+export type CloseAccountBody = Schemas["CloseAccountPeriodBody"];

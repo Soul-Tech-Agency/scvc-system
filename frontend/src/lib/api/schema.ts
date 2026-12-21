@@ -52,6 +52,54 @@ export interface paths {
         patch: operations["finance_account_update"];
         trace?: never;
     };
+    "/accounts/{id}/close-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["finance_account_close_settings"];
+        trace?: never;
+    };
+    "/accounts/{id}/period-closes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_account_period_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/period-closes/{month}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_account_period_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{id}/purge": {
         parameters: {
             query?: never;
@@ -62,6 +110,86 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["finance_account_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/reconciliations/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_reconciliation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/reconciliations/{month}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_statement_match_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/reconciliations/{month}/matches/{match_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_statement_match_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/statements/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_statement_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/statements/{month}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["finance_statement_balance_set"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5995,6 +6123,16 @@ export interface components {
         AccountBody: {
             data: components["schemas"]["AccountData"];
         };
+        AccountCloseSettingsBody: {
+            data: components["schemas"]["AccountCloseSettingsData"];
+        };
+        AccountCloseSettingsData: components["schemas"]["AccountData"] & {
+            /**
+             * Format: date
+             * @description The first live transaction's date; `null` when none
+             */
+            first_transaction_on: string | null;
+        };
         AccountData: {
             /**
              * Format: int64
@@ -6002,20 +6140,40 @@ export interface components {
              */
             balance: number;
             bank: components["schemas"]["BankData"] | null;
+            /**
+             * Format: int64
+             * @description The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)
+             */
+            close_settings_version: number;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             deleted_at: string | null;
+            /**
+             * @description The first month to close, `yyyy-MM`; null while not chosen
+             * @example 2026-10
+             */
+            first_close_month: string | null;
             has_transactions: boolean;
             /** Format: uuid */
             id: string;
             /** @example bank */
             kind: string;
+            /**
+             * @description The account's last live closed month, `yyyy-MM`; null without one ("Fechada até {mm/aaaa}")
+             * @example 2026-11
+             */
+            last_closed_month: string | null;
             name: string;
             /** Format: int64 */
             opening_balance: number;
             /** Format: date */
             opening_on: string;
+            /**
+             * @description `with_statement` or `without_statement` (ADR 0045 AccountReadAdditions)
+             * @example with_statement
+             */
+            statement_mode: string;
         };
         AccountDetailBody: {
             data: components["schemas"]["AccountDetailData"];
@@ -6031,6 +6189,28 @@ export interface components {
         AccountListBody: {
             data: components["schemas"]["AccountData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        AccountPeriodCloseBody: {
+            data: components["schemas"]["AccountPeriodCloseData"];
+        };
+        AccountPeriodCloseData: {
+            /** Format: uuid */
+            account_id: string;
+            /** Format: date-time */
+            closed_at: string;
+            closed_by_name: string | null;
+            /** Format: int64 */
+            compared_balance_cents: number;
+            /** @description `ledger`, `typed` or `counted` */
+            compared_source: string;
+            /** Format: uuid */
+            id: string;
+            /** @example 2026-07 */
+            month: string;
+            /** @description True when this close also closed the month */
+            month_closed: boolean;
+            /** Format: int64 */
+            system_balance_cents: number;
         };
         ActionBody: {
             /** Format: date */
@@ -6551,6 +6731,28 @@ export interface components {
              */
             used_last_24h: number;
         };
+        BalancesData: {
+            /**
+             * Format: date
+             * @description The month's last day
+             */
+            as_of: string;
+            /**
+             * Format: int64
+             * @description Statement minus system; null while `statement_cents` is null
+             */
+            difference_cents: number | null;
+            /**
+             * Format: int64
+             * @description The compared balance (ledger of the last day, or typed); null while there is none, and always null for `without_statement`
+             */
+            statement_cents: number | null;
+            /**
+             * Format: int64
+             * @description Opening balance plus the live transactions up to `as_of`
+             */
+            system_cents: number;
+        };
         BankBody: {
             /** @example 001 */
             bank_code: string;
@@ -6763,6 +6965,17 @@ export interface components {
         CameraWithPublishBody: {
             data: components["schemas"]["CameraData"];
             publish: components["schemas"]["PublishUrlsData"];
+        };
+        CanCloseData: {
+            /** Format: int64 */
+            difference_cents: number | null;
+            /** @description For `period_not_reconciled`: items in both falta lists */
+            differences: number | null;
+            /** @description For `period_close_order`: the account's next month to close, `yyyy-MM`; null when the month is before the first month to close */
+            month: string | null;
+            ok: boolean;
+            /** @description `period_not_reconciled`, `statement_missing`, `statement_balance_missing`, `period_close_order`, `first_close_month_missing`, `period_not_ended` or `period_already_closed` */
+            reason: string | null;
         };
         CancelBody: {
             /** @example Não precisa mais */
@@ -7106,6 +7319,19 @@ export interface components {
              * @example 3
              */
             version?: number | null;
+        };
+        CloseAccountPeriodBody: {
+            /**
+             * Format: int64
+             * @description Required for `without_statement`; refused (`invalid`) for `with_statement`
+             * @example 1320000
+             */
+            counted_balance_cents?: number | null;
+            /**
+             * @description The month to close, `yyyy-MM`
+             * @example 2026-11
+             */
+            month: string;
         };
         CloseHarvestBody: {
             /** Format: uuid */
@@ -8056,6 +8282,10 @@ export interface components {
             type: string;
             upgrade_existing?: boolean | null;
         };
+        CreateStatementMatchBody: {
+            line_ids: string[];
+            transaction_ids: string[];
+        };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
         };
@@ -8341,6 +8571,22 @@ export interface components {
             id: string;
             name: string;
             removed: boolean;
+        };
+        DroppedMatchData: {
+            /** @example 1 */
+            line_count: number;
+            /** Format: uuid */
+            match_id: string;
+            /**
+             * Format: date
+             * @example 2026-07-12
+             */
+            posted_on: string;
+            /**
+             * Format: int64
+             * @example 120000
+             */
+            total_cents: number;
         };
         DryerBody: {
             data: components["schemas"]["DryerData"];
@@ -8681,8 +8927,24 @@ export interface components {
             error: components["schemas"]["ErrorDetail"];
         };
         ErrorDetail: {
+            /**
+             * Format: uuid
+             * @description ADR 0045 D9: the account of a `period_closed` with scope `account`; omitted otherwise.
+             */
+            account_id?: string | null;
             balance?: components["schemas"]["ErrorBalance"] | null;
             code: string;
+            /**
+             * Format: int64
+             * @description ADR 0045 D9: the balance difference of `period_not_reconciled`, in cents; omitted
+             *     otherwise.
+             */
+            difference_cents?: number | null;
+            /**
+             * Format: int64
+             * @description ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise.
+             */
+            differences?: number | null;
             field?: string | null;
             /**
              * Format: uuid
@@ -8692,7 +8954,21 @@ export interface components {
             harvest_id?: string | null;
             index?: number | null;
             message: string;
+            /**
+             * @description ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.
+             * @example 2026-10
+             */
+            month?: string | null;
+            /** @description ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise. */
+            open_accounts?: components["schemas"]["ErrorOpenAccount"][] | null;
             reason?: string | null;
+            scope?: components["schemas"]["PeriodScope"] | null;
+        };
+        /** @description ADR 0045 D9: a required account still open, in `month_accounts_open`. */
+        ErrorOpenAccount: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /** @enum {string} */
         EventActorKindData: "user" | "system" | "integration";
@@ -10121,6 +10397,11 @@ export interface components {
             /** Format: int64 */
             uncovered: number;
         };
+        ListTotalData: {
+            count: number;
+            /** Format: int64 */
+            total_cents: number;
+        };
         ManualPartnersBody: {
             /** Format: uuid */
             carrier?: string | null;
@@ -11356,6 +11637,11 @@ export interface components {
         PeopleBody: {
             data: components["schemas"]["PickablePersonData"][];
         };
+        /**
+         * @description ADR 0045 D9: the scope of a `period_closed` refusal.
+         * @enum {string}
+         */
+        PeriodScope: "account" | "month" | "intercompany";
         PermissionsBody: {
             /**
              * @example [
@@ -12460,6 +12746,16 @@ export interface components {
             moves: number;
             pending_cleared: number;
         };
+        ReconciliationAccountData: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `bank`, `cash` or `card`
+             * @example bank
+             */
+            kind: string;
+            name: string;
+        };
         ReconciliationBody: {
             data: components["schemas"]["ReconciliationRowData"][];
         };
@@ -12488,6 +12784,25 @@ export interface components {
             /** @example salary */
             purpose: string;
             unmatched_payroll_titles: components["schemas"]["UnmatchedTitleData"][];
+        };
+        ReconciliationStatementData: {
+            /** @description `file` or `typed`; null while the statement has no balance of the month's last day */
+            balance_source: string | null;
+            balance_typed_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+            line_count: number;
+            /** Format: date */
+            period_end: string;
+            /** Format: date */
+            period_start: string;
+            /** Format: date */
+            retain_until: string;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by_name: string | null;
+            /** Format: int64 */
+            version: number;
         };
         RecordGuideBody: {
             /**
@@ -13654,6 +13969,13 @@ export interface components {
         RemovedTitleBody: {
             data: components["schemas"]["TitleData"];
         };
+        ReopenAccountPeriodBody: {
+            /**
+             * @description Trimmed, 10 to 200 characters, no line breaks or control characters
+             * @example Nota de compra de outubro chegou atrasada.
+             */
+            reason: string;
+        };
         ReopenHarvestClosingBody: {
             /** @example Compra de 200 sc registrada depois do fechamento */
             reason: string;
@@ -13661,6 +13983,15 @@ export interface components {
         ReopenTimeSheetBody: {
             /** @example Faltou a saída do dia 16 */
             reason?: string | null;
+        };
+        ReopenedMonthsBody: {
+            data: components["schemas"]["ReopenedMonthsData"];
+        };
+        ReopenedMonthsData: {
+            /** @description `yyyy-MM`, ascending, the month first */
+            account_months: string[];
+            /** @description `yyyy-MM`, ascending */
+            company_months: string[];
         };
         ReplaceDocumentForm: {
             captured_at?: string | null;
@@ -15362,6 +15693,17 @@ export interface components {
              */
             premium: number;
         };
+        StatementBalanceBody: {
+            /**
+             * Format: int64
+             * @example 11880000
+             */
+            balance_cents: number;
+        };
+        /** @description The reconciliation after the typed balance; `data` is null without `transaction:read` and `account:read` */
+        StatementBalanceResultBody: {
+            data: components["schemas"]["StatementReconciliationData"] | null;
+        };
         StatementBody: {
             data: components["schemas"]["StatementData"];
         };
@@ -15422,9 +15764,48 @@ export interface components {
             /** Format: int64 */
             value: number;
         };
+        StatementLineData: {
+            /**
+             * Format: int64
+             * @example -5200
+             */
+            amount_cents: number;
+            /** Format: uuid */
+            id: string;
+            /** @description As received (only the safety cleaning, NFC, at most 255 characters); personal data */
+            memo: string;
+            /** @description The memo without trailing whitespace and hyphens and without leading whitespace */
+            memo_display: string;
+            /** Format: date */
+            posted_on: string;
+            /** @description Candidate transaction ids when the line has no automatic match; empty otherwise */
+            suggestions: string[];
+            /** @description More than 10 candidates */
+            suggestions_truncated: boolean;
+        };
         StatementListBody: {
             data: components["schemas"]["StatementData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        StatementMatchData: {
+            /** Format: date-time */
+            created_at: string | null;
+            created_by_name: string | null;
+            /**
+             * @description `automatic` or `manual`
+             * @example manual
+             */
+            kind: string;
+            lines: components["schemas"]["StatementLineData"][];
+            /**
+             * Format: uuid
+             * @description Manual: the match's id; automatic: the line's id
+             */
+            match_id: string;
+            transactions: components["schemas"]["SystemRowData"][];
+        };
+        StatementMatchResultBody: {
+            data: components["schemas"]["StatementReconciliationData"] | null;
         };
         StatementPreviewBody: {
             data: components["schemas"]["StatementPreviewData"];
@@ -15438,6 +15819,40 @@ export interface components {
             /** Format: int64 */
             total: number;
             truncated: boolean;
+        };
+        StatementReconciliationBody: {
+            data: components["schemas"]["StatementReconciliationData"];
+        };
+        StatementReconciliationData: {
+            account: components["schemas"]["ReconciliationAccountData"];
+            balances: components["schemas"]["BalancesData"];
+            can_close: components["schemas"]["CanCloseData"];
+            close: components["schemas"]["AccountPeriodCloseData"] | null;
+            matched: components["schemas"]["StatementMatchData"][];
+            matched_total: components["schemas"]["ListTotalData"];
+            missing_in_statement: components["schemas"]["SystemRowData"][];
+            missing_in_statement_total: components["schemas"]["ListTotalData"];
+            missing_in_system: components["schemas"]["StatementLineData"][];
+            missing_in_system_total: components["schemas"]["ListTotalData"];
+            /** @example 2026-07 */
+            month: string;
+            /**
+             * Format: int32
+             * @description Owners of the company (a count, no names)
+             */
+            owner_count: number;
+            reopen_preview: components["schemas"]["ReopenedMonthsData"] | null;
+            /**
+             * @description `open`, `reconciled`, `closed` or `reopened`
+             * @example open
+             */
+            state: string;
+            statement: components["schemas"]["ReconciliationStatementData"] | null;
+            /**
+             * @description `with_statement` or `without_statement`
+             * @example with_statement
+             */
+            statement_mode: string;
         };
         StatementRowData: {
             amounts: components["schemas"]["AmountsData"];
@@ -15462,6 +15877,21 @@ export interface components {
             variable_average: number;
             /** Format: int32 */
             version: number | null;
+        };
+        StatementUploadBody: {
+            /** @example 0 */
+            auto_matched: number;
+            data: components["schemas"]["StatementReconciliationData"] | null;
+            dropped_matches: components["schemas"]["DroppedMatchData"][];
+            /** @example 0 */
+            duplicates: number;
+            /** @example 128 */
+            lines_read: number;
+            replaced: boolean;
+        };
+        StatementUploadForm: {
+            /** Format: binary */
+            file: string;
         };
         StockBalanceData: {
             /**
@@ -15506,6 +15936,34 @@ export interface components {
         };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
+        SystemRowData: {
+            /**
+             * Format: int64
+             * @description Signed: in +, out -
+             * @example -5200
+             */
+            amount_cents: number;
+            category_name: string | null;
+            /**
+             * Format: uuid
+             * @description Transfer rows: the other side's account, also when removed; null otherwise
+             */
+            counterpart_account_id: string | null;
+            counterpart_account_name: string | null;
+            description: string;
+            /** Format: date */
+            occurred_on: string;
+            /**
+             * @description `manual`, `settlement`, `transfer` or `intercompany`
+             * @example settlement
+             */
+            origin: string;
+            partner_name: string | null;
+            /** Format: uuid */
+            title_id: string | null;
+            /** Format: uuid */
+            transaction_id: string;
+        };
         TaskBody: {
             data: components["schemas"]["TaskData"];
         };
@@ -16567,6 +17025,23 @@ export interface components {
              */
             is_payroll?: boolean | null;
             name?: string | null;
+        };
+        UpdateCloseSettingsBody: {
+            /**
+             * @description The first month to close, `yyyy-MM`; unchanged when absent
+             * @example 2026-10
+             */
+            first_close_month?: string | null;
+            /**
+             * @description `with_statement` (bank accounts only) or `without_statement`; unchanged when absent
+             * @example without_statement
+             */
+            statement_mode?: string | null;
+            /**
+             * Format: int64
+             * @description The settings version read (`close_settings_version`; 0 while the account has the default)
+             */
+            version: number;
         };
         UpdateCompanyAssistantBody: {
             enabled: boolean;
@@ -18143,6 +18618,301 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_account_close_settings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCloseSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description The account with its close settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCloseSettingsBody"];
+                };
+            };
+            /** @description A malformed body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The settings changed meanwhile (`conflict`, version) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_account_period_close: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseAccountPeriodBody"];
+            };
+        };
+        responses: {
+            /** @description The close of (account, month), checked again under the lock on current data */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPeriodCloseBody"];
+                };
+            };
+            /** @description A malformed month or body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `period_already_closed`; `conflict` (the checked data changed before the lock, a lock timeout or a deadlock: nothing written, try again) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_account_period_reopen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-11
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReopenAccountPeriodBody"];
+            };
+        };
+        responses: {
+            /** @description The months reopened: the account's live closes from the month on, and the company's live month closes among them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenedMonthsBody"];
+                };
+            };
+            /** @description A malformed month or body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `period_not_closed` (already reopened, or never closed); `conflict` (the closes changed before the lock, a lock timeout or a deadlock) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (`reason`: 10 to 200 characters, no control characters) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_account_purge: {
         parameters: {
             query?: never;
@@ -18213,6 +18983,520 @@ export interface operations {
                 };
             };
             /** @description The account has transactions, even removed ones (`account_has_transactions`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_reconciliation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-07
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statement summary, the balances, the three lists and the matches of (account, month); automatic matches are computed on each read. One bounded document, not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementReconciliationBody"];
+                };
+            };
+            /** @description A malformed month (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `bank_statement:reconcile` or `bank_statement:create`, or `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `reconciliation_too_large` (over 10.000 system rows or 50.000 candidate pairs), `period_not_ended` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_statement_match_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-07
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStatementMatchBody"];
+            };
+        };
+        responses: {
+            /** @description The reconciliation after the manual match; `data` is null when it could not be read after the write (busy, too large) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementMatchResultBody"];
+                };
+            };
+            /** @description A malformed month or body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company, or no statement for the month (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A line or transaction already in a manual match (`already_matched`), or one changed meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `match_totals_differ`; `invalid` (an empty side, more than 50 ids on a side, n:m, or an id that is not a line of this statement or a live transaction of the account in the month); `period_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_statement_match_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-07
+                 */
+                month: string;
+                /** @description A manual match's id, or the line's id of an automatic match */
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reconciliation after the undo; an automatic pair is not proposed again while the statement lasts; `data` is null when it could not be read after the write (busy, too large) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementMatchResultBody"];
+                };
+            };
+            /** @description A malformed month or id (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account, statement or match (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The pair changed meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `period_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_statement_upload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-07
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        /** @description One part `file`: the account's Sicredi OFX of the month, up to 2 MB and 5.000 lançamentos */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["StatementUploadForm"];
+            };
+        };
+        responses: {
+            /** @description Replaced (`replaced` true), or the same file again (`replaced` false, nothing written) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementUploadBody"];
+                };
+            };
+            /** @description Stored; `data` is the reconciliation after the automatic match, null without `transaction:read` and `account:read` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementUploadBody"];
+                };
+            };
+            /** @description No `file` part, a body cut midway, or a malformed month (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `bank_statement:create`, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another upload of the same account and month at the same moment (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `statement_invalid` (unreadable, over 2 MB, over 5.000 lançamentos, more than one account, unsupported encoding, no period, no bank or account), `period_not_ended`, `statement_wrong_account` (names the account's bank, branch and number only with `account:read`), `statement_incomplete_period`, `statement_not_expected`, `period_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_statement_balance_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The account's id */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-07
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementBalanceBody"];
+            };
+        };
+        responses: {
+            /** @description The reconciliation after the typed balance (the `GET` body); `data` is null without `transaction:read` and `account:read` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementBalanceResultBody"];
+                };
+            };
+            /** @description A malformed month or body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `bank_statement:create` and `bank_statement:reconcile`, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company, or no statement for the month (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The statement changed meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `balance_cents` (over the cap, or the file already has the balance of the month's last day), `period_closed` */
             422: {
                 headers: {
                     [name: string]: unknown;

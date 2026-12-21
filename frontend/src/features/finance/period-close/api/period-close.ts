@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 
 import { financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
-import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import { API_BASE_URL, api, createApiClient, dataOf } from "@/lib/api/client";
 import { uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
@@ -44,7 +44,7 @@ export async function fetchReconciliation(
   signal?: AbortSignal,
 ): Promise<Reconciliation> {
   return dataOf(
-    await periodCloseApi.GET("/accounts/{id}/reconciliations/{month}", {
+    await api.GET("/accounts/{id}/reconciliations/{month}", {
       params: { path: { id: accountId, month } },
       signal,
     }),
@@ -93,7 +93,7 @@ export async function setStatementBalance({
   balanceCents,
 }: AccountMonth & { balanceCents: number }): Promise<Reconciliation | null> {
   return dataOf(
-    await periodCloseApi.PUT("/accounts/{id}/statements/{month}/balance", {
+    await api.PUT("/accounts/{id}/statements/{month}/balance", {
       params: { path: { id: accountId, month } },
       body: { balance_cents: balanceCents },
     }),
@@ -105,18 +105,22 @@ export async function createMatch({
   month,
   lineIds,
   transactionIds,
-}: AccountMonth & { lineIds: string[]; transactionIds: string[] }): Promise<Reconciliation> {
+}: AccountMonth & { lineIds: string[]; transactionIds: string[] }): Promise<Reconciliation | null> {
   return dataOf(
-    await periodCloseApi.POST("/accounts/{id}/reconciliations/{month}/matches", {
+    await api.POST("/accounts/{id}/reconciliations/{month}/matches", {
       params: { path: { id: accountId, month } },
       body: { line_ids: lineIds, transaction_ids: transactionIds },
     }),
   ).data;
 }
 
-export async function removeMatch({ accountId, month, matchId }: AccountMonth & { matchId: string }): Promise<Reconciliation> {
+export async function removeMatch({
+  accountId,
+  month,
+  matchId,
+}: AccountMonth & { matchId: string }): Promise<Reconciliation | null> {
   return dataOf(
-    await periodCloseApi.DELETE("/accounts/{id}/reconciliations/{month}/matches/{match_id}", {
+    await api.DELETE("/accounts/{id}/reconciliations/{month}/matches/{match_id}", {
       params: { path: { id: accountId, month, match_id: matchId } },
     }),
   ).data;
@@ -124,13 +128,13 @@ export async function removeMatch({ accountId, month, matchId }: AccountMonth & 
 
 export async function closeAccount({ accountId, ...body }: CloseAccountBody & { accountId: string }): Promise<AccountPeriodClose> {
   return dataOf(
-    await periodCloseApi.POST("/accounts/{id}/period-closes", { params: { path: { id: accountId } }, body }),
+    await api.POST("/accounts/{id}/period-closes", { params: { path: { id: accountId } }, body }),
   ).data;
 }
 
 export async function reopenAccount({ accountId, month, reason }: AccountMonth & { reason: string }): Promise<ReopenedMonths> {
   return dataOf(
-    await periodCloseApi.POST("/accounts/{id}/period-closes/{month}/reopen", {
+    await api.POST("/accounts/{id}/period-closes/{month}/reopen", {
       params: { path: { id: accountId, month } },
       body: { reason },
     }),
@@ -152,7 +156,7 @@ export async function saveCloseSettings({
   ...body
 }: CloseSettingsBody & { accountId: string }): Promise<CloseSettingsAccount> {
   return dataOf(
-    await periodCloseApi.PATCH("/accounts/{id}/close-settings", { params: { path: { id: accountId } }, body }),
+    await api.PATCH("/accounts/{id}/close-settings", { params: { path: { id: accountId } }, body }),
   ).data;
 }
 
@@ -212,13 +216,17 @@ function refreshEverything(queryClient: QueryClient) {
   ]);
 }
 
-function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInput) => Promise<Reconciliation>) {
+function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInput) => Promise<Reconciliation | null>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
     onSuccess: (data, { accountId, month }) => {
-      queryClient.setQueryData(periodCloseKeys.reconciliation(accountId, month), data);
+      const key = periodCloseKeys.reconciliation(accountId, month);
+      if (!data) {
+        return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
+      }
+      queryClient.setQueryData(key, data);
       return refreshSummaries(queryClient, month);
     },
   });
