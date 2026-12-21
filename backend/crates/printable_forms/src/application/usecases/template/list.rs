@@ -15,6 +15,20 @@ use crate::enterprise::services::record_permissions::required_for;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
+pub fn check_search(search: Option<&str>) -> Result<(), UseCaseError> {
+    if search.is_some_and(|search| search.chars().count() > SEARCH_MAX_CHARS) {
+        return Err(Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "invalid",
+            SEARCH_TOO_LONG,
+        )
+        .with_field("search")
+        .with_details(vec![PathMessage::new("search", SEARCH_TOO_LONG)])
+        .into());
+    }
+    Ok(())
+}
+
 pub struct ListTemplatesRequest {
     pub status: Option<StatusFilter>,
     pub kind: Option<TemplateKind>,
@@ -54,20 +68,7 @@ impl ListTemplatesUseCase {
         request: ListTemplatesRequest,
     ) -> Result<ListTemplatesResponse, UseCaseError> {
         require_any(actor, &[MANAGE, ISSUE, READ])?;
-        if request
-            .search
-            .as_deref()
-            .is_some_and(|search| search.chars().count() > SEARCH_MAX_CHARS)
-        {
-            return Err(Detailed::new(
-                DetailedStatus::UnprocessableEntity,
-                "invalid",
-                SEARCH_TOO_LONG,
-            )
-            .with_field("search")
-            .with_details(vec![PathMessage::new("search", SEARCH_TOO_LONG)])
-            .into());
-        }
+        check_search(request.search.as_deref())?;
         let page = PageRequest::new(request.page, request.per_page)?;
         let manages = actor.has(MANAGE);
         let filter = TemplateFilter {
