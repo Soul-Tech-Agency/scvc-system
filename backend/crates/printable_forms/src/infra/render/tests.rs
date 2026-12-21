@@ -549,6 +549,15 @@ fn worst_case_trees() -> Vec<WorstCase> {
         breaks.push(text("x"));
     }
     let line_feeds = vec![paragraph(breaks)];
+    let mut blank_runs: Vec<Run> = (0..300)
+        .map(|_| Run::Blank {
+            bold: true,
+            italic: true,
+            underline: false,
+        })
+        .collect();
+    blank_runs.push(text(&"palavra ".repeat(7_040)));
+    let blanks = vec![paragraph(blank_runs)];
     let signature = RenderSignature {
         label: vec![text(&"A".repeat(40))],
         caption: vec![text(&"b".repeat(60))],
@@ -571,6 +580,7 @@ fn worst_case_trees() -> Vec<WorstCase> {
             signed.0,
             signed.1,
         ),
+        ("300 bold-italic blanks and text up to the budget", blanks, None),
     ]
 }
 

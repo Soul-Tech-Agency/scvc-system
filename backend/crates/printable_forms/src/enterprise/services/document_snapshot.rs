@@ -830,6 +830,7 @@ mod tests {
             contract(
                 ContractPrint {
                     brokerage: Some(Brokerage {
+                        broker_id: None,
                         broker_name: broker_name.map(str::to_string),
                         commission,
                     }),
@@ -1208,6 +1209,7 @@ mod tests {
         let record = contract(
             ContractPrint {
                 brokerage: Some(Brokerage {
+                    broker_id: None,
                     broker_name: Some("\u{200B}".to_string()),
                     commission: Commission::Fixed { cents: 50_000 },
                 }),

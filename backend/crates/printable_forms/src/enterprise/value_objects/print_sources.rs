@@ -56,6 +56,7 @@ pub enum Commission {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Brokerage {
+    pub broker_id: Option<Uuid>,
     pub broker_name: Option<String>,
     pub commission: Commission,
 }

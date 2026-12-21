@@ -204,14 +204,18 @@ pub fn render_failed() -> UseCaseError {
 
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
 
+pub fn render_busy() -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::ServiceUnavailable,
+        "render_busy",
+        RENDER_BUSY_MESSAGE,
+    )
+    .into()
+}
+
 pub fn pages_error(company_id: Uuid, failure: PagesFailure) -> UseCaseError {
     match failure {
-        PagesFailure::Busy => Detailed::new(
-            DetailedStatus::ServiceUnavailable,
-            "render_busy",
-            RENDER_BUSY_MESSAGE,
-        )
-        .into(),
+        PagesFailure::Busy => render_busy(),
         PagesFailure::Failed { errors, line } => {
             tracing::warn!(
                 program = "printable_forms.document",
