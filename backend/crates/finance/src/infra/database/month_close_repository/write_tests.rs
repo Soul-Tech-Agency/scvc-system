@@ -699,7 +699,6 @@ async fn a_settings_change_waits_for_a_closer_holding_the_company_key_without_ho
     assert_eq!(bounded(changing).await.unwrap(), SettingsWrite::Saved);
 }
 
-
 async fn audit_payloads(pool: &PgPool, name: &str) -> Vec<serde_json::Value> {
     sqlx::query_scalar(
         "SELECT payload->'payload' FROM outbox.events
