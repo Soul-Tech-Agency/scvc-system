@@ -219,3 +219,12 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 | #145 screen specs (closing choice, "Lançar entrada", Saldos sacks over kg, farm texts) | ux-ui-designer | done c7c60bf2 (cover dialog 3 kg decimals, Maestro) | agent/ux-negco2 | — |
 | #145 inventory screens on MSW (Saldos sacas/kg, N1-N16, N19/N20, cover-entry dialog, not mounted yet) | frontend-dev | QA verified + reviewed 8d0ca204; shared changes for integration: schema.ts `covers_closing_id`, move CoverEntryDialog to components/shared for the finance closing page | agent/fe-negco | frontend-qa APPROVED, CR APPROVED |
 | #145 docs: spec (agent/po-negco2 c085f105, Q-16 (a), AC-23 decided), ADR 0052 Amendment 1 (agent/arch-negco2 70b5210e); fix Q-15 numbering mismatch between ADR and spec at merge | PO, Architect | done, to merge with the #145 release | — | — |
+
+## Wave 2026-12-21 night (user asleep; "não dependa de mim")
+
+| Slice | Owner | Status | Branch | Next step |
+|---|---|---|---|---|
+| #129 S2-A1 finance: month reads (commit A, ships with S1 in deploy 1) then month close/reopen (commit B, deploy 2) | backend-dev (top tier) | in progress | agent/s2a1129 (from s1i129 7fd3600f) | backend-qa, CR+DBA, Security; then Integration (mount, openapi) |
+| #129 S1-I frontend part 2 | frontend-dev (Integration) | CR+Security APPROVED b918c2a3 (L1: validate month from 422 details); frontend-qa in progress | agent/fe-int129 | after QA: L1 + I2 + hide "Fechar mês"/"Reabrir mês" + month reads on the real contract |
+| #129 deploy 1 verification | — | backend §10 GREEN on 7fd3600f (13387 tests; gate vs 3c31c945 pass); rerun backend after S2-A1 commit A lands; e2e with 4 workers (user 2026-12-21) | — | PR to main, move build/first-round |
+| #87 v6 document templates with variables | PO → Architect + designer | spec merged PR #40 (M-1..M-24 for the user's review); ADR 0035 amendment and screen specs in progress | agent/arch-forms, agent/ux-forms | backend-dev + frontend-dev slice 1 |
