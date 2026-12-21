@@ -56,6 +56,7 @@ lettre = { version = "0.11.26", default-features = false, features = ["builder",
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
 rand_core = "0.6"
+rayon = "1"
 rc2 = "0.9"
 rmcp = { version = "3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rsa = "0.9"

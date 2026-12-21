@@ -4220,6 +4220,7 @@ dependencies = [
  "fiscal-crypto",
  "futures-util",
  "rand_core 0.6.4",
+ "rayon",
  "roxmltree",
  "rsa",
  "rust_decimal",

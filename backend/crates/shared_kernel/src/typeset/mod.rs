@@ -28,6 +28,21 @@ use world::SandboxWorld;
 pub const DEFAULT_CONCURRENCY: usize = 2;
 pub const COMPILE_CAP: Duration = Duration::from_secs(3);
 pub const EVICT_MAX_AGE: usize = 3;
+pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
+
+const FORBIDDEN_CALLS: [&str; 10] = [
+    "eval(",
+    "plugin(",
+    "bibliography(",
+    "cite(",
+    "read(",
+    "image(",
+    "xml(",
+    "yaml(",
+    "include",
+    "#import",
+];
+const FORBIDDEN_RAW_OPTIONS: [&str; 2] = ["syntaxes", "theme"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Program {
@@ -105,6 +120,10 @@ pub enum TypesetError {
     Panicked,
     #[error("the sandbox could not be built")]
     Sandbox,
+    #[error("the inputs pass MAX_INPUT_BYTES")]
+    TooLarge,
+    #[error("the render thread pool could not be built")]
+    Pool,
 }
 
 type Companies = Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>;
@@ -113,10 +132,12 @@ type Companies = Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>;
 pub struct Typesetter {
     slots: Arc<Semaphore>,
     companies: Companies,
+    pool: Arc<rayon::ThreadPool>,
     compile_cap: Duration,
 }
 
 pub struct RenderPermit {
+    company_id: Uuid,
     _slot: OwnedSemaphorePermit,
     _company: CompanyPermit,
 }
@@ -148,12 +169,19 @@ fn forget_idle(companies: &mut HashMap<Uuid, Arc<Semaphore>>, company_id: Uuid) 
 }
 
 impl Typesetter {
-    pub fn new(concurrency: usize) -> Self {
-        Self {
-            slots: Arc::new(Semaphore::new(concurrency.max(1))),
+    pub fn new(concurrency: usize) -> Result<Self, TypesetError> {
+        let concurrency = concurrency.max(1);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(concurrency)
+            .thread_name(|index| format!("typeset-{index}"))
+            .build()
+            .map_err(|_| TypesetError::Pool)?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(concurrency)),
             companies: Arc::new(Mutex::new(HashMap::new())),
+            pool: Arc::new(pool),
             compile_cap: COMPILE_CAP,
-        }
+        })
     }
 
     pub fn with_compile_cap(mut self, cap: Duration) -> Self {
@@ -190,6 +218,7 @@ impl Typesetter {
         .await;
         match acquired {
             Ok(Some((company, slot))) => Ok(RenderPermit {
+                company_id,
                 _slot: slot,
                 _company: CompanyPermit {
                     company_id,
@@ -209,6 +238,13 @@ impl Typesetter {
     }
 
     pub async fn render(&self, permit: RenderPermit, job: Job) -> Result<Rendered, TypesetError> {
+        let size = job
+            .inputs
+            .values()
+            .try_fold(0usize, |total, bytes| total.checked_add(bytes.len()));
+        if size.is_none_or(|size| size > MAX_INPUT_BYTES) {
+            return Err(TypesetError::TooLarge);
+        }
         let program = job.program.name();
         self.run(permit, program, move || compile(&job)).await
     }
@@ -223,9 +259,11 @@ impl Typesetter {
         T: Send + 'static,
         F: FnOnce() -> Result<T, TypesetError> + Send + 'static,
     {
+        let company_id = permit.company_id;
+        let pool = Arc::clone(&self.pool);
         let task = tokio::task::spawn_blocking(move || {
             let held = permit;
-            let outcome = catch_unwind(AssertUnwindSafe(work));
+            let outcome = catch_unwind(AssertUnwindSafe(|| pool.install(work)));
             comemo::evict(EVICT_MAX_AGE);
             drop(held);
             outcome
@@ -234,12 +272,13 @@ impl Typesetter {
             Err(_) => {
                 tracing::warn!(
                     program,
+                    %company_id,
                     "typeset compile abandoned at the cap; its slot stays held until it ends"
                 );
                 Err(TypesetError::Abandoned)
             }
             Ok(Err(_)) | Ok(Ok(Err(_))) => {
-                tracing::error!(program, "typeset render panicked");
+                tracing::error!(program, %company_id, "typeset render panicked");
                 Err(TypesetError::Panicked)
             }
             Ok(Ok(Ok(result))) => result,
@@ -331,4 +370,30 @@ fn metadata(document: &PagedDocument, label: &str) -> Result<Vec<serde_json::Val
         .filter_map(|content| content.to_packed::<MetadataElem>())
         .map(|element| serde_json::to_value(&element.value).map_err(|_| TypesetError::Metadata))
         .collect()
+}
+
+pub fn program_hazards(program: &Program) -> Vec<&'static str> {
+    let source = program.source;
+    let mut hazards: Vec<&'static str> = FORBIDDEN_CALLS
+        .iter()
+        .copied()
+        .filter(|call| source.contains(call))
+        .collect();
+    if source.contains("raw(")
+        && FORBIDDEN_RAW_OPTIONS
+            .iter()
+            .any(|option| source.contains(option))
+    {
+        hazards.push("raw(");
+    }
+    hazards
+}
+
+pub fn assert_program_is_safe(program: &Program) {
+    let hazards = program_hazards(program);
+    assert!(
+        hazards.is_empty(),
+        "the typeset program {} uses {hazards:?}",
+        program.name()
+    );
 }

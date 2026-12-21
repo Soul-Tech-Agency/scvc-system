@@ -4,26 +4,39 @@ The embedded Typst 0.15.1 renderer of ADR 0035 (D1, D8, D10, A2.7). A module kee
 
 ## Sandbox
 
-- `World::source` and `World::file` serve the program only; every other id, a package spec included, is `FileError::AccessDenied`. No file system, network, packages or system fonts (`typst-kit` is banned in `deny.toml`, `typst-assets` has its `fonts` feature off, and no HTTP client may enter through `typst*`).
+- `World::source` and `World::file` serve the program only; every other id, a package spec included, is `FileError::AccessDenied`. No file system, network, packages or system fonts (`deny.toml` bans `typst-kit`, `ureq`, `curl`, `isahc`, `attohttpc`, `minreq` and the `fonts` feature of `typst-assets`, and keeps `reqwest` and `hyper` to their current users; `tests/typeset_supply_chain.rs` checks with `cargo tree` that no HTTP crate, `hyper-util` and `hyper-rustls` included, is reachable from `shared_kernel` with `typeset`).
 - `World::today` is `None`: `datetime.today()` fails. A date a document prints comes in its inputs.
 - Fonts: the four DejaVu Sans 2.37 faces (Regular, Bold, Oblique, Bold Oblique) embedded with `include_bytes!`, license in `src/typeset/fonts/NOTICE` (`typeset::NOTICE`, for the release's third-party notices). The book holds only them; a font name the program asks for that isn't `DejaVu Sans` falls back to it.
 - Every program starts with `#set text(font: "DejaVu Sans", lang: "pt", region: "BR", hyphenate: false)`.
 - Inputs are bytes: `Job::input(name, bytes)` puts `Value::Bytes` in `sys.inputs`, read by the program as `json(bytes(sys.inputs.<name>))`.
-- Errors carry only counts and the program's line (`TypesetError::Compile { errors, line }`); logs carry only the program's name. Never inputs, values or snippets.
+- A program is fixed code that never reads, includes or evaluates anything: `assert_program_is_safe(&program)` (a test helper, with `program_hazards`) refuses `eval(`, `plugin(`, `bibliography(`, `cite(`, `read(`, `image(`, `xml(`, `yaml(`, `include`, `#import`, and `raw(` with `syntaxes` or `theme`. Every module calls it in a test on each of its programs.
+- Errors carry only counts and the program's line (`TypesetError::Compile { errors, line }`); logs carry only the program's name and the company id. Never inputs, values or snippets.
 
 ## Rendering
 
 ```rust
-let typesetter = Typesetter::new(concurrency);          // app: TYPESET_CONCURRENCY, default DEFAULT_CONCURRENCY (2)
+let typesetter = Typesetter::new(concurrency)?;         // app: TYPESET_CONCURRENCY, default DEFAULT_CONCURRENCY (2)
 let permit = typesetter.permit(company_id, wait).await?; // Err(Busy) after `wait`
 let rendered = typesetter.render(permit, job).await?;    // Rendered { page_count, svg_pages, pdf, metadata }
 ```
 
+- **Exactly one `Typesetter` per process**, built at startup and kept in `app`'s state (1-I tests it): the slots, the per-company permits and the thread pool are only global if they are shared. Clones share them.
 - `permit` takes the company's own slot (one render at a time per company) and then one of the process's `concurrency` slots, both within `wait`; otherwise `TypesetError::Busy` (the module answers 503 `render_busy`). An issue takes its permit before `BEGIN` (D12).
-- `render` runs the compile in `spawn_blocking`; the permit moves into the blocking closure and is released when the compile ends, even when the caller has gone. After `COMPILE_CAP` (3 s) the caller gets `Abandoned` while the compile finishes and frees its slot (logged with the program's name). A panic answers `Panicked` and releases the permit. `comemo::evict(EVICT_MAX_AGE)` runs after every compile.
+- `render` runs the compile in `spawn_blocking`; the permit moves into the blocking closure and is released when the compile ends, even when the caller has gone. After `COMPILE_CAP` (3 s) the caller gets `Abandoned` while the compile finishes and frees its slot (logged with the program's name). A panic answers `Panicked` and releases the permit. Inputs whose lengths add up to more than `MAX_INPUT_BYTES` (1 MiB) answer `TooLarge` before anything is spawned.
+- Typst's parallel work (rayon) runs in the `Typesetter`'s own pool of `concurrency` threads (`pool.install` inside the blocking closure, threads named `typeset-<n>`), never in rayon's global pool, so a render uses at most the slots it holds. `comemo::evict(EVICT_MAX_AGE)` runs after every compile.
 - `Job { svg_pages, pdf: Option<PdfMeta { ident, timestamp }>, pdf_page_limit, metadata_label }`: the SVG of the first `svg_pages` pages; the PDF (with `ident` and `timestamp`, so the same inputs give the same bytes) only when `pdf` is set and the page count is within `pdf_page_limit`; the values of every `metadata(..) <label>` of `metadata_label`, as JSON.
 - `covers(text)` / `first_uncovered(text)` (the index, in Unicode scalar values) check that every character is drawn by all four faces; a module refuses what isn't (D4, A2.8).
 
 ## Limits measured (1-K2)
 
-The worst cases of `tests/typeset_limits.rs` (`cargo test --release -p shared_kernel --test typeset_limits -- --ignored --nocapture`) and the memory test of `tests/typeset_memory.rs`; the numbers are in the 1-K2 report, and the pre-compile size budget the module applies is in ADR 0035.
+`tests/typeset_limits.rs` holds the worst cases the A2.7 budget admits (1,500 breaks in one paragraph, 750 blocks, 9 page breaks plus 59,000 characters), each under the 3 s cap in release (10 times that in a debug build); `cargo test --release -p shared_kernel --test typeset_limits -- --nocapture --test-threads=1` prints the time and the peak memory of each. `tests/typeset_memory.rs` checks that memory stays flat over many distinct compiles. The pre-compile size budget the module applies is in ADR 0035.
+
+## Third-party notices (shipped by 1-I)
+
+The release's third-party notices must carry, besides the crates' licenses the license gate checks:
+
+- `crates/shared_kernel/src/typeset/fonts/NOTICE` (`typeset::NOTICE`): the DejaVu Sans fonts (Bitstream Vera and Arev licenses), which the gate doesn't see because they are files, not a crate.
+- The `NOTICE` of `typst-assets` 0.15.1 (the ICC profiles and fonts it bundles; we never enable its `fonts` feature, but the notice ships whole).
+- The `NOTICE` of `hayagriva` 0.10.1 (CC BY-SA 3.0 for the CSL styles and locales it bundles).
+
+The 1-I integration task collects them into the release's notices file.

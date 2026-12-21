@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use shared_kernel::typeset::{COMPILE_CAP, Job, Program, Typesetter};
+use shared_kernel::typeset::{COMPILE_CAP, Job, MAX_INPUT_BYTES, Program, Typesetter};
 use uuid::Uuid;
 
 const BENCH_PROGRAM: Program = Program::new(
@@ -27,7 +27,15 @@ const BENCH_PROGRAM: Program = Program::new(
 "#,
 );
 
-fn resident_kb(field: &str) -> u64 {
+fn limit() -> Duration {
+    if cfg!(debug_assertions) {
+        COMPILE_CAP * 10
+    } else {
+        COMPILE_CAP
+    }
+}
+
+fn status_kb(field: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {
@@ -40,60 +48,74 @@ fn resident_kb(field: &str) -> u64 {
         .unwrap_or(0)
 }
 
+fn text(characters: usize) -> String {
+    "colheita armazenagem contrato produtor safra "
+        .chars()
+        .cycle()
+        .take(characters)
+        .collect()
+}
+
 async fn time(name: &str, body: Value) -> Duration {
-    let typesetter = Typesetter::new(2).with_compile_cap(Duration::from_secs(600));
+    let typesetter = Typesetter::new(2)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(600));
     let permit = typesetter
         .permit(Uuid::now_v7(), Duration::from_secs(10))
         .await
         .unwrap();
     let bytes = serde_json::to_vec(&json!({ "body": body })).unwrap();
     let size = bytes.len();
+    assert!(size <= MAX_INPUT_BYTES);
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
     let started = Instant::now();
-    let rendered = typesetter
-        .render(permit, Job::new(BENCH_PROGRAM).input("tree", bytes))
-        .await
-        .unwrap();
+    let mut job = Job::new(BENCH_PROGRAM).input("tree", bytes);
+    job.svg_pages = 10;
+    let rendered = typesetter.render(permit, job).await.unwrap();
     let elapsed = started.elapsed();
     println!(
-        "{name}: {elapsed:?} for {} pages, input {size} bytes, VmRSS {} kB, VmHWM {} kB",
+        "{name}: {elapsed:?} for {} pages (10 as SVG), input {size} bytes, VmHWM {} kB",
         rendered.page_count,
-        resident_kb("VmRSS:"),
-        resident_kb("VmHWM:")
+        status_kb("VmHWM:")
     );
     elapsed
 }
 
 #[tokio::test]
-#[ignore = "worst-case timings: run with --release -- --ignored --nocapture"]
-async fn worst_case_one_thousand_page_breaks() {
-    let body: Vec<Value> = (0..1_000)
-        .map(|_| json!({ "kind": "page_break" }))
-        .collect();
-    let elapsed = time("1000 page breaks", Value::Array(body)).await;
-    assert!(elapsed < COMPILE_CAP, "{elapsed:?}");
-}
-
-#[tokio::test]
-#[ignore = "worst-case timings: run with --release -- --ignored --nocapture"]
-async fn worst_case_one_justified_paragraph_of_fifty_thousand_characters() {
-    let words = "colheita armazenagem contrato produtor safra ";
-    let text: String = words.chars().cycle().take(50_000).collect();
-    let body = json!([{ "kind": "paragraph", "runs": [{ "kind": "text", "text": text }] }]);
-    let elapsed = time("50000-character justified paragraph", body).await;
-    assert!(elapsed < COMPILE_CAP, "{elapsed:?}");
-}
-
-#[tokio::test]
-#[ignore = "worst-case timings: run with --release -- --ignored --nocapture"]
-async fn worst_case_three_hundred_chips_of_a_value_with_one_thousand_line_feeds() {
+async fn admitted_worst_case_one_paragraph_with_fifteen_hundred_breaks() {
     let mut runs = Vec::new();
-    for _ in 0..300 {
-        for _ in 0..1_000 {
-            runs.push(json!({ "kind": "text", "text": "a" }));
-            runs.push(json!({ "kind": "break" }));
-        }
+    for line in 0..1_500 {
+        runs.push(json!({ "kind": "text", "text": format!("linha {line} do contrato") }));
+        runs.push(json!({ "kind": "break" }));
     }
-    let body = json!([{ "kind": "paragraph", "runs": runs }]);
-    let elapsed = time("300 chips x (1000 chars + 1000 line feeds)", body).await;
-    assert!(elapsed < COMPILE_CAP, "{elapsed:?}");
+    let elapsed = time(
+        "1500 breaks in one paragraph",
+        json!([{ "kind": "paragraph", "runs": runs }]),
+    )
+    .await;
+    assert!(elapsed < limit(), "{elapsed:?}");
+}
+
+#[tokio::test]
+async fn admitted_worst_case_seven_hundred_fifty_blocks() {
+    let body: Vec<Value> = (0..750)
+        .map(|_| json!({ "kind": "paragraph", "runs": [{ "kind": "text", "text": text(66) }] }))
+        .collect();
+    let elapsed = time("750 blocks", Value::Array(body)).await;
+    assert!(elapsed < limit(), "{elapsed:?}");
+}
+
+#[tokio::test]
+async fn admitted_worst_case_nine_page_breaks_and_fifty_nine_thousand_characters() {
+    let mut body = Vec::new();
+    for page in 0..10 {
+        if page > 0 {
+            body.push(json!({ "kind": "page_break" }));
+        }
+        body.push(
+            json!({ "kind": "paragraph", "runs": [{ "kind": "text", "text": text(5_900) }] }),
+        );
+    }
+    let elapsed = time("9 page breaks and 59000 characters", Value::Array(body)).await;
+    assert!(elapsed < limit(), "{elapsed:?}");
 }

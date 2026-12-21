@@ -13,7 +13,7 @@ export = ["dep:chrono-tz", "dep:rust_decimal"]
 storage = ["dep:bytes", "dep:futures-util"]
 nfe = ["dep:base64", "dep:roxmltree", "dep:rsa", "dep:sha1", "dep:sha2-v0-10", "dep:x509-cert"]
 nfe-testing = ["nfe"]
-typeset = ["dep:tokio", "dep:tracing", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-svg"]
+typeset = ["dep:rayon", "dep:tokio", "dep:tracing", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-svg"]
 
 [dependencies]
 async-trait.workspace = true
@@ -25,6 +25,7 @@ chrono-tz = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 roxmltree = { workspace = true, optional = true }
 rsa = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

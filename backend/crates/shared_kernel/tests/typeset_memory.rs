@@ -29,7 +29,7 @@ fn resident_kb() -> u64 {
 
 #[tokio::test]
 async fn memory_stays_flat_over_many_distinct_compiles() {
-    let typesetter = Typesetter::new(1);
+    let typesetter = Typesetter::new(1).unwrap();
     let mut after_warm_up = 0;
     for index in 0..COMPILES {
         let lines: Vec<String> = (0..20)

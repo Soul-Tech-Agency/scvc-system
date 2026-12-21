@@ -48,7 +48,7 @@ fn with_pdf(mut job: Job, ident: &str) -> Job {
 }
 
 async fn render(job: Job) -> Result<Rendered, TypesetError> {
-    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY);
+    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY).unwrap();
     let permit = typesetter
         .permit(Uuid::now_v7(), Duration::from_secs(10))
         .await?;
@@ -283,7 +283,7 @@ async fn a_missing_input_is_a_compile_error() {
 
 #[tokio::test]
 async fn one_render_at_a_time_per_company() {
-    let typesetter = Typesetter::new(2);
+    let typesetter = Typesetter::new(2).unwrap();
     let company = Uuid::now_v7();
 
     let first = typesetter
@@ -318,7 +318,7 @@ async fn one_render_at_a_time_per_company() {
 
 #[tokio::test]
 async fn a_waiting_company_gets_its_turn_when_the_first_render_ends() {
-    let typesetter = Typesetter::new(2);
+    let typesetter = Typesetter::new(2).unwrap();
     let company = Uuid::now_v7();
     let first = typesetter
         .permit(company, Duration::from_secs(1))
@@ -337,7 +337,9 @@ async fn a_waiting_company_gets_its_turn_when_the_first_render_ends() {
 
 #[tokio::test]
 async fn the_permit_is_released_after_an_abandoned_compile() {
-    let typesetter = Typesetter::new(1).with_compile_cap(Duration::from_millis(1));
+    let typesetter = Typesetter::new(1)
+        .unwrap()
+        .with_compile_cap(Duration::from_millis(1));
     let company = Uuid::now_v7();
     let permit = typesetter
         .permit(company, Duration::from_secs(1))
@@ -360,7 +362,7 @@ async fn the_permit_is_released_after_an_abandoned_compile() {
 
 #[tokio::test]
 async fn a_panic_while_rendering_answers_an_error_and_releases_the_permit() {
-    let typesetter = Typesetter::new(1);
+    let typesetter = Typesetter::new(1).unwrap();
     let company = Uuid::now_v7();
     let permit = typesetter
         .permit(company, Duration::from_secs(1))
@@ -379,4 +381,112 @@ async fn a_panic_while_rendering_answers_an_error_and_releases_the_permit() {
             .await
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn inputs_over_the_size_limit_are_refused_before_compiling() {
+    let typesetter = Typesetter::new(1).unwrap();
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(1))
+        .await
+        .unwrap();
+    let job = Job::new(TREE_PROGRAM)
+        .input("tree", vec![b' '; MAX_INPUT_BYTES / 2])
+        .input("more", vec![b' '; MAX_INPUT_BYTES / 2 + 1]);
+
+    assert_eq!(
+        typesetter.render(permit, job).await,
+        Err(TypesetError::TooLarge)
+    );
+    assert_eq!(typesetter.available_slots(), 1);
+}
+
+#[tokio::test]
+async fn inputs_at_the_size_limit_reach_the_compiler() {
+    let mut padded = tree(&["um"]);
+    padded.resize(MAX_INPUT_BYTES, b' ');
+
+    let rendered = render(Job::new(TREE_PROGRAM).input("tree", padded))
+        .await
+        .unwrap();
+
+    assert_eq!(rendered.page_count, 1);
+}
+
+#[tokio::test]
+async fn parallel_work_inside_a_render_stays_in_the_typeset_pool() {
+    use rayon::prelude::*;
+
+    let typesetter = Typesetter::new(2).unwrap();
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(1))
+        .await
+        .unwrap();
+
+    let (threads, names) = typesetter
+        .run(permit, "test_pool", || {
+            let names: std::collections::BTreeSet<String> = (0..10_000)
+                .into_par_iter()
+                .map(|_| std::thread::current().name().unwrap_or("").to_string())
+                .collect();
+            Ok((rayon::current_num_threads(), names))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(threads, 2);
+    assert!(!names.is_empty() && names.len() <= 2);
+    assert!(
+        names.iter().all(|name| name.starts_with("typeset-")),
+        "{names:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_multi_page_document_renders_inside_the_pool() {
+    let pages: Vec<String> = (0..40).map(|page| format!("página {page}")).collect();
+    let lines: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let mut many = with_pdf(job(&lines), "id");
+    many.svg_pages = 40;
+
+    let rendered = render(many).await.unwrap();
+
+    assert_eq!(rendered.page_count, 40);
+    assert_eq!(rendered.svg_pages.len(), 40);
+}
+
+#[test]
+fn a_program_with_only_text_and_layout_is_safe() {
+    assert_program_is_safe(&TREE_PROGRAM);
+    assert!(program_hazards(&Program::new("raw_plain", "#raw(\"x\", lang: \"txt\")")).is_empty());
+}
+
+#[test]
+fn every_forbidden_call_is_named() {
+    for (source, hazard) in [
+        ("#eval(\"1\")", "eval("),
+        ("#plugin(\"x.wasm\")", "plugin("),
+        ("#bibliography(\"x.bib\")", "bibliography("),
+        ("#cite(<x>)", "cite("),
+        ("#read(\"x\")", "read("),
+        ("#image(\"x.png\")", "image("),
+        ("#xml(\"x.xml\")", "xml("),
+        ("#yaml(\"x.yml\")", "yaml("),
+        ("#include \"x.typ\"", "include"),
+        ("#import \"x.typ\"", "#import"),
+        ("#raw(\"x\", syntaxes: \"x.sublime-syntax\")", "raw("),
+        ("#raw(\"x\", theme: \"x.tmTheme\")", "raw("),
+    ] {
+        assert_eq!(
+            program_hazards(&Program::new("hazard", source)),
+            [hazard],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "the typeset program unsafe uses [\"eval(\"]")]
+fn asserting_an_unsafe_program_panics_with_its_hazards() {
+    assert_program_is_safe(&Program::new("unsafe", "#eval(sys.inputs.x)"));
 }
