@@ -302,3 +302,6 @@ impl Modify for ActiveCompanyHeader {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
