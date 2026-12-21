@@ -1,0 +1,392 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::text::normalize_for_search;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::application::repositories::template_repository::{
+    DRAFT_CHANGED, NAME_TAKEN, Publication, StatusFilter, TemplateFilter, TemplateRepository,
+    TemplateSummary,
+};
+use crate::enterprise::entities::template::{
+    Template, TemplateState, TemplateVersion, VersionStatus,
+};
+use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
+use crate::enterprise::value_objects::document_definition::DocumentDefinition;
+
+#[derive(Debug, Clone)]
+struct Stored {
+    template: Template,
+    versions: Vec<TemplateVersion>,
+    issued: i64,
+}
+
+impl Stored {
+    fn state(&self) -> TemplateState {
+        TemplateState {
+            template: self.template.clone(),
+            published: self
+                .versions
+                .iter()
+                .filter(|version| version.status == VersionStatus::Published)
+                .max_by_key(|version| version.number)
+                .cloned(),
+            draft: self
+                .versions
+                .iter()
+                .find(|version| version.status == VersionStatus::Draft)
+                .cloned(),
+            issued_count: self.issued,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct FakeTemplateRepository {
+    templates: Mutex<BTreeMap<Uuid, Stored>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+}
+
+impl FakeTemplateRepository {
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub fn seed(&self, template: Template, versions: Vec<TemplateVersion>, issued: i64) {
+        self.templates.lock().unwrap().insert(
+            template.id(),
+            Stored {
+                template,
+                versions,
+                issued,
+            },
+        );
+    }
+
+    pub fn state(&self, id: Uuid) -> Option<TemplateState> {
+        self.templates.lock().unwrap().get(&id).map(Stored::state)
+    }
+
+    fn record(&self, action: &ActionPerformed) {
+        self.actions.lock().unwrap().push(action.clone());
+    }
+
+    fn name_taken(&self, template: &Template) -> bool {
+        !template.is_archived()
+            && self.templates.lock().unwrap().values().any(|stored| {
+                stored.template.company_id() == template.company_id()
+                    && stored.template.id() != template.id()
+                    && !stored.template.is_archived()
+                    && stored.template.name().key() == template.name().key()
+            })
+    }
+}
+
+fn conflict(what: &str) -> RepositoryError {
+    RepositoryError::Conflict(what.to_string())
+}
+
+#[async_trait]
+impl TemplateRepository for FakeTemplateRepository {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<TemplateState>, RepositoryError> {
+        Ok(self
+            .templates
+            .lock()
+            .unwrap()
+            .get(&id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .map(Stored::state))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TemplateFilter,
+        page: &PageRequest,
+    ) -> Result<Page<TemplateSummary>, RepositoryError> {
+        let search = filter.search.as_deref().map(normalize_for_search);
+        let mut states: Vec<TemplateState> = self
+            .templates
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|stored| stored.template.company_id() == company_id)
+            .map(Stored::state)
+            .filter(|state| {
+                let archived = state.template.is_archived();
+                let published = state.published.is_some();
+                let status = match filter.status {
+                    None => true,
+                    Some(StatusFilter::Archived) => archived,
+                    Some(StatusFilter::Published) => published && !archived,
+                    Some(StatusFilter::Draft) => !published && !archived,
+                };
+                status
+                    && (!filter.usable_only || state.usable())
+                    && filter.kind.is_none_or(|kind| state.template.kind() == kind)
+                    && filter.data_source.is_none_or(|source| {
+                        state
+                            .published
+                            .as_ref()
+                            .is_some_and(|version| version.definition.data_source == source)
+                    })
+                    && search
+                        .as_deref()
+                        .is_none_or(|search| state.template.name().key().contains(search))
+            })
+            .collect();
+        states.sort_by(|a, b| {
+            (a.template.name().key(), a.template.id()).cmp(&(b.template.name().key(), b.template.id()))
+        });
+        let total = states.len() as i64;
+        let items = states
+            .into_iter()
+            .skip(page.offset() as usize)
+            .take(page.limit() as usize)
+            .map(|state| {
+                let shown = state.published.as_ref().or(state.draft.as_ref());
+                TemplateSummary {
+                    id: state.template.id(),
+                    name: state.template.name().as_str().to_string(),
+                    kind: state.template.kind(),
+                    data_source: shown.map(|version| version.definition.data_source),
+                    published_data_source: state
+                        .published
+                        .as_ref()
+                        .map(|version| version.definition.data_source),
+                    prints_partner_beyond_name: state
+                        .published
+                        .as_ref()
+                        .is_some_and(|version| prints_partner_beyond_name(&version.definition)),
+                    published_version: state.published.as_ref().map(|version| version.number),
+                    has_draft: state.draft.is_some(),
+                    archived: state.template.is_archived(),
+                    issued_count: state.issued_count,
+                }
+            })
+            .collect();
+        Ok(Page { items, total })
+    }
+
+    async fn find_published(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        number: i32,
+    ) -> Result<Option<TemplateVersion>, RepositoryError> {
+        Ok(self
+            .templates
+            .lock()
+            .unwrap()
+            .get(&id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .and_then(|stored| {
+                stored
+                    .versions
+                    .iter()
+                    .find(|version| version.number == number && version.status == VersionStatus::Published)
+                    .cloned()
+            }))
+    }
+
+    async fn published_definitions(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Vec<DocumentDefinition>, RepositoryError> {
+        Ok(self
+            .templates
+            .lock()
+            .unwrap()
+            .get(&id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .map(|stored| {
+                stored
+                    .versions
+                    .iter()
+                    .filter(|version| version.status == VersionStatus::Published)
+                    .map(|version| version.definition.clone())
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    async fn active_name_holder(
+        &self,
+        company_id: Uuid,
+        name_key: &str,
+        except: Option<Uuid>,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(self
+            .templates
+            .lock()
+            .unwrap()
+            .values()
+            .find(|stored| {
+                stored.template.company_id() == company_id
+                    && !stored.template.is_archived()
+                    && stored.template.name().key() == name_key
+                    && Some(stored.template.id()) != except
+            })
+            .map(|stored| stored.template.id()))
+    }
+
+    async fn create(
+        &self,
+        template: &Template,
+        draft: &TemplateVersion,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        if self.name_taken(template) {
+            return Err(conflict(NAME_TAKEN));
+        }
+        self.seed(template.clone(), vec![draft.clone()], 0);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save_template(&self, template: &Template, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        if self.name_taken(template) {
+            return Err(conflict(NAME_TAKEN));
+        }
+        let mut templates = self.templates.lock().unwrap();
+        let stored = templates
+            .get_mut(&template.id())
+            .ok_or_else(|| conflict("template"))?;
+        stored.template = template.clone();
+        drop(templates);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        expected_row_version: i64,
+    ) -> Result<(), RepositoryError> {
+        let mut templates = self.templates.lock().unwrap();
+        let version = templates
+            .get_mut(&template_id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .and_then(|stored| {
+                stored
+                    .versions
+                    .iter_mut()
+                    .find(|version| version.status == VersionStatus::Draft)
+            })
+            .filter(|version| version.row_version == expected_row_version)
+            .ok_or_else(|| conflict(DRAFT_CHANGED))?;
+        *version = TemplateVersion {
+            row_version: expected_row_version + 1,
+            ..draft.clone()
+        };
+        Ok(())
+    }
+
+    async fn start_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut templates = self.templates.lock().unwrap();
+        let stored = templates
+            .get_mut(&template_id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .ok_or_else(|| conflict("template"))?;
+        if stored
+            .versions
+            .iter()
+            .any(|version| version.status == VersionStatus::Draft || version.number == draft.number)
+        {
+            return Err(conflict(DRAFT_CHANGED));
+        }
+        stored.versions.push(draft.clone());
+        drop(templates);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn discard_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        number: i32,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut templates = self.templates.lock().unwrap();
+        let stored = templates
+            .get_mut(&template_id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .ok_or_else(|| conflict("template"))?;
+        let before = stored.versions.len();
+        stored
+            .versions
+            .retain(|version| !(version.number == number && version.status == VersionStatus::Draft));
+        if stored.versions.len() == before {
+            return Err(conflict(DRAFT_CHANGED));
+        }
+        drop(templates);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn publish(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        publication: &Publication,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut templates = self.templates.lock().unwrap();
+        let version = templates
+            .get_mut(&template_id)
+            .filter(|stored| stored.template.company_id() == company_id)
+            .and_then(|stored| {
+                stored.versions.iter_mut().find(|version| {
+                    version.status == VersionStatus::Draft && version.number == publication.number
+                })
+            })
+            .filter(|version| version.row_version == publication.expected_row_version)
+            .ok_or_else(|| conflict(DRAFT_CHANGED))?;
+        version.status = VersionStatus::Published;
+        version.layout_revision = Some(publication.layout_revision);
+        version.published_at = Some(publication.published_at);
+        version.published_by = Some(publication.published_by);
+        drop(templates);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn delete(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut templates = self.templates.lock().unwrap();
+        let Some(stored) = templates
+            .get(&template_id)
+            .filter(|stored| stored.template.company_id() == company_id)
+        else {
+            return Err(conflict("template"));
+        };
+        let published = stored
+            .versions
+            .iter()
+            .any(|version| version.status == VersionStatus::Published);
+        if published || stored.issued > 0 {
+            return Ok(false);
+        }
+        templates.remove(&template_id);
+        drop(templates);
+        self.record(action);
+        Ok(true)
+    }
+}

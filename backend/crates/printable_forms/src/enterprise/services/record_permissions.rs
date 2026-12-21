@@ -6,25 +6,29 @@ pub const PARTNER_READ: &str = "partner:read";
 pub const NO_CONTRACT_PERMISSION: &str = "Você não tem permissão para ver contratos.";
 pub const NO_PARTNER_PERMISSION: &str = "Você não tem permissão para ver parceiros.";
 
-fn prints_partner_beyond_name(definition: &DocumentDefinition) -> bool {
+pub fn prints_partner_beyond_name(definition: &DocumentDefinition) -> bool {
     definition.chips().into_iter().any(|(_, chip)| {
         matches!(chip, Chip::Variable(key)
             if key.group() == VariableGroup::Partner && key != VariableKey::PartnerName)
     })
 }
 
-pub fn required_permissions(definition: &DocumentDefinition) -> Vec<&'static str> {
-    match definition.data_source {
+pub fn required_for(source: DataSource, partner_beyond_name: bool) -> Vec<&'static str> {
+    match source {
         DataSource::None => Vec::new(),
         DataSource::Partner => vec![PARTNER_READ],
-        DataSource::PurchaseContract | DataSource::SaleContract => {
-            if prints_partner_beyond_name(definition) {
-                vec![CONTRACT_READ, PARTNER_READ]
-            } else {
-                vec![CONTRACT_READ]
-            }
+        DataSource::PurchaseContract | DataSource::SaleContract if partner_beyond_name => {
+            vec![CONTRACT_READ, PARTNER_READ]
         }
+        DataSource::PurchaseContract | DataSource::SaleContract => vec![CONTRACT_READ],
     }
+}
+
+pub fn required_permissions(definition: &DocumentDefinition) -> Vec<&'static str> {
+    required_for(
+        definition.data_source,
+        prints_partner_beyond_name(definition),
+    )
 }
 
 pub fn missing_record_permission(

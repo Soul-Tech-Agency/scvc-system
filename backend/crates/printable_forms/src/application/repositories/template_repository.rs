@@ -1,0 +1,131 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::template::{Template, TemplateState, TemplateVersion};
+use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
+use crate::enterprise::value_objects::template_kind::TemplateKind;
+
+pub const NAME_TAKEN: &str = "template_name";
+pub const DRAFT_CHANGED: &str = "template_draft";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusFilter {
+    Draft,
+    Published,
+    Archived,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplateFilter {
+    pub status: Option<StatusFilter>,
+    pub kind: Option<TemplateKind>,
+    pub data_source: Option<DataSource>,
+    pub usable_only: bool,
+    pub search: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: TemplateKind,
+    pub data_source: Option<DataSource>,
+    pub published_data_source: Option<DataSource>,
+    pub prints_partner_beyond_name: bool,
+    pub published_version: Option<i32>,
+    pub has_draft: bool,
+    pub archived: bool,
+    pub issued_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Publication {
+    pub number: i32,
+    pub expected_row_version: i64,
+    pub layout_revision: i32,
+    pub published_by: Uuid,
+    pub published_at: DateTime<Utc>,
+}
+
+#[async_trait]
+pub trait TemplateRepository: Send + Sync {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<TemplateState>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &TemplateFilter,
+        page: &PageRequest,
+    ) -> Result<Page<TemplateSummary>, RepositoryError>;
+
+    async fn find_published(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        number: i32,
+    ) -> Result<Option<TemplateVersion>, RepositoryError>;
+
+    async fn published_definitions(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Vec<DocumentDefinition>, RepositoryError>;
+
+    async fn active_name_holder(
+        &self,
+        company_id: Uuid,
+        name_key: &str,
+        except: Option<Uuid>,
+    ) -> Result<Option<Uuid>, RepositoryError>;
+
+    async fn create(
+        &self,
+        template: &Template,
+        draft: &TemplateVersion,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save_template(&self, template: &Template, action: &ActionPerformed) -> Result<(), RepositoryError>;
+
+    async fn save_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        expected_row_version: i64,
+    ) -> Result<(), RepositoryError>;
+
+    async fn start_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn discard_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        number: i32,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn publish(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        publication: &Publication,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn delete(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError>;
+}

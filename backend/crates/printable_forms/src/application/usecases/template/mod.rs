@@ -1,0 +1,214 @@
+pub mod archive;
+pub mod catalog;
+pub mod copy;
+pub mod create;
+pub mod delete;
+pub mod discard_draft;
+pub mod get;
+pub mod limits;
+pub mod list;
+pub mod preview;
+pub mod publish;
+pub mod reactivate;
+pub mod rename;
+pub mod save_draft;
+pub mod start_draft;
+#[cfg(test)]
+pub(crate) mod testing;
+pub mod version;
+
+use serde_json::{Value, json};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::template_repository::{
+    DRAFT_CHANGED, NAME_TAKEN, TemplateRepository,
+};
+use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
+use crate::enterprise::services::record_permissions::required_permissions;
+use crate::enterprise::value_objects::document_definition::DataSource;
+
+pub const MANAGE: &str = "printable_form_template:manage";
+pub const ISSUE: &str = "printable_form:issue";
+pub const READ: &str = "printable_form:read";
+pub const NAME_IN_USE: &str = "Já existe um modelo com este nome.";
+pub const DRAFT_CHANGED_MESSAGE: &str =
+    "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual.";
+
+pub fn guard(actor: &Actor) -> Result<(), UseCaseError> {
+    actor.caller().require_user()?;
+    if actor.caller().assistant_connection_id().is_some() {
+        return Err(UseCaseError::Forbidden("assistant"));
+    }
+    Ok(())
+}
+
+pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), UseCaseError> {
+    guard(actor)?;
+    if permissions.iter().any(|permission| actor.has(permission)) {
+        Ok(())
+    } else {
+        Err(UseCaseError::Forbidden(permissions.first().copied().unwrap_or(MANAGE)))
+    }
+}
+
+pub fn require_manage(actor: &Actor) -> Result<(), UseCaseError> {
+    guard(actor)?;
+    actor.require(MANAGE)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateDetails {
+    pub state: TemplateState,
+    pub show_draft: bool,
+}
+
+impl TemplateDetails {
+    pub fn data_source(&self) -> Option<DataSource> {
+        self.state
+            .published
+            .as_ref()
+            .or(self.state.draft.as_ref())
+            .map(|version| version.definition.data_source)
+    }
+
+    pub fn required_permissions(&self) -> Vec<&'static str> {
+        self.state
+            .published
+            .as_ref()
+            .map(|version| required_permissions(&version.definition))
+            .unwrap_or_default()
+    }
+}
+
+pub fn not_found() -> UseCaseError {
+    UseCaseError::NotFound("template")
+}
+
+pub fn name_in_use(holder: Option<Uuid>) -> UseCaseError {
+    let mut detailed = Detailed::new(DetailedStatus::Conflict, "template_name_in_use", NAME_IN_USE)
+        .with_field("name");
+    detailed.conflicting_template_id = holder;
+    detailed.into()
+}
+
+pub fn draft_changed() -> UseCaseError {
+    UseCaseError::Conflict {
+        code: "conflict",
+        message: DRAFT_CHANGED_MESSAGE.to_string(),
+    }
+}
+
+pub fn invalid_name(error: shared_kernel::DomainError) -> UseCaseError {
+    match error {
+        shared_kernel::DomainError::Invalid { field, message } => Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "invalid",
+            message.clone(),
+        )
+        .with_field(field)
+        .with_details(vec![shared_kernel::PathMessage::new(field, message)])
+        .into(),
+        other => other.into(),
+    }
+}
+
+pub fn template_name(raw: &str) -> Result<TemplateName, UseCaseError> {
+    TemplateName::new(raw).map_err(invalid_name)
+}
+
+pub async fn ensure_name_free(
+    repository: &dyn TemplateRepository,
+    company_id: Uuid,
+    name: &TemplateName,
+    except: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    match repository
+        .active_name_holder(company_id, name.key(), except)
+        .await?
+    {
+        Some(holder) => Err(name_in_use(Some(holder))),
+        None => Ok(()),
+    }
+}
+
+pub async fn on_name_conflict(
+    repository: &dyn TemplateRepository,
+    error: RepositoryError,
+    company_id: Uuid,
+    name: &TemplateName,
+    except: Option<Uuid>,
+) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(what) if what == NAME_TAKEN => {
+            let holder = repository
+                .active_name_holder(company_id, name.key(), except)
+                .await
+                .ok()
+                .flatten();
+            name_in_use(holder)
+        }
+        RepositoryError::Conflict(what) if what == DRAFT_CHANGED => draft_changed(),
+        other => other.into(),
+    }
+}
+
+pub fn on_draft_conflict(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(_) => draft_changed(),
+        other => other.into(),
+    }
+}
+
+pub fn template_snapshot(template: &Template) -> Value {
+    json!({
+        "name": template.name().as_str(),
+        "kind": template.kind().as_str(),
+        "archived": template.is_archived(),
+        "copied_from_id": template.copied_from_id(),
+    })
+}
+
+pub fn template_action(actor: &Actor, usecase: &str, template: &Template) -> ActionPerformed {
+    ActionPerformed::new(
+        actor,
+        &format!("printable_forms.template.{usecase}"),
+        "template",
+        template.id(),
+    )
+    .personal_fields(["/name"])
+}
+
+pub async fn load(
+    repository: &dyn TemplateRepository,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<TemplateState, UseCaseError> {
+    repository
+        .find(actor.company_id(), id)
+        .await?
+        .ok_or_else(not_found)
+}
+
+#[derive(Debug)]
+pub enum PreviewError {
+    UseCase(UseCaseError),
+    RenderBusy,
+}
+
+impl From<UseCaseError> for PreviewError {
+    fn from(error: UseCaseError) -> Self {
+        PreviewError::UseCase(error)
+    }
+}
+
+impl From<RepositoryError> for PreviewError {
+    fn from(error: RepositoryError) -> Self {
+        PreviewError::UseCase(error.into())
+    }
+}
+
+pub fn render_failed() -> UseCaseError {
+    RepositoryError::Unexpected(Box::new(std::io::Error::other("render failed"))).into()
+}

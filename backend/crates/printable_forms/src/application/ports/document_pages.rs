@@ -1,0 +1,21 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::render_tree::RenderTree;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewPages {
+    pub pages: Vec<String>,
+    pub page_count: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PagesFailure {
+    Busy,
+    Failed,
+}
+
+#[async_trait]
+pub trait DocumentPages: Send + Sync {
+    async fn preview(&self, company_id: Uuid, tree: &RenderTree) -> Result<PreviewPages, PagesFailure>;
+}
