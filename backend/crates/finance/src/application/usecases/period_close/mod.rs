@@ -1,4 +1,5 @@
 pub mod close;
+pub mod month;
 pub mod months;
 pub mod reopen;
 pub mod settings;
@@ -8,7 +9,11 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{brl, conflict, rule};
+use crate::application::repositories::traits::month_close_repository::{
+    MonthAccount, MonthCloseRepository,
+};
 use crate::application::usecases::bank_statement::reconciliation::not_ended;
+use crate::enterprise::entities::bank_statement::last_day;
 use crate::enterprise::statement::close_check::CloseBlock;
 use crate::enterprise::value_objects::calendar::format_month;
 
@@ -21,6 +26,20 @@ pub(crate) fn require_owner_user(actor: &Actor) -> Result<Uuid, UseCaseError> {
     }
     actor.require_owner()?;
     Ok(user_id)
+}
+
+pub(crate) async fn removed_account(
+    months: &dyn MonthCloseRepository,
+    company_id: Uuid,
+    account_id: Uuid,
+    month: NaiveDate,
+) -> Result<Option<MonthAccount>, UseCaseError> {
+    Ok(months
+        .record(company_id, month, last_day(month))
+        .await?
+        .accounts
+        .into_iter()
+        .find(|account| account.id == account_id && account.removed))
 }
 
 pub(crate) fn month_text(month: NaiveDate) -> String {
@@ -52,6 +71,7 @@ fn refused(code: &'static str, message: String) -> UseCaseError {
         month: None,
         differences: None,
         difference_cents: None,
+        open_accounts: None,
     }
 }
 
@@ -66,6 +86,7 @@ pub(crate) fn incomplete_period(error: DomainError, month: NaiveDate) -> UseCase
             month: Some(month),
             differences: None,
             difference_cents: None,
+            open_accounts: None,
         },
         other => other.into(),
     }
@@ -96,6 +117,7 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
             month: Some(next),
             differences: None,
             difference_cents: None,
+            open_accounts: None,
         },
         CloseBlock::PeriodCloseOrder { month: None } => refused(
             "period_close_order",
@@ -123,8 +145,9 @@ pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
                 many => format!("Ainda há {many} diferenças."),
             },
             month: None,
-            differences: Some(i64::try_from(differences).unwrap_or(i64::MAX)),
+            differences: Some(u16::try_from(differences).unwrap_or(u16::MAX)),
             difference_cents: Some(difference),
+            open_accounts: None,
         },
     }
 }

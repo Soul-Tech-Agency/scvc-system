@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use uuid::Uuid;
 
 use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +55,38 @@ pub struct MonthsRecord {
     pub month_closes: Vec<MonthCloseEntry>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMonthClose {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub month: NaiveDate,
+    pub closed_by: Uuid,
+    pub closed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MonthCloseWrite {
+    Closed,
+    AlreadyClosed,
+    OpenAccounts(Vec<(Uuid, String)>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthReopen {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub month: NaiveDate,
+    pub reopened_by: Uuid,
+    pub reopened_at: DateTime<Utc>,
+    pub reason: ReopenReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonthReopenWrite {
+    Reopened,
+    NotClosed,
+}
+
 #[async_trait]
 pub trait MonthCloseRepository: Send + Sync {
     async fn record(
@@ -61,4 +95,18 @@ pub trait MonthCloseRepository: Send + Sync {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError>;
+
+    async fn close_month(
+        &self,
+        close: &NewMonthClose,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthCloseWrite, RepositoryError>;
+
+    async fn reopen_month(
+        &self,
+        reopen: &MonthReopen,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<MonthReopenWrite, RepositoryError>;
 }

@@ -142,7 +142,7 @@ impl ReopenedMonthsBody {
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such live account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The settings changed meanwhile (`conflict`, version)", body = ErrorBody),
-        (status = 422, description = "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode)", body = ErrorBody),
+        (status = 422, description = "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode, `first_close_month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -189,7 +189,7 @@ pub async fn update_settings(
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such live account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`period_already_closed`; `conflict` (the checked data changed before the lock, a lock timeout or a deadlock: nothing written, try again)", body = ErrorBody),
-        (status = 422, description = "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap)", body = ErrorBody),
+        (status = 422, description = "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )
@@ -203,16 +203,20 @@ pub async fn close(
     let Some(month) = month(&body.month) else {
         return bad_request();
     };
-    match CloseAccountPeriodUseCase::new(statements.reader.clone(), statements.closes.clone())
-        .handle(
-            &actor,
-            CloseAccountPeriodRequest {
-                account_id: id,
-                month,
-                counted_balance_cents: body.counted_balance_cents,
-            },
-        )
-        .await
+    match CloseAccountPeriodUseCase::new(
+        statements.reader.clone(),
+        statements.closes.clone(),
+        statements.months.clone(),
+    )
+    .handle(
+        &actor,
+        CloseAccountPeriodRequest {
+            account_id: id,
+            month,
+            counted_balance_cents: body.counted_balance_cents,
+        },
+    )
+    .await
     {
         Ok(response) => (
             StatusCode::CREATED,
@@ -257,6 +261,7 @@ pub async fn reopen(
     let usecase = ReopenAccountPeriodUseCase::new(
         statements.reader.statements().clone(),
         statements.closes.clone(),
+        statements.months.clone(),
     );
     match usecase
         .handle(

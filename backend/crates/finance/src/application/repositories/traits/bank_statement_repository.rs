@@ -140,6 +140,13 @@ pub trait BankStatementRepository: Send + Sync {
         month: NaiveDate,
     ) -> Result<Option<BankStatement>, RepositoryError>;
 
+    async fn find_header(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<BankStatement>, RepositoryError>;
+
     async fn create(
         &self,
         statement: &BankStatement,

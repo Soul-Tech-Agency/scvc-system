@@ -320,7 +320,13 @@ impl ReconciliationReader {
                 });
                 continue;
             }
-            let statement = self.statements.find(company_id, account.id, month).await?;
+            let statement = if over_cap {
+                self.statements
+                    .find_header(company_id, account.id, month)
+                    .await?
+            } else {
+                self.statements.find(company_id, account.id, month).await?
+            };
             let balance = statement
                 .as_ref()
                 .and_then(|statement| statement.compared_balance())

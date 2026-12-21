@@ -67,14 +67,7 @@ pub struct ErrorDetail {
     pub difference_cents: Option<i64>,
 }
 
-pub use crate::error::PeriodScope;
-
-/// ADR 0045 D9: a required account still open, in `month_accounts_open`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct ErrorOpenAccount {
-    pub id: uuid::Uuid,
-    pub name: String,
-}
+pub use crate::error::{ErrorOpenAccount, PeriodScope};
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
 #[derive(ToSchema)]
@@ -238,11 +231,13 @@ impl UseCaseError {
                 month,
                 differences,
                 difference_cents,
+                open_accounts,
             } => {
                 let mut body = body(code, &message);
                 body.error.month = month.map(|month| month.format("%Y-%m").to_string());
-                body.error.differences = differences;
+                body.error.differences = differences.map(i64::from);
                 body.error.difference_cents = difference_cents;
+                body.error.open_accounts = open_accounts.map(|accounts| *accounts);
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -785,6 +780,7 @@ mod tests {
                 month: None,
                 differences: Some(3),
                 difference_cents: Some(-500),
+                open_accounts: None,
             },
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": {
@@ -806,12 +802,38 @@ mod tests {
                 month: chrono::NaiveDate::from_ymd_opt(2026, 10, 1),
                 differences: None,
                 difference_cents: None,
+                open_accounts: None,
             },
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": {
                 "code": "period_close_order",
                 "message": "Feche 10/2026 desta conta antes.",
                 "month": "2026-10",
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_month_close_refusal_names_the_open_accounts() {
+        let account_id = uuid::Uuid::now_v7();
+        assert_error(
+            UseCaseError::CloseRefused {
+                code: "month_accounts_open",
+                message: "Ainda há contas abertas neste mês: Caixa.".to_string(),
+                month: None,
+                differences: None,
+                difference_cents: None,
+                open_accounts: Some(Box::new(vec![ErrorOpenAccount {
+                    id: account_id,
+                    name: "Caixa".to_string(),
+                }])),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": {
+                "code": "month_accounts_open",
+                "message": "Ainda há contas abertas neste mês: Caixa.",
+                "open_accounts": [{ "id": account_id, "name": "Caixa" }],
             } }),
         )
         .await;

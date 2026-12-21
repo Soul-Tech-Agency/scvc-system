@@ -148,16 +148,20 @@ impl Bench {
         month: &str,
         counted: Option<i64>,
     ) -> Result<CloseAccountPeriodResponse, UseCaseError> {
-        CloseAccountPeriodUseCase::new(self.reader(), self.repository.clone())
-            .handle(
-                actor,
-                CloseAccountPeriodRequest {
-                    account_id,
-                    month: date(month),
-                    counted_balance_cents: counted,
-                },
-            )
-            .await
+        CloseAccountPeriodUseCase::new(
+            self.reader(),
+            self.repository.clone(),
+            self.repository.clone(),
+        )
+        .handle(
+            actor,
+            CloseAccountPeriodRequest {
+                account_id,
+                month: date(month),
+                counted_balance_cents: counted,
+            },
+        )
+        .await
     }
 
     async fn close(
@@ -175,16 +179,20 @@ impl Bench {
         month: &str,
         reason: &str,
     ) -> Result<ReopenAccountPeriodResponse, UseCaseError> {
-        ReopenAccountPeriodUseCase::new(self.repository.clone(), self.repository.clone())
-            .handle(
-                actor,
-                ReopenAccountPeriodRequest {
-                    account_id: self.account.id(),
-                    month: date(month),
-                    reason: reason.to_string(),
-                },
-            )
-            .await
+        ReopenAccountPeriodUseCase::new(
+            self.repository.clone(),
+            self.repository.clone(),
+            self.repository.clone(),
+        )
+        .handle(
+            actor,
+            ReopenAccountPeriodRequest {
+                account_id: self.account.id(),
+                month: date(month),
+                reason: reason.to_string(),
+            },
+        )
+        .await
     }
 
     fn live_months(&self, account_id: Uuid) -> Vec<NaiveDate> {
@@ -197,6 +205,17 @@ impl Bench {
                 .collect();
             months.sort();
             months
+        })
+    }
+
+    fn account_close_action(&self) -> ActionPerformed {
+        self.repository.with(|state| {
+            state
+                .actions
+                .iter()
+                .rfind(|action| action.action == "finance.account_period.close")
+                .cloned()
+                .unwrap()
         })
     }
 
@@ -232,9 +251,9 @@ async fn closes_a_reconciled_bank_month_with_the_statement_figures() {
         (39_500, 39_500, "ledger")
     );
     assert_eq!(closed.closed_by_name.as_deref(), Some("Marco"));
-    assert!(!closed.month_closed);
+    assert!(closed.month_closed);
     assert_eq!(bench.live_months(bench.account.id()), [date(JULY)]);
-    let action = bench.last_action();
+    let action = bench.account_close_action();
     assert_eq!(action.action, "finance.account_period.close");
     assert_eq!(action.entity_id, closed.record.id);
     let after = action.after.unwrap();
@@ -444,17 +463,21 @@ async fn refuses_the_current_month() {
         crate::enterprise::value_objects::calendar::today(),
     );
 
-    let refused = CloseAccountPeriodUseCase::new(bench.reader(), bench.repository.clone())
-        .handle(
-            &bench.owner(),
-            CloseAccountPeriodRequest {
-                account_id: cash.id(),
-                month: current,
-                counted_balance_cents: Some(10_000),
-            },
-        )
-        .await
-        .unwrap_err();
+    let refused = CloseAccountPeriodUseCase::new(
+        bench.reader(),
+        bench.repository.clone(),
+        bench.repository.clone(),
+    )
+    .handle(
+        &bench.owner(),
+        CloseAccountPeriodRequest {
+            account_id: cash.id(),
+            month: current,
+            counted_balance_cents: Some(10_000),
+        },
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(code(&refused), "period_not_ended");
 }
@@ -597,7 +620,7 @@ async fn a_reopened_month_closes_again_on_current_data_with_the_same_statement()
     });
     assert_eq!(rows, 2);
     assert_eq!(
-        bench.last_action().after.unwrap()["statement_id"],
+        bench.account_close_action().after.unwrap()["statement_id"],
         serde_json::json!(bench.stored().id())
     );
 }
@@ -1194,4 +1217,32 @@ async fn the_account_read_shows_the_last_live_close_of_its_own_company_only() {
         (read.close.first_close_month, read.close.version),
         (None, 0)
     );
+}
+
+#[tokio::test]
+async fn the_first_close_month_outside_2000_to_2100_is_invalid() {
+    let bench = SettingsBench::new();
+    for first in ["1999-12", "2101-01"] {
+        let error = bench
+            .save(&bench.kit.owner(), &bench.cash, None, Some(first), 0)
+            .await
+            .unwrap_err();
+        assert_eq!(code(&error), "invalid");
+    }
+    assert!(
+        bench
+            .save(&bench.kit.owner(), &bench.cash, None, Some("2026-07"), 0)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn an_account_close_outside_2000_to_2100_is_invalid_before_any_read() {
+    let bench = Bench::new();
+    let error = bench
+        .close_account(&bench.owner(), Uuid::now_v7(), "1999-12-01", Some(0))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "invalid");
 }

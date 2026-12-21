@@ -1891,3 +1891,45 @@ mod reconciliation {
         assert_eq!(manual.counterpart_account_id, None);
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn find_header_reads_the_statement_without_its_lines_and_scoped_to_the_company(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let bytes = file(&[("F2", "20260728", "-10.00"), ("F3", "20260729", "-20.00")]);
+    let statement = pg.statement(&bytes);
+    pg.repository
+        .create(&statement, &bytes, &action(statement.id()))
+        .await
+        .unwrap();
+
+    let header = pg
+        .repository
+        .find_header(pg.company_id, pg.account.id(), date("2026-07-01"))
+        .await
+        .unwrap()
+        .unwrap();
+    let full = pg.stored().await;
+
+    assert!(header.lines().is_empty());
+    assert_eq!(full.lines().len(), 3);
+    assert_eq!(header.id(), full.id());
+    assert_eq!(header.file_id(), full.file_id());
+    assert_eq!(header.month(), full.month());
+    assert_eq!(header.compared_balance(), full.compared_balance());
+    assert_eq!(header.uploaded_by(), full.uploaded_by());
+    assert_eq!(header.uploaded_at(), full.uploaded_at());
+    assert!(
+        pg.repository
+            .find_header(Uuid::now_v7(), pg.account.id(), date("2026-07-01"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        pg.repository
+            .find_header(pg.company_id, pg.account.id(), date("2026-08-01"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
