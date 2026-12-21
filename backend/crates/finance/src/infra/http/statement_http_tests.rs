@@ -1941,24 +1941,28 @@ async fn fechar_mes_of_a_company_without_accounts_is_refused_422_writing_nothing
 async fn fechar_mes_with_accounts_but_none_required_that_month_still_closes(pool: PgPool) {
     let api = Api::new(&pool).await;
     let company = Uuid::now_v7();
-    for (name, opening, removed) in [
-        ("Antiga", "2026-01-01", Some("2026-03-10T12:00:00Z")),
-        ("Futura", "2026-09-01", None),
-    ] {
-        sqlx::query(
-            "INSERT INTO finance.accounts
-               (id, company_id, name, kind, opening_balance, opening_on, created_at, deleted_at)
-             VALUES ($1, $2, $3, 'cash', 0, $4::date, now(), $5::timestamptz)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(company)
-        .bind(name)
-        .bind(opening)
-        .bind(removed)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
+    let future = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, created_at)
+         VALUES ($1, $2, 'Futura', 'cash', 0, DATE '2026-09-01', now())",
+    )
+    .bind(future)
+    .bind(company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.account_close_settings
+           (account_id, company_id, statement_mode, first_close_month, version, updated_by,
+            updated_at)
+         VALUES ($1, $2, 'without_statement', '2026-05-01', 1, gen_random_uuid(), now())",
+    )
+    .bind(future)
+    .bind(company)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let (status, body) = api
         .call(
@@ -2310,6 +2314,10 @@ async fn a_removed_account_with_movement_is_never_listed_counted_or_named_by_fec
     assert_eq!(
         body["error"]["message"],
         "Ainda há contas abertas neste mês: Sicredi."
+    );
+    assert_eq!(
+        body["error"]["open_accounts"],
+        json!([{"id": api.account.id(), "name": "Sicredi"}])
     );
     let kept: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM finance.transactions WHERE account_id = $1 AND deleted_at IS NULL",
