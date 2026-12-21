@@ -30,6 +30,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
 | `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
 | `typeset` | the embedded Typst renderer `typeset` (ADR 0035 D1, D8, D10); see `crates/shared_kernel/docs/typeset.md` | `printable_forms` |
+| `typeset-testing` | `typeset` plus `typeset::testing::render_png` (PNG pages through `typst-render`) and `page_texts` (each page's text), for golden tests only | dev-dependencies |
 
 The crate's own tests enable every feature (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
 

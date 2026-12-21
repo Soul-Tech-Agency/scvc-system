@@ -1,4 +1,6 @@
 mod fonts;
+#[cfg(feature = "typeset-testing")]
+pub mod testing;
 mod world;
 
 #[cfg(test)]
@@ -123,6 +125,8 @@ pub enum TypesetError {
     TooLarge,
     #[error("the render thread pool could not be built")]
     Pool,
+    #[error("a page could not be encoded as PNG")]
+    Png,
 }
 
 type Companies = Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>;
@@ -285,7 +289,7 @@ impl Typesetter {
     }
 }
 
-fn compile(job: &Job) -> Result<Rendered, TypesetError> {
+fn compile_document(job: &Job) -> Result<PagedDocument, TypesetError> {
     let inputs: Dict = job
         .inputs
         .iter()
@@ -300,6 +304,11 @@ fn compile(job: &Job) -> Result<Rendered, TypesetError> {
     let document: PagedDocument = typst::compile(&world)
         .output
         .map_err(|errors| compile_error(&world, &errors))?;
+    Ok(document)
+}
+
+fn compile(job: &Job) -> Result<Rendered, TypesetError> {
+    let document = compile_document(job)?;
     let page_count = document.pages().len();
     let svg_pages = document
         .pages()
