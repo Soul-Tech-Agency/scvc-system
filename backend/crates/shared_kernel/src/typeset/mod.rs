@@ -30,18 +30,17 @@ pub const COMPILE_CAP: Duration = Duration::from_secs(3);
 pub const EVICT_MAX_AGE: usize = 3;
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
 
-const FORBIDDEN_CALLS: [&str; 10] = [
-    "eval(",
-    "plugin(",
-    "bibliography(",
-    "cite(",
-    "read(",
-    "image(",
-    "xml(",
-    "yaml(",
-    "include",
-    "#import",
+const FORBIDDEN_NAMES: [&str; 8] = [
+    "eval",
+    "plugin",
+    "bibliography",
+    "cite",
+    "read",
+    "image",
+    "xml",
+    "yaml",
 ];
+const FORBIDDEN_KEYWORDS: [&str; 2] = ["include", "#import"];
 const FORBIDDEN_RAW_OPTIONS: [&str; 2] = ["syntaxes", "theme"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -374,10 +373,16 @@ fn metadata(document: &PagedDocument, label: &str) -> Result<Vec<serde_json::Val
 
 pub fn program_hazards(program: &Program) -> Vec<&'static str> {
     let source = program.source;
-    let mut hazards: Vec<&'static str> = FORBIDDEN_CALLS
+    let mut hazards: Vec<&'static str> = FORBIDDEN_NAMES
         .iter()
         .copied()
-        .filter(|call| source.contains(call))
+        .filter(|name| uses_word(source, name))
+        .chain(
+            FORBIDDEN_KEYWORDS
+                .iter()
+                .copied()
+                .filter(|keyword| source.contains(keyword)),
+        )
         .collect();
     if source.contains("raw(")
         && FORBIDDEN_RAW_OPTIONS
@@ -387,6 +392,16 @@ pub fn program_hazards(program: &Program) -> Vec<&'static str> {
         hazards.push("raw(");
     }
     hazards
+}
+
+fn uses_word(source: &str, word: &str) -> bool {
+    let is_identifier =
+        |character: char| character.is_alphanumeric() || character == '_' || character == '-';
+    source.match_indices(word).any(|(start, _)| {
+        let before = source[..start].chars().next_back();
+        let after = source[start + word.len()..].chars().next();
+        !before.is_some_and(is_identifier) && !after.is_some_and(is_identifier)
+    })
 }
 
 pub fn assert_program_is_safe(program: &Program) {

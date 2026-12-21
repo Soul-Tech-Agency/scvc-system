@@ -464,14 +464,14 @@ fn a_program_with_only_text_and_layout_is_safe() {
 #[test]
 fn every_forbidden_call_is_named() {
     for (source, hazard) in [
-        ("#eval(\"1\")", "eval("),
-        ("#plugin(\"x.wasm\")", "plugin("),
-        ("#bibliography(\"x.bib\")", "bibliography("),
-        ("#cite(<x>)", "cite("),
-        ("#read(\"x\")", "read("),
-        ("#image(\"x.png\")", "image("),
-        ("#xml(\"x.xml\")", "xml("),
-        ("#yaml(\"x.yml\")", "yaml("),
+        ("#eval(\"1\")", "eval"),
+        ("#plugin(\"x.wasm\")", "plugin"),
+        ("#bibliography(\"x.bib\")", "bibliography"),
+        ("#cite(<x>)", "cite"),
+        ("#read(\"x\")", "read"),
+        ("#image(\"x.png\")", "image"),
+        ("#xml(\"x.xml\")", "xml"),
+        ("#yaml(\"x.yml\")", "yaml"),
         ("#include \"x.typ\"", "include"),
         ("#import \"x.typ\"", "#import"),
         ("#raw(\"x\", syntaxes: \"x.sublime-syntax\")", "raw("),
@@ -486,7 +486,40 @@ fn every_forbidden_call_is_named() {
 }
 
 #[test]
-#[should_panic(expected = "the typeset program unsafe uses [\"eval(\"]")]
+#[should_panic(expected = "the typeset program unsafe uses [\"eval\"]")]
 fn asserting_an_unsafe_program_panics_with_its_hazards() {
     assert_program_is_safe(&Program::new("unsafe", "#eval(sys.inputs.x)"));
+}
+
+#[test]
+fn a_forbidden_name_is_caught_without_its_parenthesis() {
+    for (source, hazard) in [
+        ("#let e = eval\n#e(sys.inputs.x)", "eval"),
+        ("#let load = read", "read"),
+        ("#let p = plugin", "plugin"),
+        ("#(xml)", "xml"),
+        ("#let b = bibliography", "bibliography"),
+    ] {
+        assert_eq!(
+            program_hazards(&Program::new("bare", source)),
+            [hazard],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_forbidden_name_inside_a_longer_identifier_is_allowed() {
+    for source in [
+        "#let thread = 1",
+        "#let reader-name = 2",
+        "#let evaluate_total = 3",
+        "#let my_image = 4",
+        "#let yaml-like = 5",
+    ] {
+        assert!(
+            program_hazards(&Program::new("longer", source)).is_empty(),
+            "{source}"
+        );
+    }
 }
