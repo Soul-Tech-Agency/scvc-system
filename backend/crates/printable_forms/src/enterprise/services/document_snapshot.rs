@@ -16,7 +16,7 @@ use crate::enterprise::value_objects::document_values::{
 use crate::enterprise::value_objects::print_sources::{
     Commission, CompanyPrint, ContractKind, ContractPrint, PaymentModality, Pricing, RecordPrint,
 };
-use crate::enterprise::value_objects::variable_key::VariableKey;
+use crate::enterprise::value_objects::variable_key::{VariableGroup, VariableKey};
 
 pub const UNPRINTABLE_REGISTER: &str =
     "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro.";
@@ -238,13 +238,15 @@ fn contract_text(key: VariableKey, record: &RecordPrint) -> Printed {
 }
 
 fn printed(key: VariableKey, context: &PrintContext<'_>) -> Printed {
-    match key {
-        VariableKey::DateToday => Printed::Text(format::date(context.today)),
-        VariableKey::DateTodayWords => Printed::Text(format::date_words(context.today)),
-        VariableKey::DocumentNumber => Printed::Text(format::document_number(context.number)),
-        key if key.as_str().starts_with("company.") => company_text(key, context.company),
-        key if key.as_str().starts_with("partner.") => partner_text(key, context.record),
-        key => contract_text(key, context.record),
+    match key.group() {
+        VariableGroup::Company => company_text(key, context.company),
+        VariableGroup::Partner => partner_text(key, context.record),
+        VariableGroup::Contract => contract_text(key, context.record),
+        VariableGroup::Date | VariableGroup::Document => match key {
+            VariableKey::DateTodayWords => Printed::Text(format::date_words(context.today)),
+            VariableKey::DocumentNumber => Printed::Text(format::document_number(context.number)),
+            _ => Printed::Text(format::date(context.today)),
+        },
     }
 }
 
@@ -1107,6 +1109,39 @@ mod tests {
             search_text(&contract_record, &empty),
             "joao da silva 0042026"
         );
+    }
+
+    #[test]
+    fn search_text_holds_the_partner_document_only_when_the_version_prints_it() {
+        let record = RecordPrint::Partner(joao());
+        let context = PrintContext {
+            company: &company(true),
+            record: &record,
+            today: day(2026, 12, 21),
+            number: None,
+        };
+        let searched = |keys: &[VariableKey]| {
+            let definition = DocumentDefinition {
+                data_source: DataSource::Partner,
+                partner_role: Some(PartnerRole::Partner),
+                body: vec![paragraph(keys.iter().map(|key| v(*key)).collect())],
+                ..DocumentDefinition::empty()
+            };
+            let variables = resolve_variables(&definition, &context, &covered).unwrap();
+            let values = freeze(
+                &definition,
+                &context,
+                variables,
+                &CheckedFreeValues::default(),
+            );
+            search_text(&record, &values)
+        };
+        assert_eq!(searched(&[PartnerName]), "joao da silva");
+        assert_eq!(
+            searched(&[PartnerName, PartnerDocument]),
+            "joao da silva 52998224725"
+        );
+        assert_eq!(searched(&[PartnerPhone]), "joao da silva");
     }
 
     #[test]

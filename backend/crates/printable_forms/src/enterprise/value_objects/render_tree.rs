@@ -56,22 +56,24 @@ pub enum CutReason {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bounded {
-    Whole(RenderTree),
-    Cut { tree: RenderTree, reason: CutReason },
+pub struct Bounded {
+    tree: RenderTree,
+    cut: Option<CutReason>,
 }
 
 impl Bounded {
     pub fn tree(&self) -> &RenderTree {
-        match self {
-            Bounded::Whole(tree) | Bounded::Cut { tree, .. } => tree,
-        }
+        &self.tree
     }
 
     pub fn cut_reason(&self) -> Option<CutReason> {
-        match self {
-            Bounded::Whole(_) => None,
-            Bounded::Cut { reason, .. } => Some(*reason),
+        self.cut
+    }
+
+    pub fn into_whole(self) -> Result<RenderTree, CutReason> {
+        match self.cut {
+            None => Ok(self.tree),
+            Some(reason) => Err(reason),
         }
     }
 }
@@ -79,7 +81,7 @@ impl Bounded {
 fn run_weight(run: &Run, weights: &RenderWeights) -> u64 {
     match run {
         Run::Text { text, .. } => text.chars().count() as u64 * weights.char,
-        Run::Blank { .. } => weights.char,
+        Run::Blank { .. } => weights.blank,
         Run::Break => weights.line_break,
     }
 }
@@ -252,10 +254,9 @@ impl RenderTree {
             reason = reason.or(Some(CutReason::RenderBudget));
         }
 
-        let tree = RenderTree { blocks, signatures };
-        match reason {
-            None => Bounded::Whole(tree),
-            Some(reason) => Bounded::Cut { tree, reason },
+        Bounded {
+            tree: RenderTree { blocks, signatures },
+            cut: reason,
         }
     }
 
@@ -333,7 +334,7 @@ mod tests {
         assert_eq!(tree.cut_reason(), None);
         assert_eq!(
             tree.tree().weight(&WEIGHTS),
-            (80 + 4 + 40 + 1) + (80 + 80 + 2 + 80) + 80 + (200 + 8 + 1)
+            (80 + 4 + 40 + 1) + (80 + 80 + 2 + 80) + 80 + (200 + 8 + 12)
         );
     }
 
@@ -344,7 +345,7 @@ mod tests {
             None,
             &LIMITS,
         );
-        assert!(matches!(tree, Bounded::Whole(_)));
+        assert!(tree.into_whole().is_ok());
     }
 
     #[test]
@@ -386,12 +387,13 @@ mod tests {
         }
         blocks.pop();
         let nine = RenderTree::bound(blocks.clone(), Some(vec![signature()]), &LIMITS);
-        assert!(matches!(nine, Bounded::Whole(_)));
+        assert_eq!(nine.cut_reason(), None);
 
         blocks.push(RenderBlock::PageBreak);
         blocks.push(paragraph(vec![text("página 10")]));
         let ten = RenderTree::bound(blocks, Some(vec![signature()]), &LIMITS);
         assert_eq!(ten.cut_reason(), Some(CutReason::PageBreaks));
+        assert_eq!(ten.clone().into_whole(), Err(CutReason::PageBreaks));
         let kept = ten.tree();
         assert_eq!(kept.blocks().len(), 19);
         assert_eq!(

@@ -28,6 +28,7 @@ pub struct RenderWeights {
     pub block: u64,
     pub list_item: u64,
     pub signature_line: u64,
+    pub blank: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +108,7 @@ impl TemplateLimits {
                     block: 80,
                     list_item: 80,
                     signature_line: 200,
+                    blank: 12,
                 },
             },
         },
@@ -174,6 +176,7 @@ mod tests {
                     block: 80,
                     list_item: 80,
                     signature_line: 200,
+                    blank: 12,
                 },
             }
         );

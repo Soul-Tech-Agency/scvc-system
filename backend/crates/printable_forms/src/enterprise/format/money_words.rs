@@ -102,8 +102,13 @@ pub fn integer_words(value: u64) -> String {
     words
 }
 
+const WORDS_LIMIT_REAIS: u64 = 1_000_000_000_000;
+
 pub fn money_words(cents: u64) -> String {
     let reais = cents / 100;
+    if reais >= WORDS_LIMIT_REAIS {
+        return super::money(i64::try_from(cents).unwrap_or(i64::MAX));
+    }
     let centavos = cents % 100;
     let reais_text = match reais {
         0 => None,
@@ -164,6 +169,16 @@ mod tests {
         ] {
             assert_eq!(money_words(cents), words, "{cents}");
         }
+    }
+
+    #[test]
+    fn falls_back_to_digits_from_one_trillion_reais() {
+        assert_eq!(
+            money_words(99_999_999_999_999),
+            "novecentos e noventa e nove bilhões novecentos e noventa e nove milhões novecentos e noventa e nove mil novecentos e noventa e nove reais e noventa e nove centavos"
+        );
+        assert_eq!(money_words(100_000_000_000_000), "R$ 1.000.000.000.000,00");
+        assert_eq!(money_words(u64::MAX), "R$ 92.233.720.368.547.758,07");
     }
 
     #[test]
