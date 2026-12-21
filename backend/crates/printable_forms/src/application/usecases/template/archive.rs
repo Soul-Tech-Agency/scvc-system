@@ -10,6 +10,7 @@ pub struct ArchiveTemplateRequest {
     pub id: Uuid,
 }
 
+#[derive(Debug)]
 pub struct ArchiveTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -62,20 +63,55 @@ mod tests {
     #[tokio::test]
     async fn archives_once_and_audits_once() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = ArchiveTemplateUseCase::new(repository.clone());
-        let archived = usecase.handle(&manager(), ArchiveTemplateRequest { id }).await.unwrap().data;
+        let archived = usecase
+            .handle(&manager(), ArchiveTemplateRequest { id })
+            .await
+            .unwrap()
+            .data;
         assert!(archived.state.template.is_archived());
-        usecase.handle(&manager(), ArchiveTemplateRequest { id }).await.unwrap();
+        usecase
+            .handle(&manager(), ArchiveTemplateRequest { id })
+            .await
+            .unwrap();
         assert_eq!(repository.actions().len(), 1);
     }
 
     #[tokio::test]
     async fn another_company_is_not_found_and_readers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], false);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = ArchiveTemplateUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&manager(), ArchiveTemplateRequest { id: foreign }).await.unwrap_err()), "not_found");
-        assert_eq!(code(&usecase.handle(&reader(), ArchiveTemplateRequest { id: foreign }).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&manager(), ArchiveTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "not_found"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&reader(), ArchiveTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
     }
 }

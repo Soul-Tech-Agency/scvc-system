@@ -26,6 +26,7 @@ pub struct ListedTemplate {
     pub required_permissions: Vec<&'static str>,
 }
 
+#[derive(Debug)]
 pub struct ListTemplatesResponse {
     pub data: Vec<ListedTemplate>,
     pub meta: PageMeta,
@@ -103,12 +104,22 @@ mod tests {
     }
 
     fn names(response: &ListTemplatesResponse) -> Vec<String> {
-        response.data.iter().map(|item| item.summary.name.clone()).collect()
+        response
+            .data
+            .iter()
+            .map(|item| item.summary.name.clone())
+            .collect()
     }
 
     fn world() -> Arc<FakeTemplateRepository> {
         let repository = Arc::new(FakeTemplateRepository::default());
-        seed(&repository, company(), "Rascunho", vec![draft(1, DocumentDefinition::empty())], false);
+        seed(
+            &repository,
+            company(),
+            "Rascunho",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         seed(
             &repository,
             company(),
@@ -116,15 +127,30 @@ mod tests {
             vec![published(1, ac_71(DataSource::PurchaseContract))],
             false,
         );
-        seed(&repository, company(), "Arquivado", vec![published(1, DocumentDefinition::empty())], true);
-        seed(&repository, other_company(), "Alheio", vec![published(1, DocumentDefinition::empty())], false);
+        seed(
+            &repository,
+            company(),
+            "Arquivado",
+            vec![published(1, DocumentDefinition::empty())],
+            true,
+        );
+        seed(
+            &repository,
+            other_company(),
+            "Alheio",
+            vec![published(1, DocumentDefinition::empty())],
+            false,
+        );
         repository
     }
 
     #[tokio::test]
     async fn a_manager_sees_every_template_of_the_company_by_name() {
         let repository = world();
-        let listed = ListTemplatesUseCase::new(repository).handle(&manager(), request()).await.unwrap();
+        let listed = ListTemplatesUseCase::new(repository)
+            .handle(&manager(), request())
+            .await
+            .unwrap();
         assert_eq!(names(&listed), ["Arquivado", "Contrato", "Rascunho"]);
         assert_eq!(listed.meta.total, 3);
     }
@@ -139,7 +165,13 @@ mod tests {
             (StatusFilter::Archived, "Arquivado"),
         ] {
             let listed = usecase
-                .handle(&manager(), ListTemplatesRequest { status: Some(status), ..request() })
+                .handle(
+                    &manager(),
+                    ListTemplatesRequest {
+                        status: Some(status),
+                        ..request()
+                    },
+                )
                 .await
                 .unwrap();
             assert_eq!(names(&listed), [expected]);
@@ -152,7 +184,13 @@ mod tests {
         let usecase = ListTemplatesUseCase::new(repository);
         for actor in [reader(), issuer()] {
             let listed = usecase
-                .handle(&actor, ListTemplatesRequest { status: Some(StatusFilter::Archived), ..request() })
+                .handle(
+                    &actor,
+                    ListTemplatesRequest {
+                        status: Some(StatusFilter::Archived),
+                        ..request()
+                    },
+                )
                 .await
                 .unwrap();
             assert_eq!(names(&listed), ["Contrato"]);
@@ -175,15 +213,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(names(&listed), ["Contrato"]);
-        assert_eq!(listed.data[0].required_permissions, ["contract:read", "partner:read"]);
-        assert_eq!(listed.data[0].summary.data_source, Some(DataSource::PurchaseContract));
+        assert_eq!(
+            listed.data[0].required_permissions,
+            ["contract:read", "partner:read"]
+        );
+        assert_eq!(
+            listed.data[0].summary.data_source,
+            Some(DataSource::PurchaseContract)
+        );
     }
 
     #[tokio::test]
     async fn searches_ignoring_case_and_accents() {
         let repository = world();
         let listed = ListTemplatesUseCase::new(repository)
-            .handle(&manager(), ListTemplatesRequest { search: Some("CONTRÁTO".to_string()), ..request() })
+            .handle(
+                &manager(),
+                ListTemplatesRequest {
+                    search: Some("CONTRÁTO".to_string()),
+                    ..request()
+                },
+            )
             .await
             .unwrap();
         assert_eq!(names(&listed), ["Contrato"]);
@@ -193,7 +243,15 @@ mod tests {
     async fn refuses_a_caller_without_any_of_the_three_and_assistants() {
         let repository = world();
         let usecase = ListTemplatesUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&actor(&["partner:read"]), request()).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&actor(&["partner:read"]), request())
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
         assert_forbidden_to_assistants_and_keys([
             usecase.handle(&assistant(), request()).await.map(|_| ()),
             usecase.handle(&integration(), request()).await.map(|_| ()),

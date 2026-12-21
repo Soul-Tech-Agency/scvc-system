@@ -52,7 +52,11 @@ pub struct Publication {
 
 #[async_trait]
 pub trait TemplateRepository: Send + Sync {
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<TemplateState>, RepositoryError>;
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TemplateState>, RepositoryError>;
 
     async fn list(
         &self,
@@ -88,7 +92,11 @@ pub trait TemplateRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    async fn save_template(&self, template: &Template, action: &ActionPerformed) -> Result<(), RepositoryError>;
+    async fn save_template(
+        &self,
+        template: &Template,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
 
     async fn save_draft(
         &self,

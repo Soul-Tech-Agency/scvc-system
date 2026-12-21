@@ -13,6 +13,7 @@ pub struct ReactivateTemplateRequest {
     pub id: Uuid,
 }
 
+#[derive(Debug)]
 pub struct ReactivateTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -38,7 +39,13 @@ impl ReactivateTemplateUseCase {
         let state = load(repository, actor, request.id).await?;
         let mut template = state.template;
         if template.is_archived() {
-            ensure_name_free(repository, actor.company_id(), template.name(), Some(template.id())).await?;
+            ensure_name_free(
+                repository,
+                actor.company_id(),
+                template.name(),
+                Some(template.id()),
+            )
+            .await?;
             let before = template_snapshot(&template);
             template.reactivate();
             let action = template_action(actor, "reactivate", &template)
@@ -75,7 +82,13 @@ mod tests {
     #[tokio::test]
     async fn reactivates_an_archived_template() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], true);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            true,
+        );
         let reactivated = ReactivateTemplateUseCase::new(repository.clone())
             .handle(&manager(), ReactivateTemplateRequest { id })
             .await
@@ -88,8 +101,20 @@ mod tests {
     #[tokio::test]
     async fn refuses_when_an_active_template_took_the_name_naming_it() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], true);
-        let holder = seed(&repository, company(), "FICHA", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            true,
+        );
+        let holder = seed(
+            &repository,
+            company(),
+            "FICHA",
+            vec![published(1, ac_72())],
+            false,
+        );
         let error = ReactivateTemplateUseCase::new(repository.clone())
             .handle(&manager(), ReactivateTemplateRequest { id })
             .await
@@ -107,9 +132,31 @@ mod tests {
     #[tokio::test]
     async fn another_company_is_not_found_and_issuers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], true);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            true,
+        );
         let usecase = ReactivateTemplateUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&manager(), ReactivateTemplateRequest { id: foreign }).await.unwrap_err()), "not_found");
-        assert_eq!(code(&usecase.handle(&issuer(), ReactivateTemplateRequest { id: foreign }).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&manager(), ReactivateTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "not_found"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&issuer(), ReactivateTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
     }
 }

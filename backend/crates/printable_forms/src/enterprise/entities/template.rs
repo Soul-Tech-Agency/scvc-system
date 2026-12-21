@@ -65,15 +65,6 @@ pub enum VersionStatus {
     Published,
 }
 
-impl VersionStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            VersionStatus::Draft => "draft",
-            VersionStatus::Published => "published",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateVersion {
     pub number: i32,
@@ -229,14 +220,20 @@ mod tests {
         let name = TemplateName::new("  Contrato de Compra  ").unwrap();
         assert_eq!(name.as_str(), "Contrato de Compra");
         assert_eq!(name.key(), "contrato de compra");
-        assert_eq!(TemplateName::new("CONTRATO DE COMPRA").unwrap().key(), name.key());
+        assert_eq!(
+            TemplateName::new("CONTRATO DE COMPRA").unwrap().key(),
+            name.key()
+        );
     }
 
     #[test]
     fn a_name_is_required_and_at_most_sixty_characters() {
         assert_eq!(message("   "), NAME_MISSING);
         assert!(TemplateName::new(&"ç".repeat(60)).is_ok());
-        assert_eq!(message(&"ç".repeat(61)), "O nome pode ter no máximo 60 caracteres.");
+        assert_eq!(
+            message(&"ç".repeat(61)),
+            "O nome pode ter no máximo 60 caracteres."
+        );
     }
 
     #[test]

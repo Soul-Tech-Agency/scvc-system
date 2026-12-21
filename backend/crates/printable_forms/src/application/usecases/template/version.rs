@@ -12,6 +12,7 @@ pub struct GetTemplateVersionRequest {
     pub number: i32,
 }
 
+#[derive(Debug)]
 pub struct GetTemplateVersionResponse {
     pub data: TemplateVersion,
 }
@@ -61,20 +62,38 @@ mod tests {
             false,
         );
         let usecase = GetTemplateVersionUseCase::new(repository);
-        let version = usecase.handle(&reader(), GetTemplateVersionRequest { id, number: 1 }).await.unwrap();
+        let version = usecase
+            .handle(&reader(), GetTemplateVersionRequest { id, number: 1 })
+            .await
+            .unwrap();
         assert_eq!(version.data.definition, ac_72());
-        let error = usecase.handle(&issuer(), GetTemplateVersionRequest { id, number: 2 }).await.unwrap_err();
+        let error = usecase
+            .handle(&issuer(), GetTemplateVersionRequest { id, number: 2 })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "not_found");
     }
 
     #[tokio::test]
     async fn another_companys_version_is_not_found_and_managers_alone_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = GetTemplateVersionUseCase::new(repository);
-        let error = usecase.handle(&reader(), GetTemplateVersionRequest { id, number: 1 }).await.unwrap_err();
+        let error = usecase
+            .handle(&reader(), GetTemplateVersionRequest { id, number: 1 })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "not_found");
-        let error = usecase.handle(&manager(), GetTemplateVersionRequest { id, number: 1 }).await.unwrap_err();
+        let error = usecase
+            .handle(&manager(), GetTemplateVersionRequest { id, number: 1 })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "forbidden");
     }
 }

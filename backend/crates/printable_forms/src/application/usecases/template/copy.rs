@@ -15,6 +15,7 @@ pub struct CopyTemplateRequest {
     pub name: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct CopyTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -113,9 +114,21 @@ mod tests {
     #[tokio::test]
     async fn copies_the_draft_of_a_never_published_template_under_a_chosen_name() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
         let copy = CopyTemplateUseCase::new(repository)
-            .handle(&manager(), CopyTemplateRequest { id, name: Some("Outra".to_string()) })
+            .handle(
+                &manager(),
+                CopyTemplateRequest {
+                    id,
+                    name: Some("Outra".to_string()),
+                },
+            )
             .await
             .unwrap()
             .data;
@@ -126,22 +139,86 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_taken_or_too_long_name() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
-        seed(&repository, company(), "Ficha (cópia)", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
+        seed(
+            &repository,
+            company(),
+            "Ficha (cópia)",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = CopyTemplateUseCase::new(repository.clone());
-        let error = usecase.handle(&manager(), CopyTemplateRequest { id, name: None }).await.unwrap_err();
+        let error = usecase
+            .handle(&manager(), CopyTemplateRequest { id, name: None })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "template_name_in_use");
-        let long = seed(&repository, company(), &"a".repeat(55), vec![published(1, ac_72())], false);
-        let error = usecase.handle(&manager(), CopyTemplateRequest { id: long, name: None }).await.unwrap_err();
+        let long = seed(
+            &repository,
+            company(),
+            &"a".repeat(55),
+            vec![published(1, ac_72())],
+            false,
+        );
+        let error = usecase
+            .handle(
+                &manager(),
+                CopyTemplateRequest {
+                    id: long,
+                    name: None,
+                },
+            )
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "invalid");
     }
 
     #[tokio::test]
     async fn another_company_is_not_found_and_issuers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], false);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = CopyTemplateUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&manager(), CopyTemplateRequest { id: foreign, name: None }).await.unwrap_err()), "not_found");
-        assert_eq!(code(&usecase.handle(&issuer(), CopyTemplateRequest { id: foreign, name: None }).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(
+                        &manager(),
+                        CopyTemplateRequest {
+                            id: foreign,
+                            name: None
+                        }
+                    )
+                    .await
+                    .unwrap_err()
+            ),
+            "not_found"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(
+                        &issuer(),
+                        CopyTemplateRequest {
+                            id: foreign,
+                            name: None
+                        }
+                    )
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
     }
 }

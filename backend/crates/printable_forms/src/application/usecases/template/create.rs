@@ -17,6 +17,7 @@ pub struct CreateTemplateRequest {
     pub kind: TemplateKind,
 }
 
+#[derive(Debug)]
 pub struct CreateTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -55,7 +56,8 @@ impl CreateTemplateUseCase {
         let now = shared_kernel::now();
         let template = Template::new(actor.company_id(), request.kind, name, None, user, now);
         let draft = TemplateVersion::draft(1, DocumentDefinition::empty(), user, now);
-        let action = template_action(actor, "create", &template).after(template_snapshot(&template));
+        let action =
+            template_action(actor, "create", &template).after(template_snapshot(&template));
         if let Err(error) = repository.create(&template, &draft, &action).await {
             return Err(on_name_conflict(
                 repository,
@@ -110,7 +112,11 @@ mod tests {
         let actions = repository.actions();
         assert_eq!(actions.len(), 1);
         let envelope = serde_json::to_value(actions[0].envelope()).unwrap();
-        assert!(envelope.to_string().contains("printable_forms.template.create"));
+        assert!(
+            envelope
+                .to_string()
+                .contains("printable_forms.template.create")
+        );
         assert!(envelope.to_string().contains("\"kind\":\"document\""));
     }
 
@@ -131,7 +137,11 @@ mod tests {
             panic!("detailed");
         };
         assert_eq!(
-            (detailed.code, detailed.field.as_deref(), detailed.message.as_str()),
+            (
+                detailed.code,
+                detailed.field.as_deref(),
+                detailed.message.as_str()
+            ),
             ("invalid", Some("kind"), KIND_UNAVAILABLE)
         );
     }
@@ -139,7 +149,13 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_name_an_active_template_holds_naming_it() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let holder = seed(&repository, company(), "Contrato", vec![draft(1, DocumentDefinition::empty())], false);
+        let holder = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let error = usecase(&repository)
             .handle(&manager(), request("CONTRATO"))
             .await
@@ -156,19 +172,35 @@ mod tests {
         let repository = Arc::new(FakeTemplateRepository::default());
         seed(&repository, company(), "Contrato", Vec::new(), true);
         seed(&repository, other_company(), "Ficha", Vec::new(), false);
-        assert!(usecase(&repository).handle(&manager(), request("Contrato")).await.is_ok());
-        assert!(usecase(&repository).handle(&manager(), request("Ficha")).await.is_ok());
+        assert!(
+            usecase(&repository)
+                .handle(&manager(), request("Contrato"))
+                .await
+                .is_ok()
+        );
+        assert!(
+            usecase(&repository)
+                .handle(&manager(), request("Ficha"))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
     async fn refuses_a_blank_or_long_name_on_the_name_field() {
         let repository = Arc::new(FakeTemplateRepository::default());
         for name in ["  ", &"a".repeat(61)] {
-            let error = usecase(&repository).handle(&manager(), request(name)).await.unwrap_err();
+            let error = usecase(&repository)
+                .handle(&manager(), request(name))
+                .await
+                .unwrap_err();
             let UseCaseError::Detailed(detailed) = error else {
                 panic!("detailed");
             };
-            assert_eq!((detailed.code, detailed.field.as_deref()), ("invalid", Some("name")));
+            assert_eq!(
+                (detailed.code, detailed.field.as_deref()),
+                ("invalid", Some("name"))
+            );
         }
     }
 
@@ -176,13 +208,27 @@ mod tests {
     async fn needs_manage_and_refuses_assistants_and_keys() {
         let repository = Arc::new(FakeTemplateRepository::default());
         for actor in [issuer(), reader()] {
-            let error = usecase(&repository).handle(&actor, request("A")).await.unwrap_err();
+            let error = usecase(&repository)
+                .handle(&actor, request("A"))
+                .await
+                .unwrap_err();
             assert_eq!(code(&error), "forbidden");
         }
         assert_forbidden_to_assistants_and_keys([
-            usecase(&repository).handle(&assistant(), request("A")).await.map(|_| ()),
-            usecase(&repository).handle(&integration(), request("A")).await.map(|_| ()),
+            usecase(&repository)
+                .handle(&assistant(), request("A"))
+                .await
+                .map(|_| ()),
+            usecase(&repository)
+                .handle(&integration(), request("A"))
+                .await
+                .map(|_| ()),
         ]);
-        assert!(usecase(&repository).handle(&owner(), request("A")).await.is_ok());
+        assert!(
+            usecase(&repository)
+                .handle(&owner(), request("A"))
+                .await
+                .is_ok()
+        );
     }
 }

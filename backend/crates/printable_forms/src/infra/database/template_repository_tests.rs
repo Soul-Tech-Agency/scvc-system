@@ -33,11 +33,22 @@ fn user() -> Uuid {
 }
 
 fn actor(company_id: Uuid) -> Actor {
-    Actor::user(Some(Uuid::now_v7()), user(), company_id, true, Default::default())
+    Actor::user(
+        Some(Uuid::now_v7()),
+        user(),
+        company_id,
+        true,
+        Default::default(),
+    )
 }
 
 fn action(template: &Template) -> ActionPerformed {
-    ActionPerformed::new(&actor(template.company_id()), "printable_forms.template.test", "template", template.id())
+    ActionPerformed::new(
+        &actor(template.company_id()),
+        "printable_forms.template.test",
+        "template",
+        template.id(),
+    )
 }
 
 fn template(company_id: Uuid, name: &str) -> Template {
@@ -59,11 +70,19 @@ async fn created(
 ) -> Template {
     let template = template(company_id, name);
     let draft = TemplateVersion::draft(1, definition, user(), Utc::now());
-    repository.create(&template, &draft, &action(&template)).await.unwrap();
+    repository
+        .create(&template, &draft, &action(&template))
+        .await
+        .unwrap();
     template
 }
 
-async fn publish(repository: &PgTemplateRepository, template: &Template, number: i32, row_version: i64) -> Result<(), RepositoryError> {
+async fn publish(
+    repository: &PgTemplateRepository,
+    template: &Template,
+    number: i32,
+    row_version: i64,
+) -> Result<(), RepositoryError> {
     repository
         .publish(
             template.company_id(),
@@ -84,14 +103,30 @@ async fn publish(repository: &PgTemplateRepository, template: &Template, number:
 async fn creates_and_finds_a_template_with_its_draft_and_outbox_record(pool: PgPool) {
     let repository = repository(pool.clone()).await;
     let template = created(&repository, company(), "Ficha de compra", ac_72()).await;
-    let state = repository.find(company(), template.id()).await.unwrap().unwrap();
+    let state = repository
+        .find(company(), template.id())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(state.template, template);
     let draft = state.draft.unwrap();
-    assert_eq!((draft.number, draft.row_version, draft.definition), (1, 1, ac_72()));
+    assert_eq!(
+        (draft.number, draft.row_version, draft.definition),
+        (1, 1, ac_72())
+    );
     assert!(state.published.is_none());
     assert_eq!(state.issued_count, 0);
-    assert!(repository.find(Uuid::from_u128(0xC1), template.id()).await.unwrap().is_none());
-    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events").fetch_one(&pool).await.unwrap();
+    assert!(
+        repository
+            .find(Uuid::from_u128(0xC1), template.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(audited, 1);
 }
 
@@ -108,7 +143,10 @@ async fn stores_only_the_canonical_definition(pool: PgPool) {
     });
     let parsed = parse_document_definition(&sent).unwrap();
     let draft = TemplateVersion::draft(1, parsed.clone(), user(), Utc::now());
-    repository.save_draft(company(), template.id(), &draft, 1).await.unwrap();
+    repository
+        .save_draft(company(), template.id(), &draft, 1)
+        .await
+        .unwrap();
     let stored: Value = sqlx::query_scalar(
         "SELECT definition FROM printable_forms.template_versions WHERE template_id = $1",
     )
@@ -123,12 +161,30 @@ async fn stores_only_the_canonical_definition(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_repeated_active_name_is_a_name_conflict(pool: PgPool) {
     let repository = repository(pool).await;
-    created(&repository, company(), "Contrato", DocumentDefinition::empty()).await;
+    created(
+        &repository,
+        company(),
+        "Contrato",
+        DocumentDefinition::empty(),
+    )
+    .await;
     let twin = template(company(), "CONTRATO");
     let draft = TemplateVersion::draft(1, DocumentDefinition::empty(), user(), Utc::now());
-    let error = repository.create(&twin, &draft, &action(&twin)).await.unwrap_err();
+    let error = repository
+        .create(&twin, &draft, &action(&twin))
+        .await
+        .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == NAME_TAKEN));
-    assert!(repository.create(&template(Uuid::from_u128(0xC1), "Contrato"), &draft, &action(&twin)).await.is_ok());
+    assert!(
+        repository
+            .create(
+                &template(Uuid::from_u128(0xC1), "Contrato"),
+                &draft,
+                &action(&twin)
+            )
+            .await
+            .is_ok()
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -136,10 +192,20 @@ async fn a_stale_draft_save_is_a_draft_conflict(pool: PgPool) {
     let repository = repository(pool).await;
     let template = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
     let draft = TemplateVersion::draft(1, ac_72(), user(), Utc::now());
-    repository.save_draft(company(), template.id(), &draft, 1).await.unwrap();
-    let error = repository.save_draft(company(), template.id(), &draft, 1).await.unwrap_err();
+    repository
+        .save_draft(company(), template.id(), &draft, 1)
+        .await
+        .unwrap();
+    let error = repository
+        .save_draft(company(), template.id(), &draft, 1)
+        .await
+        .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == DRAFT_CHANGED));
-    let state = repository.find(company(), template.id()).await.unwrap().unwrap();
+    let state = repository
+        .find(company(), template.id())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(state.draft.unwrap().row_version, 2);
 }
 
@@ -149,40 +215,96 @@ async fn publishes_in_place_then_starts_and_discards_draft_two(pool: PgPool) {
     let template = created(&repository, company(), "Ficha", ac_72()).await;
     assert!(publish(&repository, &template, 1, 2).await.is_err());
     publish(&repository, &template, 1, 1).await.unwrap();
-    let state = repository.find(company(), template.id()).await.unwrap().unwrap();
+    let state = repository
+        .find(company(), template.id())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(state.published.as_ref().unwrap().layout_revision, Some(1));
     assert!(state.draft.is_none());
 
     let draft = TemplateVersion::draft(2, ac_72(), user(), Utc::now());
-    repository.start_draft(company(), template.id(), &draft, &action(&template)).await.unwrap();
-    let error = repository.start_draft(company(), template.id(), &draft, &action(&template)).await.unwrap_err();
+    repository
+        .start_draft(company(), template.id(), &draft, &action(&template))
+        .await
+        .unwrap();
+    let error = repository
+        .start_draft(company(), template.id(), &draft, &action(&template))
+        .await
+        .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == DRAFT_CHANGED));
-    assert_eq!(repository.published_definitions(company(), template.id()).await.unwrap(), [ac_72()]);
-    assert!(repository.find_published(company(), template.id(), 2).await.unwrap().is_none());
-    assert!(repository.find_published(company(), template.id(), 1).await.unwrap().is_some());
+    assert_eq!(
+        repository
+            .published_definitions(company(), template.id())
+            .await
+            .unwrap(),
+        [ac_72()]
+    );
+    assert!(
+        repository
+            .find_published(company(), template.id(), 2)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        repository
+            .find_published(company(), template.id(), 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
 
-    repository.discard_draft(company(), template.id(), 2, &action(&template)).await.unwrap();
-    let state = repository.find(company(), template.id()).await.unwrap().unwrap();
+    repository
+        .discard_draft(company(), template.id(), 2, &action(&template))
+        .await
+        .unwrap();
+    let state = repository
+        .find(company(), template.id())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(state.draft.is_none());
-    assert!(!repository.delete(company(), template.id(), &action(&template)).await.unwrap());
+    assert!(
+        !repository
+            .delete(company(), template.id(), &action(&template))
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrations = false)]
 async fn renames_archives_and_reactivates_against_the_active_names(pool: PgPool) {
     let repository = repository(pool).await;
     let mut first = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
-    created(&repository, company(), "Contrato", DocumentDefinition::empty()).await;
+    created(
+        &repository,
+        company(),
+        "Contrato",
+        DocumentDefinition::empty(),
+    )
+    .await;
     first.rename(TemplateName::new("contrato").unwrap());
-    let error = repository.save_template(&first, &action(&first)).await.unwrap_err();
+    let error = repository
+        .save_template(&first, &action(&first))
+        .await
+        .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == NAME_TAKEN));
     first.archive(Utc::now());
-    repository.save_template(&first, &action(&first)).await.unwrap();
-    assert_eq!(
-        repository.active_name_holder(company(), "contrato", Some(first.id())).await.unwrap().is_some(),
-        true
-    );
+    repository
+        .save_template(&first, &action(&first))
+        .await
+        .unwrap();
+    assert!(repository
+            .active_name_holder(company(), "contrato", Some(first.id()))
+            .await
+            .unwrap()
+            .is_some());
     first.reactivate();
-    let error = repository.save_template(&first, &action(&first)).await.unwrap_err();
+    let error = repository
+        .save_template(&first, &action(&first))
+        .await
+        .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == NAME_TAKEN));
 }
 
@@ -190,14 +312,31 @@ async fn renames_archives_and_reactivates_against_the_active_names(pool: PgPool)
 async fn deletes_a_never_published_template(pool: PgPool) {
     let repository = repository(pool).await;
     let template = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
-    assert!(repository.delete(company(), template.id(), &action(&template)).await.unwrap());
-    assert!(repository.find(company(), template.id()).await.unwrap().is_none());
+    assert!(
+        repository
+            .delete(company(), template.id(), &action(&template))
+            .await
+            .unwrap()
+    );
+    assert!(
+        repository
+            .find(company(), template.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[sqlx::test(migrations = false)]
 async fn lists_by_name_with_filters_and_the_partner_flag(pool: PgPool) {
     let repository = repository(pool).await;
-    let contract = created(&repository, company(), "Contrato", ac_71(DataSource::PurchaseContract)).await;
+    let contract = created(
+        &repository,
+        company(),
+        "Contrato",
+        ac_71(DataSource::PurchaseContract),
+    )
+    .await;
     publish(&repository, &contract, 1, 1).await.unwrap();
     let named_only = created(&repository, company(), "Bilhete", {
         let mut definition = ac_71(DataSource::SaleContract);
@@ -210,8 +349,17 @@ async fn lists_by_name_with_filters_and_the_partner_flag(pool: PgPool) {
     created(&repository, company(), "Ábaco", DocumentDefinition::empty()).await;
     let mut archived = created(&repository, company(), "Velho", DocumentDefinition::empty()).await;
     archived.archive(Utc::now());
-    repository.save_template(&archived, &action(&archived)).await.unwrap();
-    created(&repository, Uuid::from_u128(0xC1), "Alheio", DocumentDefinition::empty()).await;
+    repository
+        .save_template(&archived, &action(&archived))
+        .await
+        .unwrap();
+    created(
+        &repository,
+        Uuid::from_u128(0xC1),
+        "Alheio",
+        DocumentDefinition::empty(),
+    )
+    .await;
 
     let page = PageRequest::new(None, None).unwrap();
     let names = |filter: TemplateFilter| {
@@ -228,42 +376,82 @@ async fn lists_by_name_with_filters_and_the_partner_flag(pool: PgPool) {
                 .collect::<Vec<_>>()
         }
     };
-    assert_eq!(names(TemplateFilter::default()).await, ["Ábaco", "Bilhete", "Contrato", "Velho"]);
     assert_eq!(
-        names(TemplateFilter { status: Some(StatusFilter::Draft), ..Default::default() }).await,
+        names(TemplateFilter::default()).await,
+        ["Ábaco", "Bilhete", "Contrato", "Velho"]
+    );
+    assert_eq!(
+        names(TemplateFilter {
+            status: Some(StatusFilter::Draft),
+            ..Default::default()
+        })
+        .await,
         ["Ábaco"]
     );
     assert_eq!(
-        names(TemplateFilter { status: Some(StatusFilter::Archived), ..Default::default() }).await,
+        names(TemplateFilter {
+            status: Some(StatusFilter::Archived),
+            ..Default::default()
+        })
+        .await,
         ["Velho"]
     );
     assert_eq!(
-        names(TemplateFilter { usable_only: true, ..Default::default() }).await,
+        names(TemplateFilter {
+            usable_only: true,
+            ..Default::default()
+        })
+        .await,
         ["Bilhete", "Contrato"]
     );
     assert_eq!(
-        names(TemplateFilter { data_source: Some(DataSource::PurchaseContract), ..Default::default() }).await,
+        names(TemplateFilter {
+            data_source: Some(DataSource::PurchaseContract),
+            ..Default::default()
+        })
+        .await,
         ["Contrato"]
     );
     assert_eq!(
-        names(TemplateFilter { search: Some("aba".to_string()), ..Default::default() }).await,
+        names(TemplateFilter {
+            search: Some("aba".to_string()),
+            ..Default::default()
+        })
+        .await,
         ["Ábaco"]
     );
     let listed = repository
-        .list(company(), &TemplateFilter { usable_only: true, ..Default::default() }, &page)
+        .list(
+            company(),
+            &TemplateFilter {
+                usable_only: true,
+                ..Default::default()
+            },
+            &page,
+        )
         .await
         .unwrap();
     assert_eq!(listed.total, 2);
     let flags: Vec<(String, bool, Option<DataSource>)> = listed
         .items
         .into_iter()
-        .map(|item| (item.name, item.prints_partner_beyond_name, item.published_data_source))
+        .map(|item| {
+            (
+                item.name,
+                item.prints_partner_beyond_name,
+                item.published_data_source,
+            )
+        })
         .collect();
     assert_eq!(
         flags,
         [
             ("Bilhete".to_string(), false, Some(DataSource::SaleContract)),
-            ("Contrato".to_string(), true, Some(DataSource::PurchaseContract)),
+            (
+                "Contrato".to_string(),
+                true,
+                Some(DataSource::PurchaseContract)
+            ),
         ]
     );
 }

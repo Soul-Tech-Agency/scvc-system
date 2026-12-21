@@ -18,8 +18,7 @@ use crate::enterprise::entities::template::{
 use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
-const PARTNER_BEYOND_NAME: &str =
-    r#"$.**.key ? (@ starts with "partner." && @ != "partner.name")"#;
+const PARTNER_BEYOND_NAME: &str = r#"$.**.key ? (@ starts with "partner." && @ != "partner.name")"#;
 
 fn unexpected(message: &str) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(std::io::Error::other(message.to_string())))
@@ -205,7 +204,11 @@ impl PgTemplateRepository {
 
 #[async_trait]
 impl TemplateRepository for PgTemplateRepository {
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<TemplateState>, RepositoryError> {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TemplateState>, RepositoryError> {
         let row: Option<TemplateRow> = sqlx::query_as(
             "SELECT id, company_id, kind, name, archived_at, copied_from_id, created_by, created_at
              FROM printable_forms.templates WHERE company_id = $1 AND id = $2",
@@ -267,16 +270,17 @@ impl TemplateRepository for PgTemplateRepository {
         let kind = filter.kind.map(TemplateKind::as_str);
         let source = filter.data_source.map(DataSource::as_str);
         let search = filter.search.as_deref().map(like_pattern);
-        let total: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {SUMMARY_FROM}")))
-                .bind(company_id)
-                .bind(status)
-                .bind(filter.usable_only)
-                .bind(kind)
-                .bind(source)
-                .bind(search.as_deref())
-                .fetch_one(&self.pool)
-                .await?;
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) {SUMMARY_FROM}"
+        )))
+        .bind(company_id)
+        .bind(status)
+        .bind(filter.usable_only)
+        .bind(kind)
+        .bind(source)
+        .bind(search.as_deref())
+        .fetch_one(&self.pool)
+        .await?;
         let rows: Vec<SummaryRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT t.id, t.name, t.kind, p.number AS published_version,
                     p.data_source AS published_data_source, d.data_source AS draft_data_source,
@@ -301,12 +305,15 @@ impl TemplateRepository for PgTemplateRepository {
         let items = rows
             .into_iter()
             .map(|row| {
-                let published_data_source =
-                    row.published_data_source.as_deref().and_then(DataSource::parse);
+                let published_data_source = row
+                    .published_data_source
+                    .as_deref()
+                    .and_then(DataSource::parse);
                 Ok(TemplateSummary {
                     id: row.id,
                     name: row.name,
-                    kind: TemplateKind::parse(&row.kind).ok_or_else(|| unexpected("template kind"))?,
+                    kind: TemplateKind::parse(&row.kind)
+                        .ok_or_else(|| unexpected("template kind"))?,
                     data_source: published_data_source
                         .or_else(|| row.draft_data_source.as_deref().and_then(DataSource::parse)),
                     published_data_source,
@@ -400,14 +407,24 @@ impl TemplateRepository for PgTemplateRepository {
         .execute(&mut *tx)
         .await
         .map_err(mapped)?;
-        Self::insert_version(&mut tx, template.company_id(), template.id(), template.kind(), draft)
-            .await?;
+        Self::insert_version(
+            &mut tx,
+            template.company_id(),
+            template.id(),
+            template.kind(),
+            draft,
+        )
+        .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }
 
-    async fn save_template(&self, template: &Template, action: &ActionPerformed) -> Result<(), RepositoryError> {
+    async fn save_template(
+        &self,
+        template: &Template,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         Self::lock(&mut tx, template.company_id(), template.id()).await?;
         sqlx::query(

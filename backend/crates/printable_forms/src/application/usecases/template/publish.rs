@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, PathMessage};
+use shared_kernel::{Actor, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    PreviewError, TemplateDetails, draft_changed, load, not_found, on_draft_conflict, pages_error,
+    TemplateDetails, draft_changed, load, not_found, on_draft_conflict, pages_error,
     require_manage, template_action,
 };
 use crate::application::definition::check::{
@@ -28,6 +28,7 @@ pub struct PublishTemplateRequest {
     pub row_version: i64,
 }
 
+#[derive(Debug)]
 pub struct PublishTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -67,16 +68,16 @@ impl PublishTemplateUseCase {
         &self,
         actor: &Actor,
         request: PublishTemplateRequest,
-    ) -> Result<PublishTemplateResponse, PreviewError> {
+    ) -> Result<PublishTemplateResponse> {
         require_manage(actor)?;
         let repository = self.template_repository.as_ref();
         let state = load(repository, actor, request.id).await?;
         if state.template.kind() != TemplateKind::Document {
-            return Err(not_a_document().into());
+            return Err(not_a_document());
         }
         let draft = state.draft.ok_or_else(not_found)?;
         if draft.row_version != request.row_version {
-            return Err(draft_changed().into());
+            return Err(draft_changed());
         }
         let company_kind = self
             .company_directory
@@ -108,7 +109,7 @@ impl PublishTemplateUseCase {
             }
         }
         if !details.is_empty() {
-            return Err(invalid_definition(details, DefinitionRoute::Publish).into());
+            return Err(invalid_definition(details, DefinitionRoute::Publish));
         }
         let user = actor.caller().require_user()?;
         let publication = Publication {
@@ -139,7 +140,6 @@ impl PublishTemplateUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::UseCaseError;
     use shared_kernel::value_objects::CompanyKind;
 
     use super::*;
@@ -175,11 +175,18 @@ mod tests {
         )
     }
 
-    fn refusal(result: Result<PublishTemplateResponse, PreviewError>) -> Vec<(String, String)> {
+    fn refusal(result: Result<PublishTemplateResponse>) -> Vec<(String, String)> {
         match result {
-            Err(PreviewError::UseCase(UseCaseError::Detailed(detailed))) => {
-                assert_eq!((detailed.code, detailed.message.as_str()), ("invalid", PUBLISH_INCOMPLETE));
-                detailed.details.into_iter().map(|detail| (detail.path, detail.message)).collect()
+            Err(UseCaseError::Detailed(detailed)) => {
+                assert_eq!(
+                    (detailed.code, detailed.message.as_str()),
+                    ("invalid", PUBLISH_INCOMPLETE)
+                );
+                detailed
+                    .details
+                    .into_iter()
+                    .map(|detail| (detail.path, detail.message))
+                    .collect()
             }
             Err(other) => panic!("{other:?}"),
             Ok(_) => panic!("published"),
@@ -189,14 +196,30 @@ mod tests {
     #[tokio::test]
     async fn publishes_the_draft_in_place_with_layout_revision_one() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, ac_72())], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
-        let published = match usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await {
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
+        let published = match usecase
+            .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+            .await
+        {
             Ok(response) => response.data,
             Err(error) => panic!("{error:?}"),
         };
         let version = published.state.published.unwrap();
-        assert_eq!((version.number, version.layout_revision), (1, Some(LAYOUT_REVISION)));
+        assert_eq!(
+            (version.number, version.layout_revision),
+            (1, Some(LAYOUT_REVISION))
+        );
         assert!(published.state.draft.is_none());
         assert_eq!(repository.actions().len(), 1);
     }
@@ -205,14 +228,33 @@ mod tests {
     async fn answers_every_incomplete_item_at_once_and_still_compiles() {
         let repository = Arc::new(FakeTemplateRepository::default());
         let mut definition = ac_72();
-        definition.free_fields.retain(|field| field.id.as_str() != "f_produtox");
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, definition)], false);
-        let (usecase, pages) = usecase(&repository, FakeDocumentPages::with_pages(11), CompanyKind::Farm);
-        let details = refusal(usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await);
+        definition
+            .free_fields
+            .retain(|field| field.id.as_str() != "f_produtox");
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, definition)],
+            false,
+        );
+        let (usecase, pages) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(11),
+            CompanyKind::Farm,
+        );
+        let details = refusal(
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+        );
         assert_eq!(
             details,
             [
-                ("body.3.content.1".to_string(), FREE_FIELD_REMOVED.to_string()),
+                (
+                    "body.3.content.1".to_string(),
+                    FREE_FIELD_REMOVED.to_string()
+                ),
                 ("body".to_string(), TOO_MANY_PAGES_ON_PUBLISH.to_string()),
             ]
         );
@@ -229,12 +271,29 @@ mod tests {
             &repository,
             company(),
             "Longo",
-            vec![draft(1, DocumentDefinition { body, ..DocumentDefinition::empty() })],
+            vec![draft(
+                1,
+                DocumentDefinition {
+                    body,
+                    ..DocumentDefinition::empty()
+                },
+            )],
             false,
         );
-        let (usecase, pages) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
-        let details = refusal(usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await);
-        assert_eq!(details, [("body".to_string(), TOO_MANY_PAGES_ON_PUBLISH.to_string())]);
+        let (usecase, pages) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
+        let details = refusal(
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+        );
+        assert_eq!(
+            details,
+            [("body".to_string(), TOO_MANY_PAGES_ON_PUBLISH.to_string())]
+        );
         assert!(pages.rendered().is_empty());
     }
 
@@ -244,43 +303,99 @@ mod tests {
         let mut changed = ac_72();
         changed.free_fields[0].field_type = FreeFieldType::Money;
         changed.body.clear();
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72()), draft(2, changed)], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
-        let details = refusal(usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72()), draft(2, changed)],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
+        let details = refusal(
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+        );
         assert!(details.contains(&("body".to_string(), EMPTY_BODY.to_string())));
-        assert!(details.contains(&("free_fields.f_produtox".to_string(), FREE_FIELD_TYPE_CHANGED.to_string())));
+        assert!(details.contains(&(
+            "free_fields.f_produtox".to_string(),
+            FREE_FIELD_TYPE_CHANGED.to_string()
+        )));
     }
 
     #[tokio::test]
     async fn a_stale_row_version_is_a_conflict() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, ac_72())], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
         assert!(matches!(
-            usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 2 }).await,
-            Err(PreviewError::UseCase(UseCaseError::Conflict { code: "conflict", .. }))
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 2 })
+                .await,
+            Err(UseCaseError::Conflict {
+                code: "conflict",
+                ..
+            })
         ));
     }
 
     #[tokio::test]
     async fn a_purchase_contract_on_a_farm_is_not_found() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Contrato", vec![draft(1, ac_71(DataSource::PurchaseContract))], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
+        let id = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![draft(1, ac_71(DataSource::PurchaseContract))],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
         assert!(matches!(
-            usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await,
-            Err(PreviewError::UseCase(UseCaseError::NotFound(_)))
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+            Err(UseCaseError::NotFound(_))
         ));
     }
 
     #[tokio::test]
     async fn a_busy_engine_is_render_busy_and_nothing_is_published() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, ac_72())], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::failing(PagesFailure::Busy), CompanyKind::Farm);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::failing(PagesFailure::Busy),
+            CompanyKind::Farm,
+        );
         assert!(matches!(
-            usecase.handle(&manager(), PublishTemplateRequest { id, row_version: 1 }).await,
-            Err(PreviewError::RenderBusy)
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+            Err(UseCaseError::Detailed(detailed)) if detailed.code == "render_busy"
         ));
         assert!(repository.state(id).unwrap().published.is_none());
     }
@@ -288,15 +403,41 @@ mod tests {
     #[tokio::test]
     async fn another_company_is_not_found_and_issuers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![draft(1, ac_72())], false);
-        let (usecase, _) = usecase(&repository, FakeDocumentPages::with_pages(1), CompanyKind::Farm);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_pages(1),
+            CompanyKind::Farm,
+        );
         assert!(matches!(
-            usecase.handle(&manager(), PublishTemplateRequest { id: foreign, row_version: 1 }).await,
-            Err(PreviewError::UseCase(UseCaseError::NotFound(_)))
+            usecase
+                .handle(
+                    &manager(),
+                    PublishTemplateRequest {
+                        id: foreign,
+                        row_version: 1
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound(_))
         ));
         assert!(matches!(
-            usecase.handle(&issuer(), PublishTemplateRequest { id: foreign, row_version: 1 }).await,
-            Err(PreviewError::UseCase(UseCaseError::Forbidden(_)))
+            usecase
+                .handle(
+                    &issuer(),
+                    PublishTemplateRequest {
+                        id: foreign,
+                        row_version: 1
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden(_))
         ));
     }
 }

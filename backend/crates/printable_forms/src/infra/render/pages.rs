@@ -17,7 +17,11 @@ fn failure(failure: RenderFailure) -> PagesFailure {
 
 #[async_trait]
 impl DocumentPages for DocumentRenderer {
-    async fn preview(&self, company_id: Uuid, tree: &RenderTree) -> Result<PreviewPages, PagesFailure> {
+    async fn preview(
+        &self,
+        company_id: Uuid,
+        tree: &RenderTree,
+    ) -> Result<PreviewPages, PagesFailure> {
         let permit = self
             .permit(company_id, RenderWait::Preview)
             .await

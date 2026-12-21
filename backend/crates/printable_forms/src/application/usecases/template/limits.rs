@@ -5,6 +5,7 @@ use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 pub struct GetLimitsRequest;
 
+#[derive(Debug)]
 pub struct GetLimitsResponse {
     pub data: TemplateLimits,
 }
@@ -37,10 +38,16 @@ mod tests {
     #[tokio::test]
     async fn any_of_the_three_reads_the_current_limits() {
         for actor in [manager(), issuer(), reader()] {
-            let limits = GetLimitsUseCase::new().handle(&actor, GetLimitsRequest).await.unwrap();
+            let limits = GetLimitsUseCase::new()
+                .handle(&actor, GetLimitsRequest)
+                .await
+                .unwrap();
             assert_eq!(limits.data, TemplateLimits::CURRENT);
         }
-        let error = GetLimitsUseCase::new().handle(&actor(&[]), GetLimitsRequest).await.unwrap_err();
+        let error = GetLimitsUseCase::new()
+            .handle(&actor(&[]), GetLimitsRequest)
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "forbidden");
     }
 }

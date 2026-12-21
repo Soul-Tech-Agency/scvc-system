@@ -19,6 +19,7 @@ pub struct SaveTemplateDraftRequest {
     pub row_version: i64,
 }
 
+#[derive(Debug)]
 pub struct SaveTemplateDraftResponse {
     pub data: TemplateDetails,
 }
@@ -30,10 +31,14 @@ pub struct SaveTemplateDraftUseCase {
 }
 
 pub fn not_a_document() -> UseCaseError {
-    Detailed::new(DetailedStatus::UnprocessableEntity, "invalid", KIND_UNAVAILABLE)
-        .with_field("kind")
-        .with_details(vec![PathMessage::new("kind", KIND_UNAVAILABLE)])
-        .into()
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "invalid",
+        KIND_UNAVAILABLE,
+    )
+    .with_field("kind")
+    .with_details(vec![PathMessage::new("kind", KIND_UNAVAILABLE)])
+    .into()
 }
 
 impl SaveTemplateDraftUseCase {
@@ -110,7 +115,10 @@ mod tests {
     use crate::enterprise::services::fixtures::{ac_71, ac_72};
     use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 
-    fn usecase(repository: &Arc<FakeTemplateRepository>, kind: CompanyKind) -> SaveTemplateDraftUseCase {
+    fn usecase(
+        repository: &Arc<FakeTemplateRepository>,
+        kind: CompanyKind,
+    ) -> SaveTemplateDraftUseCase {
         SaveTemplateDraftUseCase::new(
             repository.clone(),
             Arc::new(FakeCompanyDirectory::default().with(company(), kind)),
@@ -118,7 +126,11 @@ mod tests {
         )
     }
 
-    fn save(id: Uuid, definition: &DocumentDefinition, row_version: i64) -> SaveTemplateDraftRequest {
+    fn save(
+        id: Uuid,
+        definition: &DocumentDefinition,
+        row_version: i64,
+    ) -> SaveTemplateDraftRequest {
         SaveTemplateDraftRequest {
             id,
             definition: document_definition_json(definition),
@@ -129,7 +141,13 @@ mod tests {
     #[tokio::test]
     async fn saves_an_incomplete_draft_and_moves_its_row_version() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let mut incomplete = ac_72();
         incomplete.free_fields.clear();
         let saved = usecase(&repository, CompanyKind::Farm)
@@ -145,19 +163,39 @@ mod tests {
     #[tokio::test]
     async fn a_stale_row_version_is_a_conflict() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let usecase = usecase(&repository, CompanyKind::Farm);
-        usecase.handle(&manager(), save(id, &ac_72(), 1)).await.unwrap();
-        let error = usecase.handle(&manager(), save(id, &ac_72(), 1)).await.unwrap_err();
+        usecase
+            .handle(&manager(), save(id, &ac_72(), 1))
+            .await
+            .unwrap();
+        let error = usecase
+            .handle(&manager(), save(id, &ac_72(), 1))
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "conflict");
     }
 
     #[tokio::test]
     async fn runs_the_removal_guard_against_the_stored_draft() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
         let mut dropped = ac_72();
-        dropped.free_fields.retain(|field| field.id.as_str() != "f_produtox");
+        dropped
+            .free_fields
+            .retain(|field| field.id.as_str() != "f_produtox");
         let error = usecase(&repository, CompanyKind::Farm)
             .handle(&manager(), save(id, &dropped, 1))
             .await
@@ -167,42 +205,73 @@ mod tests {
         };
         assert_eq!(
             detailed.details,
-            [PathMessage::new("free_fields.f_produtox", FREE_FIELD_IN_TEXT)]
+            [PathMessage::new(
+                "free_fields.f_produtox",
+                FREE_FIELD_IN_TEXT
+            )]
         );
     }
 
     #[tokio::test]
     async fn a_purchase_contract_on_a_farm_is_not_found_and_passes_on_a_grain_merchant() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Contrato", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let contract = ac_71(DataSource::PurchaseContract);
         let error = usecase(&repository, CompanyKind::Farm)
             .handle(&manager(), save(id, &contract, 1))
             .await
             .unwrap_err();
         assert_eq!(code(&error), "not_found");
-        assert!(usecase(&repository, CompanyKind::GrainMerchant)
-            .handle(&manager(), save(id, &contract, 1))
-            .await
-            .is_ok());
+        assert!(
+            usecase(&repository, CompanyKind::GrainMerchant)
+                .handle(&manager(), save(id, &contract, 1))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
     async fn refuses_a_shape_error_and_an_unprintable_character_before_saving() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let usecase = usecase(&repository, CompanyKind::Farm);
         let mut value = document_definition_json(&DocumentDefinition::empty());
         value["body"] = json!([{ "type": "table" }]);
         let error = usecase
-            .handle(&manager(), SaveTemplateDraftRequest { id, definition: value, row_version: 1 })
+            .handle(
+                &manager(),
+                SaveTemplateDraftRequest {
+                    id,
+                    definition: value,
+                    row_version: 1,
+                },
+            )
             .await
             .unwrap_err();
         assert_eq!(code(&error), "invalid");
         let mut value = document_definition_json(&DocumentDefinition::empty());
         value["body"] = json!([{ "type": "paragraph", "align": "left", "content": [{ "type": "text", "text": "a😀" }] }]);
         let error = usecase
-            .handle(&manager(), SaveTemplateDraftRequest { id, definition: value, row_version: 1 })
+            .handle(
+                &manager(),
+                SaveTemplateDraftRequest {
+                    id,
+                    definition: value,
+                    row_version: 1,
+                },
+            )
             .await
             .unwrap_err();
         let UseCaseError::Detailed(detailed) = error else {
@@ -215,11 +284,26 @@ mod tests {
     #[tokio::test]
     async fn without_a_draft_or_in_another_company_it_is_not_found() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let published_only = seed(&repository, company(), "A", vec![published(1, ac_72())], false);
-        let foreign = seed(&repository, other_company(), "B", vec![draft(1, DocumentDefinition::empty())], false);
+        let published_only = seed(
+            &repository,
+            company(),
+            "A",
+            vec![published(1, ac_72())],
+            false,
+        );
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "B",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let usecase = usecase(&repository, CompanyKind::Farm);
         for id in [published_only, foreign] {
-            let error = usecase.handle(&manager(), save(id, &ac_72(), 1)).await.unwrap_err();
+            let error = usecase
+                .handle(&manager(), save(id, &ac_72(), 1))
+                .await
+                .unwrap_err();
             assert_eq!(code(&error), "not_found");
         }
     }
@@ -227,15 +311,33 @@ mod tests {
     #[tokio::test]
     async fn needs_manage_and_is_not_audited() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let usecase = usecase(&repository, CompanyKind::Farm);
-        let error = usecase.handle(&issuer(), save(id, &ac_72(), 1)).await.unwrap_err();
+        let error = usecase
+            .handle(&issuer(), save(id, &ac_72(), 1))
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "forbidden");
         assert_forbidden_to_assistants_and_keys([
-            usecase.handle(&assistant(), save(id, &ac_72(), 1)).await.map(|_| ()),
-            usecase.handle(&integration(), save(id, &ac_72(), 1)).await.map(|_| ()),
+            usecase
+                .handle(&assistant(), save(id, &ac_72(), 1))
+                .await
+                .map(|_| ()),
+            usecase
+                .handle(&integration(), save(id, &ac_72(), 1))
+                .await
+                .map(|_| ()),
         ]);
-        usecase.handle(&manager(), save(id, &ac_72(), 1)).await.unwrap();
+        usecase
+            .handle(&manager(), save(id, &ac_72(), 1))
+            .await
+            .unwrap();
         assert!(repository.actions().is_empty());
     }
 }

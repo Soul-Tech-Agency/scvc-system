@@ -25,11 +25,19 @@ pub fn user() -> Uuid {
 }
 
 fn permissions(list: &[&str]) -> BTreeSet<String> {
-    list.iter().map(|permission| permission.to_string()).collect()
+    list.iter()
+        .map(|permission| permission.to_string())
+        .collect()
 }
 
 pub fn actor(list: &[&str]) -> Actor {
-    Actor::user(Some(Uuid::now_v7()), user(), company(), false, permissions(list))
+    Actor::user(
+        Some(Uuid::now_v7()),
+        user(),
+        company(),
+        false,
+        permissions(list),
+    )
 }
 
 pub fn manager() -> Actor {
@@ -45,7 +53,13 @@ pub fn reader() -> Actor {
 }
 
 pub fn owner() -> Actor {
-    Actor::user(Some(Uuid::now_v7()), user(), company(), true, BTreeSet::new())
+    Actor::user(
+        Some(Uuid::now_v7()),
+        user(),
+        company(),
+        true,
+        BTreeSet::new(),
+    )
 }
 
 pub fn assistant() -> Actor {

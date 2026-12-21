@@ -33,14 +33,20 @@ impl FakeDocumentPages {
 
 #[async_trait]
 impl DocumentPages for FakeDocumentPages {
-    async fn preview(&self, _company_id: Uuid, tree: &RenderTree) -> Result<PreviewPages, PagesFailure> {
+    async fn preview(
+        &self,
+        _company_id: Uuid,
+        tree: &RenderTree,
+    ) -> Result<PreviewPages, PagesFailure> {
         if let Some(failure) = *self.failure.lock().unwrap() {
             return Err(failure);
         }
         self.rendered.lock().unwrap().push(tree.clone());
         let page_count = self.page_count.lock().unwrap().unwrap_or(1);
         Ok(PreviewPages {
-            pages: (0..page_count.min(10)).map(|page| format!("<svg>{page}</svg>")).collect(),
+            pages: (0..page_count.min(10))
+                .map(|page| format!("<svg>{page}</svg>"))
+                .collect(),
             page_count,
         })
     }

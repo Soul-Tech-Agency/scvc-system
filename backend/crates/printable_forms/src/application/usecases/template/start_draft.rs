@@ -14,6 +14,7 @@ pub struct StartTemplateDraftRequest {
     pub id: Uuid,
 }
 
+#[derive(Debug)]
 pub struct StartTemplateDraftResponse {
     pub data: TemplateDetails,
 }
@@ -79,7 +80,10 @@ mod tests {
             &repository,
             company(),
             "Ficha",
-            vec![published(1, DocumentDefinition::empty()), published(2, ac_72())],
+            vec![
+                published(1, DocumentDefinition::empty()),
+                published(2, ac_72()),
+            ],
             false,
         );
         let started = StartTemplateDraftUseCase::new(repository.clone())
@@ -112,12 +116,30 @@ mod tests {
     #[tokio::test]
     async fn another_companys_template_is_not_found_and_issuers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], false);
-        let own = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
+        let own = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = StartTemplateDraftUseCase::new(repository);
-        let error = usecase.handle(&manager(), StartTemplateDraftRequest { id: foreign }).await.unwrap_err();
+        let error = usecase
+            .handle(&manager(), StartTemplateDraftRequest { id: foreign })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "not_found");
-        let error = usecase.handle(&issuer(), StartTemplateDraftRequest { id: own }).await.unwrap_err();
+        let error = usecase
+            .handle(&issuer(), StartTemplateDraftRequest { id: own })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "forbidden");
     }
 }

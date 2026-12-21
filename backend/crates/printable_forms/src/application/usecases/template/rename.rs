@@ -14,6 +14,7 @@ pub struct RenameTemplateRequest {
     pub name: String,
 }
 
+#[derive(Debug)]
 pub struct RenameTemplateResponse {
     pub data: TemplateDetails,
 }
@@ -84,7 +85,13 @@ mod tests {
     #[tokio::test]
     async fn renames_and_audits_before_and_after() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let renamed = RenameTemplateUseCase::new(repository.clone())
             .handle(&manager(), rename(id, "Ficha de compra"))
             .await
@@ -97,36 +104,106 @@ mod tests {
     #[tokio::test]
     async fn an_active_template_cannot_take_an_active_name_but_keeping_its_own_is_fine() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
-        let holder = seed(&repository, company(), "Contrato", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
+        let holder = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = RenameTemplateUseCase::new(repository);
-        let error = usecase.handle(&manager(), rename(id, "contrato")).await.unwrap_err();
+        let error = usecase
+            .handle(&manager(), rename(id, "contrato"))
+            .await
+            .unwrap_err();
         let UseCaseError::Detailed(detailed) = error else {
             panic!("detailed");
         };
         assert_eq!(detailed.conflicting_template_id, Some(holder));
-        assert!(usecase.handle(&manager(), rename(id, "FICHA")).await.is_ok());
+        assert!(
+            usecase
+                .handle(&manager(), rename(id, "FICHA"))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
     async fn an_archived_template_is_renamed_without_the_active_check() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Velho", vec![published(1, ac_72())], true);
-        seed(&repository, company(), "Contrato", vec![published(1, ac_72())], false);
-        assert!(RenameTemplateUseCase::new(repository)
-            .handle(&manager(), rename(id, "Contrato"))
-            .await
-            .is_ok());
+        let id = seed(
+            &repository,
+            company(),
+            "Velho",
+            vec![published(1, ac_72())],
+            true,
+        );
+        seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![published(1, ac_72())],
+            false,
+        );
+        assert!(
+            RenameTemplateUseCase::new(repository)
+                .handle(&manager(), rename(id, "Contrato"))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
     async fn refuses_a_bad_name_another_company_and_issuers() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
-        let foreign = seed(&repository, other_company(), "Ficha", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let usecase = RenameTemplateUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&manager(), rename(id, " ")).await.unwrap_err()), "invalid");
-        assert_eq!(code(&usecase.handle(&manager(), rename(foreign, "X")).await.unwrap_err()), "not_found");
-        assert_eq!(code(&usecase.handle(&issuer(), rename(id, "X")).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&manager(), rename(id, " "))
+                    .await
+                    .unwrap_err()
+            ),
+            "invalid"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&manager(), rename(foreign, "X"))
+                    .await
+                    .unwrap_err()
+            ),
+            "not_found"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&issuer(), rename(id, "X"))
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
     }
 }

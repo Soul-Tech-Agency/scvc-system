@@ -5,6 +5,7 @@ use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 
 pub struct GetDocumentCatalogRequest;
 
+#[derive(Debug)]
 pub struct GetDocumentCatalogResponse {
     pub data: DocumentCatalog,
 }
@@ -37,12 +38,21 @@ mod tests {
     #[tokio::test]
     async fn any_of_the_three_reads_the_catalog_and_assistants_are_refused() {
         for actor in [manager(), issuer(), reader()] {
-            let catalog = GetDocumentCatalogUseCase::new().handle(&actor, GetDocumentCatalogRequest).await.unwrap();
+            let catalog = GetDocumentCatalogUseCase::new()
+                .handle(&actor, GetDocumentCatalogRequest)
+                .await
+                .unwrap();
             assert_eq!(catalog.data, DocumentCatalog::CURRENT);
         }
         assert_forbidden_to_assistants_and_keys([
-            GetDocumentCatalogUseCase::new().handle(&assistant(), GetDocumentCatalogRequest).await.map(|_| ()),
-            GetDocumentCatalogUseCase::new().handle(&integration(), GetDocumentCatalogRequest).await.map(|_| ()),
+            GetDocumentCatalogUseCase::new()
+                .handle(&assistant(), GetDocumentCatalogRequest)
+                .await
+                .map(|_| ()),
+            GetDocumentCatalogUseCase::new()
+                .handle(&integration(), GetDocumentCatalogRequest)
+                .await
+                .map(|_| ()),
         ]);
     }
 }

@@ -1,7 +1,6 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -13,7 +12,6 @@ use super::dto::{
     PublishBody, RenameTemplateBody, SaveDraftBody, TemplateBody, TemplateData, TemplateListBody,
     TemplateSummaryData, VersionData, VersionResponseBody,
 };
-use crate::application::usecases::template::PreviewError;
 use crate::application::usecases::template::archive::ArchiveTemplateRequest;
 use crate::application::usecases::template::catalog::GetDocumentCatalogRequest;
 use crate::application::usecases::template::copy::CopyTemplateRequest;
@@ -30,14 +28,6 @@ use crate::application::usecases::template::rename::RenameTemplateRequest;
 use crate::application::usecases::template::save_draft::SaveTemplateDraftRequest;
 use crate::application::usecases::template::start_draft::StartTemplateDraftRequest;
 use crate::application::usecases::template::version::GetTemplateVersionRequest;
-use crate::infra::render::document::RenderFailure;
-
-fn preview_error(error: PreviewError) -> Response {
-    match error {
-        PreviewError::UseCase(error) => error.into_response(),
-        PreviewError::RenderBusy => RenderFailure::Busy.into_response(),
-    }
-}
 
 #[utoipa::path(
     get,
@@ -77,7 +67,10 @@ pub async fn catalog(
     State(usecases): PrintableFormsState,
     actor: Actor,
 ) -> Result<Json<CatalogBody>, UseCaseError> {
-    let response = usecases.catalog.handle(&actor, GetDocumentCatalogRequest).await?;
+    let response = usecases
+        .catalog
+        .handle(&actor, GetDocumentCatalogRequest)
+        .await?;
     Ok(Json(CatalogBody {
         data: CatalogData::new(&response.data),
     }))
@@ -182,7 +175,10 @@ pub async fn get(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TemplateBody>, UseCaseError> {
-    let response = usecases.get.handle(&actor, GetTemplateRequest { id }).await?;
+    let response = usecases
+        .get
+        .handle(&actor, GetTemplateRequest { id })
+        .await?;
     Ok(Json(TemplateBody {
         data: TemplateData::new(&response.data),
     }))
@@ -214,7 +210,13 @@ pub async fn rename(
 ) -> Result<Json<TemplateBody>, UseCaseError> {
     let response = usecases
         .rename
-        .handle(&actor, RenameTemplateRequest { id, name: body.name })
+        .handle(
+            &actor,
+            RenameTemplateRequest {
+                id,
+                name: body.name,
+            },
+        )
         .await?;
     Ok(Json(TemplateBody {
         data: TemplateData::new(&response.data),
@@ -241,7 +243,10 @@ pub async fn delete(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<StatusCode, UseCaseError> {
-    usecases.delete.handle(&actor, DeleteTemplateRequest { id }).await?;
+    usecases
+        .delete
+        .handle(&actor, DeleteTemplateRequest { id })
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -372,7 +377,7 @@ pub async fn publish(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<PublishBody>,
-) -> Result<Json<TemplateBody>, Response> {
+) -> Result<Json<TemplateBody>, UseCaseError> {
     let response = usecases
         .publish
         .handle(
@@ -382,8 +387,7 @@ pub async fn publish(
                 row_version: body.row_version,
             },
         )
-        .await
-        .map_err(preview_error)?;
+        .await?;
     Ok(Json(TemplateBody {
         data: TemplateData::new(&response.data),
     }))
@@ -408,7 +412,10 @@ pub async fn archive(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TemplateBody>, UseCaseError> {
-    let response = usecases.archive.handle(&actor, ArchiveTemplateRequest { id }).await?;
+    let response = usecases
+        .archive
+        .handle(&actor, ArchiveTemplateRequest { id })
+        .await?;
     Ok(Json(TemplateBody {
         data: TemplateData::new(&response.data),
     }))
@@ -535,7 +542,7 @@ pub async fn document_preview(
     State(usecases): PrintableFormsState,
     actor: Actor,
     ApiJson(body): ApiJson<DocumentPreviewBody>,
-) -> Result<Json<DocumentBuilderPreviewBody>, Response> {
+) -> Result<Json<DocumentBuilderPreviewBody>, UseCaseError> {
     let response = usecases
         .preview
         .handle(
@@ -544,8 +551,7 @@ pub async fn document_preview(
                 definition: body.definition,
             },
         )
-        .await
-        .map_err(preview_error)?;
+        .await?;
     Ok(Json(DocumentBuilderPreviewBody {
         data: DocumentBuilderPreviewData::new(response.data),
     }))

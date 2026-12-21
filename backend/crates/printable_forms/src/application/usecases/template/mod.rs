@@ -50,7 +50,9 @@ pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), Us
     if permissions.iter().any(|permission| actor.has(permission)) {
         Ok(())
     } else {
-        Err(UseCaseError::Forbidden(permissions.first().copied().unwrap_or(MANAGE)))
+        Err(UseCaseError::Forbidden(
+            permissions.first().copied().unwrap_or(MANAGE),
+        ))
     }
 }
 
@@ -88,8 +90,12 @@ pub fn not_found() -> UseCaseError {
 }
 
 pub fn name_in_use(holder: Option<Uuid>) -> UseCaseError {
-    let mut detailed = Detailed::new(DetailedStatus::Conflict, "template_name_in_use", NAME_IN_USE)
-        .with_field("name");
+    let mut detailed = Detailed::new(
+        DetailedStatus::Conflict,
+        "template_name_in_use",
+        NAME_IN_USE,
+    )
+    .with_field("name");
     detailed.conflicting_template_id = holder;
     detailed.into()
 }
@@ -192,31 +198,20 @@ pub async fn load(
         .ok_or_else(not_found)
 }
 
-#[derive(Debug)]
-pub enum PreviewError {
-    UseCase(UseCaseError),
-    RenderBusy,
-}
-
-impl From<UseCaseError> for PreviewError {
-    fn from(error: UseCaseError) -> Self {
-        PreviewError::UseCase(error)
-    }
-}
-
-impl From<RepositoryError> for PreviewError {
-    fn from(error: RepositoryError) -> Self {
-        PreviewError::UseCase(error.into())
-    }
-}
-
 pub fn render_failed() -> UseCaseError {
     RepositoryError::Unexpected(Box::new(std::io::Error::other("render failed"))).into()
 }
 
-pub fn pages_error(company_id: Uuid, failure: PagesFailure) -> PreviewError {
+pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
+
+pub fn pages_error(company_id: Uuid, failure: PagesFailure) -> UseCaseError {
     match failure {
-        PagesFailure::Busy => PreviewError::RenderBusy,
+        PagesFailure::Busy => Detailed::new(
+            DetailedStatus::ServiceUnavailable,
+            "render_busy",
+            RENDER_BUSY_MESSAGE,
+        )
+        .into(),
         PagesFailure::Failed { errors, line } => {
             tracing::warn!(
                 program = "printable_forms.document",
@@ -225,7 +220,7 @@ pub fn pages_error(company_id: Uuid, failure: PagesFailure) -> PreviewError {
                 line,
                 "document compile failed"
             );
-            PreviewError::UseCase(render_failed())
+            render_failed()
         }
     }
 }

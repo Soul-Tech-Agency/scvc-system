@@ -126,7 +126,10 @@ pub fn router(
             "/printable-forms/templates/{id}/reactivate",
             post(templates::reactivate),
         )
-        .route("/printable-forms/templates/{id}/copy", post(templates::copy))
+        .route(
+            "/printable-forms/templates/{id}/copy",
+            post(templates::copy),
+        )
         .route(
             "/printable-forms/templates/{id}/versions/{number}",
             get(templates::version),

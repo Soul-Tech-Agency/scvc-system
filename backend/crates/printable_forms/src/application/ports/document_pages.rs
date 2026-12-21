@@ -20,5 +20,9 @@ pub enum PagesFailure {
 
 #[async_trait]
 pub trait DocumentPages: Send + Sync {
-    async fn preview(&self, company_id: Uuid, tree: &RenderTree) -> Result<PreviewPages, PagesFailure>;
+    async fn preview(
+        &self,
+        company_id: Uuid,
+        tree: &RenderTree,
+    ) -> Result<PreviewPages, PagesFailure>;
 }

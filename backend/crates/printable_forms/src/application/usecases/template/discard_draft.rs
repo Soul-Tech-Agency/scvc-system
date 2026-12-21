@@ -13,6 +13,7 @@ pub struct DiscardTemplateDraftRequest {
     pub id: Uuid,
 }
 
+#[derive(Debug)]
 pub struct DiscardTemplateDraftResponse {
     pub data: i32,
 }
@@ -38,9 +39,12 @@ impl DiscardTemplateDraftUseCase {
         let state = load(repository, actor, request.id).await?;
         let draft = state.draft.ok_or_else(not_found)?;
         if state.published.is_none() {
-            return Err(
-                Detailed::new(DetailedStatus::UnprocessableEntity, "invalid", NEVER_PUBLISHED).into(),
-            );
+            return Err(Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "invalid",
+                NEVER_PUBLISHED,
+            )
+            .into());
         }
         let action = template_action(actor, "discard_draft", &state.template)
             .before(serde_json::json!({ "number": draft.number }));
@@ -63,11 +67,18 @@ mod tests {
     #[tokio::test]
     async fn discards_the_new_draft_of_a_published_template() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72()), draft(2, ac_72())], false);
-        DiscardTemplateDraftUseCase::new(repository.clone())
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72()), draft(2, ac_72())],
+            false,
+        );
+        let discarded = DiscardTemplateDraftUseCase::new(repository.clone())
             .handle(&manager(), DiscardTemplateDraftRequest { id })
             .await
             .unwrap();
+        assert_eq!(discarded.data, 2);
         let state = repository.state(id).unwrap();
         assert!(state.draft.is_none());
         assert_eq!(state.published.unwrap().number, 1);
@@ -77,7 +88,13 @@ mod tests {
     #[tokio::test]
     async fn refuses_the_only_draft_of_a_never_published_template() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let error = DiscardTemplateDraftUseCase::new(repository.clone())
             .handle(&manager(), DiscardTemplateDraftRequest { id })
             .await
@@ -85,21 +102,42 @@ mod tests {
         let UseCaseError::Detailed(detailed) = error else {
             panic!("detailed");
         };
-        assert_eq!((detailed.code, detailed.message.as_str()), ("invalid", NEVER_PUBLISHED));
+        assert_eq!(
+            (detailed.code, detailed.message.as_str()),
+            ("invalid", NEVER_PUBLISHED)
+        );
         assert!(repository.state(id).unwrap().draft.is_some());
     }
 
     #[tokio::test]
     async fn without_a_draft_or_in_another_company_it_is_not_found() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let no_draft = seed(&repository, company(), "A", vec![published(1, ac_72())], false);
-        let foreign = seed(&repository, other_company(), "B", vec![published(1, ac_72()), draft(2, ac_72())], false);
+        let no_draft = seed(
+            &repository,
+            company(),
+            "A",
+            vec![published(1, ac_72())],
+            false,
+        );
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "B",
+            vec![published(1, ac_72()), draft(2, ac_72())],
+            false,
+        );
         let usecase = DiscardTemplateDraftUseCase::new(repository);
         for id in [no_draft, foreign] {
-            let error = usecase.handle(&manager(), DiscardTemplateDraftRequest { id }).await.unwrap_err();
+            let error = usecase
+                .handle(&manager(), DiscardTemplateDraftRequest { id })
+                .await
+                .unwrap_err();
             assert_eq!(code(&error), "not_found");
         }
-        let error = usecase.handle(&reader(), DiscardTemplateDraftRequest { id: no_draft }).await.unwrap_err();
+        let error = usecase
+            .handle(&reader(), DiscardTemplateDraftRequest { id: no_draft })
+            .await
+            .unwrap_err();
         assert_eq!(code(&error), "forbidden");
     }
 }

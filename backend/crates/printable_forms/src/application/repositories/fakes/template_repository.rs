@@ -91,7 +91,11 @@ fn conflict(what: &str) -> RepositoryError {
 
 #[async_trait]
 impl TemplateRepository for FakeTemplateRepository {
-    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<TemplateState>, RepositoryError> {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TemplateState>, RepositoryError> {
         Ok(self
             .templates
             .lock()
@@ -139,7 +143,8 @@ impl TemplateRepository for FakeTemplateRepository {
             })
             .collect();
         states.sort_by(|a, b| {
-            (a.template.name().key(), a.template.id()).cmp(&(b.template.name().key(), b.template.id()))
+            (a.template.name().key(), a.template.id())
+                .cmp(&(b.template.name().key(), b.template.id()))
         });
         let total = states.len() as i64;
         let items = states
@@ -187,7 +192,9 @@ impl TemplateRepository for FakeTemplateRepository {
                 stored
                     .versions
                     .iter()
-                    .find(|version| version.number == number && version.status == VersionStatus::Published)
+                    .find(|version| {
+                        version.number == number && version.status == VersionStatus::Published
+                    })
                     .cloned()
             }))
     }
@@ -248,7 +255,11 @@ impl TemplateRepository for FakeTemplateRepository {
         Ok(())
     }
 
-    async fn save_template(&self, template: &Template, action: &ActionPerformed) -> Result<(), RepositoryError> {
+    async fn save_template(
+        &self,
+        template: &Template,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
         if self.name_taken(template) {
             return Err(conflict(NAME_TAKEN));
         }
@@ -326,9 +337,9 @@ impl TemplateRepository for FakeTemplateRepository {
             .filter(|stored| stored.template.company_id() == company_id)
             .ok_or_else(|| conflict("template"))?;
         let before = stored.versions.len();
-        stored
-            .versions
-            .retain(|version| !(version.number == number && version.status == VersionStatus::Draft));
+        stored.versions.retain(|version| {
+            !(version.number == number && version.status == VersionStatus::Draft)
+        });
         if stored.versions.len() == before {
             return Err(conflict(DRAFT_CHANGED));
         }

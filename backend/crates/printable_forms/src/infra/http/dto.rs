@@ -14,7 +14,9 @@ use crate::enterprise::entities::template::TemplateVersion;
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
-use crate::enterprise::value_objects::template_limits::{CountRange, CountRangeWithDefault, TemplateLimits};
+use crate::enterprise::value_objects::template_limits::{
+    CountRange, CountRangeWithDefault, TemplateLimits,
+};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -133,7 +135,7 @@ pub struct CopyTemplateBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SaveDraftBody {
-    #[schema(value_type = Object, description = "DocumentDefinition (ADR 0035 A2.3)")]
+    #[schema(value_type = Object)]
     pub definition: Value,
     pub row_version: i64,
 }
@@ -147,7 +149,7 @@ pub struct PublishBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentPreviewBody {
-    #[schema(value_type = Object, description = "DocumentDefinition (ADR 0035 A2.3)")]
+    #[schema(value_type = Object)]
     pub definition: Value,
 }
 

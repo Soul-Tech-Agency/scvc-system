@@ -13,6 +13,7 @@ pub struct DeleteTemplateRequest {
     pub id: Uuid,
 }
 
+#[derive(Debug)]
 pub struct DeleteTemplateResponse {
     pub data: Uuid,
 }
@@ -22,7 +23,12 @@ pub struct DeleteTemplateUseCase {
 }
 
 fn cannot_delete() -> UseCaseError {
-    Detailed::new(DetailedStatus::UnprocessableEntity, "invalid", CANNOT_DELETE).into()
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "invalid",
+        CANNOT_DELETE,
+    )
+    .into()
 }
 
 impl DeleteTemplateUseCase {
@@ -66,11 +72,18 @@ mod tests {
     #[tokio::test]
     async fn deletes_a_never_published_template() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
-        DeleteTemplateUseCase::new(repository.clone())
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
+        let deleted = DeleteTemplateUseCase::new(repository.clone())
             .handle(&manager(), DeleteTemplateRequest { id })
             .await
             .unwrap();
+        assert_eq!(deleted.data, id);
         assert!(repository.state(id).is_none());
         assert_eq!(repository.actions().len(), 1);
     }
@@ -78,7 +91,13 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_published_template() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let id = seed(&repository, company(), "Ficha", vec![published(1, ac_72())], false);
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![published(1, ac_72())],
+            false,
+        );
         let error = DeleteTemplateUseCase::new(repository.clone())
             .handle(&manager(), DeleteTemplateRequest { id })
             .await
@@ -90,9 +109,31 @@ mod tests {
     #[tokio::test]
     async fn another_company_is_not_found_and_issuers_are_refused() {
         let repository = Arc::new(FakeTemplateRepository::default());
-        let foreign = seed(&repository, other_company(), "Ficha", vec![draft(1, DocumentDefinition::empty())], false);
+        let foreign = seed(
+            &repository,
+            other_company(),
+            "Ficha",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
         let usecase = DeleteTemplateUseCase::new(repository);
-        assert_eq!(code(&usecase.handle(&manager(), DeleteTemplateRequest { id: foreign }).await.unwrap_err()), "not_found");
-        assert_eq!(code(&usecase.handle(&issuer(), DeleteTemplateRequest { id: foreign }).await.unwrap_err()), "forbidden");
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&manager(), DeleteTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "not_found"
+        );
+        assert_eq!(
+            code(
+                &usecase
+                    .handle(&issuer(), DeleteTemplateRequest { id: foreign })
+                    .await
+                    .unwrap_err()
+            ),
+            "forbidden"
+        );
     }
 }

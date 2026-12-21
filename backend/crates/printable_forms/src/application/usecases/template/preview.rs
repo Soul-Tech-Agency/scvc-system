@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use shared_kernel::{Actor, PathMessage};
+use shared_kernel::{Actor, PathMessage, UseCaseError};
 
-use super::{PreviewError, not_found, pages_error, require_manage};
+use super::{not_found, pages_error, require_manage};
 use crate::application::definition::check::{
     DefinitionRoute, builder_preview_warnings, check_document_level_one,
 };
@@ -25,6 +25,7 @@ pub struct DocumentBuilderPreview {
     pub details: Vec<PathMessage>,
 }
 
+#[derive(Debug)]
 pub struct PreviewDocumentResponse {
     pub data: DocumentBuilderPreview,
 }
@@ -52,7 +53,7 @@ impl PreviewDocumentUseCase {
         &self,
         actor: &Actor,
         request: PreviewDocumentRequest,
-    ) -> Result<PreviewDocumentResponse, PreviewError> {
+    ) -> Result<PreviewDocumentResponse> {
         require_manage(actor)?;
         let company_kind = self
             .company_directory
@@ -89,7 +90,6 @@ impl PreviewDocumentUseCase {
 mod tests {
     use shared_kernel::value_objects::CompanyKind;
 
-    use shared_kernel::UseCaseError;
 
     use super::*;
     use crate::application::definition::json::document_definition_json;
@@ -105,7 +105,10 @@ mod tests {
     };
     use crate::enterprise::value_objects::render_tree::{RenderBlock, Run};
 
-    fn usecase(pages: FakeDocumentPages, kind: CompanyKind) -> (PreviewDocumentUseCase, Arc<FakeDocumentPages>) {
+    fn usecase(
+        pages: FakeDocumentPages,
+        kind: CompanyKind,
+    ) -> (PreviewDocumentUseCase, Arc<FakeDocumentPages>) {
         let pages = Arc::new(pages);
         (
             PreviewDocumentUseCase::new(
@@ -123,7 +126,7 @@ mod tests {
         }
     }
 
-    fn data(result: Result<PreviewDocumentResponse, PreviewError>) -> DocumentBuilderPreview {
+    fn data(result: Result<PreviewDocumentResponse>) -> DocumentBuilderPreview {
         match result {
             Ok(response) => response.data,
             Err(error) => panic!("{error:?}"),
@@ -134,13 +137,18 @@ mod tests {
     async fn renders_chips_as_bracketed_names_and_reads_no_record() {
         let (usecase, pages) = usecase(FakeDocumentPages::with_pages(2), CompanyKind::Farm);
         let preview = data(usecase.handle(&manager(), request(&ac_72())).await);
-        assert_eq!((preview.page_count, preview.too_long, preview.pages.len()), (Some(2), false, 2));
+        assert_eq!(
+            (preview.page_count, preview.too_long, preview.pages.len()),
+            (Some(2), false, 2)
+        );
         assert!(preview.details.is_empty());
         let rendered = pages.rendered();
         let RenderBlock::Paragraph { runs, .. } = &rendered[0].blocks()[1] else {
             panic!("paragraph");
         };
-        assert!(matches!(&runs[1], Run::Text { text, highlight: true, .. } if text == "[Produtor › Nome]"));
+        assert!(
+            matches!(&runs[1], Run::Text { text, highlight: true, .. } if text == "[Produtor › Nome]")
+        );
     }
 
     #[tokio::test]
@@ -149,7 +157,12 @@ mod tests {
         definition.free_fields.clear();
         let (usecase, _) = usecase(FakeDocumentPages::with_pages(1), CompanyKind::Farm);
         let preview = data(usecase.handle(&manager(), request(&definition)).await);
-        assert!(preview.details.iter().all(|detail| detail.message == FREE_FIELD_REMOVED));
+        assert!(
+            preview
+                .details
+                .iter()
+                .all(|detail| detail.message == FREE_FIELD_REMOVED)
+        );
         assert!(!preview.details.is_empty());
     }
 
@@ -157,7 +170,10 @@ mod tests {
     async fn more_than_ten_pages_is_too_long_with_its_count() {
         let (usecase, _) = usecase(FakeDocumentPages::with_pages(12), CompanyKind::Farm);
         let preview = data(usecase.handle(&manager(), request(&ac_72())).await);
-        assert_eq!((preview.page_count, preview.too_long, preview.pages.len()), (Some(12), true, 10));
+        assert_eq!(
+            (preview.page_count, preview.too_long, preview.pages.len()),
+            (Some(12), true, 10)
+        );
     }
 
     #[tokio::test]
@@ -176,18 +192,26 @@ mod tests {
 
     #[tokio::test]
     async fn a_busy_engine_is_render_busy() {
-        let (usecase, _) = usecase(FakeDocumentPages::failing(PagesFailure::Busy), CompanyKind::Farm);
+        let (usecase, _) = usecase(
+            FakeDocumentPages::failing(PagesFailure::Busy),
+            CompanyKind::Farm,
+        );
         assert!(matches!(
             usecase.handle(&manager(), request(&ac_72())).await,
-            Err(PreviewError::RenderBusy)
+            Err(UseCaseError::Detailed(detailed)) if detailed.code == "render_busy"
         ));
     }
 
     #[tokio::test]
     async fn a_purchase_contract_on_a_farm_is_not_found() {
         let (usecase, pages) = usecase(FakeDocumentPages::with_pages(1), CompanyKind::Farm);
-        let result = usecase.handle(&manager(), request(&ac_71(DataSource::PurchaseContract))).await;
-        assert!(matches!(result, Err(PreviewError::UseCase(UseCaseError::NotFound(_)))));
+        let result = usecase
+            .handle(&manager(), request(&ac_71(DataSource::PurchaseContract)))
+            .await;
+        assert!(matches!(
+            result,
+            Err(UseCaseError::NotFound(_))
+        ));
         assert!(pages.rendered().is_empty());
     }
 
@@ -197,7 +221,7 @@ mod tests {
         for actor in [issuer(), reader(), assistant(), integration()] {
             assert!(matches!(
                 usecase.handle(&actor, request(&ac_72())).await,
-                Err(PreviewError::UseCase(UseCaseError::Forbidden(_)))
+                Err(UseCaseError::Forbidden(_))
             ));
         }
     }

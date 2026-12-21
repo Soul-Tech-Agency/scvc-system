@@ -15,7 +15,10 @@ mod tests {
 
     #[test]
     fn the_embedded_fonts_draw_portuguese_and_refuse_an_emoji_at_its_index() {
-        assert_eq!(TypesetFontCoverage.covers("Ação, coração e pão: R$ 1.234,56 — Nº 1º"), None);
+        assert_eq!(
+            TypesetFontCoverage.covers("Ação, coração e pão: R$ 1.234,56 — Nº 1º"),
+            None
+        );
         assert_eq!(TypesetFontCoverage.covers("ok 😀"), Some(3));
     }
 }
