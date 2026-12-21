@@ -285,7 +285,8 @@ export type AppModule =
   | "procurement"
   | "farming"
   | "drying"
-  | "monitoring";
+  | "monitoring"
+  | "printable_forms";
 
 export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> = {
   party: ["farm", "grain_merchant"],
@@ -301,6 +302,7 @@ export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> =
   farming: ["farm"],
   drying: ["grain_merchant"],
   monitoring: ["farm", "grain_merchant"],
+  printable_forms: ["farm", "grain_merchant"],
 };
 
 export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
@@ -361,6 +363,8 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   dryer: "drying",
   drying_shift: "drying",
   camera: "monitoring",
+  printable_form_template: "printable_forms",
+  printable_form: "printable_forms",
 };
 
 export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {
