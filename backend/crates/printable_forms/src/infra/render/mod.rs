@@ -1,3 +1,4 @@
+pub mod attempts;
 pub mod document;
 pub mod pages;
 #[cfg(test)]

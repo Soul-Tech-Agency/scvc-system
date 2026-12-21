@@ -21,6 +21,7 @@ pub use enterprise::value_objects::print_sources::{
 pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, PrintableFormsPorts, router};
+pub use infra::render::attempts::track_renders;
 
 pub const PERMISSIONS: &[&str] = &[
     "printable_form_template:manage",
