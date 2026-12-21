@@ -23,6 +23,17 @@ use crate::enterprise::value_objects::calendar::today;
 pub const FIRST_YEAR: i32 = 2000;
 pub const LAST_YEAR: i32 = 2100;
 
+pub(crate) fn checked_month(month: NaiveDate) -> Result<NaiveDate, UseCaseError> {
+    if (FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
+        Ok(first_day(month))
+    } else {
+        Err(invalid(
+            "month",
+            &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthSummary {
     pub month: NaiveDate,
@@ -443,13 +454,7 @@ impl GetMonthUseCase {
         request: GetMonthRequest,
     ) -> Result<GetMonthResponse, UseCaseError> {
         actor.require(ACCOUNT_READ)?;
-        let month = first_day(request.month);
-        if !(FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
-            return Err(invalid(
-                "month",
-                &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
-            ));
-        }
+        let month = checked_month(request.month)?;
         if month > first_day(today()) {
             return Err(UseCaseError::NotFound("month"));
         }

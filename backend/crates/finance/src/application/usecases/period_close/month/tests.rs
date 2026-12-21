@@ -123,7 +123,7 @@ impl Bench {
         CloseMonthUseCase::new(self.reader(), self.repository.clone())
             .handle(actor, CloseMonthRequest { month: date(month) })
             .await
-            .map(|response| response.data)
+            .map(|response| response.data.unwrap())
     }
 
     async fn reopen_month_as(
@@ -141,7 +141,7 @@ impl Bench {
                 },
             )
             .await
-            .map(|response| response.data)
+            .map(|response| response.data.unwrap())
     }
 
     async fn close_account_as(
@@ -602,11 +602,93 @@ async fn a_removed_account_no_longer_required_is_not_found() {
 async fn fechar_mes_with_no_required_account_closes_the_month() {
     let bench = Bench::new();
     bench.repository.with(|state| state.accounts.clear());
-    let later = bench.opened_cash("Caixa novo");
-    bench.set_first(later.id(), AUGUST);
+    let gone = bench.opened_cash("Caixa antigo");
+    bench.set_first(gone.id(), JULY);
+    bench.repository.with(|state| {
+        let found = state
+            .accounts
+            .iter_mut()
+            .find(|found| found.account.id() == gone.id())
+            .unwrap();
+        found.account = Account::restore(AccountRecord {
+            id: gone.id(),
+            company_id: gone.company_id(),
+            name: gone.name().to_string(),
+            kind: gone.kind(),
+            bank: None,
+            opening_balance: gone.opening_balance(),
+            opening_on: gone.opening_on(),
+            version: gone.version(),
+            created_at: gone.created_at(),
+            deleted_at: Some(start_of(date("2026-06-15"))),
+        })
+        .unwrap();
+    });
 
     let detail = bench.close_month_as(&bench.owner(), JULY).await.unwrap();
 
     assert_eq!(detail.state, MonthState::Closed);
     assert_eq!(bench.month_rows(JULY)[0].cause, MonthCloseCause::Manual);
+}
+
+#[tokio::test]
+async fn the_month_writes_refuse_a_month_outside_2000_to_2100() {
+    let bench = Bench::new();
+    bench.only_cash();
+    for month in ["1999-12-01", "2101-01-01"] {
+        let closed = bench
+            .close_month_as(&bench.owner(), month)
+            .await
+            .unwrap_err();
+        assert_eq!(code(&closed), "invalid");
+        let reopened = bench
+            .reopen_month_as(&bench.owner(), month, REASON)
+            .await
+            .unwrap_err();
+        assert_eq!(code(&reopened), "invalid");
+    }
+}
+
+#[tokio::test]
+async fn fechar_mes_refuses_a_month_before_the_oldest_closable_month() {
+    let bench = Bench::new();
+    bench.only_cash();
+
+    let error = bench
+        .close_month_as(&bench.owner(), "2026-06-01")
+        .await
+        .unwrap_err();
+
+    assert_eq!(code(&error), "invalid");
+    assert!(bench.month_rows("2026-06-01").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_committed_month_write_answers_null_data_when_the_read_after_it_fails() {
+    let bench = Bench::new();
+    let cash = bench.only_cash();
+    bench.stored_close(cash.id(), JULY);
+    let reader = bench.reader();
+    let _first = reader.gate().enter(bench.company_id).await.unwrap();
+    let _second = reader.gate().enter(bench.company_id).await.unwrap();
+
+    let closed = CloseMonthUseCase::new(reader.clone(), bench.repository.clone())
+        .handle(&bench.owner(), CloseMonthRequest { month: date(JULY) })
+        .await
+        .unwrap();
+    assert!(closed.data.is_none());
+    assert_eq!(bench.month_rows(JULY).len(), 1);
+
+    let reopened = ReopenMonthUseCase::new(reader, bench.repository.clone())
+        .handle(
+            &bench.owner(),
+            ReopenMonthRequest {
+                month: date(JULY),
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(reopened.data.is_none());
+    assert!(bench.month_rows(JULY)[0].reopened);
 }

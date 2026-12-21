@@ -240,21 +240,19 @@ pub(crate) async fn month_closes(
         .collect()
 }
 
-pub(crate) async fn hold_month_close_keys(
+async fn take_keys(
     conn: &mut PgConnection,
-    company_id: Uuid,
-    month: NaiveDate,
+    keys: &[String],
+    lock: &'static str,
 ) -> Result<(), RepositoryError> {
-    let mut keys = [period_key(company_id, month), company_key(company_id)];
-    keys.sort();
     let previous: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
         .fetch_one(&mut *conn)
         .await?;
     sqlx::query("SELECT set_config('lock_timeout', '5s', true)")
         .execute(&mut *conn)
         .await?;
-    for key in &keys {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+    for key in keys {
+        sqlx::query(lock)
             .bind(key)
             .execute(&mut *conn)
             .await
@@ -265,6 +263,33 @@ pub(crate) async fn hold_month_close_keys(
         .execute(&mut *conn)
         .await?;
     Ok(())
+}
+
+pub(crate) async fn hold_month_close_keys(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month: NaiveDate,
+) -> Result<(), RepositoryError> {
+    let mut keys = [period_key(company_id, month), company_key(company_id)];
+    keys.sort();
+    take_keys(
+        conn,
+        &keys,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    )
+    .await
+}
+
+pub(crate) async fn share_company_key(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<(), RepositoryError> {
+    take_keys(
+        conn,
+        &[company_key(company_id)],
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
+    )
+    .await
 }
 
 pub(crate) async fn live_month_close(

@@ -227,23 +227,44 @@ pub struct MonthDetailBody {
     data: MonthDetailData,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthWriteBody {
+    /// The month detail after the write; null when it could not be read after the committed write (busy, an error): the write stands and the client refetches `GET /period-closes/months/{month}`
+    #[schema(required = true)]
+    data: Option<MonthDetailData>,
+}
+
+impl MonthWriteBody {
+    fn of(detail: Option<&MonthDetail>) -> Self {
+        Self {
+            data: detail.map(MonthDetailData::of),
+        }
+    }
+}
+
 impl MonthDetailBody {
     pub(super) fn of(detail: &MonthDetail) -> Self {
         Self {
-            data: MonthDetailData {
-                month: yyyy_mm(detail.month),
-                state: detail.state.as_str(),
-                changed_after_close: detail.changed_after_close,
-                closed_at: detail.closed_at,
-                closed_by_name: detail.closed_by_name.clone(),
-                locks: MonthLocksData {
-                    stock: detail.stock_locked,
-                },
-                marks: Vec::new(),
-                accounts: detail.accounts.iter().map(MonthAccountData::of).collect(),
-                history: detail.history.iter().map(MonthHistoryData::of).collect(),
-                owner_count: detail.owner_count,
+            data: MonthDetailData::of(detail),
+        }
+    }
+}
+
+impl MonthDetailData {
+    fn of(detail: &MonthDetail) -> Self {
+        MonthDetailData {
+            month: yyyy_mm(detail.month),
+            state: detail.state.as_str(),
+            changed_after_close: detail.changed_after_close,
+            closed_at: detail.closed_at,
+            closed_by_name: detail.closed_by_name.clone(),
+            locks: MonthLocksData {
+                stock: detail.stock_locked,
             },
+            marks: Vec::new(),
+            accounts: detail.accounts.iter().map(MonthAccountData::of).collect(),
+            history: detail.history.iter().map(MonthHistoryData::of).collect(),
+            owner_count: detail.owner_count,
         }
     }
 }
@@ -336,12 +357,12 @@ pub struct ReopenMonthBody {
     security(("session" = [])),
     params(("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-11")),
     responses(
-        (status = 200, description = "\"Fechar mês\": the month closed by hand (cause `manual`) when every required account is closed; answers the month detail", body = MonthDetailBody),
+        (status = 200, description = "\"Fechar mês\": the month closed by hand (cause `manual`) when every required account is closed; answers the month detail", body = MonthWriteBody),
         (status = 400, description = "A malformed month (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 409, description = "`period_already_closed`; `conflict` (a lock timeout or a deadlock: nothing written, try again)", body = ErrorBody),
-        (status = 422, description = "`month_accounts_open` (the message names the open required accounts); `period_not_ended`", body = ErrorBody),
+        (status = 422, description = "`month_accounts_open` (the message names the open required accounts); `period_not_ended`; `invalid` (`month` outside 2000 to 2100, or before the oldest month any account may close)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the close", body = ErrorBody),
     )
@@ -358,7 +379,7 @@ pub async fn close(
         .handle(&actor, CloseMonthRequest { month })
         .await
     {
-        Ok(response) => Json(MonthDetailBody::of(&response.data)).into_response(),
+        Ok(response) => Json(MonthWriteBody::of(response.data.as_ref())).into_response(),
         Err(error) => refused(error),
     }
 }
@@ -372,12 +393,12 @@ pub async fn close(
     params(("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-11")),
     request_body = ReopenMonthBody,
     responses(
-        (status = 200, description = "\"Reabrir mês\": only this month's lock lifts; its accounts and every later month stay closed. Answers the month detail", body = MonthDetailBody),
+        (status = 200, description = "\"Reabrir mês\": only this month's lock lifts; its accounts and every later month stay closed. Answers the month detail", body = MonthWriteBody),
         (status = 400, description = "A malformed month or body (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 409, description = "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)", body = ErrorBody),
-        (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters)", body = ErrorBody),
+        (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`), for the month detail after the reopen", body = ErrorBody),
     )
@@ -401,7 +422,7 @@ pub async fn reopen(
         )
         .await
     {
-        Ok(response) => Json(MonthDetailBody::of(&response.data)).into_response(),
+        Ok(response) => Json(MonthWriteBody::of(response.data.as_ref())).into_response(),
         Err(error) => refused(error),
     }
 }

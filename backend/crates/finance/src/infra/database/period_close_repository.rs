@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::month_close_repository::{
     hold_month_close_keys, insert_month_close, live_month_close, open_required_accounts,
+    share_company_key,
 };
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::month_close_repository::NewMonthClose;
@@ -294,6 +295,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         action: &ActionPerformed,
     ) -> Result<SettingsWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
+        share_company_key(&mut tx, change.company_id).await?;
         if lock_account(&mut tx, change.company_id, change.account_id, false)
             .await?
             .is_none()
