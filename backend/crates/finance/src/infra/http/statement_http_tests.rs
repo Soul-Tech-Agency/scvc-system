@@ -854,19 +854,6 @@ impl Api {
         .await
     }
 
-    async fn month_close(&self, month: &str) {
-        sqlx::query(
-            "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
-             VALUES ($1, $2, $3, gen_random_uuid(), now(), 'last_account')",
-        )
-        .bind(Uuid::now_v7())
-        .bind(self.company_id)
-        .bind(date(&format!("{month}-01")))
-        .execute(&self.pool)
-        .await
-        .unwrap();
-    }
-
     async fn outbox(&self, event_type: &str) -> Vec<Value> {
         sqlx::query_scalar("SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY id")
             .bind(event_type)
@@ -1076,7 +1063,7 @@ async fn the_close_route_answers_201_with_the_close_its_audit_and_its_event(pool
     assert_eq!(data["system_balance_cents"], 10_000);
     assert_eq!(data["compared_balance_cents"], 10_000);
     assert_eq!(data["compared_source"], "counted");
-    assert_eq!(data["month_closed"], false);
+    assert_eq!(data["month_closed"], true);
     assert!(data["closed_at"].is_string());
     assert_eq!(api.live_closes().await, 1);
     let audits = api.audits("finance.account_period.close").await;
@@ -1086,7 +1073,8 @@ async fn the_close_route_answers_201_with_the_close_its_audit_and_its_event(pool
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["payload"]["month"], "2026-06-01");
     assert_eq!(events[0]["payload"]["close_id"], data["id"]);
-    assert_eq!(api.rows("month_closes").await, 0);
+    assert_eq!(api.rows("month_closes").await, 1);
+    assert_eq!(api.audits("finance.month_period.close").await.len(), 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1219,8 +1207,6 @@ async fn the_reopen_route_answers_the_months_and_records_the_reason_as_personal(
             StatusCode::CREATED
         );
     }
-    api.month_close("2026-07").await;
-    api.month_close("2026-06").await;
     let owner = api.owner();
 
     let (status, body) = api.reopen_month(&owner, "2026-07", REASON).await;
@@ -1228,7 +1214,7 @@ async fn the_reopen_route_answers_the_months_and_records_the_reason_as_personal(
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body["data"],
-        json!({"account_months": ["2026-07", "2026-08"], "company_months": ["2026-07"]})
+        json!({"account_months": ["2026-07", "2026-08"], "company_months": ["2026-07", "2026-08"]})
     );
     assert_eq!(api.live_closes().await, 1);
     let causes: Vec<(String, String)> = sqlx::query_as(
@@ -1259,6 +1245,7 @@ async fn the_reopen_route_answers_the_months_and_records_the_reason_as_personal(
         [
             ("2026-06".to_string(), None),
             ("2026-07".to_string(), Some("account_reopen".to_string())),
+            ("2026-08".to_string(), Some("account_reopen".to_string())),
         ]
     );
     let audits = api.audits("finance.account_period.reopen").await;
@@ -1270,7 +1257,7 @@ async fn the_reopen_route_answers_the_months_and_records_the_reason_as_personal(
         json!(["2026-07", "2026-08"])
     );
     let month_audits = api.audits("finance.month_period.reopen").await;
-    assert_eq!(month_audits.len(), 1);
+    assert_eq!(month_audits.len(), 2);
     assert_eq!(
         month_audits[0]["payload"]["personal_fields"],
         json!(["/reason"])
@@ -1288,7 +1275,7 @@ async fn the_reopen_route_answers_the_months_and_records_the_reason_as_personal(
     );
     assert_eq!(
         events[0]["payload"]["company_months"],
-        json!(["2026-07-01"])
+        json!(["2026-07-01", "2026-08-01"])
     );
     assert_eq!(events[0]["payload"]["account_name"], "Sicredi");
 }

@@ -689,6 +689,30 @@ impl BankStatementRepository for PgBankStatementRepository {
         row.into_statement(lines).map(Some)
     }
 
+    async fn find_header(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<BankStatement>, RepositoryError> {
+        let row: Option<StatementRow> = sqlx::query_as(
+            "SELECT s.id, s.company_id, s.account_id, s.month, s.file_id, f.sha256, f.size_bytes,
+                    s.period_start, s.period_end, s.ledger_balance, s.ledger_balance_on,
+                    s.typed_balance, s.typed_by, s.typed_at, s.line_count_file, s.uploaded_by,
+                    s.uploaded_at, s.retain_until, s.version
+             FROM finance.bank_statements s
+             JOIN finance.bank_statement_files f
+               ON f.id = s.file_id AND f.company_id = s.company_id
+             WHERE s.company_id = $1 AND s.account_id = $2 AND s.month = $3",
+        )
+        .bind(company_id)
+        .bind(account_id)
+        .bind(month)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| row.into_statement(Vec::new())).transpose()
+    }
+
     async fn create(
         &self,
         statement: &BankStatement,

@@ -231,6 +231,15 @@ impl BankStatementRepository for FakeBankStatementRepository {
         }))
     }
 
+    async fn find_header(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<BankStatement>, RepositoryError> {
+        self.find(company_id, account_id, month).await
+    }
+
     async fn create(
         &self,
         statement: &BankStatement,

@@ -208,6 +208,17 @@ impl Bench {
         })
     }
 
+    fn account_close_action(&self) -> ActionPerformed {
+        self.repository.with(|state| {
+            state
+                .actions
+                .iter()
+                .rfind(|action| action.action == "finance.account_period.close")
+                .cloned()
+                .unwrap()
+        })
+    }
+
     fn event_types(&self) -> Vec<String> {
         self.repository.with(|state| {
             state
@@ -240,9 +251,9 @@ async fn closes_a_reconciled_bank_month_with_the_statement_figures() {
         (39_500, 39_500, "ledger")
     );
     assert_eq!(closed.closed_by_name.as_deref(), Some("Marco"));
-    assert!(!closed.month_closed);
+    assert!(closed.month_closed);
     assert_eq!(bench.live_months(bench.account.id()), [date(JULY)]);
-    let action = bench.last_action();
+    let action = bench.account_close_action();
     assert_eq!(action.action, "finance.account_period.close");
     assert_eq!(action.entity_id, closed.record.id);
     let after = action.after.unwrap();
@@ -609,7 +620,7 @@ async fn a_reopened_month_closes_again_on_current_data_with_the_same_statement()
     });
     assert_eq!(rows, 2);
     assert_eq!(
-        bench.last_action().after.unwrap()["statement_id"],
+        bench.account_close_action().after.unwrap()["statement_id"],
         serde_json::json!(bench.stored().id())
     );
 }

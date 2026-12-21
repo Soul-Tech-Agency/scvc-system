@@ -302,7 +302,7 @@ async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPoo
         .await
         .unwrap();
 
-    assert_eq!(written, CloseWrite::Closed);
+    assert_eq!(written, CloseWrite::ClosedWithMonth);
     let row: (i64, i64, String, Option<Uuid>, i32) = sqlx::query_as(
         "SELECT system_balance, compared_balance, compared_source, statement_id, matched_lines
          FROM finance.account_period_closes WHERE account_id = $1",
@@ -326,7 +326,10 @@ async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPoo
 #[sqlx::test(migrations = false)]
 async fn a_second_close_of_the_same_month_answers_already_closed_and_writes_nothing(pool: PgPool) {
     let pg = Pg::cash(&pool).await;
-    assert_eq!(pg.close(JULY, 10_000).await.unwrap(), CloseWrite::Closed);
+    assert_eq!(
+        pg.close(JULY, 10_000).await.unwrap(),
+        CloseWrite::ClosedWithMonth
+    );
     let expected = pg.snapshot(JULY).await;
     let again = pg.new_close(JULY, 10_000);
 
