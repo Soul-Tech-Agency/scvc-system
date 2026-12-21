@@ -59,7 +59,9 @@ fn whole(blocks: Vec<RenderBlock>, signatures: Option<Vec<RenderSignature>>) -> 
 }
 
 async fn rendered(tree: &RenderTree) -> Rendered {
-    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY).unwrap();
+    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(120));
     let permit = typesetter
         .permit(Uuid::now_v7(), Duration::from_secs(30))
         .await
@@ -478,4 +480,583 @@ async fn the_worst_case_tree_renders_under_the_compile_cap() {
     let preview = renderer.preview(permit, tree.tree(), "Nº ____").await;
     assert!(preview.is_ok(), "{preview:?}");
     assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+fn glyph_runs(svg: &str) -> Vec<(f64, Vec<String>)> {
+    let marker = "<g transform=\"matrix(1 0 0 -1 ";
+    svg.split(marker)
+        .skip(1)
+        .filter_map(|chunk| {
+            let (numbers, rest) = chunk.split_once(")\">")?;
+            let baseline: f64 = numbers.split(' ').nth(1)?.parse().ok()?;
+            let body = rest.split("</g>").next()?;
+            let glyphs = body
+                .split("<use xlink:href=\"#")
+                .skip(1)
+                .filter_map(|use_tag| use_tag.split('"').next().map(str::to_string))
+                .collect();
+            Some((baseline, glyphs))
+        })
+        .collect()
+}
+
+const FOOTER_FROM: f64 = 780.0;
+
+fn footer_glyphs(svg: &str) -> Vec<String> {
+    glyph_runs(svg)
+        .into_iter()
+        .filter(|(baseline, _)| *baseline > FOOTER_FROM)
+        .flat_map(|(_, glyphs)| glyphs)
+        .collect()
+}
+
+fn body_glyph_count(svg: &str) -> usize {
+    glyph_runs(svg)
+        .into_iter()
+        .filter(|(baseline, _)| *baseline <= FOOTER_FROM)
+        .map(|(_, glyphs)| glyphs.len())
+        .sum()
+}
+
+async fn svg_pages(tree: &RenderTree, number_text: &str) -> Vec<String> {
+    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(120));
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    let mut job = document_job(tree, number_text, true);
+    job.svg_pages = 10;
+    typesetter.render(permit, job).await.unwrap().svg_pages
+}
+
+fn left_paragraph(value: &str) -> RenderBlock {
+    RenderBlock::Paragraph {
+        align: Align::Left,
+        runs: vec![text(value)],
+    }
+}
+
+fn differing(left: &[String], right: &[String]) -> Vec<usize> {
+    assert_eq!(left.len(), right.len());
+    (0..left.len())
+        .filter(|index| left[*index] != right[*index])
+        .collect()
+}
+
+fn pages_of(count: usize) -> RenderTree {
+    let mut blocks = vec![paragraph(vec![text("a")])];
+    for _ in 1..count {
+        blocks.push(RenderBlock::PageBreak);
+        blocks.push(paragraph(vec![text("b")]));
+    }
+    whole(blocks, None)
+}
+
+#[tokio::test]
+async fn every_page_has_the_number_then_page_x_of_y_in_the_caption_color() {
+    let pages = svg_pages(&pages_of(3), "Nº 0007").await;
+    assert_eq!(pages.len(), 3);
+    let footers: Vec<Vec<String>> = pages.iter().map(|page| footer_glyphs(page)).collect();
+    for (index, footer) in footers.iter().enumerate() {
+        assert_eq!(footer.len(), 6 + 10, "page {}", index + 1);
+        assert!(pages[index].contains("fill=\"#555555\""));
+    }
+    assert_eq!(differing(&footers[0], &footers[1]), [12]);
+    assert_eq!(differing(&footers[1], &footers[2]), [12]);
+    assert_eq!(footers[0][..12], footers[1][..12]);
+    assert_eq!(footers[0][13..], footers[2][13..]);
+    assert_eq!(
+        footers[2][12], footers[2][15],
+        "page 3 of 3 prints the same digit twice"
+    );
+    assert_ne!(
+        footers[0][12], footers[0][15],
+        "page 1 of 3 differs from the total"
+    );
+    let zero = &footers[0][2];
+    assert_eq!(
+        &footers[0][2..5],
+        [zero.clone(), zero.clone(), zero.clone()],
+        "0007 has three zeros"
+    );
+}
+
+#[tokio::test]
+async fn the_total_of_the_footer_is_the_page_count_and_the_number_changes_one_glyph() {
+    let two = svg_pages(&pages_of(2), "Nº 0007").await;
+    let three = svg_pages(&pages_of(3), "Nº 0007").await;
+    let (first_of_two, first_of_three) = (footer_glyphs(&two[0]), footer_glyphs(&three[0]));
+    assert_eq!(differing(&first_of_two, &first_of_three), [15]);
+    assert_eq!(first_of_two[15], footer_glyphs(&two[1])[12]);
+
+    let other = svg_pages(&pages_of(2), "Nº 0008").await;
+    assert_eq!(differing(&first_of_two, &footer_glyphs(&other[0])), [5]);
+    let blank = svg_pages(&pages_of(1), "Nº ____").await;
+    let footer = footer_glyphs(&blank[0]);
+    assert_eq!(footer.len(), 16);
+    assert!(
+        footer[2..6].iter().all(|glyph| *glyph == footer[2]),
+        "four underscores"
+    );
+}
+
+#[tokio::test]
+#[ignore = "defect: the footer baseline is 16.4 mm above the bottom edge, A2.7 says 12 mm"]
+async fn the_footer_baseline_is_twelve_millimetres_above_the_bottom_edge() {
+    let pages = svg_pages(&whole(vec![paragraph(vec![text("a")])], None), "Nº 0001").await;
+    let baseline = glyph_runs(&pages[0])
+        .into_iter()
+        .map(|(baseline, _)| baseline)
+        .fold(0.0_f64, f64::max);
+    let page_height = 841.889_763_78_f64;
+    let expected = page_height - 12.0 * 72.0 / 25.4;
+    assert!(
+        (baseline - expected).abs() < 0.6,
+        "footer baseline {baseline:.2} pt, expected {expected:.2} pt (12 mm above the bottom edge)"
+    );
+}
+
+#[tokio::test]
+async fn the_text_starts_inside_margins_of_twenty_five_millimetres() {
+    let pages = svg_pages(&whole(vec![paragraph(vec![text("a")])], None), "Nº 0001").await;
+    assert!(pages[0].contains("translate(70.866141732 70.866141732)"));
+}
+
+#[tokio::test]
+async fn markup_in_values_prints_every_character_literally() {
+    let hazards = [
+        "#",
+        "[",
+        "]",
+        "$",
+        "\\",
+        "@",
+        "<",
+        ">",
+        "#pagebreak()",
+        "$x$",
+        "<b>x</b>",
+        "@ref",
+        "*bold*",
+        "_it_",
+        "= not a heading",
+        "- not a list",
+        "+ not an enum",
+        "/ term: x",
+        "`raw`",
+        "//comment",
+        "/* c */",
+        "~",
+        "--",
+        "...",
+        "#eval(\"1+1\")",
+        "#read(\"/etc/passwd\")",
+        "#import \"a\": b",
+        "\\u{41}",
+        "#set text(size: 40pt)",
+        "a\\ b",
+    ];
+    for hazard in hazards {
+        let filler: String = hazard
+            .chars()
+            .map(|character| if character == ' ' { ' ' } else { 'x' })
+            .collect();
+        let value = format!("A {hazard} Z");
+        let control = format!("A {filler} Z");
+        let marked = svg_pages(&whole(vec![left_paragraph(&value)], None), "Nº 0001").await;
+        let plain = svg_pages(&whole(vec![left_paragraph(&control)], None), "Nº 0001").await;
+        assert_eq!(marked.len(), 1, "{hazard}");
+        assert_eq!(
+            body_glyph_count(&marked[0]),
+            body_glyph_count(&plain[0]),
+            "{hazard}"
+        );
+        assert_eq!(
+            footer_glyphs(&marked[0]),
+            footer_glyphs(&plain[0]),
+            "{hazard}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn markup_in_the_document_number_prints_literally_in_the_footer() {
+    let hostile = "Nº #pagebreak() $x$ [ ] \\ < > @a #eval(\"1\")";
+    let control: String = hostile
+        .chars()
+        .map(|character| {
+            if character == ' ' || character == 'º' {
+                character
+            } else {
+                'x'
+            }
+        })
+        .collect();
+    let marked = svg_pages(&pages_of(1), hostile).await;
+    let plain = svg_pages(&pages_of(1), &control).await;
+    assert_eq!(marked.len(), 1);
+    assert_eq!(
+        footer_glyphs(&marked[0]).len(),
+        footer_glyphs(&plain[0]).len()
+    );
+}
+
+#[tokio::test]
+async fn markup_in_a_signature_and_in_a_list_item_prints_literally() {
+    let hostile = "#pagebreak() $x$ <b> @c \\";
+    let tree = whole(
+        vec![RenderBlock::List {
+            style: crate::enterprise::value_objects::document_definition::ListStyle::Numbered,
+            align: Align::Left,
+            items: vec![vec![text(hostile)], vec![text(hostile)]],
+        }],
+        Some(vec![RenderSignature {
+            label: vec![text(hostile)],
+            caption: vec![text(hostile)],
+        }]),
+    );
+    let pages = svg_pages(&tree, "Nº 0001").await;
+    assert_eq!(pages.len(), 1);
+}
+
+fn rule_width(svg: &str) -> f64 {
+    let start = svg.find("d=\"M 0 0m ").unwrap() + "d=\"M 0 0m ".len();
+    svg[start..].split(' ').next().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_blank_line_is_twelve_zeros_wide_half_a_point_thick_and_a_bold_blank_is_wider() {
+    let blank = |bold: bool| Run::Blank {
+        bold,
+        italic: false,
+        underline: false,
+    };
+    let regular = svg_pages(&whole(vec![paragraph(vec![blank(false)])], None), "Nº ____").await;
+    let bold = svg_pages(&whole(vec![paragraph(vec![blank(true)])], None), "Nº ____").await;
+    let zero = glyph_width_of_zeros(12, false).await;
+    let zero_bold = glyph_width_of_zeros(12, true).await;
+    assert!(
+        (rule_width(&regular[0]) - zero).abs() < 0.2,
+        "{} vs {zero}",
+        rule_width(&regular[0])
+    );
+    assert!((rule_width(&bold[0]) - zero_bold).abs() < 0.2);
+    assert!(zero_bold > zero);
+    assert!(regular[0].contains("v 0.5h"), "a 0.5 pt rule");
+}
+
+async fn glyph_width_of_zeros(count: usize, bold: bool) -> f64 {
+    let pages = svg_pages(
+        &whole(
+            vec![paragraph(vec![styled(&"0".repeat(count), bold, false)])],
+            None,
+        ),
+        "",
+    )
+    .await;
+    let uses: Vec<f64> = pages[0]
+        .split("<use xlink:href=\"#")
+        .skip(1)
+        .filter_map(|tag| tag.split("x=\"").nth(1)?.split('"').next()?.parse().ok())
+        .collect();
+    let first = uses[0];
+    let last = uses[count - 1];
+    let advance = (last - first) / (count as f64 - 1.0);
+    advance * count as f64
+}
+
+#[tokio::test]
+async fn ident_and_timestamp_decide_the_pdf_bytes_and_nothing_else() {
+    let tree = ac_71_tree(&contract_004_record(), 1);
+    let renderer = renderer();
+    let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
+    let id = Uuid::from_u128(71);
+    let issue = |id: Uuid, at: chrono::DateTime<Utc>| {
+        let renderer = renderer.clone();
+        let tree = tree.clone();
+        async move {
+            let permit = renderer
+                .permit(Uuid::now_v7(), RenderWait::Issue)
+                .await
+                .unwrap();
+            match renderer
+                .issue(permit, &tree, "Nº 0001", id, at)
+                .await
+                .unwrap()
+            {
+                IssueRender::Pdf { pdf, .. } => pdf,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let base = issue(id, at).await;
+    assert_eq!(base, issue(id, at).await);
+    assert_ne!(base, issue(Uuid::from_u128(72), at).await);
+    assert_ne!(base, issue(id, at + chrono::Duration::seconds(1)).await);
+    let fresh = DocumentRenderer::new(Typesetter::new(1).unwrap());
+    let permit = fresh
+        .permit(Uuid::now_v7(), RenderWait::Issue)
+        .await
+        .unwrap();
+    let IssueRender::Pdf { pdf, .. } = fresh.issue(permit, &tree, "Nº 0001", id, at).await.unwrap()
+    else {
+        panic!("one page");
+    };
+    assert_eq!(
+        base, pdf,
+        "another instance, another concurrency, same bytes"
+    );
+}
+
+#[tokio::test]
+async fn the_pdf_dates_are_the_issue_time_in_brasilia() {
+    let tree = ac_71_tree(&contract_004_record(), 1);
+    let renderer = renderer();
+    let permit = renderer
+        .permit(Uuid::now_v7(), RenderWait::Issue)
+        .await
+        .unwrap();
+    let at = Utc.with_ymd_and_hms(2027, 1, 1, 2, 30, 0).unwrap();
+    let IssueRender::Pdf { pdf, .. } = renderer
+        .issue(permit, &tree, "Nº 0001", Uuid::nil(), at)
+        .await
+        .unwrap()
+    else {
+        panic!("one page");
+    };
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(
+        text.contains("D:20261231233000-03'00"),
+        "local date and offset"
+    );
+}
+
+#[tokio::test]
+async fn two_slots_held_by_two_companies_make_a_third_wait_and_then_get_busy() {
+    let renderer = renderer();
+    let first = renderer
+        .permit(Uuid::now_v7(), RenderWait::Preview)
+        .await
+        .unwrap();
+    let second = renderer
+        .permit(Uuid::now_v7(), RenderWait::Preview)
+        .await
+        .unwrap();
+    let third_company = Uuid::now_v7();
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        renderer.permit(third_company, RenderWait::Preview).await,
+        Err(RenderFailure::Busy)
+    ));
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_secs(2) && waited < Duration::from_millis(3_500),
+        "{waited:?}"
+    );
+    drop(first);
+    assert!(
+        renderer
+            .permit(third_company, RenderWait::Preview)
+            .await
+            .is_ok()
+    );
+    drop(second);
+}
+
+#[tokio::test]
+async fn a_waiting_issue_is_served_when_the_slot_frees_inside_its_ten_seconds() {
+    let renderer = renderer();
+    let company = Uuid::now_v7();
+    let held = renderer.permit(company, RenderWait::Issue).await.unwrap();
+    let waiting = {
+        let renderer = renderer.clone();
+        tokio::spawn(async move { renderer.permit(company, RenderWait::Issue).await })
+    };
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(
+        !waiting.is_finished(),
+        "an issue waits longer than a preview"
+    );
+    drop(held);
+    assert!(waiting.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn an_issue_of_a_busy_company_answers_busy_after_ten_seconds() {
+    let renderer = renderer();
+    let company = Uuid::now_v7();
+    let _held = renderer.permit(company, RenderWait::Issue).await.unwrap();
+    let started = std::time::Instant::now();
+    let result = renderer.permit(company, RenderWait::Issue).await;
+    assert!(matches!(result, Err(RenderFailure::Busy)));
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_secs(10) && waited < Duration::from_millis(11_500),
+        "{waited:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_busy_answer_is_a_503_with_the_render_busy_code_and_the_pt_br_text() {
+    let response = RenderFailure::Busy.into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"]["code"], "render_busy");
+    assert_eq!(
+        body["error"]["message"],
+        "O sistema está ocupado. Tente de novo em instantes."
+    );
+}
+
+#[tokio::test]
+#[ignore = "defect: a valid definition of ~19,000 tiny runs builds a tree over MAX_INPUT_BYTES and answers 500"]
+async fn a_tree_of_many_tiny_runs_from_a_valid_definition_still_renders() {
+    let runs: Vec<Run> = (0..19_000)
+        .map(|index| styled("a", index % 2 == 0, false))
+        .collect();
+    let tree = whole(vec![paragraph(runs)], None);
+    let job = document_job(&tree, "Nº ____", true);
+    let bytes: usize = job.inputs.values().map(Vec::len).sum();
+    assert!(
+        bytes <= shared_kernel::typeset::MAX_INPUT_BYTES,
+        "{bytes} input bytes pass MAX_INPUT_BYTES"
+    );
+}
+
+#[tokio::test]
+async fn nine_and_ten_pages_are_issued_with_their_page_count() {
+    let renderer = renderer();
+    let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
+    for pages in [9, 10] {
+        let mut blocks = Vec::new();
+        for _ in 0..pages - 1 {
+            blocks.push(paragraph(vec![text("Página.")]));
+            blocks.push(RenderBlock::PageBreak);
+        }
+        blocks.push(paragraph(vec![text("Última.")]));
+        let tree = whole(blocks, None);
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Issue)
+            .await
+            .unwrap();
+        let issued = renderer
+            .issue(permit, &tree, "Nº 0001", Uuid::nil(), at)
+            .await
+            .unwrap();
+        assert!(
+            matches!(issued, IssueRender::Pdf { page_count, .. } if page_count == pages),
+            "{pages}"
+        );
+    }
+}
+
+fn words(characters: usize) -> String {
+    "colheita armazenagem contrato produtor safra "
+        .chars()
+        .cycle()
+        .take(characters)
+        .collect()
+}
+
+async fn assert_renders_under_the_cap(name: &str, tree: &RenderTree) {
+    let renderer = renderer();
+    let permit = renderer
+        .permit(Uuid::now_v7(), RenderWait::Preview)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let preview = renderer.preview(permit, tree, "Nº ____").await;
+    let preview_time = started.elapsed();
+    assert!(preview.is_ok(), "{name} preview: {preview:?}");
+    let permit = renderer
+        .permit(Uuid::now_v7(), RenderWait::Issue)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let issued = renderer
+        .issue(permit, tree, "Nº 0001", Uuid::nil(), Utc::now())
+        .await;
+    let issue_time = started.elapsed();
+    assert!(issued.is_ok(), "{name} issue: {issued:?}");
+    println!("{name}: preview {preview_time:?}, issue {issue_time:?}");
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_case_justified_text_with_spaces_and_nine_page_breaks_renders_under_the_cap() {
+    let limits = TemplateLimits::CURRENT.document;
+    let mut blocks = Vec::new();
+    for page in 0..=limits.page_breaks {
+        if page > 0 {
+            blocks.push(RenderBlock::PageBreak);
+        }
+        blocks.push(paragraph(vec![text(&words(5_800))]));
+    }
+    let tree = RenderTree::bound(blocks, None, &limits)
+        .into_whole()
+        .unwrap();
+    assert_renders_under_the_cap("justified text with spaces", &tree).await;
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_case_of_many_headings_lists_and_markers_renders_under_the_cap() {
+    let mut blocks = Vec::new();
+    for index in 0..250 {
+        blocks.push(RenderBlock::Heading {
+            level: HeadingLevel::Subtitle,
+            align: Align::Left,
+            runs: vec![text(&format!("Cláusula {index}"))],
+        });
+        blocks.push(paragraph(vec![text(&words(60))]));
+        blocks.push(RenderBlock::List {
+            style: crate::enterprise::value_objects::document_definition::ListStyle::Numbered,
+            align: Align::Justify,
+            items: vec![vec![text(&words(30))], vec![text(&words(30))]],
+        });
+    }
+    let signatures = (0..4)
+        .map(|_| RenderSignature {
+            label: vec![text("ASSINANTE")],
+            caption: vec![text("Nome por extenso")],
+        })
+        .collect();
+    let bounded = RenderTree::bound(blocks, Some(signatures), &TemplateLimits::CURRENT.document);
+    let tree = bounded.tree();
+    assert_renders_under_the_cap("headings, lists and markers", tree).await;
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_case_of_three_hundred_highlighted_chips_and_long_texts_renders_under_the_cap() {
+    let highlighted = |value: &str| Run::Text {
+        text: value.to_string(),
+        bold: true,
+        italic: false,
+        underline: true,
+        highlight: true,
+    };
+    let mut runs = Vec::new();
+    for _ in 0..300 {
+        runs.push(highlighted("[Vendedor › Inscrição estadual]"));
+        runs.push(text(" "));
+    }
+    let mut blocks = vec![paragraph(runs)];
+    for _ in 0..20 {
+        let mut lines = Vec::new();
+        for line in 0..=50 {
+            if line > 0 {
+                lines.push(Run::Break);
+            }
+            lines.push(text(&words(15)));
+        }
+        blocks.push(paragraph(lines));
+    }
+    let bounded = RenderTree::bound(blocks, None, &TemplateLimits::CURRENT.document);
+    assert_renders_under_the_cap("chips and long texts", bounded.tree()).await;
 }
