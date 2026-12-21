@@ -178,3 +178,308 @@ async fn a_company_without_issued_documents_has_one_page(pool: PgPool) {
     assert!(!more);
     assert_eq!(tables.len(), 3);
 }
+
+async fn bulk_issue(pool: &PgPool, template: &Template, count: i32) {
+    sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, record_id, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size, page_count,
+            request_id, issued_by, issued_at)
+         SELECT gen_random_uuid(), $1, $2, 1, 'document', 'none', NULL, n, $3,
+                '{\"free_fields\": {}}'::jsonb, 'busca secreta', gen_random_uuid(),
+                decode(repeat('ab', 32), 'hex'), 100 + n, 1, gen_random_uuid(), gen_random_uuid(),
+                timestamptz '2026-01-01 12:00:00+00' + n * interval '1 second'
+           FROM generate_series(1, $4) AS n",
+    )
+    .bind(template.company_id())
+    .bind(template.id())
+    .bind(template.name().as_str())
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn csv_lines(bytes: &[u8]) -> Vec<String> {
+    String::from_utf8(bytes.to_vec())
+        .unwrap()
+        .trim_start_matches('\u{feff}')
+        .split("\r\n")
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_pdfs_go_in_pages_of_five_hundred_oldest_first_with_their_size_and_sha(pool: PgPool) {
+    let template = seed(&pool, company(), "Contrato").await;
+    bulk_issue(&pool, &template, 1_203).await;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut numbers = Vec::new();
+    for (page, expected, more) in [(2, 500, true), (3, 500, true), (4, 203, false)] {
+        let (entries, has_more) = export_company_page(&pool, company(), page).await.unwrap();
+        assert_eq!(entries.len(), expected, "page {page}");
+        assert_eq!(has_more, more, "page {page}");
+        for entry in &entries {
+            assert!(
+                seen.insert(entry.path().to_string()),
+                "{} repeated",
+                entry.path()
+            );
+            let check = entry.stored_check().unwrap();
+            assert_eq!(check.sha256, "ab".repeat(32));
+            let number: i64 = entry
+                .path()
+                .rsplit('-')
+                .next()
+                .unwrap()
+                .trim_end_matches(".pdf")
+                .parse()
+                .unwrap();
+            assert_eq!(check.size_bytes, 100 + number as u64);
+            numbers.push(number);
+        }
+    }
+    assert_eq!(
+        numbers,
+        (1..=1_203).collect::<Vec<i64>>(),
+        "oldest first, no gap, no repeat"
+    );
+    let (beyond, more) = export_company_page(&pool, company(), 5).await.unwrap();
+    assert!(beyond.is_empty() && !more);
+    let (far, more) = export_company_page(&pool, company(), u32::MAX)
+        .await
+        .unwrap();
+    assert!(far.is_empty() && !more);
+}
+
+#[sqlx::test(migrations = false)]
+async fn exactly_five_hundred_pdfs_are_one_page_and_five_hundred_and_one_are_two(pool: PgPool) {
+    let template = seed(&pool, company(), "Contrato").await;
+    bulk_issue(&pool, &template, 500).await;
+    let (first, more) = export_company_page(&pool, company(), 2).await.unwrap();
+    assert_eq!((first.len(), more), (500, false));
+    let (_, more_tables) = export_company_page(&pool, company(), 1).await.unwrap();
+    assert!(more_tables, "page 1 announces the PDF pages");
+    bulk_issue_one_more(&pool, &template).await;
+    let (first, more) = export_company_page(&pool, company(), 2).await.unwrap();
+    assert_eq!((first.len(), more), (500, true));
+    let (second, more) = export_company_page(&pool, company(), 3).await.unwrap();
+    assert_eq!((second.len(), more), (1, false));
+}
+
+async fn bulk_issue_one_more(pool: &PgPool, template: &Template) {
+    sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size, page_count,
+            request_id, issued_by, issued_at)
+         VALUES (gen_random_uuid(), $1, $2, 1, 'document', 'none', 501, 'Contrato', '{}', '',
+                 gen_random_uuid(), decode(repeat('ab', 32), 'hex'), 10, 1, gen_random_uuid(),
+                 gen_random_uuid(), now())",
+    )
+    .bind(template.company_id())
+    .bind(template.id())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_csv_has_one_row_per_document_across_its_internal_batches(pool: PgPool) {
+    let template = seed(&pool, company(), "Contrato").await;
+    bulk_issue(&pool, &template, 2_050).await;
+    let (tables, _) = export_company_page(&pool, company(), 1).await.unwrap();
+    let lines = csv_lines(tables[0].bytes());
+    assert_eq!(lines.len(), 2_051);
+    let ids: std::collections::BTreeSet<&str> = lines[1..].iter().map(|line| &line[..36]).collect();
+    assert_eq!(ids.len(), 2_050);
+    let numbers: Vec<i64> = lines[1..]
+        .iter()
+        .map(|line| line.split(';').nth(4).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(numbers, (1..=2_050).collect::<Vec<i64>>(), "oldest first");
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_text_of_the_csv_passes_the_formula_guard(pool: PgPool) {
+    for (index, name) in ["=SOMA(A1)", "+1", "-1", "@cmd"].iter().enumerate() {
+        let template = seed(&pool, Uuid::from_u128(0xD0 + index as u128), name).await;
+        bulk_issue(&pool, &template, 1).await;
+        let (tables, _) = export_company_page(&pool, template.company_id(), 1)
+            .await
+            .unwrap();
+        let lines = csv_lines(tables[0].bytes());
+        let modelo = lines[1].split(';').nth(2).unwrap();
+        assert!(
+            modelo.starts_with('\'') || modelo.starts_with("\"'"),
+            "{name:?} -> {modelo}"
+        );
+        let arquivo = lines[1].split(';').nth(9).unwrap();
+        assert!(
+            !arquivo.starts_with(['=', '+', '-', '@', '\t', '\r']),
+            "{arquivo}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_templates_are_exported_as_json_with_every_version_and_the_draft(pool: PgPool) {
+    let template = seed(&pool, company(), "Contrato de Compra").await;
+    let archived = seed(&pool, company(), "Arquivado").await;
+    sqlx::query("UPDATE printable_forms.templates SET archived_at = now() WHERE id = $1")
+        .bind(archived.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (tables, _) = export_company_page(&pool, company(), 1).await.unwrap();
+    let json_files: Vec<&str> = tables
+        .iter()
+        .map(|entry| entry.path())
+        .filter(|path| path.ends_with(".json"))
+        .collect();
+    assert_eq!(json_files.len(), 4, "{json_files:?}");
+    for entry in tables
+        .iter()
+        .filter(|entry| entry.path().ends_with(".json"))
+    {
+        let parsed: serde_json::Value = serde_json::from_slice(entry.bytes()).unwrap();
+        assert_eq!(parsed["kind"], "document");
+        assert_eq!(parsed["format"], 1);
+        assert!(!parsed.to_string().contains("search_text"));
+    }
+    let tail = &template.id().simple().to_string()[20..];
+    assert!(
+        json_files
+            .contains(&format!("formularios/modelos/contrato-de-compra-{tail}/v1.json").as_str())
+    );
+    assert!(json_files.contains(
+        &format!("formularios/modelos/contrato-de-compra-{tail}/rascunho.json").as_str()
+    ));
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT definition FROM printable_forms.template_versions WHERE template_id = $1 AND number = 1",
+    )
+    .bind(template.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let exported = tables
+        .iter()
+        .find(|entry| entry.path().ends_with(&format!("{tail}/v1.json")))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(exported.bytes()).unwrap(),
+        stored,
+        "the exported definition is the stored one"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn nothing_of_another_company_is_in_any_page(pool: PgPool) {
+    let mine = seed(&pool, company(), "Meu modelo").await;
+    let theirs = seed(&pool, Uuid::from_u128(0xC1), "Modelo alheio").await;
+    bulk_issue(&pool, &mine, 3).await;
+    bulk_issue(&pool, &theirs, 7).await;
+    let (tables, _) = export_company_page(&pool, company(), 1).await.unwrap();
+    let (pdfs, more) = export_company_page(&pool, company(), 2).await.unwrap();
+    assert!(!more);
+    assert_eq!(pdfs.len(), 3);
+    let their_tail = &theirs.id().simple().to_string()[20..];
+    for entry in tables.iter().chain(pdfs.iter()) {
+        assert!(!entry.path().contains(their_tail), "{}", entry.path());
+        assert!(!entry.path().contains("alheio"), "{}", entry.path());
+    }
+    let csv = csv_lines(tables[0].bytes());
+    assert_eq!(csv.len(), 4);
+    assert!(
+        csv.iter()
+            .all(|line| !line.contains(&theirs.id().to_string()))
+    );
+    let theirs_page = export_company_page(&pool, Uuid::from_u128(0xC1), 2)
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(theirs_page.len(), 7);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_that_never_used_forms_exports_an_empty_table_page_and_no_files(pool: PgPool) {
+    seed(&pool, company(), "Outra empresa").await;
+    let nobody = Uuid::from_u128(0xFFFF);
+    let (tables, more) = export_company_page(&pool, nobody, 1).await.unwrap();
+    assert!(!more);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].path(), "formularios/emitidos.csv");
+    let lines = csv_lines(tables[0].bytes());
+    assert_eq!(lines.len(), 1, "the header only");
+    let (files, more) = export_company_page(&pool, nobody, 2).await.unwrap();
+    assert!(files.is_empty() && !more);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_invalid_page_is_refused_with_its_message_and_no_search_text_is_ever_exported(
+    pool: PgPool,
+) {
+    let template = seed(&pool, company(), "Contrato").await;
+    bulk_issue(&pool, &template, 3).await;
+    let error = export_company_page(&pool, company(), 0).await.unwrap_err();
+    assert!(
+        format!("{error:?}").contains("A página da exportação é inválida."),
+        "{error:?}"
+    );
+    let (tables, _) = export_company_page(&pool, company(), 1).await.unwrap();
+    let (pdfs, _) = export_company_page(&pool, company(), 2).await.unwrap();
+    for entry in tables.iter() {
+        let text = String::from_utf8_lossy(entry.bytes()).to_lowercase();
+        assert!(!text.contains("busca secreta"), "{}", entry.path());
+        assert!(!text.contains("search_text"), "{}", entry.path());
+    }
+    for entry in pdfs.iter() {
+        assert!(!entry.path().contains("busca"));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_issue_time_is_written_in_brasilia_with_seconds(pool: PgPool) {
+    let template = seed(&pool, company(), "Contrato").await;
+    sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size, page_count,
+            request_id, issued_by, issued_at)
+         VALUES (gen_random_uuid(), $1, $2, 1, 'document', 'none', 1, 'Contrato', '{}', '',
+                 gen_random_uuid(), decode(repeat('ab', 32), 'hex'), 10, 1, gen_random_uuid(),
+                 gen_random_uuid(), timestamptz '2026-12-22 02:30:05+00')",
+    )
+    .bind(company())
+    .bind(template.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (tables, _) = export_company_page(&pool, company(), 1).await.unwrap();
+    let row = &csv_lines(tables[0].bytes())[1];
+    let emitido_em = row.split(';').nth(5).unwrap();
+    assert!(
+        emitido_em.contains("21/12/2026") && emitido_em.contains("23:30:05"),
+        "{emitido_em}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_renamed_template_keeps_the_name_at_issue_in_the_file_and_the_current_one_in_the_folder(
+    pool: PgPool,
+) {
+    let template = seed(&pool, company(), "Nome antigo").await;
+    bulk_issue(&pool, &template, 1).await;
+    sqlx::query("UPDATE printable_forms.templates SET name = 'Nome novo', name_key = 'nome novo' WHERE id = $1")
+        .bind(template.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (pdfs, _) = export_company_page(&pool, company(), 2).await.unwrap();
+    let tail = &template.id().simple().to_string()[20..];
+    assert_eq!(
+        pdfs[0].path(),
+        format!("formularios/emitidos/nome-novo-{tail}/nome-antigo-0001.pdf")
+    );
+}
