@@ -1,4 +1,11 @@
+#[cfg_attr(not(test), expect(dead_code))]
+mod application;
+#[cfg_attr(not(test), expect(dead_code))]
+mod enterprise;
+mod infra;
+
 use shared_kernel::value_objects::CompanyKind;
+use sqlx::{Acquire, Postgres};
 
 pub const PERMISSIONS: &[&str] = &[
     "printable_form_template:manage",
@@ -7,6 +14,11 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
+    sqlx::migrate!().run(db).await?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
