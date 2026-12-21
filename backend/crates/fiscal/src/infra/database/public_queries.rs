@@ -168,7 +168,7 @@ pub struct ProfilePrint {
     pub legal_name: String,
     pub trade_name: Option<String>,
     pub state_registration: String,
-    pub address: Address,
+    pub address: Option<Address>,
 }
 
 type ProfilePrintRow = (
@@ -225,7 +225,7 @@ pub async fn find_profile_for_print(
         state,
         zip,
     })
-    .map_err(corrupt)?;
+    .ok();
     Ok(Some(ProfilePrint {
         legal_name,
         trade_name,
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(found.trade_name.as_deref(), Some("Boa Safra"));
         assert_eq!(found.state_registration, "9012345678");
         assert_eq!(
-            found.address,
+            found.address.unwrap(),
             Address::new(AddressFields {
                 street: "Rua das Flores".to_string(),
                 number: "100".to_string(),
@@ -471,5 +471,25 @@ mod tests {
             find_profile_for_print(&pool, Uuid::now_v7()).await.unwrap(),
             None
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_stored_address_prints_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        profile(&pool, company_id).await;
+        sqlx::query("UPDATE fiscal.profiles SET state = 'XX' WHERE company_id = $1")
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_profile_for_print(&pool, company_id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(found.address, None);
+        assert_eq!(found.legal_name, "Cerealista Boa Safra Ltda");
     }
 }

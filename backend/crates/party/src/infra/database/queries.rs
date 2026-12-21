@@ -294,10 +294,11 @@ pub async fn find_partners_for_print(
     .bind(ids)
     .fetch_all(pool)
     .await?;
-    rows.into_iter()
+    Ok(rows
+        .into_iter()
         .map(|row| {
             let single = row.fiscal_documents <= 1;
-            Ok(PartnerPrint {
+            PartnerPrint {
                 id: row.id,
                 name: row.name,
                 document: row
@@ -306,7 +307,7 @@ pub async fn find_partners_for_print(
                     .and_then(|document| Document::new(&document).ok()),
                 state_registration: row.state_registration.filter(|_| single),
                 address: if single {
-                    row.address.into_address()?
+                    row.address.into_address().ok().flatten()
                 } else {
                     None
                 },
@@ -314,9 +315,9 @@ pub async fn find_partners_for_print(
                     .filter(|phone| !phone.is_empty())
                     .and_then(|phone| Phone::new(&phone).ok()),
                 removed: row.removed,
-            })
+            }
         })
-        .collect()
+        .collect())
 }
 
 pub async fn find_membership(
@@ -1757,5 +1758,28 @@ mod tests {
         assert_eq!(many.state_registration, None);
         assert_eq!(many.address, None);
         assert!(many.phone.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_stored_address_prints_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        sqlx::query(
+            "INSERT INTO party.partner_addresses
+               (partner_id, street, number, complement, district, city, city_code, state, zip)
+             VALUES ($1, 'Rua A', '1', NULL, 'Centro', 'Curitiba', '4106902', 'PR', '123')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+
+        assert_eq!(found[0].address, None);
+        assert_eq!(found[0].name, "João");
     }
 }
