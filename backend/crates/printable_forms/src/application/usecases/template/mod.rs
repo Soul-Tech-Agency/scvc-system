@@ -22,6 +22,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, NAME_TAKEN, TemplateRepository,
 };
@@ -211,4 +212,20 @@ impl From<RepositoryError> for PreviewError {
 
 pub fn render_failed() -> UseCaseError {
     RepositoryError::Unexpected(Box::new(std::io::Error::other("render failed"))).into()
+}
+
+pub fn pages_error(company_id: Uuid, failure: PagesFailure) -> PreviewError {
+    match failure {
+        PagesFailure::Busy => PreviewError::RenderBusy,
+        PagesFailure::Failed { errors, line } => {
+            tracing::warn!(
+                program = "printable_forms.document",
+                %company_id,
+                errors,
+                line,
+                "document compile failed"
+            );
+            PreviewError::UseCase(render_failed())
+        }
+    }
 }

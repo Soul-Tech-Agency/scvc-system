@@ -12,7 +12,10 @@ pub struct PreviewPages {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PagesFailure {
     Busy,
-    Failed,
+    Failed {
+        errors: Option<usize>,
+        line: Option<usize>,
+    },
 }
 
 #[async_trait]

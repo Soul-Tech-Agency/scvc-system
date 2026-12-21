@@ -8,6 +8,9 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::company_directory::CompanyDirectory;
+pub use infra::http::{ApiDoc, router};
+
 pub const PERMISSIONS: &[&str] = &[
     "printable_form_template:manage",
     "printable_form:issue",
