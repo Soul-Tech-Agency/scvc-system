@@ -208,14 +208,51 @@ fn issued_body(form: &IssuedForm) -> IssuedFormBody {
     }
 }
 
-fn file_name(form: &IssuedForm) -> String {
-    let slug = normalize_for_search(&form.template_name).replace(' ', "-");
+fn ascii_file_name(form: &IssuedForm) -> String {
+    let slug = normalize_for_search(&form.template_name)
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric() || *character == ' ')
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
     let slug = if slug.is_empty() {
         "documento".to_string()
     } else {
         slug
     };
     format!("{slug}-{:04}.pdf", form.number)
+}
+
+fn utf8_file_name(form: &IssuedForm) -> String {
+    let name: String = form
+        .template_name
+        .chars()
+        .map(|character| {
+            if character.is_control() || matches!(character, '"' | '\\' | '/' | ';' | ':') {
+                '-'
+            } else {
+                character
+            }
+        })
+        .collect();
+    format!("{}-{:04}.pdf", name.trim(), form.number)
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+pub fn content_disposition(form: &IssuedForm) -> String {
+    format!(
+        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+        ascii_file_name(form),
+        utf8_file_name(form)
+    )
 }
 
 #[utoipa::path(
@@ -436,14 +473,62 @@ pub async fn pdf(
         .issued_pdf
         .handle(&actor, GetIssuedPdfRequest { id })
         .await?;
-    let disposition = format!("attachment; filename=\"{}\"", file_name(&response.data));
+    let disposition = content_disposition(&response.data);
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+            (header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
         ],
         response.pdf,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::enterprise::value_objects::template_kind::TemplateKind;
+
+    fn form(name: &str, number: i64) -> IssuedForm {
+        IssuedForm {
+            id: Uuid::nil(),
+            company_id: Uuid::nil(),
+            template_id: Uuid::nil(),
+            template_version: 1,
+            kind: TemplateKind::Document,
+            data_source: None,
+            record_id: None,
+            number,
+            template_name: name.to_string(),
+            field_values: json!({}),
+            search_text: String::new(),
+            file_id: Uuid::nil(),
+            file_sha256: Vec::new(),
+            file_size: 1,
+            page_count: 1,
+            request_id: Uuid::nil(),
+            issued_by: Uuid::nil(),
+            issued_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn the_file_name_is_ascii_with_a_utf8_twin() {
+        assert_eq!(
+            content_disposition(&form("Ficha de Compra — Grãos", 7)),
+            "attachment; filename=\"ficha-de-compra-graos-0007.pdf\"; filename*=UTF-8''Ficha%20de%20Compra%20%E2%80%94%20Gr%C3%A3os-0007.pdf"
+        );
+        assert_eq!(
+            content_disposition(&form("合同 \"x\"", 12)),
+            "attachment; filename=\"x-0012.pdf\"; filename*=UTF-8''%E5%90%88%E5%90%8C%20-x--0012.pdf"
+        );
+        assert!(
+            content_disposition(&form("合同", 1))
+                .starts_with("attachment; filename=\"documento-0001.pdf\"")
+        );
+    }
 }

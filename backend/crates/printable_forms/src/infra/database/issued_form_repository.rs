@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::text::normalize_for_search;
-use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -82,11 +82,21 @@ fn like_pattern(search: &str) -> String {
 
 pub struct PgIssuedFormRepository {
     pool: PgPool,
+    lock_timeout_ms: u64,
 }
 
 impl PgIssuedFormRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            lock_timeout_ms: 15_000,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_lock_timeout(mut self, milliseconds: u64) -> Self {
+        self.lock_timeout_ms = milliseconds;
+        self
     }
 }
 
@@ -99,6 +109,24 @@ struct PgIssueSession {
 #[async_trait]
 impl IssueSession for PgIssueSession {
     async fn lock_template(&mut self) -> Result<Option<LockedTemplate>, RepositoryError> {
+        self.locked_template().await.map_err(contention)
+    }
+
+    async fn next_number(&mut self) -> Result<i64, RepositoryError> {
+        self.counter().await.map_err(contention)
+    }
+
+    async fn insert(
+        mut self: Box<Self>,
+        form: &IssuedForm,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.store(form, action).await.map_err(contention)
+    }
+}
+
+impl PgIssueSession {
+    async fn locked_template(&mut self) -> Result<Option<LockedTemplate>, RepositoryError> {
         let row: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT name, archived_at FROM printable_forms.templates
              WHERE company_id = $1 AND id = $2 FOR SHARE",
@@ -125,7 +153,7 @@ impl IssueSession for PgIssueSession {
         }))
     }
 
-    async fn next_number(&mut self) -> Result<i64, RepositoryError> {
+    async fn counter(&mut self) -> Result<i64, RepositoryError> {
         Ok(sqlx::query_scalar(
             "INSERT INTO printable_forms.form_counters (company_id, template_id, last_number)
              VALUES ($1, $2, 1)
@@ -139,7 +167,7 @@ impl IssueSession for PgIssueSession {
         .await?)
     }
 
-    async fn insert(
+    async fn store(
         mut self: Box<Self>,
         form: &IssuedForm,
         action: &ActionPerformed,
@@ -268,9 +296,12 @@ impl IssuedFormRepository for PgIssuedFormRepository {
         template_id: Uuid,
     ) -> Result<Box<dyn IssueSession>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SET LOCAL lock_timeout = '15s'")
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL lock_timeout = '{}ms'",
+            self.lock_timeout_ms
+        )))
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("SET LOCAL statement_timeout = '20s'")
             .execute(&mut *tx)
             .await?;
