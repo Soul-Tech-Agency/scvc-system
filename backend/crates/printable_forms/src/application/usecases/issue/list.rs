@@ -60,3 +60,37 @@ impl ListIssuedFormsUseCase {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::repositories::fakes::issued_form_repository::FakeIssuedFormRepository;
+    use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
+    use crate::application::usecases::issue::testing::issuing;
+    use crate::application::usecases::template::testing::{assistant, issuer};
+
+    fn request() -> ListIssuedFormsRequest {
+        ListIssuedFormsRequest {
+            template_id: None,
+            number: None,
+            kind: None,
+            search: None,
+            page: None,
+            per_page: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn needs_read_and_refuses_assistants() {
+        let usecase = ListIssuedFormsUseCase::new(Arc::new(FakeIssuedFormRepository::new(
+            Arc::new(FakeTemplateRepository::default()),
+        )));
+        assert!(usecase.handle(&issuing(&[]), request()).await.is_ok());
+        for actor in [issuer(), assistant()] {
+            assert!(matches!(
+                usecase.handle(&actor, request()).await,
+                Err(UseCaseError::Forbidden(_))
+            ));
+        }
+    }
+}

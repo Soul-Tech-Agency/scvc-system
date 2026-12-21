@@ -57,6 +57,19 @@ fn granted(values: &[&str]) -> BTreeSet<String> {
     values.iter().map(|value| value.to_string()).collect()
 }
 
+fn ports(kind: CompanyKind) -> super::PrintableFormsPorts {
+    let prints =
+        Arc::new(crate::application::ports::fakes::print_sources::FakePrintSources::default());
+    super::PrintableFormsPorts {
+        company_directory: Arc::new(Directory(kind)),
+        companies: prints.clone(),
+        partners: prints.clone(),
+        contracts: prints.clone(),
+        contract_picker: prints,
+        pdfs: Arc::new(crate::application::ports::fakes::pdf_store::FakePdfStore::default()),
+    }
+}
+
 async fn api(pool: PgPool) -> Api {
     let mut outbox = sqlx::migrate!("../../app/migrations");
     outbox.dangerous_set_table_name("outbox._sqlx_migrations");
@@ -69,7 +82,7 @@ async fn api(pool: PgPool) -> Api {
     Api {
         router: router(
             pool.clone(),
-            Arc::new(Directory(CompanyKind::GrainMerchant)),
+            ports(CompanyKind::GrainMerchant),
             typesetter.clone(),
         ),
         pool,
@@ -1421,11 +1434,7 @@ async fn a_purchase_contract_on_a_farm_is_404_on_draft_save_publish_and_preview(
     let api = api(pool.clone()).await;
     let id = api.create("Contrato").await;
     let farm = Api {
-        router: router(
-            pool,
-            Arc::new(Directory(CompanyKind::Farm)),
-            api.typesetter.clone(),
-        ),
+        router: router(pool, ports(CompanyKind::Farm), api.typesetter.clone()),
         pool: api.pool.clone(),
         typesetter: api.typesetter.clone(),
         company: api.company,

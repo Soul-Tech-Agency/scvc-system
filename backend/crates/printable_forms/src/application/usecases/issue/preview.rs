@@ -102,3 +102,75 @@ impl PreviewIssueUseCase {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::application::ports::fakes::clock::FakeClock;
+    use crate::application::ports::fakes::document_pages::FakeDocumentPages;
+    use crate::application::usecases::issue::testing::*;
+    use crate::enterprise::services::fixtures::ac_72;
+
+    #[tokio::test]
+    async fn lists_the_blanks_and_the_empty_required_fields_without_refusing() {
+        let world = World::new();
+        let id = world.template("Ficha", ac_72(), false);
+        let usecase = PreviewIssueUseCase::new(
+            world.sources(),
+            Arc::new(FakeDocumentPages::with_pages(1)),
+            Arc::new(FakeClock::at(noon())),
+        );
+        let preview = usecase
+            .handle(
+                &issuing(&["partner:read"]),
+                PreviewIssueRequest {
+                    template_id: id,
+                    template_version: 1,
+                    record_id: Some(Uuid::from_u128(0x3A)),
+                    free_values: json!({ "f_qtdsacas": "350.5" }),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(preview.missing, ["Produtor › Telefone"]);
+        assert_eq!(preview.record_label.as_deref(), Some("Maria Souza"));
+        assert_eq!(preview.invalid.len(), 1);
+        assert_eq!(preview.invalid[0].message, "Preencha Produto.");
+        assert_eq!((preview.page_count, preview.too_long), (Some(1), false));
+        assert_eq!(world.issued.forms().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn without_the_record_permission_nothing_is_read() {
+        let world = World::new();
+        let id = world.template("Ficha", ac_72(), false);
+        let usecase = PreviewIssueUseCase::new(
+            world.sources(),
+            Arc::new(FakeDocumentPages::with_pages(1)),
+            Arc::new(FakeClock::at(noon())),
+        );
+        let error = usecase
+            .handle(
+                &issuing(&[]),
+                PreviewIssueRequest {
+                    template_id: id,
+                    template_version: 1,
+                    record_id: Some(Uuid::from_u128(0x3A)),
+                    free_values: json!({}),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            UseCaseError::ForbiddenBecause {
+                permission: "partner:read",
+                ..
+            }
+        ));
+        assert_eq!(world.prints.record_reads(), 0);
+    }
+}
