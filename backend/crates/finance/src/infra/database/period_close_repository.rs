@@ -52,16 +52,14 @@ async fn lock_account(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Uuid,
-    removed: bool,
 ) -> Result<Option<String>, RepositoryError> {
     sqlx::query_scalar(
         "SELECT kind FROM finance.accounts
-         WHERE id = $1 AND company_id = $2 AND ($3 OR deleted_at IS NULL)
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
          FOR NO KEY UPDATE",
     )
     .bind(account_id)
     .bind(company_id)
-    .bind(removed)
     .fetch_optional(&mut *conn)
     .await
     .map_err(|error| contention(error.into()))
@@ -296,7 +294,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
     ) -> Result<SettingsWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
         share_company_key(&mut tx, change.company_id).await?;
-        if lock_account(&mut tx, change.company_id, change.account_id, false)
+        if lock_account(&mut tx, change.company_id, change.account_id)
             .await?
             .is_none()
         {
@@ -371,8 +369,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
     ) -> Result<CloseWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
         hold_month_close_keys(&mut tx, close.company_id, close.month).await?;
-        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id, true).await?
-        else {
+        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id).await? else {
             return Err(conflict("accounts"));
         };
         if has_live_close(
@@ -473,7 +470,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
             .map(|close| (reopen.company_id, close.month))
             .collect();
         hold_periods(&mut tx, &keys).await?;
-        if lock_account(&mut tx, reopen.company_id, reopen.account_id, true)
+        if lock_account(&mut tx, reopen.company_id, reopen.account_id)
             .await?
             .is_none()
         {

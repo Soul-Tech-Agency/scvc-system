@@ -596,3 +596,23 @@ async fn exports_of_two_companies_interleaved_never_mix_their_files(pool: PgPool
     assert_eq!(a_two, (vec![file_path(a_second)], false));
     assert_eq!(b_two, (vec![file_path(b_second)], false));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_s_statement_and_file_are_still_exported(pool: PgPool) {
+    migrate(&pool).await;
+    let company = company(&pool).await;
+    let id = statement(&pool, &company, day("2026-08-01"), b"OFXHEADER:100").await;
+    line(&pool, &company, id, "TARIFA").await;
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(company.account_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let files = export_company(&pool, company.id).await.unwrap();
+
+    assert!(text(&files, "financeiro/extratos.csv").contains(&id.to_string()));
+    assert!(text(&files, "financeiro/linhas_dos_extratos.csv").contains("TARIFA"));
+    let (paths, _) = paths_of(&pool, company.id, 1).await;
+    assert_eq!(paths, [file_path(id)]);
+}

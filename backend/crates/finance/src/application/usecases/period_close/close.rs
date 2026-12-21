@@ -9,11 +9,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::months::checked_month;
-use super::{
-    already_closed, counted_differs, month_text, refusal, removed_account, require_owner_user,
-};
+use super::{already_closed, counted_differs, month_text, refusal, require_owner_user};
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
-use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::repositories::traits::period_close_repository::{
     CloseSnapshot, CloseWrite, MonthCloseIntent, NewAccountClose, PeriodCloseRepository,
     StatementStamp,
@@ -50,7 +47,6 @@ pub struct CloseAccountPeriodResponse {
 pub struct CloseAccountPeriodUseCase {
     reader: Arc<ReconciliationReader>,
     closes: Arc<dyn PeriodCloseRepository>,
-    months: Arc<dyn MonthCloseRepository>,
 }
 
 fn snapshot(
@@ -81,16 +77,8 @@ fn snapshot(
 }
 
 impl CloseAccountPeriodUseCase {
-    pub fn new(
-        reader: Arc<ReconciliationReader>,
-        closes: Arc<dyn PeriodCloseRepository>,
-        months: Arc<dyn MonthCloseRepository>,
-    ) -> Self {
-        Self {
-            reader,
-            closes,
-            months,
-        }
+    pub fn new(reader: Arc<ReconciliationReader>, closes: Arc<dyn PeriodCloseRepository>) -> Self {
+        Self { reader, closes }
     }
 
     pub async fn handle(
@@ -106,16 +94,11 @@ impl CloseAccountPeriodUseCase {
             .transpose()?;
         let company_id = actor.company_id();
         let statements = self.reader.statements();
-        let mode = match statements.account(company_id, request.account_id).await? {
-            Some(found) => found.mode,
-            None => {
-                removed_account(self.months.as_ref(), company_id, request.account_id, month)
-                    .await?
-                    .filter(|account| account.timeline.required_for(month))
-                    .ok_or(UseCaseError::NotFound("account"))?
-                    .mode
-            }
-        };
+        let mode = statements
+            .account(company_id, request.account_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("account"))?
+            .mode;
         if mode == StatementMode::WithStatement && counted.is_some() {
             return Err(invalid(
                 "counted_balance_cents",

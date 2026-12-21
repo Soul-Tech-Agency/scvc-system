@@ -13,9 +13,14 @@ use crate::application::repositories::traits::period_close_repository::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::fixtures::date;
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::statement::close_check::ComparedSource;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::infra::database::period_close_repository::{PgPeriodCloseRepository, current_snapshot};
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::{PgUnitOfWork, company_key};
@@ -635,21 +640,47 @@ async fn an_account_reopen_waits_for_fechar_mes_and_then_answers_conflict(pool: 
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_removed_account_still_required_is_closed_under_the_lock(pool: PgPool) {
+async fn a_removed_account_with_movement_never_blocks_fechar_mes(pool: PgPool) {
     let company = Company::new(&pool).await;
     let first = company.account("Caixa", Some(JULY)).await;
     let gone = company.account("Caixa antigo", Some(JULY)).await;
-    company.raw_close(&first, JULY).await;
+    let category = Category::new(company.company_id, "Tarifas", CategoryKind::Expense).unwrap();
+    let transaction = Transaction::new(TransactionDraft {
+        company_id: company.company_id,
+        account_id: gone.id(),
+        direction: CashDirection::Out,
+        amount: 500,
+        occurred_on: date("2026-07-10"),
+        description: "Tarifa",
+        origin: TransactionOrigin::Manual(category.id()),
+    })
+    .unwrap();
+    let mut changes = Changes::audited(action("finance.test", transaction.id()));
+    changes.categories.push(Stored::New(category));
+    changes.transactions.push(Stored::New(transaction));
+    assert!(
+        PgUnitOfWork::new(pool.clone())
+            .commit(changes)
+            .await
+            .unwrap()
+    );
     sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
         .bind(gone.id())
         .execute(&pool)
         .await
         .unwrap();
+    company.raw_close(&first, JULY).await;
 
     assert_eq!(
-        company.close(&gone, JULY).await.unwrap(),
-        CloseWrite::ClosedWithMonth
+        company.close_month(JULY).await.unwrap(),
+        MonthCloseWrite::Closed
     );
+    let record = company
+        .months
+        .record(company.company_id, date(JULY))
+        .await
+        .unwrap();
+    assert!(record.accounts.iter().all(|found| found.id != gone.id()));
 }
 
 #[sqlx::test(migrations = false)]

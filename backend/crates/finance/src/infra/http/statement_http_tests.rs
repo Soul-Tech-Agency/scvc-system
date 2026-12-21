@@ -2017,9 +2017,7 @@ async fn the_account_close_month_is_bounded_to_2000_through_2100(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_removed_account_still_required_closes_and_reopens_over_http_and_one_that_is_not_is_hidden(
-    pool: PgPool,
-) {
+async fn a_removed_account_is_not_found_for_close_or_reopen_over_http(pool: PgPool) {
     let api = Api::new(&pool).await;
     api.without_statement_from_june().await;
     let old = api.other_account("Caixa antigo", "2026-01-01").await;
@@ -2037,7 +2035,7 @@ async fn a_removed_account_still_required_closes_and_reopens_over_http_and_one_t
     api.remove_on(old, "2026-07-10T12:00:00Z").await;
     let path = |tail: &str| format!("/accounts/{old}{tail}");
 
-    let (status, closed) = api
+    let (closed, body) = api
         .call(
             &api.owner(),
             Method::POST,
@@ -2045,18 +2043,8 @@ async fn a_removed_account_still_required_closes_and_reopens_over_http_and_one_t
             Some(json!({"month": "2026-06", "counted_balance_cents": 0})),
         )
         .await;
-    let (not_required_status, hidden) = api
-        .call(
-            &api.owner(),
-            Method::POST,
-            &path("/period-closes"),
-            Some(json!({"month": "2026-07", "counted_balance_cents": 0})),
-        )
-        .await;
-
-    assert_eq!(status, StatusCode::CREATED, "{closed}");
-    assert_eq!(not_required_status, StatusCode::NOT_FOUND, "{hidden}");
-    let (status, reopened) = api
+    assert_eq!(closed, StatusCode::NOT_FOUND, "{body}");
+    let (reopened, body) = api
         .call(
             &api.owner(),
             Method::POST,
@@ -2064,9 +2052,8 @@ async fn a_removed_account_still_required_closes_and_reopens_over_http_and_one_t
             Some(json!({"reason": REASON})),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{reopened}");
-    assert_eq!(api.audits("finance.account_period.close").await.len(), 1);
-    assert_eq!(api.audits("finance.account_period.reopen").await.len(), 1);
+    assert_eq!(reopened, StatusCode::NOT_FOUND, "{body}");
+    assert!(api.audits("finance.account_period.close").await.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
@@ -2253,7 +2240,7 @@ async fn a_year_outside_the_accounts_span_lists_no_month(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_months_start_at_the_earliest_first_month_even_of_a_removed_account(pool: PgPool) {
+async fn the_months_never_start_at_a_removed_account_s_first_month(pool: PgPool) {
     let api = Api::new(&pool).await;
     api.first_month(api.account.id(), "2026-05-01").await;
     let old = api.other_account("Caixa antigo", "2026-01-01").await;
@@ -2262,13 +2249,12 @@ async fn the_months_start_at_the_earliest_first_month_even_of_a_removed_account(
 
     let rows = api.months_of(&api.owner(), 2026).await;
 
-    assert_eq!(rows.last().unwrap()["month"], "2026-03");
-    assert_eq!(month_row(&rows, "2026-03")["required_accounts"], 1);
+    assert_eq!(rows.last().unwrap()["month"], "2026-05");
     assert_eq!(month_row(&rows, "2026-05")["required_accounts"], 1);
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_removed_account_is_listed_up_to_its_removal_month_and_after_only_with_movement(
+async fn a_removed_account_with_movement_is_never_listed_counted_or_named_by_fechar_mes(
     pool: PgPool,
 ) {
     let api = Api::new(&pool).await;
@@ -2296,31 +2282,39 @@ async fn a_removed_account_is_listed_up_to_its_removal_month_and_after_only_with
     );
     api.remove_on(old, "2026-07-10T12:00:00Z").await;
 
-    let june: Vec<String> = api
-        .listed_names("2026-06")
-        .await
-        .into_iter()
-        .map(|row| row.0)
-        .collect();
-    let july = api.listed_names("2026-07").await;
-    let august = api.listed_names("2026-08").await;
-    let september = api.listed_names("2026-09").await;
-
-    assert_eq!(june, ["Caixa antigo", "Sicredi"]);
-    assert_eq!(july, [("Sicredi".to_string(), true, false)]);
-    assert_eq!(
-        august,
-        [
-            ("Caixa antigo".to_string(), true, true),
-            ("Sicredi".to_string(), true, false)
-        ]
-    );
-    assert_eq!(september, [("Sicredi".to_string(), true, false)]);
+    for month in ["2026-06", "2026-07", "2026-08", "2026-09"] {
+        assert_eq!(
+            api.listed_names(month).await,
+            [("Sicredi".to_string(), true, false)],
+            "{month}"
+        );
+    }
     let rows = api.months_of(&api.owner(), 2026).await;
-    assert_eq!(month_row(&rows, "2026-06")["required_accounts"], 2);
-    assert_eq!(month_row(&rows, "2026-07")["required_accounts"], 1);
-    assert_eq!(month_row(&rows, "2026-08")["required_accounts"], 2);
-    assert_eq!(month_row(&rows, "2026-09")["required_accounts"], 1);
+    for month in ["2026-06", "2026-07", "2026-08", "2026-09"] {
+        assert_eq!(month_row(&rows, month)["required_accounts"], 1, "{month}");
+    }
+    let (status, body) = api
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-08/close",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "month_accounts_open");
+    assert_eq!(
+        body["error"]["message"],
+        "Ainda há contas abertas neste mês: Sicredi."
+    );
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.transactions WHERE account_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(old)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
 }
 
 #[sqlx::test(migrations = false)]

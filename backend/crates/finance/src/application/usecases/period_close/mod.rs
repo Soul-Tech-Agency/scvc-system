@@ -9,11 +9,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{brl, conflict, rule};
-use crate::application::repositories::traits::month_close_repository::{
-    MonthAccount, MonthCloseRepository,
-};
 use crate::application::usecases::bank_statement::reconciliation::not_ended;
-use crate::enterprise::entities::bank_statement::last_day;
 use crate::enterprise::statement::close_check::CloseBlock;
 use crate::enterprise::value_objects::calendar::format_month;
 
@@ -26,20 +22,6 @@ pub(crate) fn require_owner_user(actor: &Actor) -> Result<Uuid, UseCaseError> {
     }
     actor.require_owner()?;
     Ok(user_id)
-}
-
-pub(crate) async fn removed_account(
-    months: &dyn MonthCloseRepository,
-    company_id: Uuid,
-    account_id: Uuid,
-    month: NaiveDate,
-) -> Result<Option<MonthAccount>, UseCaseError> {
-    Ok(months
-        .record(company_id, month, last_day(month))
-        .await?
-        .accounts
-        .into_iter()
-        .find(|account| account.id == account_id && account.removed))
 }
 
 pub(crate) fn month_text(month: NaiveDate) -> String {

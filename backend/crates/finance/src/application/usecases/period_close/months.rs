@@ -13,7 +13,7 @@ use crate::application::usecases::bank_statement::reconciliation::{
     Balances, MonthAccountInput, ReconciliationReader, ReopenPreview,
 };
 use crate::application::usecases::invalid;
-use crate::enterprise::entities::bank_statement::{first_day, last_day};
+use crate::enterprise::entities::bank_statement::first_day;
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock};
 use crate::enterprise::statement::month_close::{
     MonthState, STOCK_LOCK_ACTIVE, oldest_closable_month,
@@ -174,10 +174,7 @@ impl ListMonthsUseCase {
                 &format!("Informe um ano entre {FIRST_YEAR} e {LAST_YEAR}."),
             ));
         };
-        let record = self
-            .months
-            .record(actor.company_id(), start, last_day(end))
-            .await?;
+        let record = self.months.record(actor.company_id(), start).await?;
         let Some(oldest) =
             oldest_closable_month(record.accounts.iter().map(|account| &account.timeline))
         else {
@@ -229,10 +226,7 @@ impl MonthReader {
         let month = first_day(month);
         let company_id = actor.company_id();
         let previous = month.checked_sub_months(Months::new(1)).unwrap_or(month);
-        let record = self
-            .months
-            .record(company_id, previous, last_day(month))
-            .await?;
+        let record = self.months.record(company_id, previous).await?;
         let mut listed: Vec<&MonthAccount> = record
             .accounts
             .iter()

@@ -3,8 +3,12 @@ use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::*;
-use crate::application::repositories::fakes::bank_statement_repository::FakeMonthClose;
-use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
+use crate::application::repositories::fakes::bank_statement_repository::{
+    FakeEntry, FakeMonthClose,
+};
+use crate::application::repositories::traits::bank_statement_repository::{
+    CloseRecord, SystemEntry, SystemOrigin,
+};
 use crate::application::usecases::bank_statement::upload::tests::Bench;
 use crate::application::usecases::fixtures::date;
 use crate::application::usecases::period_close::close::{
@@ -151,20 +155,16 @@ impl Bench {
         month: &str,
         counted: Option<i64>,
     ) -> Result<CloseAccountPeriodResponse, UseCaseError> {
-        CloseAccountPeriodUseCase::new(
-            self.reader(),
-            self.repository.clone(),
-            self.repository.clone(),
-        )
-        .handle(
-            actor,
-            CloseAccountPeriodRequest {
-                account_id,
-                month: date(month),
-                counted_balance_cents: counted,
-            },
-        )
-        .await
+        CloseAccountPeriodUseCase::new(self.reader(), self.repository.clone())
+            .handle(
+                actor,
+                CloseAccountPeriodRequest {
+                    account_id,
+                    month: date(month),
+                    counted_balance_cents: counted,
+                },
+            )
+            .await
     }
 
     async fn reopen_account_as(
@@ -173,20 +173,16 @@ impl Bench {
         account_id: Uuid,
         month: &str,
     ) -> Result<ReopenAccountPeriodResponse, UseCaseError> {
-        ReopenAccountPeriodUseCase::new(
-            self.repository.clone(),
-            self.repository.clone(),
-            self.repository.clone(),
-        )
-        .handle(
-            actor,
-            ReopenAccountPeriodRequest {
-                account_id,
-                month: date(month),
-                reason: REASON.to_string(),
-            },
-        )
-        .await
+        ReopenAccountPeriodUseCase::new(self.repository.clone(), self.repository.clone())
+            .handle(
+                actor,
+                ReopenAccountPeriodRequest {
+                    account_id,
+                    month: date(month),
+                    reason: REASON.to_string(),
+                },
+            )
+            .await
     }
 
     fn remove(&self, account_id: Uuid) {
@@ -529,28 +525,54 @@ async fn a_month_closed_by_hand_is_closed_again_after_a_reopen_alone() {
 }
 
 #[tokio::test]
-async fn a_removed_account_still_required_closes_and_reopens() {
+async fn a_removed_account_with_movement_is_not_listed_and_never_blocks_fechar_mes() {
     let bench = Bench::new();
     let cash = bench.only_cash();
     let gone = bench.opened_cash("Caixa antigo");
     bench.set_first(gone.id(), JULY);
+    let company_id = bench.company_id;
+    bench.repository.with(|state| {
+        state.entries.push(FakeEntry {
+            company_id,
+            account_id: gone.id(),
+            entry: SystemEntry {
+                id: Uuid::now_v7(),
+                occurred_on: date("2026-07-10"),
+                amount: -500,
+                origin: SystemOrigin::Manual,
+                description: "Tarifa".to_string(),
+                category_name: None,
+                counterpart_account_id: None,
+                counterpart_account_name: None,
+                title_id: None,
+                partner_id: None,
+            },
+        })
+    });
     bench.stored_close(cash.id(), JULY);
     bench.remove(gone.id());
 
-    let closed = bench
-        .close_account_as(&bench.owner(), gone.id(), JULY, Some(10_000))
-        .await
-        .unwrap()
-        .data;
-    assert!(closed.month_closed);
+    let detail = bench.close_month_as(&bench.owner(), JULY).await.unwrap();
 
-    let reopened = bench
-        .reopen_account_as(&bench.owner(), gone.id(), JULY)
-        .await
-        .unwrap()
-        .data;
-    assert_eq!(reopened.account_months, [date(JULY)]);
-    assert_eq!(reopened.company_months, [date(JULY)]);
+    assert_eq!(detail.state, MonthState::Closed);
+    assert!(
+        detail
+            .accounts
+            .iter()
+            .all(|view| view.account.id != gone.id())
+    );
+    for error in [
+        bench
+            .close_account_as(&bench.owner(), gone.id(), JULY, Some(10_000))
+            .await
+            .unwrap_err(),
+        bench
+            .reopen_account_as(&bench.owner(), gone.id(), JULY)
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(code(&error), "not_found");
+    }
 }
 
 #[tokio::test]
@@ -602,28 +624,17 @@ async fn a_removed_account_no_longer_required_is_not_found() {
 async fn fechar_mes_with_no_required_account_closes_the_month() {
     let bench = Bench::new();
     bench.repository.with(|state| state.accounts.clear());
-    let gone = bench.opened_cash("Caixa antigo");
-    bench.set_first(gone.id(), JULY);
-    bench.repository.with(|state| {
-        let found = state
-            .accounts
-            .iter_mut()
-            .find(|found| found.account.id() == gone.id())
-            .unwrap();
-        found.account = Account::restore(AccountRecord {
-            id: gone.id(),
-            company_id: gone.company_id(),
-            name: gone.name().to_string(),
-            kind: gone.kind(),
-            bank: None,
-            opening_balance: gone.opening_balance(),
-            opening_on: gone.opening_on(),
-            version: gone.version(),
-            created_at: gone.created_at(),
-            deleted_at: Some(start_of(date("2026-06-15"))),
-        })
-        .unwrap();
-    });
+    let later = Account::new(
+        bench.company_id,
+        "Caixa de agosto",
+        AccountKind::Cash,
+        None,
+        0,
+        date("2026-08-01"),
+    )
+    .unwrap();
+    bench.add_account(later.clone(), StatementMode::WithoutStatement);
+    bench.set_first(later.id(), JULY);
 
     let detail = bench.close_month_as(&bench.owner(), JULY).await.unwrap();
 

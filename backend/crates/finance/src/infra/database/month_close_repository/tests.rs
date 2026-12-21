@@ -96,7 +96,9 @@ async fn the_closed_months_are_the_live_month_closes_among_those_asked(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_record_reads_the_accounts_their_settings_and_the_closes_of_the_company(pool: PgPool) {
+async fn the_record_reads_the_live_accounts_their_settings_and_the_closes_of_the_company(
+    pool: PgPool,
+) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
     let uow = PgUnitOfWork::new(pool.clone());
@@ -154,12 +156,17 @@ async fn the_record_reads_the_accounts_their_settings_and_the_closes_of_the_comp
         .unwrap();
 
     let record = PgMonthCloseRepository::new(pool.clone())
-        .record(company_id, date("2026-07-01"), date("2026-07-31"))
+        .record(company_id, date("2026-07-01"))
         .await
         .unwrap();
 
-    assert_eq!(record.accounts.len(), 2);
-    assert!(record.accounts.iter().all(|found| found.id != other.id()));
+    assert_eq!(record.accounts.len(), 1);
+    assert!(
+        record
+            .accounts
+            .iter()
+            .all(|found| found.id != other.id() && found.id != gone.id())
+    );
     let read = record
         .accounts
         .iter()
@@ -170,19 +177,6 @@ async fn the_record_reads_the_accounts_their_settings_and_the_closes_of_the_comp
     assert_eq!(read.mode, StatementMode::WithoutStatement);
     assert_eq!(read.last_closed_month, Some(date("2026-07-01")));
     assert!(!read.removed);
-    let removed = record
-        .accounts
-        .iter()
-        .find(|found| found.id == gone.id())
-        .unwrap();
-    assert!(removed.removed);
-    assert!(removed.timeline.removed_on.is_some());
-    assert_eq!(
-        removed.timeline.moved_months,
-        BTreeSet::from([date("2026-07-01")])
-    );
-    assert!(removed.timeline.required_for(date("2026-07-01")));
-    assert_eq!(removed.settings_version, 0);
     assert_eq!(record.account_closes.len(), 1);
     assert!(record.account_closes[0].reopen.is_none());
     assert_eq!(record.month_closes.len(), 1);

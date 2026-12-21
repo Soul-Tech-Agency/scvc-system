@@ -7,9 +7,8 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{month_text, not_closed, removed_account, require_owner_user};
+use super::{month_text, not_closed, require_owner_user};
 use crate::application::repositories::traits::bank_statement_repository::BankStatementRepository;
-use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::repositories::traits::period_close_repository::{
     AccountReopen, PeriodCloseRepository, ReopenWrite,
 };
@@ -38,7 +37,6 @@ pub struct ReopenAccountPeriodResponse {
 pub struct ReopenAccountPeriodUseCase {
     statements: Arc<dyn BankStatementRepository>,
     closes: Arc<dyn PeriodCloseRepository>,
-    months: Arc<dyn MonthCloseRepository>,
 }
 
 fn months(list: &[NaiveDate]) -> Vec<String> {
@@ -49,13 +47,8 @@ impl ReopenAccountPeriodUseCase {
     pub fn new(
         statements: Arc<dyn BankStatementRepository>,
         closes: Arc<dyn PeriodCloseRepository>,
-        months: Arc<dyn MonthCloseRepository>,
     ) -> Self {
-        Self {
-            statements,
-            closes,
-            months,
-        }
+        Self { statements, closes }
     }
 
     pub async fn handle(
@@ -67,19 +60,14 @@ impl ReopenAccountPeriodUseCase {
         let reason = ReopenReason::parse(&request.reason)?;
         let month = first_day(request.month);
         let company_id = actor.company_id();
-        let account_name = match self
+        let account_name = self
             .statements
             .account(company_id, request.account_id)
             .await?
-        {
-            Some(found) => found.account.name().to_string(),
-            None => {
-                removed_account(self.months.as_ref(), company_id, request.account_id, month)
-                    .await?
-                    .ok_or(UseCaseError::NotFound("account"))?
-                    .name
-            }
-        };
+            .ok_or(UseCaseError::NotFound("account"))?
+            .account
+            .name()
+            .to_string();
         let set = self
             .closes
             .reopen_set(company_id, request.account_id, month)

@@ -13,9 +13,7 @@ use crate::application::repositories::traits::month_close_repository::{
     AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
     MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
-use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
-use crate::enterprise::value_objects::calendar::date_of;
 
 impl FakeStatementState {
     fn reopen_of(&self, close_id: Uuid, closed_at: DateTime<Utc>) -> ReopenEntry {
@@ -42,7 +40,7 @@ impl FakeStatementState {
     }
 
     pub fn month_open_accounts(&self, company_id: Uuid, month: NaiveDate) -> Vec<(Uuid, String)> {
-        let record = self.months_record(company_id, month, last_day(month));
+        let record = self.months_record(company_id, month);
         let closed: BTreeSet<Uuid> = record
             .account_closes
             .iter()
@@ -69,11 +67,11 @@ impl FakeStatementState {
         named
     }
 
-    pub fn months_record(&self, company_id: Uuid, from: NaiveDate, to: NaiveDate) -> MonthsRecord {
+    pub fn months_record(&self, company_id: Uuid, from: NaiveDate) -> MonthsRecord {
         let accounts: Vec<MonthAccount> = self
             .accounts
             .iter()
-            .filter(|found| found.account.company_id() == company_id)
+            .filter(|found| found.account.company_id() == company_id && !found.account.is_removed())
             .map(|found| {
                 let id = found.account.id();
                 MonthAccount {
@@ -81,28 +79,16 @@ impl FakeStatementState {
                     name: found.account.name().to_string(),
                     kind: found.account.kind(),
                     mode: found.mode,
-                    removed: found.account.is_removed(),
+                    removed: false,
                     timeline: AccountTimeline {
                         opening_on: found.account.opening_on(),
-                        removed_on: found.account.deleted_at().map(date_of),
+                        removed_on: None,
                         first_close_month: self
                             .first_months
                             .iter()
                             .find(|(account, _)| *account == id)
                             .map(|(_, first)| *first),
-                        moved_months: if found.account.is_removed() {
-                            self.entries
-                                .iter()
-                                .filter(|stored| {
-                                    stored.account_id == id
-                                        && stored.entry.occurred_on >= from
-                                        && stored.entry.occurred_on <= to
-                                })
-                                .map(|stored| first_day(stored.entry.occurred_on))
-                                .collect::<BTreeSet<_>>()
-                        } else {
-                            BTreeSet::new()
-                        },
+                        moved_months: BTreeSet::new(),
                     },
                     settings_version: self
                         .settings_versions
@@ -166,9 +152,8 @@ impl MonthCloseRepository for FakeBankStatementRepository {
         &self,
         company_id: Uuid,
         from: NaiveDate,
-        to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError> {
-        Ok(self.with(|state| state.months_record(company_id, from, to)))
+        Ok(self.with(|state| state.months_record(company_id, from)))
     }
 
     async fn close_month(
