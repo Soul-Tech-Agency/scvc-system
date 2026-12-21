@@ -40148,6 +40148,2491 @@
         ]
       }
     },
+    "/printable-forms/document-catalog": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_document_catalog",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variable catalog of documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/issued": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_issued_form_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "template_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KindData"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issued documents, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedFormListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing read (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_issued_form_issue",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same request_id was already issued: that document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedFormBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Issued, numbered and stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedFormBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing issue or the record permission (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template or record (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A newer version was published (`template_version_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 256 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine or the storage is busy (`render_busy`); nothing stored, no number taken; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/issued/{id}": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_issued_form_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The issued document",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The issued document with the values as printed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedFormBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing read (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's document (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/issued/{id}/pdf": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_issued_form_pdf",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The issued document",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored PDF, byte-identical to the one issued",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing read (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's document (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/limits": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_limits",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current template limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatusQuery"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KindData"
+            }
+          },
+          {
+            "name": "data_source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DataSourceData"
+            }
+          },
+          {
+            "name": "usable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Templates by name; read or issue without manage see only usable ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTemplateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The template with its empty draft 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An active template holds the name (`template_name_in_use`, with `conflicting_template_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad name, or kind form until slice 3 (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/document-preview": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_document_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentPreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Up to 10 SVG pages, the page count (null when the budget cut the compile) and the incompleteness warnings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentBuilderPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "purchase_contract on a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 512 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A shape, limit or character refusal (`invalid`, with `details`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The preview budget (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The template; manage also gets the draft; an archived one answers with archived true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, or never published for read or issue (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_delete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Published or with issued documents (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_rename",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameTemplateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An active template holds the name (`template_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad name (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/archive": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_archive",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/contracts": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_contract_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's contracts of the template's kind, not removed, newest first, 20 per page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractPickListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing issue or the record permission (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, or one without a contract source (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An archived template (`template_archived`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/copy": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_copy",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional; the name defaults to \"{nome} (cópia)\"",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CopyTemplateBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The copy, with its draft 1",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An active template holds the name (`template_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad name (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/draft": {
+      "put": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_draft_save",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDraftBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved (an incomplete draft is saved)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, no draft, or purchase_contract on a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 512 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A shape, limit, character or removal-guard refusal (`invalid`, with `details`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_draft_start",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "A new draft copied from the newest published version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A draft exists (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_draft_discard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template or no draft (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The only draft of a never-published template (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/issue-preview": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_issue_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentIssuePreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Up to 10 pages with the real values, the blanks listed in missing and the empty required fields in invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuePreviewResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing issue or the record permission (`forbidden`, \"Você não tem permissão para ver contratos.\" / \"... parceiros.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template or record, or a contract of the other kind (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A newer version was published (`template_version_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 256 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable` or `template_archived`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The preview budget (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/publish": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_publish",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, no draft, or purchase_contract on a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 512 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Every incomplete item at once, the 10-page one among them (`invalid`, \"O modelo tem itens incompletos.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The preview budget, shared with the builder and issue previews (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/reactivate": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_reactivate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reactivated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An active template took the name (`template_name_in_use`, with `conflicting_template_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/versions/{number}": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_version_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "A published version's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A published version's definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Neither read nor issue, an assistant or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, or not a published version (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/procurement/settings": {
       "get": {
         "tags": [
@@ -64636,6 +67121,98 @@
           }
         }
       },
+      "CatalogBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogData"
+          }
+        }
+      },
+      "CatalogData": {
+        "type": "object",
+        "required": [
+          "groups",
+          "partner_roles",
+          "free_field_types"
+        ],
+        "properties": {
+          "free_field_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyLabelData"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogGroupData"
+            }
+          },
+          "partner_roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyLabelData"
+            }
+          }
+        }
+      },
+      "CatalogGroupData": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "variables"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariableData"
+            }
+          }
+        }
+      },
+      "CatalogVariableData": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "sources"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sample": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSourceData"
+            }
+          }
+        }
+      },
       "CategoryBody": {
         "type": "object",
         "required": [
@@ -68000,6 +70577,83 @@
           }
         }
       },
+      "ContractPickData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "partner_name",
+          "product_name",
+          "harvest_name",
+          "quantity_grams",
+          "quantity_text",
+          "closed",
+          "created_at"
+        ],
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity_grams": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity_text": {
+            "type": "string",
+            "example": "1.000,00 sc"
+          }
+        }
+      },
+      "ContractPickListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractPickData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ContractPriceBody": {
         "type": "object",
         "required": [
@@ -68114,6 +70768,18 @@
             }
           }
         }
+      },
+      "CopyTemplateBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CorrectRunBody": {
         "type": "object",
@@ -68491,6 +71157,23 @@
           }
         }
       },
+      "CreateTemplateBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/KindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Contrato de compra de grãos"
+          }
+        },
+        "additionalProperties": false
+      },
       "DailyReportBody": {
         "type": "object",
         "required": [
@@ -68534,6 +71217,15 @@
             }
           }
         }
+      },
+      "DataSourceData": {
+        "type": "string",
+        "enum": [
+          "none",
+          "partner",
+          "purchase_contract",
+          "sale_contract"
+        ]
       },
       "DayEmployeeData": {
         "type": "object",
@@ -68970,6 +71662,50 @@
           }
         }
       },
+      "DocumentBuilderPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DocumentBuilderPreviewData"
+          }
+        }
+      },
+      "DocumentBuilderPreviewData": {
+        "type": "object",
+        "required": [
+          "pages",
+          "page_count",
+          "too_long",
+          "details"
+        ],
+        "properties": {
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathMessage"
+            }
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "too_long": {
+            "type": "boolean"
+          }
+        }
+      },
       "DocumentData": {
         "type": "object",
         "required": [
@@ -69091,6 +71827,112 @@
           }
         }
       },
+      "DocumentIssuePreviewBody": {
+        "type": "object",
+        "required": [
+          "template_version"
+        ],
+        "properties": {
+          "free_values": {
+            "type": "object"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocumentLimitsData": {
+        "type": "object",
+        "required": [
+          "chars",
+          "chips",
+          "body_blocks",
+          "pages",
+          "page_breaks",
+          "free_fields",
+          "free_field_label",
+          "short_text_max_chars",
+          "long_text_max_chars",
+          "number",
+          "money_max_cents",
+          "signature_lines",
+          "signature_label",
+          "signature_caption",
+          "long_text_line_feeds",
+          "render_budget"
+        ],
+        "properties": {
+          "body_blocks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "free_field_label": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "free_fields": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "long_text_line_feeds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "long_text_max_chars": {
+            "$ref": "#/components/schemas/RangeWithDefaultData"
+          },
+          "money_max_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "$ref": "#/components/schemas/NumberLimitsData"
+          },
+          "page_breaks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "render_budget": {
+            "$ref": "#/components/schemas/RenderBudgetData"
+          },
+          "short_text_max_chars": {
+            "$ref": "#/components/schemas/RangeWithDefaultData"
+          },
+          "signature_caption": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "signature_label": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "signature_lines": {
+            "$ref": "#/components/schemas/RangeData"
+          }
+        }
+      },
       "DocumentLinkData": {
         "type": "object",
         "required": [
@@ -69207,6 +72049,18 @@
             "format": "uuid"
           }
         }
+      },
+      "DocumentPreviewBody": {
+        "type": "object",
+        "required": [
+          "definition"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
       },
       "DocumentVersionData": {
         "type": "object",
@@ -69341,6 +72195,32 @@
               "null"
             ],
             "example": "80000000"
+          }
+        }
+      },
+      "DraftData": {
+        "type": "object",
+        "required": [
+          "number",
+          "definition",
+          "row_version",
+          "updated_at"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -70434,14 +73314,53 @@
               }
             ]
           },
+          "block": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0035 D4: the first block that doesn't fit of `template_overflow`."
+          },
           "code": {
             "type": "string"
+          },
+          "conflicting_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0035 Amendment 1: the active template holding the name of `template_name_in_use`."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathMessage"
+            },
+            "description": "ADR 0035 D12: every refused item of `invalid`; omitted when empty."
+          },
+          "excess_mm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0035 D4: how far `template_overflow` passes the page, in millimeters."
           },
           "field": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "ADR 0035 D7: the value paths of `form_overflow`, `null` the page itself; omitted when empty."
           },
           "harvest_id": {
             "type": [
@@ -70460,6 +73379,15 @@
           },
           "message": {
             "type": "string"
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "ADR 0035 A2.11: the pages `document_too_long` would have.",
+            "minimum": 0
           },
           "reason": {
             "type": [
@@ -74349,6 +77277,39 @@
           }
         ]
       },
+      "IssueBody": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "template_id",
+          "template_version"
+        ],
+        "properties": {
+          "free_values": {
+            "type": "object"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "IssueConfirmationBody": {
         "type": "object",
         "required": [
@@ -74491,6 +77452,219 @@
         },
         "additionalProperties": false
       },
+      "IssuePreviewData": {
+        "type": "object",
+        "required": [
+          "template_version",
+          "pages",
+          "page_count",
+          "too_long",
+          "record_label",
+          "missing",
+          "invalid"
+        ],
+        "properties": {
+          "invalid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathMessage"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "record_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "template_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "too_long": {
+            "type": "boolean"
+          }
+        }
+      },
+      "IssuePreviewResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IssuePreviewData"
+          }
+        }
+      },
+      "IssuedFormBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IssuedFormData"
+          }
+        }
+      },
+      "IssuedFormData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/IssuedFormRowData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "document_values"
+            ],
+            "properties": {
+              "document_values": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "IssuedFormListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssuedFormRowData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "IssuedFormRowData": {
+        "type": "object",
+        "required": [
+          "id",
+          "template_id",
+          "template_version",
+          "template_name",
+          "kind",
+          "data_source",
+          "record_id",
+          "record_label",
+          "number",
+          "number_text",
+          "page_count",
+          "issued_by",
+          "issued_at"
+        ],
+        "properties": {
+          "data_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataSourceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issued_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindData"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number_text": {
+            "type": "string",
+            "example": "Nº 0001"
+          },
+          "page_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "record_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_name": {
+            "type": "string"
+          },
+          "template_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "KeyLabelData": {
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "KindData": {
+        "type": "string",
+        "enum": [
+          "document",
+          "form"
+        ]
+      },
       "LastRejectionData": {
         "type": "object",
         "required": [
@@ -74540,6 +77714,44 @@
           },
           "status": {
             "$ref": "#/components/schemas/SalaryLaunchStatusData"
+          }
+        }
+      },
+      "LengthsData": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "LimitsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LimitsData"
+          }
+        }
+      },
+      "LimitsData": {
+        "type": "object",
+        "required": [
+          "lengths",
+          "document"
+        ],
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/DocumentLimitsData"
+          },
+          "lengths": {
+            "$ref": "#/components/schemas/LengthsData"
           }
         }
       },
@@ -76103,6 +79315,35 @@
           },
           "sector": {
             "$ref": "#/components/schemas/RefData"
+          }
+        }
+      },
+      "NumberLimitsData": {
+        "type": "object",
+        "required": [
+          "max_decimals",
+          "default_decimals",
+          "min",
+          "max"
+        ],
+        "properties": {
+          "default_decimals": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max": {
+            "type": "string",
+            "example": "100000000000"
+          },
+          "max_decimals": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min": {
+            "type": "string",
+            "example": "0"
           }
         }
       },
@@ -78370,6 +81611,28 @@
         },
         "additionalProperties": false
       },
+      "PathMessage": {
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "PayableLine": {
         "allOf": [
           {
@@ -80489,6 +83752,19 @@
           }
         }
       },
+      "PublishBody": {
+        "type": "object",
+        "required": [
+          "row_version"
+        ],
+        "properties": {
+          "row_version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "PublishUrlsData": {
         "type": "object",
         "required": [
@@ -81484,6 +84760,50 @@
             "type": "integer",
             "format": "int64",
             "example": 43000
+          }
+        }
+      },
+      "RangeData": {
+        "type": "object",
+        "required": [
+          "min",
+          "max"
+        ],
+        "properties": {
+          "max": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "RangeWithDefaultData": {
+        "type": "object",
+        "required": [
+          "min",
+          "max",
+          "default"
+        ],
+        "properties": {
+          "default": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -85347,6 +88667,78 @@
           }
         }
       },
+      "RenameTemplateBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RenderBudgetData": {
+        "type": "object",
+        "required": [
+          "weighted_chars",
+          "weights"
+        ],
+        "properties": {
+          "weighted_chars": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "weights": {
+            "$ref": "#/components/schemas/RenderWeightsData"
+          }
+        }
+      },
+      "RenderWeightsData": {
+        "type": "object",
+        "required": [
+          "char",
+          "break",
+          "block",
+          "list_item",
+          "signature_line",
+          "blank"
+        ],
+        "properties": {
+          "blank": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "block": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "break": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "char": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "list_item": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "signature_line": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "ReopenHarvestClosingBody": {
         "type": "object",
         "required": [
@@ -87587,6 +90979,23 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "SaveDraftBody": {
+        "type": "object",
+        "required": [
+          "definition",
+          "row_version"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object"
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "ScaleBody": {
         "type": "object",
@@ -90864,6 +94273,21 @@
           }
         }
       },
+      "StatusData": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "published"
+        ]
+      },
+      "StatusQuery": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "published",
+          "archived"
+        ]
+      },
       "StockBalanceData": {
         "type": "object",
         "required": [
@@ -91584,6 +95008,195 @@
             "items": {
               "$ref": "#/components/schemas/TaxRuleVersionData"
             }
+          }
+        }
+      },
+      "TemplateBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TemplateData"
+          }
+        }
+      },
+      "TemplateData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "data_source",
+          "required_permissions",
+          "status",
+          "published_version",
+          "has_draft",
+          "archived",
+          "issued_count",
+          "published",
+          "draft",
+          "copied_from_id"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "copied_from_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "data_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataSourceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_draft": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindData"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "required_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusData"
+          }
+        }
+      },
+      "TemplateListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSummaryData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "TemplateSummaryData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "data_source",
+          "required_permissions",
+          "status",
+          "published_version",
+          "has_draft",
+          "archived",
+          "issued_count"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "data_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DataSourceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_draft": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindData"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "required_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "contract:read",
+              "partner:read"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusData"
           }
         }
       },
@@ -96974,6 +100587,27 @@
           }
         }
       },
+      "VersionData": {
+        "type": "object",
+        "required": [
+          "number",
+          "definition",
+          "layout_revision"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object"
+          },
+          "layout_revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "VersionListBody": {
         "type": "object",
         "required": [
@@ -96985,6 +100619,17 @@
             "items": {
               "$ref": "#/components/schemas/VersionSummaryData"
             }
+          }
+        }
+      },
+      "VersionResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VersionData"
           }
         }
       },
@@ -98068,6 +101713,10 @@
     {
       "name": "monitoring",
       "description": "Câmeras"
+    },
+    {
+      "name": "printable_forms",
+      "description": "Printable documents: templates with variables, drafts, publishing and the builder preview"
     }
   ]
 }

@@ -125,6 +125,7 @@ pub struct Config {
     pub inventory_batch: inventory::BatchLimits,
     pub cameras_enabled: bool,
     pub media: Option<MediaConfig>,
+    pub typeset_concurrency: usize,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -183,6 +184,7 @@ impl Config {
             } else {
                 None
             },
+            typeset_concurrency: typeset_concurrency(&lookup)?,
         })
     }
 
@@ -257,6 +259,24 @@ fn inventory_batch(
         ));
     }
     Ok(limits)
+}
+
+fn typeset_concurrency(lookup: &impl Fn(&str) -> Option<String>) -> Result<usize, ConfigError> {
+    optional(lookup, "TYPESET_CONCURRENCY").map_or(
+        Ok(shared_kernel::typeset::DEFAULT_CONCURRENCY),
+        |value| {
+            value
+                .parse::<usize>()
+                .ok()
+                .filter(|slots| *slots >= 1)
+                .ok_or_else(|| {
+                    invalid(
+                        "TYPESET_CONCURRENCY",
+                        "expected a whole number of at least 1, such as 2",
+                    )
+                })
+        },
+    )
 }
 
 fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
@@ -1152,6 +1172,31 @@ mod tests {
             assert_eq!(
                 invalid_variable(&[("DATABASE_MAX_CONNECTIONS", value)]),
                 Some("DATABASE_MAX_CONNECTIONS"),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn typeset_concurrency_defaults_to_the_kernel_default_and_reads_a_count() {
+        assert_eq!(
+            load(variables(&[])).unwrap().typeset_concurrency,
+            shared_kernel::typeset::DEFAULT_CONCURRENCY
+        );
+        assert_eq!(
+            load(variables(&[("TYPESET_CONCURRENCY", "4")]))
+                .unwrap()
+                .typeset_concurrency,
+            4
+        );
+    }
+
+    #[test]
+    fn rejects_a_typeset_concurrency_that_is_not_a_positive_whole_number() {
+        for value in ["0", "-1", "two", "1.5"] {
+            assert_eq!(
+                invalid_variable(&[("TYPESET_CONCURRENCY", value)]),
+                Some("TYPESET_CONCURRENCY"),
                 "{value}"
             );
         }

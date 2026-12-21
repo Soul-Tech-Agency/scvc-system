@@ -21,7 +21,7 @@ use crate::adapters::{
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
     PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
+    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -277,6 +277,7 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .chain(farming::PERMISSIONS)
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
+        .chain(printable_forms::PERMISSIONS)
         .chain(cameras)
         .copied()
         .collect()
@@ -489,6 +490,14 @@ fn api_routes(
             ),
             payroll::COMPANY_KINDS,
         ))
+        .merge(company_kind::serving(
+            middleware::printable_forms::guarded(printable_forms::router(
+                pool.clone(),
+                printable_forms_ports(&pool, gateways.file_storage.clone()),
+                gateways.typesetter.clone(),
+            )),
+            printable_forms::COMPANY_KINDS,
+        ))
         .merge(data_export::router(
             pool.clone(),
             gateways.file_storage.clone(),
@@ -632,6 +641,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod partner_incomplete;
+    mod printable_forms_wiring;
     mod qa_74_s1_salary_guard;
     mod qa_74_s2_staff;
     mod qa_74_s3_join;
@@ -685,6 +695,7 @@ mod tests {
             inventory_batch: inventory::BatchLimits::default(),
             cameras_enabled: false,
             media: None,
+            typeset_concurrency: shared_kernel::typeset::DEFAULT_CONCURRENCY,
         }
     }
 
@@ -695,6 +706,10 @@ mod tests {
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,
+            typesetter: shared_kernel::typeset::Typesetter::new(
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+            )
+            .unwrap(),
         }
     }
 
@@ -1238,6 +1253,7 @@ mod tests {
                 + payroll::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
                 + monitoring::PERMISSIONS.len()
+                + printable_forms::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -1291,6 +1307,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_record_permissions_printable_forms_checks_are_party_and_finance_permissions() {
+        let catalog = permission_catalog(false);
+
+        assert_eq!(
+            printable_forms::RECORD_PERMISSIONS,
+            ["contract:read", "partner:read"]
+        );
+        assert!(finance::PERMISSIONS.contains(&"contract:read"));
+        assert!(party::PERMISSIONS.contains(&"partner:read"));
+        for permission in printable_forms::RECORD_PERMISSIONS {
+            assert!(catalog.contains(permission), "{permission}");
+        }
+    }
+
+    #[test]
+    fn the_permission_catalog_lists_the_printable_forms_permissions() {
+        let catalog = permission_catalog(false);
+
+        for permission in printable_forms::PERMISSIONS {
+            assert!(catalog.contains(permission), "{permission}");
+        }
+    }
+
     #[derive(Default)]
     struct SentMessages(std::sync::Mutex<Vec<notification::Message>>);
 
@@ -1339,6 +1379,7 @@ mod tests {
             payroll::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             monitoring::migrate(&pool).await.unwrap();
+            printable_forms::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
@@ -3454,7 +3495,7 @@ mod tests {
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
-                                    'procurement', 'drying', 'payroll')
+                                    'procurement', 'drying', 'payroll', 'printable_forms')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -3821,6 +3862,7 @@ mod tests {
                 "funcionarios",
                 "folha",
                 "secagem",
+                "formularios",
                 "auditoria",
                 "LEIA-ME.txt"
             ]

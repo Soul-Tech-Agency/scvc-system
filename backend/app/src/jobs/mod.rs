@@ -347,6 +347,10 @@ mod tests {
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,
+            typesetter: shared_kernel::typeset::Typesetter::new(
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+            )
+            .unwrap(),
         }
     }
 

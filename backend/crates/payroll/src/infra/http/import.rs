@@ -335,6 +335,7 @@ pub async fn commit(
                         index: None,
                         balance: None,
                         harvest_id: None,
+                        ..ErrorDetail::default()
                     },
                     problems: problems.iter().map(ProblemData::from).collect(),
                 }),
