@@ -13,7 +13,7 @@ use crate::application::repositories::traits::month_close_repository::{
     AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
     MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
-use crate::enterprise::entities::bank_statement::first_day;
+use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::calendar::date_of;
 
@@ -42,7 +42,7 @@ impl FakeStatementState {
     }
 
     pub fn month_open_accounts(&self, company_id: Uuid, month: NaiveDate) -> Vec<(Uuid, String)> {
-        let record = self.months_record(company_id, month);
+        let record = self.months_record(company_id, month, last_day(month));
         let closed: BTreeSet<Uuid> = record
             .account_closes
             .iter()
@@ -69,7 +69,7 @@ impl FakeStatementState {
         named
     }
 
-    pub fn months_record(&self, company_id: Uuid, from: NaiveDate) -> MonthsRecord {
+    pub fn months_record(&self, company_id: Uuid, from: NaiveDate, to: NaiveDate) -> MonthsRecord {
         let accounts: Vec<MonthAccount> = self
             .accounts
             .iter()
@@ -94,7 +94,9 @@ impl FakeStatementState {
                             self.entries
                                 .iter()
                                 .filter(|stored| {
-                                    stored.account_id == id && stored.entry.occurred_on >= from
+                                    stored.account_id == id
+                                        && stored.entry.occurred_on >= from
+                                        && stored.entry.occurred_on <= to
                                 })
                                 .map(|stored| first_day(stored.entry.occurred_on))
                                 .collect::<BTreeSet<_>>()
@@ -164,8 +166,9 @@ impl MonthCloseRepository for FakeBankStatementRepository {
         &self,
         company_id: Uuid,
         from: NaiveDate,
+        to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError> {
-        Ok(self.with(|state| state.months_record(company_id, from)))
+        Ok(self.with(|state| state.months_record(company_id, from, to)))
     }
 
     async fn close_month(

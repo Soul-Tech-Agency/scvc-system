@@ -13,6 +13,7 @@ use crate::application::repositories::traits::month_close_repository::{
     MonthAccount, MonthCloseRepository,
 };
 use crate::application::usecases::bank_statement::reconciliation::not_ended;
+use crate::enterprise::entities::bank_statement::last_day;
 use crate::enterprise::statement::close_check::CloseBlock;
 use crate::enterprise::value_objects::calendar::format_month;
 
@@ -34,7 +35,7 @@ pub(crate) async fn removed_account(
     month: NaiveDate,
 ) -> Result<Option<MonthAccount>, UseCaseError> {
     Ok(months
-        .record(company_id, month)
+        .record(company_id, month, last_day(month))
         .await?
         .accounts
         .into_iter()

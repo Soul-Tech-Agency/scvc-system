@@ -22,7 +22,7 @@ use crate::enterprise::statement::close_check::{AccountState, CloseBlock, CloseF
 use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::{
     Exclusion, ListTotal, MAX_SYSTEM_ROWS, ManualMatch, MatchKind, PoolLine, PoolTransaction,
-    Reconciliation, reconcile,
+    Reconciliation, count_differences, reconcile,
 };
 use crate::enterprise::value_objects::calendar::{format_month, today};
 use crate::enterprise::value_objects::statement_mode::StatementMode;
@@ -108,6 +108,16 @@ pub struct ReconciliationView {
 }
 
 pub const MONTH_RECONCILIATIONS: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonthAccountInput {
+    pub id: Uuid,
+    pub mode: StatementMode,
+    pub first_close_month: Option<NaiveDate>,
+    pub live_close: bool,
+    pub previous_closed: bool,
+    pub next_to_close: Option<NaiveDate>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountMonthRead {
@@ -267,69 +277,118 @@ impl ReconciliationReader {
         &self,
         company_id: Uuid,
         month: NaiveDate,
-        accounts: &[(Uuid, StatementMode)],
+        accounts: &[MonthAccountInput],
     ) -> Result<Vec<AccountMonthRead>, UseCaseError> {
         let month = first_day(month);
         let as_of = last_day(month);
         let over_cap = accounts
             .iter()
-            .filter(|(_, mode)| *mode == StatementMode::WithStatement)
+            .filter(|account| account.mode == StatementMode::WithStatement)
             .count()
             > MONTH_RECONCILIATIONS;
         let _permit = self.gate.enter(company_id).await?;
         let mut reads = Vec::with_capacity(accounts.len());
-        for (account_id, mode) in accounts {
+        for account in accounts {
             let system = self
                 .statements
-                .system_balance(company_id, *account_id, as_of)
+                .system_balance(company_id, account.id, as_of)
                 .await?;
-            let loaded = if over_cap && *mode == StatementMode::WithStatement {
+            let facts =
+                |has_statement: bool, statement_balance: Option<i64>, differences| CloseFacts {
+                    month,
+                    current_month: first_day(today()),
+                    mode: account.mode,
+                    first_close_month: account.first_close_month,
+                    live_close: account.live_close,
+                    previous_closed: account.previous_closed,
+                    next_to_close: account.next_to_close,
+                    has_statement,
+                    statement_balance,
+                    system_balance: system,
+                    differences,
+                };
+            if account.mode == StatementMode::WithoutStatement {
+                reads.push(AccountMonthRead {
+                    statement: None,
+                    balances: Balances {
+                        as_of,
+                        statement: None,
+                        system,
+                        difference: None,
+                    },
+                    facts: Some(facts(false, None, 0)),
+                });
+                continue;
+            }
+            let statement = self.statements.find(company_id, account.id, month).await?;
+            let balance = statement
+                .as_ref()
+                .and_then(|statement| statement.compared_balance())
+                .map(|(amount, _)| amount);
+            let differences = if over_cap {
                 None
             } else {
-                match self.load_inside(company_id, *account_id, month).await {
-                    Ok(loaded) => Some(loaded),
-                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                        code: "reconciliation_too_large",
-                        ..
-                    })) => None,
-                    Err(error) => return Err(error),
-                }
+                self.count_differences(company_id, account.id, month, statement.as_ref())
+                    .await?
             };
-            reads.push(match loaded {
-                Some(loaded) => {
-                    let facts = loaded.facts(*mode, month, system);
-                    AccountMonthRead {
-                        balances: Balances {
-                            as_of,
-                            statement: loaded.statement_balance(*mode),
-                            system,
-                            difference: facts.difference(),
-                        },
-                        statement: loaded.statement,
-                        facts: Some(facts),
-                    }
-                }
-                None => {
-                    let statement = self.statements.find(company_id, *account_id, month).await?;
-                    let balance = statement
-                        .as_ref()
-                        .filter(|_| *mode == StatementMode::WithStatement)
-                        .and_then(|statement| statement.compared_balance())
-                        .map(|(amount, _)| amount);
-                    AccountMonthRead {
-                        balances: Balances {
-                            as_of,
-                            statement: balance,
-                            system,
-                            difference: balance.map(|balance| balance - system),
-                        },
-                        statement,
-                        facts: None,
-                    }
-                }
+            reads.push(AccountMonthRead {
+                balances: Balances {
+                    as_of,
+                    statement: balance,
+                    system,
+                    difference: balance.map(|balance| balance - system),
+                },
+                facts: differences
+                    .map(|differences| facts(statement.is_some(), balance, differences)),
+                statement,
             });
         }
         Ok(reads)
+    }
+
+    async fn count_differences(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+        statement: Option<&BankStatement>,
+    ) -> Result<Option<usize>, UseCaseError> {
+        let entries = self
+            .statements
+            .system_side(company_id, account_id, month, MAX_SYSTEM_ROWS + 1)
+            .await?;
+        if entries.len() > MAX_SYSTEM_ROWS {
+            return Ok(None);
+        }
+        let (manual, exclusions) = match statement {
+            Some(statement) => (
+                self.statements
+                    .manual_matches(company_id, statement.id())
+                    .await?,
+                self.statements
+                    .exclusions(company_id, statement.id())
+                    .await?,
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
+        let lines: Vec<PoolLine> = statement
+            .iter()
+            .flat_map(|statement| statement.lines())
+            .map(|line| PoolLine {
+                id: line.id,
+                posted_on: line.posted_on,
+                amount: line.amount,
+            })
+            .collect();
+        let transactions: Vec<PoolTransaction> = entries
+            .iter()
+            .map(|entry| PoolTransaction {
+                id: entry.id,
+                occurred_on: entry.occurred_on,
+                amount: entry.amount,
+            })
+            .collect();
+        Ok(count_differences(&lines, &transactions, &manual, &exclusions).ok())
     }
 
     #[cfg(test)]

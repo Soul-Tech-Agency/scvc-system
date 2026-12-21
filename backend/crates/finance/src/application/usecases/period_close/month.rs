@@ -15,7 +15,7 @@ use crate::application::usecases::bank_statement::reconciliation::{
     ReconciliationReader, not_ended,
 };
 use crate::application::usecases::conflict;
-use crate::enterprise::entities::bank_statement::first_day;
+use crate::enterprise::entities::bank_statement::{first_day, last_day};
 use crate::enterprise::value_objects::calendar::{format_month, today};
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 
@@ -125,7 +125,7 @@ impl ReopenMonthUseCase {
         let reason = ReopenReason::parse(&request.reason)?;
         let month = first_day(request.month);
         let company_id = actor.company_id();
-        let record = self.months.record(company_id, month).await?;
+        let record = self.months.record(company_id, month, last_day(month)).await?;
         let Some(live) = record
             .month_closes
             .iter()

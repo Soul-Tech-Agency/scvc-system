@@ -14,6 +14,7 @@ use crate::application::repositories::traits::month_close_repository::{
     AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
     MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
+use crate::enterprise::entities::bank_statement::last_day;
 use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
@@ -88,14 +89,16 @@ pub(crate) async fn month_accounts(
     conn: &mut PgConnection,
     company_id: Uuid,
     from: NaiveDate,
+    to: NaiveDate,
 ) -> Result<Vec<MonthAccount>, RepositoryError> {
-    accounts_in(conn, company_id, from, false).await
+    accounts_in(conn, company_id, from, to, false).await
 }
 
 async fn accounts_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     from: NaiveDate,
+    to: NaiveDate,
     lock: bool,
 ) -> Result<Vec<MonthAccount>, RepositoryError> {
     let rows: Vec<AccountRow> = sqlx::query_as(if lock {
@@ -112,10 +115,11 @@ async fn accounts_in(
          FROM finance.transactions t
          JOIN finance.accounts a ON a.id = t.account_id AND a.company_id = t.company_id
          WHERE t.company_id = $1 AND a.deleted_at IS NOT NULL AND t.deleted_at IS NULL
-           AND t.occurred_on >= $2",
+           AND t.occurred_on BETWEEN $2 AND $3",
     )
     .bind(company_id)
     .bind(from)
+    .bind(to)
     .fetch_all(&mut *conn)
     .await?;
     let mut moved_months: HashMap<Uuid, BTreeSet<NaiveDate>> = HashMap::new();
@@ -285,7 +289,7 @@ pub(crate) async fn open_required_accounts(
     company_id: Uuid,
     month: NaiveDate,
 ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
-    let accounts = accounts_in(conn, company_id, month, true).await?;
+    let accounts = accounts_in(conn, company_id, month, last_day(month), true).await?;
     let closed: BTreeSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT account_id FROM finance.account_period_closes
          WHERE company_id = $1 AND month = $2 AND reopened_at IS NULL",
@@ -347,13 +351,19 @@ impl MonthCloseRepository for PgMonthCloseRepository {
         &self,
         company_id: Uuid,
         from: NaiveDate,
+        to: NaiveDate,
     ) -> Result<MonthsRecord, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        Ok(MonthsRecord {
-            accounts: month_accounts(&mut conn, company_id, from).await?,
-            account_closes: account_closes(&mut conn, company_id, from).await?,
-            month_closes: month_closes(&mut conn, company_id, from).await?,
-        })
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let record = MonthsRecord {
+            accounts: month_accounts(&mut tx, company_id, from, to).await?,
+            account_closes: account_closes(&mut tx, company_id, from).await?,
+            month_closes: month_closes(&mut tx, company_id, from).await?,
+        };
+        tx.commit().await?;
+        Ok(record)
     }
 
     async fn close_month(

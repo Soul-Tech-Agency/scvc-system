@@ -89,8 +89,12 @@ pub enum MonthReopenWrite {
 
 #[async_trait]
 pub trait MonthCloseRepository: Send + Sync {
-    async fn record(&self, company_id: Uuid, from: NaiveDate)
-    -> Result<MonthsRecord, RepositoryError>;
+    async fn record(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<MonthsRecord, RepositoryError>;
 
     async fn close_month(
         &self,
