@@ -1426,3 +1426,12 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Context: the user did not know NF-e issuing to SEFAZ already exists; that need is covered (sale with a fixed price, "Emitir nota").
 - Canonical: docs/product/features/printable-forms.md, docs/adr/0035-printable-forms.md.
 - **#87 H1, personal data on a contract-sourced document (Maestro, 2026-12-21, under the user's delegation of the same night; for the user's review):** with a contract as the data source, the picker, the preview and the issue also require `partner:read` whenever the template version uses any `partner.*` key other than `partner.name`. This keeps M-9 ("the print never shows a member data he can't already read") and finance's existing rule (the buyer's document only with `partner:read`). Rejected: an explicit exception that lets `contract:read` alone print the partner's CPF/CNPJ, IE, address and phone. Canonical: ADR 0035 A2.12.
+
+## 2026-12-21: #129 deploy 1 menu, and #87 1-I integration questions (Maestro, under the user's delegation; for the user's review)
+
+- **#129 deploy 1 keeps the "Fechamento" menu entry.** Deploy 1 ships the month list and the month page (read-only), so the Financeiro group lists "Fechamento" after "Lançamentos"; only "Fechar mês"/"Reabrir mês" stay hidden. The e2e expectation in `shell-navigation.spec.ts` was out of date and is updated. Rejected: hiding the menu entry (the month reads would be unreachable).
+- **#87 integration-key refusal text:** keep the kernel's "Chaves de integração não acessam modelos nem documentos para impressão." (names both templates and issued documents). Rejected: ADR A2.9's "…não usam fichas e documentos.". The ADR is updated in the Architect's docs follow-up.
+- **#87 operationIds:** keep the module's generated names (e.g. `printable_forms_issued_form_issue`); fragment 0035.10 is updated to match. Rejected: renaming 6 operations in code.
+- **#87 `emitidos.csv` issuer name:** current members only; a former member's name is left empty, the same rule as other exports (no names across companies). Rejected: storing the issuer's name on the issued record.
+- **#87 binary size delta:** measured later, when disk allows; not a merge blocker.
+- Canonical: docs/adr/0035-printable-forms.md (follow-ups on the board).
