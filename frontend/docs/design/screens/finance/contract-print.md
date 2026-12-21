@@ -60,6 +60,7 @@ The dialog never opens another dialog. It remembers nothing (the last template u
 | One or more templates | the button |
 | None, or the call failed, or no permission | nothing in the button's place |
 | The dialog's list empty (the last template was archived while the page was open) | `Empty` inside the dialog, text "Nenhum modelo disponível para este contrato." and "Fechar"; the button disappears after the next load |
+| A template that needs `partner:read` and the member lacks it (M-25) | **the button is not hidden** and the template is listed in "Qual modelo?" like any other (the contract page cannot know which variables a template uses). Choosing it opens the issue screen, which shows "Você não tem permissão para ver parceiros." with the text "Este documento usa dados do parceiro do contrato. Para emitir, é preciso poder ver parceiros. Peça a um dono da companhia." (`../printable_forms/document-issue.md`); the member comes back with "Voltar para Modelos" or the browser's Back to the contract. With one template the click goes straight to that state |
 | The issue screen's own states (the record no longer available, no permission, archived) | `../printable_forms/document-issue.md` |
 
 ## Accessibility
