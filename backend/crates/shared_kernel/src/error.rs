@@ -19,6 +19,14 @@ pub enum PeriodScope {
     Intercompany,
 }
 
+/// ADR 0045 D9: a required account still open, in `month_accounts_open`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+pub struct ErrorOpenAccount {
+    pub id: uuid::Uuid,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -96,14 +104,17 @@ pub enum UseCaseError {
         account_id: Option<uuid::Uuid>,
     },
     /// ADR 0045 D9, R11.3: a close refusal (422) with its month (`period_close_order`,
-    /// `statement_incomplete_period`) or its differences (`period_not_reconciled`).
+    /// `statement_incomplete_period`), its differences (`period_not_reconciled`), or the
+    /// required accounts still open (`month_accounts_open`).
     #[error("{message}")]
     CloseRefused {
         code: &'static str,
         message: String,
         month: Option<chrono::NaiveDate>,
-        differences: Option<i64>,
+        differences: Option<u16>,
         difference_cents: Option<i64>,
+        #[allow(clippy::box_collection)]
+        open_accounts: Option<Box<Vec<ErrorOpenAccount>>>,
     },
     #[error("item {index}: {error}")]
     AtIndex {

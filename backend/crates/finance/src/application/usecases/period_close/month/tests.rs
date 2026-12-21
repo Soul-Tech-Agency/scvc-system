@@ -342,6 +342,20 @@ async fn fechar_mes_with_required_accounts_open_names_them_and_writes_nothing() 
         message(&error),
         "Ainda há contas abertas neste mês: Banco sem configuração, Caixa, Caixa da balança."
     );
+    let UseCaseError::CloseRefused {
+        open_accounts: Some(open),
+        ..
+    } = &error
+    else {
+        panic!("expected the open accounts, got {error:?}");
+    };
+    assert_eq!(
+        open.iter()
+            .map(|account| account.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Banco sem configuração", "Caixa", "Caixa da balança"]
+    );
+    assert!(open.iter().any(|account| account.id == scale.id()));
     assert!(bench.month_rows(JULY).is_empty());
     assert!(bench.audits("finance.month_period.close").is_empty());
 }

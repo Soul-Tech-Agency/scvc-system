@@ -1762,6 +1762,10 @@ async fn fechar_mes_and_reabrir_mes_answer_the_month_detail_and_their_refusals(p
         body["error"]["message"],
         "Ainda há contas abertas neste mês: Sicredi."
     );
+    assert_eq!(
+        body["error"]["open_accounts"],
+        json!([{ "id": api.account.id(), "name": "Sicredi" }])
+    );
 
     api.close(JULY_FIRST).await;
     let (status, body) = api.call(&api.owner(), Method::POST, close, None).await;
