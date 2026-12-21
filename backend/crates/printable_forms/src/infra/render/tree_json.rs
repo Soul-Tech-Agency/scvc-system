@@ -69,6 +69,6 @@ pub fn tree_json(tree: &RenderTree) -> Value {
     })
 }
 
-pub fn meta_json(number_text: &str, preview: bool) -> Value {
-    json!({ "number_text": number_text, "preview": preview })
+pub fn meta_json(number_text: &str, preview: bool, markers: bool) -> Value {
+    json!({ "number_text": number_text, "preview": preview, "markers": markers })
 }

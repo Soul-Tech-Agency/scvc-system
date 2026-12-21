@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::document::{
     DOCUMENT_PROGRAM, DocumentRenderer, IssueRender, RenderFailure, RenderWait, document_job,
+    job_with_markers,
 };
 use crate::application::definition::json::parse_document_definition;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
@@ -27,8 +28,14 @@ use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 const UPDATE_GOLDEN: &str = "PRINTABLE_FORMS_UPDATE_GOLDEN";
 
+fn test_typesetter() -> Typesetter {
+    Typesetter::new(DEFAULT_CONCURRENCY)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(30))
+}
+
 fn renderer() -> DocumentRenderer {
-    DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap())
+    DocumentRenderer::new(test_typesetter())
 }
 
 fn text(value: &str) -> Run {
@@ -59,12 +66,12 @@ fn whole(blocks: Vec<RenderBlock>, signatures: Option<Vec<RenderSignature>>) -> 
 }
 
 async fn rendered(tree: &RenderTree) -> Rendered {
-    let typesetter = Typesetter::new(DEFAULT_CONCURRENCY).unwrap();
+    let typesetter = test_typesetter();
     let permit = typesetter
         .permit(Uuid::now_v7(), Duration::from_secs(30))
         .await
         .unwrap();
-    let mut job = document_job(tree, "Nº ____", true);
+    let mut job = job_with_markers(tree, "Nº ____", true, true);
     job.svg_pages = 10;
     job.metadata_label = Some("block");
     typesetter.render(permit, job).await.unwrap()
@@ -88,6 +95,20 @@ fn fillers(count: usize) -> Vec<RenderBlock> {
 #[test]
 fn the_document_program_is_safe() {
     assert_program_is_safe(&DOCUMENT_PROGRAM);
+}
+
+#[tokio::test]
+async fn production_jobs_place_no_block_markers() {
+    let tree = whole(vec![paragraph(vec![text("a")])], None);
+    let typesetter = test_typesetter();
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    let mut job = document_job(&tree, "Nº ____", true);
+    job.metadata_label = Some("block");
+    let rendered = typesetter.render(permit, job).await.unwrap();
+    assert!(rendered.metadata.is_empty());
 }
 
 #[tokio::test]
@@ -189,6 +210,7 @@ async fn typst_markup_in_a_value_prints_literally() {
         vec![paragraph(vec![
             text("#pagebreak() #pagebreak()"),
             text("#eval(\"1 + 1\") ] [ $x$ \\ <b>x</b> #read(\"/etc/passwd\")"),
+            text("@ref <lbl> *b* _i_ = h #set page(height: 1cm)"),
         ])],
         None,
     ))
@@ -448,34 +470,103 @@ async fn the_ac_71_document_is_the_golden_pdf() {
     }
 }
 
+type WorstCase = (&'static str, Vec<RenderBlock>, Option<Vec<RenderSignature>>);
+
+fn worst_case_trees() -> Vec<WorstCase> {
+    let empty_paragraphs = (0..749).map(|_| paragraph(Vec::new())).collect();
+    let list_items = vec![RenderBlock::List {
+        style: crate::enterprise::value_objects::document_definition::ListStyle::Numbered,
+        align: Align::Justify,
+        items: (0..748).map(|_| Vec::new()).collect(),
+    }];
+    let words = "palavra ".repeat(6_250);
+    let long_paragraph = vec![paragraph(vec![text(&words)])];
+    let mut breaks = Vec::new();
+    for _ in 0..29 {
+        breaks.extend(std::iter::repeat_n(Run::Break, 50));
+        breaks.push(text("x"));
+    }
+    let line_feeds = vec![paragraph(breaks)];
+    let signature = RenderSignature {
+        label: vec![text(&"A".repeat(40))],
+        caption: vec![text(&"b".repeat(60))],
+    };
+    let signed = (
+        vec![paragraph(vec![text(&"palavra ".repeat(7_330))])],
+        Some(vec![signature; 4]),
+    );
+    vec![
+        ("749 empty paragraphs", empty_paragraphs, None),
+        ("one list of 748 items", list_items, None),
+        (
+            "one justified paragraph of 50,000 characters",
+            long_paragraph,
+            None,
+        ),
+        ("29 runs of 50 line feeds", line_feeds, None),
+        (
+            "4 signature lines after 58,640 characters",
+            signed.0,
+            signed.1,
+        ),
+    ]
+}
+
+#[test]
+fn every_worst_case_tree_is_whole_within_the_budget() {
+    let limits = TemplateLimits::CURRENT.document;
+    for (name, blocks, signatures) in worst_case_trees() {
+        let bounded = RenderTree::bound(blocks, signatures, &limits);
+        assert_eq!(bounded.cut_reason(), None, "{name}");
+        assert!(
+            bounded.tree().weight(&limits.render_budget.weights)
+                <= limits.render_budget.weighted_chars,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_thousand_blocks_or_thirty_runs_of_fifty_line_feeds_pass_the_budget_and_are_cut() {
+    let limits = TemplateLimits::CURRENT.document;
+    let paragraphs = (0..1_000).map(|_| paragraph(Vec::new())).collect();
+    assert!(
+        RenderTree::bound(paragraphs, None, &limits)
+            .cut_reason()
+            .is_some()
+    );
+    let mut breaks = Vec::new();
+    for _ in 0..30 {
+        breaks.extend(std::iter::repeat_n(Run::Break, 50));
+    }
+    assert!(
+        RenderTree::bound(vec![paragraph(breaks)], None, &limits)
+            .cut_reason()
+            .is_some()
+    );
+}
+
 #[tokio::test]
 #[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
-async fn the_worst_case_tree_renders_under_the_compile_cap() {
+async fn each_worst_case_tree_renders_under_the_compile_cap() {
     let limits = TemplateLimits::CURRENT.document;
-    let mut blocks = Vec::new();
-    for _ in 0..limits.page_breaks {
-        blocks.push(paragraph(vec![text("Página.")]));
-        blocks.push(RenderBlock::PageBreak);
+    let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+    for (name, blocks, signatures) in worst_case_trees() {
+        let tree = RenderTree::bound(blocks, signatures, &limits)
+            .into_whole()
+            .unwrap();
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Preview)
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        let preview = renderer.preview(permit, &tree, "Nº ____").await;
+        let elapsed = started.elapsed();
+        println!(
+            "{name}: {elapsed:?}, {:?} pages",
+            preview.as_ref().map(|pages| pages.page_count)
+        );
+        assert!(preview.is_ok(), "{name}: {preview:?}");
+        assert!(elapsed < Duration::from_secs(3), "{name}: {elapsed:?}");
     }
-    let mut runs = Vec::new();
-    for _ in 0..300 {
-        runs.push(text(&"x".repeat(150)));
-        runs.push(Run::Blank {
-            bold: true,
-            italic: true,
-            underline: false,
-        });
-        runs.push(Run::Break);
-    }
-    blocks.push(paragraph(runs));
-    let tree = RenderTree::bound(blocks, None, &limits);
-    let renderer = renderer();
-    let permit = renderer
-        .permit(Uuid::now_v7(), RenderWait::Preview)
-        .await
-        .unwrap();
-    let started = std::time::Instant::now();
-    let preview = renderer.preview(permit, tree.tree(), "Nº ____").await;
-    assert!(preview.is_ok(), "{preview:?}");
-    assert!(started.elapsed() < Duration::from_secs(3));
 }
