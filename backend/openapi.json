@@ -70434,14 +70434,53 @@
               }
             ]
           },
+          "block": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0035 D4: the first block that doesn't fit of `template_overflow`."
+          },
           "code": {
             "type": "string"
+          },
+          "conflicting_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0035 Amendment 1: the active template holding the name of `template_name_in_use`."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathMessage"
+            },
+            "description": "ADR 0035 D12: every refused item of `invalid`; omitted when empty."
+          },
+          "excess_mm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ADR 0035 D4: how far `template_overflow` passes the page, in millimeters."
           },
           "field": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "ADR 0035 D7: the value paths of `form_overflow`, `null` the page itself; omitted when empty."
           },
           "harvest_id": {
             "type": [
@@ -70460,6 +70499,15 @@
           },
           "message": {
             "type": "string"
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "ADR 0035 A2.11: the pages `document_too_long` would have.",
+            "minimum": 0
           },
           "reason": {
             "type": [
@@ -78369,6 +78417,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "PathMessage": {
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          }
+        }
       },
       "PayableLine": {
         "allOf": [
