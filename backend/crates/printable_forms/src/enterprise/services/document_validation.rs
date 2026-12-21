@@ -1059,4 +1059,645 @@ mod tests {
         )]);
         assert!(check_level_two(&definition, &[definition.clone()], &LIMITS).is_empty());
     }
+
+    fn body_chars_message() -> [(&'static str, &'static str); 1] {
+        [("body", "O texto pode ter no máximo 50.000 caracteres.")]
+    }
+
+    #[test]
+    fn counts_body_characters_as_unicode_scalars_for_emoji_and_combining_marks() {
+        let emoji = |count: usize| document(vec![paragraph(vec![text(&"😀".repeat(count))])]);
+        assert!(level_one(&emoji(50_000)).is_empty());
+        assert_eq!(messages(&level_one(&emoji(50_001))), body_chars_message());
+
+        let decomposed = |pairs: usize, extra: &str| {
+            document(vec![paragraph(vec![text(&format!(
+                "{}{extra}",
+                "e\u{0301}".repeat(pairs)
+            ))])])
+        };
+        assert!(level_one(&decomposed(25_000, "")).is_empty());
+        assert_eq!(
+            messages(&level_one(&decomposed(25_000, "a"))),
+            body_chars_message()
+        );
+        assert_eq!(
+            messages(&level_one(&decomposed(25_000, "\u{0301}"))),
+            body_chars_message()
+        );
+    }
+
+    #[test]
+    fn sums_body_characters_across_headings_paragraphs_and_list_items_to_the_limit() {
+        let build = |last_item: usize| {
+            document(vec![
+                BodyBlock::Heading {
+                    level: HeadingLevel::Title,
+                    align: Align::Center,
+                    content: vec![text(&"a".repeat(10_000))],
+                },
+                paragraph(vec![
+                    text(&"b".repeat(20_000)),
+                    Inline::LineBreak,
+                    variable(VariableKey::CompanyName),
+                ]),
+                BodyBlock::List {
+                    style: ListStyle::Numbered,
+                    align: Align::Left,
+                    items: vec![
+                        vec![text(&"c".repeat(15_000))],
+                        vec![text(&"d".repeat(last_item))],
+                    ],
+                },
+            ])
+        };
+        assert!(level_one(&build(4_998)).is_empty());
+        assert_eq!(messages(&level_one(&build(4_999))), body_chars_message());
+    }
+
+    #[test]
+    fn signature_text_does_not_count_toward_the_body_characters() {
+        let mut definition = document(vec![paragraph(vec![text(&"a".repeat(50_000))])]);
+        definition.signatures = Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("a".repeat(40))],
+            caption: vec![PlainInline::Text("b".repeat(60))],
+        }]);
+        assert!(level_one(&definition).is_empty());
+    }
+
+    #[test]
+    fn three_hundred_body_chips_pass_and_the_next_is_refused_counting_both_kinds() {
+        let mut chips: Vec<Inline> = Vec::new();
+        for index in 0..300 {
+            chips.push(if index % 2 == 0 {
+                variable(VariableKey::CompanyName)
+            } else {
+                chip("f_localent")
+            });
+        }
+        let mut definition = document(vec![paragraph(chips.clone())]);
+        assert!(level_one(&definition).is_empty());
+        chips.push(chip("f_localent"));
+        definition.body = vec![paragraph(chips)];
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [("body", "O texto pode ter no máximo 300 variáveis.")]
+        );
+    }
+
+    #[test]
+    fn chips_in_headings_list_items_and_signature_captions_share_the_same_three_hundred() {
+        let heading_chips = vec![variable(VariableKey::CompanyName); 100];
+        let item_chips = vec![chip("f_localent"); 100];
+        let mut definition = document(vec![
+            BodyBlock::Heading {
+                level: HeadingLevel::Subtitle,
+                align: Align::Left,
+                content: heading_chips,
+            },
+            BodyBlock::List {
+                style: ListStyle::Bulleted,
+                align: Align::Left,
+                items: vec![item_chips, vec![variable(VariableKey::CompanyCity); 92]],
+            },
+        ]);
+        definition.signatures = Some(
+            (0..4)
+                .map(|_| SignatureLine {
+                    label: vec![PlainInline::Variable(VariableKey::PartnerName)],
+                    caption: vec![PlainInline::FreeField(id("f_localent"))],
+                })
+                .collect(),
+        );
+        assert_eq!(definition.chips().len(), 300);
+        assert!(level_one(&definition).is_empty());
+        if let Some(lines) = definition.signatures.as_mut() {
+            lines[0]
+                .caption
+                .push(PlainInline::Variable(VariableKey::CompanyZip));
+        }
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [("body", "O texto pode ter no máximo 300 variáveis.")]
+        );
+    }
+
+    #[test]
+    fn a_thousand_blocks_pass_and_the_next_heading_is_refused() {
+        let heading = || BodyBlock::Heading {
+            level: HeadingLevel::Title,
+            align: Align::Center,
+            content: Vec::new(),
+        };
+        let mut body: Vec<BodyBlock> = (0..1_000).map(|_| heading()).collect();
+        assert!(level_one(&document(body.clone())).is_empty());
+        body.push(heading());
+        assert_eq!(
+            messages(&level_one(&document(body))),
+            [("body", "O texto pode ter no máximo 1.000 parágrafos.")]
+        );
+    }
+
+    #[test]
+    fn a_list_of_a_thousand_items_is_a_thousand_blocks_and_one_more_item_is_refused() {
+        let list = |items: usize| BodyBlock::List {
+            style: ListStyle::Numbered,
+            align: Align::Justify,
+            items: vec![Vec::new(); items],
+        };
+        assert!(level_one(&document(vec![list(1_000)])).is_empty());
+        assert_eq!(
+            messages(&level_one(&document(vec![list(1_001)]))),
+            [("body", "O texto pode ter no máximo 1.000 parágrafos.")]
+        );
+    }
+
+    #[test]
+    fn page_breaks_are_never_a_level_one_refusal_only_a_publish_one() {
+        let definition = document(vec![BodyBlock::PageBreak; 10]);
+        assert!(level_one(&definition).is_empty());
+        assert!(page_break_overflow(&definition, &LIMITS).is_some());
+        let nine = document(vec![BodyBlock::PageBreak; 9]);
+        assert!(page_break_overflow(&nine, &LIMITS).is_none());
+    }
+
+    #[test]
+    fn counts_label_and_signature_lengths_in_scalars_for_combining_marks_and_emoji() {
+        let decomposed =
+            |pairs: usize, extra: &str| format!("{}{extra}", "e\u{0301}".repeat(pairs));
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![short("f_aaaaaaaa", &decomposed(20, ""))];
+        assert!(level_one(&definition).is_empty());
+        definition.free_fields = vec![short("f_aaaaaaaa", &decomposed(20, "a"))];
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [(
+                "free_fields.f_aaaaaaaa.label",
+                "O rótulo pode ter no máximo 40 caracteres."
+            )]
+        );
+        definition.free_fields = vec![short("f_aaaaaaaa", &"😀".repeat(40))];
+        assert!(level_one(&definition).is_empty());
+        definition.free_fields = vec![short("f_aaaaaaaa", &"😀".repeat(41))];
+        assert_eq!(level_one(&definition).len(), 1);
+
+        definition.free_fields = Vec::new();
+        definition.signatures = Some(vec![line(
+            &"😀".repeat(40),
+            vec![PlainInline::Text(decomposed(30, ""))],
+        )]);
+        assert!(level_one(&definition).is_empty());
+        definition.signatures = Some(vec![line(
+            &"😀".repeat(41),
+            vec![PlainInline::Text(decomposed(30, "a"))],
+        )]);
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [
+                (
+                    "signatures.lines.0.label",
+                    "O rótulo pode ter no máximo 40 caracteres."
+                ),
+                (
+                    "signatures.lines.0.caption",
+                    "A legenda pode ter no máximo 60 caracteres."
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_offset_counts_unicode_scalars_not_bytes_or_graphemes() {
+        for (sample, offset) in [
+            ("😀\t", 1),
+            ("😀😀\n", 2),
+            ("e\u{0301}\t", 2),
+            ("日本語\n", 3),
+            ("\u{1F468}\u{200D}\u{1F469}", 1),
+            ("ç\u{200B}", 1),
+        ] {
+            let definition = document(vec![paragraph(vec![text(sample)])]);
+            assert_eq!(
+                level_one(&definition),
+                [PathMessage::new("body.0.content.0", UNPRINTABLE_TEXT).at_offset(offset)],
+                "{sample:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_every_control_and_format_character_wherever_it_sits() {
+        for character in [
+            '\u{0}',
+            '\u{B}',
+            '\u{C}',
+            '\r',
+            '\u{7F}',
+            '\u{85}',
+            '\u{9F}',
+            '\u{AD}',
+            '\u{61C}',
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{FEFF}',
+            '\u{E0001}',
+        ] {
+            let sample = format!("ab{character}cd");
+            let definition = document(vec![paragraph(vec![text(&sample)])]);
+            assert_eq!(
+                level_one(&definition),
+                [PathMessage::new("body.0.content.0", UNPRINTABLE_TEXT).at_offset(2)],
+                "U+{:04X}",
+                character as u32
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_spaces_marks_and_punctuation_that_are_not_controls() {
+        let sample =
+            "a\u{A0}b\u{2003}c\u{FE0F}d\u{0301}e \u{2013} \u{201C}q\u{201D} R$ 1.000,00 ª º ç ã";
+        let definition = document(vec![paragraph(vec![text(sample)])]);
+        assert!(level_one(&definition).is_empty());
+    }
+
+    #[test]
+    fn the_offset_restarts_in_each_node_and_each_node_is_reported() {
+        let definition = document(vec![
+            BodyBlock::Heading {
+                level: HeadingLevel::Title,
+                align: Align::Center,
+                content: vec![text("a\tb")],
+            },
+            paragraph(vec![text("ok"), text("bb\u{200B}"), text("\u{FEFF}")]),
+        ]);
+        assert_eq!(
+            level_one(&definition),
+            [
+                PathMessage::new("body.0.content.0", UNPRINTABLE_TEXT).at_offset(1),
+                PathMessage::new("body.1.content.1", UNPRINTABLE_TEXT).at_offset(2),
+                PathMessage::new("body.1.content.2", UNPRINTABLE_TEXT).at_offset(0),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_coverage_offset_counts_scalars_after_emoji_and_combining_marks() {
+        let missing_cjk = |value: &str| value.chars().position(|character| character == '語');
+        let definition = document(vec![paragraph(vec![text("😀e\u{0301}語")])]);
+        assert_eq!(
+            check_level_one(
+                &definition,
+                CompanyKind::GrainMerchant,
+                None,
+                &LIMITS,
+                &missing_cjk
+            ),
+            Err(LevelOneRefusal::Invalid(vec![
+                PathMessage::new("body.0.content.0", UNPRINTABLE_TEXT).at_offset(3)
+            ]))
+        );
+    }
+
+    #[test]
+    fn the_fonts_are_asked_about_each_text_label_and_signature_node_but_never_a_chip() {
+        use std::cell::RefCell;
+        let seen = RefCell::new(Vec::new());
+        let recorder = |value: &str| {
+            seen.borrow_mut().push(value.to_string());
+            None
+        };
+        let mut definition = document(vec![paragraph(vec![
+            text("Olá"),
+            variable(VariableKey::CompanyName),
+            chip("f_localent"),
+            text("fim"),
+        ])]);
+        definition.free_fields = vec![short("f_localent", "Local")];
+        definition.signatures = Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("VENDEDOR".to_string())],
+            caption: vec![
+                PlainInline::Variable(VariableKey::PartnerName),
+                PlainInline::Text("CPF".to_string()),
+            ],
+        }]);
+        assert_eq!(
+            check_level_one(&definition, CompanyKind::Farm, None, &LIMITS, &recorder),
+            Ok(())
+        );
+        assert_eq!(*seen.borrow(), ["Local", "Olá", "fim", "VENDEDOR", "CPF"]);
+    }
+
+    #[test]
+    fn an_uncovered_character_in_a_label_or_signature_is_refused() {
+        let missing = |value: &str| value.chars().position(|character| character == '😀');
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![short("f_localent", "Lo😀")];
+        definition.signatures = Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("A".to_string())],
+            caption: vec![PlainInline::Text("x😀".to_string())],
+        }]);
+        assert_eq!(
+            check_level_one(&definition, CompanyKind::Farm, None, &LIMITS, &missing),
+            Err(LevelOneRefusal::Invalid(vec![
+                PathMessage::new("free_fields.f_localent.label", UNPRINTABLE_TEXT),
+                PathMessage::new("signatures.lines.0.caption.0", UNPRINTABLE_TEXT).at_offset(1),
+            ]))
+        );
+    }
+
+    #[test]
+    fn the_partner_role_matrix_of_each_source() {
+        let roles = [
+            None,
+            Some(PartnerRole::Seller),
+            Some(PartnerRole::Buyer),
+            Some(PartnerRole::Producer),
+            Some(PartnerRole::Partner),
+        ];
+        let accepted: [(DataSource, Vec<Option<PartnerRole>>); 4] = [
+            (DataSource::None, vec![None]),
+            (
+                DataSource::Partner,
+                vec![
+                    Some(PartnerRole::Seller),
+                    Some(PartnerRole::Buyer),
+                    Some(PartnerRole::Producer),
+                    Some(PartnerRole::Partner),
+                ],
+            ),
+            (
+                DataSource::PurchaseContract,
+                vec![Some(PartnerRole::Seller)],
+            ),
+            (DataSource::SaleContract, vec![Some(PartnerRole::Buyer)]),
+        ];
+        for (source, allowed) in accepted {
+            for role in roles {
+                let definition = DocumentDefinition {
+                    data_source: source,
+                    partner_role: role,
+                    ..DocumentDefinition::empty()
+                };
+                let details = level_one(&definition);
+                if allowed.contains(&role) {
+                    assert!(details.is_empty(), "{source:?} {role:?}");
+                } else {
+                    assert_eq!(
+                        messages(&details),
+                        [("partner_role", INVALID_VALUE)],
+                        "{source:?} {role:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn not_found_wins_over_every_other_level_one_problem_on_a_farm() {
+        let mut definition = document(vec![paragraph(vec![text("a\tb")])]);
+        definition.data_source = DataSource::PurchaseContract;
+        definition.partner_role = Some(PartnerRole::Buyer);
+        assert_eq!(
+            check_level_one(&definition, CompanyKind::Farm, None, &LIMITS, &all_covered),
+            Err(LevelOneRefusal::NotFound)
+        );
+        definition.partner_role = Some(PartnerRole::Seller);
+        assert_eq!(
+            check_level_one(&definition, CompanyKind::Farm, None, &LIMITS, &all_covered),
+            Err(LevelOneRefusal::NotFound)
+        );
+        assert!(matches!(
+            check_level_one(
+                &definition,
+                CompanyKind::GrainMerchant,
+                None,
+                &LIMITS,
+                &all_covered
+            ),
+            Err(LevelOneRefusal::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_farm_may_use_none_partner_and_sale_contract_sources() {
+        for (source, role) in [
+            (DataSource::None, None),
+            (DataSource::Partner, Some(PartnerRole::Producer)),
+            (DataSource::SaleContract, Some(PartnerRole::Buyer)),
+        ] {
+            let definition = DocumentDefinition {
+                data_source: source,
+                partner_role: role,
+                ..DocumentDefinition::empty()
+            };
+            assert_eq!(
+                check_level_one(&definition, CompanyKind::Farm, None, &LIMITS, &all_covered),
+                Ok(()),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_removal_guard_names_every_dropped_field_in_id_order_and_sees_every_chip_place() {
+        let mut stored = DocumentDefinition::empty();
+        stored.free_fields = vec![
+            short("f_bbbbbbbb", "B"),
+            short("f_aaaaaaaa", "A"),
+            short("f_cccccccc", "C"),
+        ];
+        let saved = document(vec![
+            BodyBlock::Heading {
+                level: HeadingLevel::Title,
+                align: Align::Left,
+                content: vec![chip("f_bbbbbbbb")],
+            },
+            BodyBlock::List {
+                style: ListStyle::Bulleted,
+                align: Align::Left,
+                items: vec![vec![chip("f_aaaaaaaa")]],
+            },
+        ]);
+        assert_eq!(
+            check_level_one(
+                &saved,
+                CompanyKind::Farm,
+                Some(&stored),
+                &LIMITS,
+                &all_covered
+            ),
+            Err(LevelOneRefusal::Invalid(vec![
+                PathMessage::new("free_fields.f_aaaaaaaa", FREE_FIELD_IN_TEXT),
+                PathMessage::new("free_fields.f_bbbbbbbb", FREE_FIELD_IN_TEXT),
+            ]))
+        );
+    }
+
+    #[test]
+    fn dropping_a_field_together_with_its_chip_or_keeping_it_passes_the_removal_guard() {
+        let mut stored = document(vec![paragraph(vec![chip("f_localent")])]);
+        stored.free_fields = vec![short("f_localent", "Local")];
+        let without_both = document(vec![paragraph(vec![text("x")])]);
+        let kept = stored.clone();
+        let retyped = {
+            let mut definition = stored.clone();
+            definition.free_fields = vec![field(
+                "f_localent",
+                "Local",
+                FreeFieldType::LongText { max_chars: 500 },
+            )];
+            definition
+        };
+        for saved in [without_both, kept, retyped] {
+            assert_eq!(
+                check_level_one(
+                    &saved,
+                    CompanyKind::Farm,
+                    Some(&stored),
+                    &LIMITS,
+                    &all_covered
+                ),
+                Ok(())
+            );
+        }
+    }
+
+    #[test]
+    fn a_body_with_only_a_chip_is_not_empty_and_only_blanks_or_breaks_is() {
+        let only_chip = document(vec![paragraph(vec![variable(VariableKey::CompanyName)])]);
+        assert!(incomplete_items(&only_chip).is_empty());
+        let only_free_chip = {
+            let mut definition = document(vec![paragraph(vec![chip("f_localent")])]);
+            definition.free_fields = vec![short("f_localent", "Local")];
+            definition
+        };
+        assert!(incomplete_items(&only_free_chip).is_empty());
+        for blank in ["", " ", "\u{A0}", "\u{2003} \u{A0}"] {
+            let content = if blank.is_empty() {
+                vec![Inline::LineBreak]
+            } else {
+                vec![text(blank), Inline::LineBreak]
+            };
+            assert_eq!(
+                messages(&incomplete_items(&document(vec![paragraph(content)]))),
+                [("body", EMPTY_BODY)],
+                "{blank:?}"
+            );
+        }
+        assert!(incomplete_items(&document(vec![paragraph(vec![text(" x ")])])).is_empty());
+    }
+
+    #[test]
+    fn a_chip_of_an_unknown_free_field_is_incomplete_in_a_list_item_and_a_signature() {
+        let mut definition = document(vec![BodyBlock::List {
+            style: ListStyle::Numbered,
+            align: Align::Left,
+            items: vec![vec![text("x")], vec![text("y"), chip("f_localent")]],
+        }]);
+        definition.signatures = Some(vec![line(
+            "A",
+            vec![PlainInline::FreeField(id("f_otherfld"))],
+        )]);
+        assert_eq!(
+            messages(&incomplete_items(&definition)),
+            [
+                ("body.0.items.1.content.1", FREE_FIELD_REMOVED),
+                ("signatures.lines.0.caption.0", FREE_FIELD_REMOVED),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_later_repeat_of_a_label_is_incomplete_and_empty_labels_are_not_repeats() {
+        let mut definition = document(vec![paragraph(vec![text("x")])]);
+        definition.free_fields = vec![
+            short("f_aaaaaaaa", "Ação"),
+            short("f_bbbbbbbb", "ACAO"),
+            short("f_cccccccc", " ação "),
+            short("f_dddddddd", ""),
+            short("f_eeeeeeee", "   "),
+            short("f_ffffffff", "Outra"),
+        ];
+        assert_eq!(
+            messages(&incomplete_items(&definition)),
+            [
+                ("free_fields.f_bbbbbbbb.label", FREE_FIELD_LABEL_REPEATED),
+                ("free_fields.f_cccccccc.label", FREE_FIELD_LABEL_REPEATED),
+                ("free_fields.f_dddddddd.label", FREE_FIELD_LABEL_EMPTY),
+                ("free_fields.f_eeeeeeee.label", FREE_FIELD_LABEL_EMPTY),
+            ]
+        );
+        assert!(level_one(&definition).is_empty());
+    }
+
+    #[test]
+    fn a_repeated_label_is_not_a_level_one_refusal_and_a_draft_may_hold_it() {
+        let mut definition = document(vec![paragraph(vec![text("x")])]);
+        definition.free_fields = vec![short("f_aaaaaaaa", "Local"), short("f_bbbbbbbb", "local")];
+        assert!(level_one(&definition).is_empty());
+    }
+
+    #[test]
+    fn an_id_is_checked_against_every_published_version_not_only_the_last() {
+        let mut first = DocumentDefinition::empty();
+        first.free_fields = vec![field("f_aaaaaaaa", "Valor", FreeFieldType::Money)];
+        let second = DocumentDefinition::empty();
+        let mut definition = document(vec![paragraph(vec![text("x")])]);
+        definition.free_fields = vec![
+            field("f_aaaaaaaa", "Valor", FreeFieldType::Date),
+            field("f_bbbbbbbb", "Novo", FreeFieldType::Date),
+        ];
+        assert_eq!(
+            messages(&ids_stable(&definition, &[first.clone(), second.clone()])),
+            [("free_fields.f_aaaaaaaa", FREE_FIELD_TYPE_CHANGED)]
+        );
+        assert_eq!(
+            messages(&ids_stable(&definition, &[first.clone(), first, second])),
+            [("free_fields.f_aaaaaaaa", FREE_FIELD_TYPE_CHANGED)]
+        );
+        assert!(ids_stable(&definition, &[]).is_empty());
+    }
+
+    #[test]
+    fn changing_only_the_settings_of_a_published_type_keeps_the_id_stable() {
+        let mut earlier = DocumentDefinition::empty();
+        earlier.free_fields = vec![
+            field("f_aaaaaaaa", "A", FreeFieldType::Number { decimals: 0 }),
+            field("f_bbbbbbbb", "B", FreeFieldType::LongText { max_chars: 10 }),
+        ];
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![
+            field("f_aaaaaaaa", "A", FreeFieldType::Number { decimals: 3 }),
+            field(
+                "f_bbbbbbbb",
+                "B",
+                FreeFieldType::LongText { max_chars: 1_000 },
+            ),
+        ];
+        assert!(ids_stable(&definition, &[earlier]).is_empty());
+    }
+
+    #[test]
+    fn short_text_to_long_text_is_a_type_change() {
+        let mut earlier = DocumentDefinition::empty();
+        earlier.free_fields = vec![short("f_aaaaaaaa", "A")];
+        let mut definition = DocumentDefinition::empty();
+        definition.free_fields = vec![field(
+            "f_aaaaaaaa",
+            "A",
+            FreeFieldType::LongText { max_chars: 60 },
+        )];
+        assert_eq!(ids_stable(&definition, &[earlier]).len(), 1);
+    }
 }

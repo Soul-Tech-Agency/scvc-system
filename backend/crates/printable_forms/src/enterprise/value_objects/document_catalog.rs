@@ -352,4 +352,127 @@ mod tests {
             .map(|variable| variable.key.sources());
         assert_eq!(premium, Some(vec![DataSource::PurchaseContract]));
     }
+
+    #[test]
+    fn every_picker_label_is_the_one_of_the_adr_table() {
+        let catalog = DocumentCatalog::CURRENT;
+        let expected = [
+            ("company.name", "Nome"),
+            ("company.document", "CPF/CNPJ"),
+            ("company.legal_name", "Razão social"),
+            ("company.trade_name", "Nome fantasia"),
+            ("company.state_registration", "Inscrição estadual"),
+            ("company.address", "Endereço completo"),
+            ("company.city", "Cidade"),
+            ("company.state", "UF"),
+            ("company.zip", "CEP"),
+            ("partner.name", "Nome"),
+            ("partner.document", "CPF/CNPJ"),
+            ("partner.state_registration", "Inscrição estadual"),
+            ("partner.address", "Endereço completo"),
+            ("partner.city", "Cidade"),
+            ("partner.state", "UF"),
+            ("partner.zip", "CEP"),
+            ("partner.phone", "Telefone"),
+            ("contract.number", "Número"),
+            ("contract.date", "Data do contrato"),
+            ("contract.product", "Produto"),
+            ("contract.harvest", "Safra"),
+            ("contract.quantity_sacks", "Quantidade (sacas)"),
+            ("contract.quantity_kg", "Quantidade (kg)"),
+            ("contract.pricing", "Forma de preço"),
+            ("contract.price_per_sack", "Preço por saca"),
+            (
+                "contract.price_per_sack_words",
+                "Preço por saca por extenso",
+            ),
+            ("contract.total", "Valor total"),
+            ("contract.total_words", "Valor total por extenso"),
+            ("contract.payment_modality", "Modalidade de pagamento"),
+            ("contract.payment_condition", "Condição de pagamento"),
+            ("contract.payment_term_days", "Prazo (dias)"),
+            ("contract.payment_due_on", "Data de vencimento"),
+            ("contract.delivery_from", "Início da entrega"),
+            ("contract.delivery_until", "Fim da entrega"),
+            ("contract.delivery_period", "Período de entrega"),
+            ("contract.notes", "Observações"),
+            ("contract.broker", "Corretor"),
+            ("contract.broker_commission", "Comissão do corretor"),
+            ("contract.premium_per_sack", "Adicional por saca"),
+            ("date.today", "Hoje"),
+            ("date.today_words", "Hoje por extenso"),
+            ("document.number", "Número do documento"),
+        ];
+        assert_eq!(expected.len(), VariableKey::ALL.len());
+        for (key, label) in expected {
+            let key = VariableKey::parse(key).unwrap();
+            assert_eq!(
+                catalog.variable(key).map(|variable| variable.label),
+                Some(label)
+            );
+        }
+    }
+
+    #[test]
+    fn the_samples_of_ac_60_are_the_printed_formats() {
+        let catalog = DocumentCatalog::CURRENT;
+        for (key, sample) in [
+            ("company.document", "12.345.678/0001-90"),
+            ("partner.document", "529.982.247-25"),
+            ("partner.phone", "(64) 99999-1234"),
+            ("contract.number", "004/2026"),
+            ("contract.date", "05/12/2026"),
+            ("contract.quantity_sacks", "1.000,00 sc"),
+            ("contract.quantity_kg", "60.000 kg"),
+            ("contract.price_per_sack", "R$ 120,00"),
+            ("contract.price_per_sack_words", "cento e vinte reais"),
+            ("contract.total", "R$ 120.000,00"),
+            ("contract.premium_per_sack", "R$ 2,00 por saca"),
+            (
+                "contract.payment_condition",
+                "A prazo, 30 dias após cada entrega",
+            ),
+            ("contract.payment_due_on", "15/03/2027"),
+            ("contract.delivery_period", "de 01/02/2027 a 31/03/2027"),
+            ("contract.broker_commission", "R$ 0,10 por saca"),
+            ("date.today", "21/12/2026"),
+            ("date.today_words", "21 de dezembro de 2026"),
+            ("document.number", "Nº 0001"),
+        ] {
+            let key = VariableKey::parse(key).unwrap();
+            assert_eq!(
+                catalog.variable(key).and_then(|variable| variable.sample),
+                Some(sample)
+            );
+        }
+    }
+
+    #[test]
+    fn the_group_label_of_a_partner_chip_defaults_to_parceiro_without_a_role() {
+        let catalog = DocumentCatalog::CURRENT;
+        assert_eq!(
+            catalog.group_label(VariableKey::PartnerName, None),
+            "Parceiro"
+        );
+        for (role, label) in [
+            (PartnerRole::Seller, "Vendedor"),
+            (PartnerRole::Buyer, "Comprador"),
+            (PartnerRole::Producer, "Produtor"),
+            (PartnerRole::Partner, "Parceiro"),
+        ] {
+            assert_eq!(
+                catalog.group_label(VariableKey::PartnerPhone, Some(role)),
+                label
+            );
+        }
+        assert_eq!(
+            catalog.group_label(VariableKey::CompanyName, None),
+            "Empresa"
+        );
+        assert_eq!(catalog.group_label(VariableKey::DateToday, None), "Data");
+        assert_eq!(
+            catalog.group_label(VariableKey::DocumentNumber, None),
+            "Documento"
+        );
+    }
 }

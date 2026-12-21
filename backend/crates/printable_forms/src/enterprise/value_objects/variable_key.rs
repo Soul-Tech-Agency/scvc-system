@@ -187,4 +187,98 @@ mod tests {
             [DataSource::PurchaseContract]
         );
     }
+
+    #[test]
+    fn the_offering_matrix_of_every_key_follows_the_adr_table() {
+        use DataSource::{None as Nothing, Partner, PurchaseContract, SaleContract};
+        let every = [Nothing, Partner, PurchaseContract, SaleContract];
+        let with_partner = [Partner, PurchaseContract, SaleContract];
+        let contracts = [PurchaseContract, SaleContract];
+        for key in VariableKey::ALL {
+            let expected: &[DataSource] = match key.as_str() {
+                "contract.premium_per_sack" => &[PurchaseContract],
+                name if name.starts_with("company.")
+                    || name.starts_with("date.")
+                    || name.starts_with("document.") =>
+                {
+                    &every
+                }
+                name if name.starts_with("partner.") => &with_partner,
+                name if name.starts_with("contract.") => &contracts,
+                other => panic!("{other}"),
+            };
+            assert_eq!(key.sources(), expected, "{}", key.as_str());
+        }
+    }
+
+    #[test]
+    fn the_catalog_keys_are_exactly_the_adr_list() {
+        let adr = [
+            "company.name",
+            "company.document",
+            "company.legal_name",
+            "company.trade_name",
+            "company.state_registration",
+            "company.address",
+            "company.city",
+            "company.state",
+            "company.zip",
+            "partner.name",
+            "partner.document",
+            "partner.state_registration",
+            "partner.address",
+            "partner.city",
+            "partner.state",
+            "partner.zip",
+            "partner.phone",
+            "contract.number",
+            "contract.date",
+            "contract.product",
+            "contract.harvest",
+            "contract.quantity_sacks",
+            "contract.quantity_kg",
+            "contract.pricing",
+            "contract.price_per_sack",
+            "contract.price_per_sack_words",
+            "contract.total",
+            "contract.total_words",
+            "contract.payment_modality",
+            "contract.payment_condition",
+            "contract.payment_term_days",
+            "contract.payment_due_on",
+            "contract.delivery_from",
+            "contract.delivery_until",
+            "contract.delivery_period",
+            "contract.notes",
+            "contract.broker",
+            "contract.broker_commission",
+            "contract.premium_per_sack",
+            "date.today",
+            "date.today_words",
+            "document.number",
+        ];
+        let mut ours: Vec<&str> = VariableKey::ALL.iter().map(|key| key.as_str()).collect();
+        let mut theirs = adr.to_vec();
+        ours.sort_unstable();
+        theirs.sort_unstable();
+        assert_eq!(ours, theirs);
+    }
+
+    #[test]
+    fn keys_of_other_slices_margins_and_links_are_unknown() {
+        for key in [
+            "contract.margin",
+            "contract.links",
+            "contract.average_linked_price",
+            "contract.fixations",
+            "contract.cadpro",
+            "contract.quality_standard",
+            "purchase.number",
+            "Partner.Name",
+            "partner.name ",
+            "",
+        ] {
+            assert_eq!(VariableKey::parse(key), None, "{key:?}");
+        }
+    }
 }
