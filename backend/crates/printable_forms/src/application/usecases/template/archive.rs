@@ -3,8 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TemplateDetails, load, require_manage, template_action, template_snapshot};
+use super::{TemplateDetails, load, not_found, require_manage, template_action, template_snapshot};
 use crate::application::repositories::template_repository::TemplateRepository;
+use crate::enterprise::entities::template::Template;
 
 pub struct ArchiveTemplateRequest {
     pub id: Uuid,
@@ -33,16 +34,20 @@ impl ArchiveTemplateUseCase {
     ) -> Result<ArchiveTemplateResponse, UseCaseError> {
         require_manage(actor)?;
         let repository = self.template_repository.as_ref();
-        let state = load(repository, actor, request.id).await?;
-        let mut template = state.template;
-        if !template.is_archived() {
-            let before = template_snapshot(&template);
-            template.archive(shared_kernel::now());
-            let action = template_action(actor, "archive", &template)
-                .before(before)
-                .after(template_snapshot(&template));
-            repository.save_template(&template, &action).await?;
-        }
+        let make_action = |before: &Template, after: &Template| {
+            template_action(actor, "archive", after)
+                .before(template_snapshot(before))
+                .after(template_snapshot(after))
+        };
+        repository
+            .archive(
+                actor.company_id(),
+                request.id,
+                shared_kernel::now(),
+                &make_action,
+            )
+            .await?
+            .ok_or_else(not_found)?;
         let state = load(repository, actor, request.id).await?;
         Ok(ArchiveTemplateResponse {
             data: TemplateDetails {

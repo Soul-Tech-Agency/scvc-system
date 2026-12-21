@@ -4,10 +4,11 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, template_action,
-    template_name, template_snapshot,
+    TemplateDetails, ensure_name_free, load, not_found, on_name_conflict, require_manage,
+    template_action, template_name, template_snapshot,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
+use crate::enterprise::entities::template::Template;
 
 pub struct RenameTemplateRequest {
     pub id: Uuid,
@@ -39,24 +40,30 @@ impl RenameTemplateUseCase {
         let repository = self.template_repository.as_ref();
         let state = load(repository, actor, request.id).await?;
         let name = template_name(&request.name)?;
-        let mut template = state.template;
-        if !template.is_archived() {
-            ensure_name_free(repository, actor.company_id(), &name, Some(template.id())).await?;
+        if !state.template.is_archived() {
+            ensure_name_free(repository, actor.company_id(), &name, Some(request.id)).await?;
         }
-        let before = template_snapshot(&template);
-        template.rename(name);
-        let action = template_action(actor, "rename", &template)
-            .before(before)
-            .after(template_snapshot(&template));
-        if let Err(error) = repository.save_template(&template, &action).await {
-            return Err(on_name_conflict(
-                repository,
-                error,
-                actor.company_id(),
-                template.name(),
-                Some(template.id()),
-            )
-            .await);
+        let make_action = |before: &Template, after: &Template| {
+            template_action(actor, "rename", after)
+                .before(template_snapshot(before))
+                .after(template_snapshot(after))
+        };
+        match repository
+            .rename(actor.company_id(), request.id, &name, &make_action)
+            .await
+        {
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(not_found()),
+            Err(error) => {
+                return Err(on_name_conflict(
+                    repository,
+                    error,
+                    actor.company_id(),
+                    &name,
+                    Some(request.id),
+                )
+                .await);
+            }
         }
         let state = load(repository, actor, request.id).await?;
         Ok(RenameTemplateResponse {

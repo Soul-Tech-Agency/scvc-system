@@ -8,7 +8,8 @@ use uuid::Uuid;
 use super::template_repository::PgTemplateRepository;
 use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, Publication, StatusFilter, TemplateFilter, TemplateRepository,
+    DRAFT_CHANGED, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
+    TemplateRepository,
 };
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateVersion};
 use crate::enterprise::services::fixtures::{ac_71, ac_72};
@@ -280,41 +281,114 @@ async fn publishes_in_place_then_starts_and_discards_draft_two(pool: PgPool) {
     );
 }
 
+fn audit(before: &Template, after: &Template) -> ActionPerformed {
+    let _ = before;
+    action(after)
+}
+
 #[sqlx::test(migrations = false)]
 async fn renames_archives_and_reactivates_against_the_active_names(pool: PgPool) {
     let repository = repository(pool).await;
-    let mut first = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
-    created(
+    let first = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
+    let holder = created(
         &repository,
         company(),
         "Contrato",
         DocumentDefinition::empty(),
     )
     .await;
-    first.rename(TemplateName::new("contrato").unwrap());
+    let contrato = TemplateName::new("contrato").unwrap();
     let error = repository
-        .save_template(&first, &action(&first))
+        .rename(company(), first.id(), &contrato, &audit)
         .await
         .unwrap_err();
     assert!(matches!(error, RepositoryError::Conflict(what) if what == NAME_TAKEN));
-    first.archive(Utc::now());
-    repository
-        .save_template(&first, &action(&first))
+    let archived = repository
+        .archive(company(), first.id(), Utc::now(), &audit)
         .await
+        .unwrap()
         .unwrap();
+    assert!(archived.is_archived());
+    repository
+        .rename(company(), first.id(), &contrato, &audit)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        repository
+            .reactivate(company(), first.id(), &audit)
+            .await
+            .unwrap(),
+        Some(Reactivation::NameTaken(holder.id()))
+    );
     assert!(
         repository
-            .active_name_holder(company(), "contrato", Some(first.id()))
+            .rename(Uuid::from_u128(0xC1), first.id(), &contrato, &audit)
             .await
             .unwrap()
-            .is_some()
+            .is_none()
     );
-    first.reactivate();
-    let error = repository
-        .save_template(&first, &action(&first))
+}
+
+#[sqlx::test(migrations = false)]
+async fn concurrent_rename_and_archive_both_stick(pool: PgPool) {
+    let repository = repository(pool.clone()).await;
+    for round in 0..5 {
+        let template = created(
+            &repository,
+            company(),
+            &format!("Ficha {round}"),
+            DocumentDefinition::empty(),
+        )
+        .await;
+        let name = TemplateName::new(&format!("Renomeada {round}")).unwrap();
+        let (renamed, archived) = tokio::join!(
+            repository.rename(company(), template.id(), &name, &audit),
+            repository.archive(company(), template.id(), Utc::now(), &audit),
+        );
+        renamed.unwrap().unwrap();
+        archived.unwrap().unwrap();
+        let state = repository
+            .find(company(), template.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.template.name().as_str(), name.as_str());
+        assert!(state.template.is_archived());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn archive_and_reactivate_write_only_on_a_change(pool: PgPool) {
+    let repository = repository(pool.clone()).await;
+    let template = created(&repository, company(), "Ficha", DocumentDefinition::empty()).await;
+    assert!(matches!(
+        repository
+            .reactivate(company(), template.id(), &audit)
+            .await
+            .unwrap(),
+        Some(Reactivation::AlreadyActive(_))
+    ));
+    repository
+        .archive(company(), template.id(), Utc::now(), &audit)
         .await
-        .unwrap_err();
-    assert!(matches!(error, RepositoryError::Conflict(what) if what == NAME_TAKEN));
+        .unwrap();
+    repository
+        .archive(company(), template.id(), Utc::now(), &audit)
+        .await
+        .unwrap();
+    assert!(matches!(
+        repository
+            .reactivate(company(), template.id(), &audit)
+            .await
+            .unwrap(),
+        Some(Reactivation::Reactivated(_))
+    ));
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(audited, 3);
 }
 
 #[sqlx::test(migrations = false)]
@@ -356,10 +430,9 @@ async fn lists_by_name_with_filters_and_the_partner_flag(pool: PgPool) {
     .await;
     publish(&repository, &named_only, 1, 1).await.unwrap();
     created(&repository, company(), "Ábaco", DocumentDefinition::empty()).await;
-    let mut archived = created(&repository, company(), "Velho", DocumentDefinition::empty()).await;
-    archived.archive(Utc::now());
+    let archived = created(&repository, company(), "Velho", DocumentDefinition::empty()).await;
     repository
-        .save_template(&archived, &action(&archived))
+        .archive(company(), archived.id(), Utc::now(), &audit)
         .await
         .unwrap();
     created(
@@ -463,4 +536,86 @@ async fn lists_by_name_with_filters_and_the_partner_flag(pool: PgPool) {
             ),
         ]
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_search_with_like_wildcards_matches_them_literally(pool: PgPool) {
+    let repository = repository(pool).await;
+    for name in ["Lote 50%_a\\ fino", "Lote 50 a", "Lote 50xa"] {
+        created(&repository, company(), name, DocumentDefinition::empty()).await;
+    }
+    let page = PageRequest::new(None, None).unwrap();
+    let found = repository
+        .list(
+            company(),
+            &TemplateFilter {
+                search: Some("50%_a\\".to_string()),
+                ..Default::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let names: Vec<String> = found.items.into_iter().map(|item| item.name).collect();
+    assert_eq!(names, ["Lote 50%_a\\ fino"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sql_partner_flag_matches_required_permissions(pool: PgPool) {
+    use crate::enterprise::services::fixtures::{paragraph, v};
+    use crate::enterprise::services::record_permissions::{required_for, required_permissions};
+    use crate::enterprise::value_objects::document_definition::{
+        PartnerRole, PlainInline, SignatureLine,
+    };
+    use crate::enterprise::value_objects::variable_key::VariableKey;
+
+    let repository = repository(pool).await;
+    let contract = |signature_key: Option<VariableKey>| DocumentDefinition {
+        data_source: DataSource::PurchaseContract,
+        partner_role: Some(PartnerRole::Seller),
+        body: vec![paragraph(vec![v(VariableKey::PartnerName)])],
+        signatures: signature_key.map(|key| {
+            vec![SignatureLine {
+                label: vec![PlainInline::Text("VENDEDOR".to_string())],
+                caption: vec![PlainInline::Variable(key)],
+            }]
+        }),
+        ..DocumentDefinition::empty()
+    };
+    let signature_only = contract(Some(VariableKey::PartnerDocument));
+    let name_only = contract(Some(VariableKey::PartnerName));
+    let published_cases = [
+        ("A assinatura", signature_only.clone()),
+        ("B nome", name_only.clone()),
+    ];
+    for (name, definition) in &published_cases {
+        let template = created(&repository, company(), name, definition.clone()).await;
+        publish(&repository, &template, 1, 1).await.unwrap();
+    }
+    created(&repository, company(), "C rascunho", signature_only.clone()).await;
+
+    let page = PageRequest::new(None, None).unwrap();
+    let items = repository
+        .list(company(), &TemplateFilter::default(), &page)
+        .await
+        .unwrap()
+        .items;
+    let required: Vec<Vec<&str>> = items
+        .iter()
+        .map(|item| {
+            item.published_data_source
+                .map(|source| required_for(source, item.prints_partner_beyond_name))
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(
+        required,
+        [
+            required_permissions(&signature_only),
+            required_permissions(&name_only),
+            Vec::new(),
+        ]
+    );
+    assert_eq!(required[0], ["contract:read", "partner:read"]);
+    assert_eq!(required[1], ["contract:read"]);
 }

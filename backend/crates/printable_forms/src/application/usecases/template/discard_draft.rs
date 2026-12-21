@@ -46,7 +46,7 @@ impl DiscardTemplateDraftUseCase {
             )
             .into());
         }
-        let action = template_action(actor, "discard_draft", &state.template)
+        let action = template_action(actor, "draft.discard", &state.template)
             .before(serde_json::json!({ "number": draft.number }));
         repository
             .discard_draft(actor.company_id(), request.id, draft.number, &action)
