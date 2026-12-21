@@ -104,6 +104,21 @@ function isDocument(value: unknown): value is DocumentDefinition {
 
 type Banner = { variant: "destructive" | "warning"; title: string; text?: string } | null;
 
+function LeaveDialog({ open, onCancel, onLeave }: { open: boolean; onCancel: () => void; onLeave: () => void }) {
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => !next && onCancel()}
+      variant="default"
+      title={ISSUE_PAGE_TEXTS.leaveTitle}
+      description={ISSUE_PAGE_TEXTS.leaveBody}
+      cancelLabel={ISSUE_PAGE_TEXTS.leaveStay}
+      confirmLabel={ISSUE_PAGE_TEXTS.leave}
+      onConfirm={onLeave}
+    />
+  );
+}
+
 function IssueForm({ template, definition, version, limits }: { template: Template; definition: DocumentDefinition; version: number; limits: DocumentLimits }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -516,16 +531,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
         </Tabs>
       )}
       {actions}
-      <ConfirmDialog
-        open={leaveGuard.open}
-        onOpenChange={(open) => !open && leaveGuard.cancel()}
-        variant="default"
-        title={ISSUE_PAGE_TEXTS.leaveTitle}
-        description={ISSUE_PAGE_TEXTS.leaveBody}
-        cancelLabel={ISSUE_PAGE_TEXTS.leaveStay}
-        confirmLabel={ISSUE_PAGE_TEXTS.leave}
-        onConfirm={leaveGuard.leave}
-      />
+      <LeaveDialog open={leaveGuard.open} onCancel={leaveGuard.cancel} onLeave={leaveGuard.leave} />
     </Form>
   );
 }
