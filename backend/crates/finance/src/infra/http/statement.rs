@@ -101,6 +101,14 @@ pub fn statements_router(
         )
         .route("/period-closes/months", get(period_month::list))
         .route("/period-closes/months/{month}", get(period_month::get))
+        .route(
+            "/period-closes/months/{month}/close",
+            post(period_month::close),
+        )
+        .route(
+            "/period-closes/months/{month}/reopen",
+            post(period_month::reopen),
+        )
         .with_state(Arc::new(state))
 }
 

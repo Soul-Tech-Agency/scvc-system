@@ -6,6 +6,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::months::checked_month_of;
 use super::{month_text, require_owner_user, settings_locked};
 use crate::application::repositories::traits::account_repository::{
     AccountCloseView, AccountRepository, AccountView,
@@ -80,6 +81,8 @@ impl UpdateCloseSettingsUseCase {
             .first_close_month
             .as_deref()
             .map(|text| parse_month("first_close_month", text))
+            .transpose()?
+            .map(|month| checked_month_of("first_close_month", month))
             .transpose()?;
         let company_id = actor.company_id();
         let found = self

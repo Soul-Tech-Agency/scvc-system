@@ -121,6 +121,8 @@ fn the_close_cause_reads_back_its_text() {
         MonthCloseCause::parse("manual"),
         Some(MonthCloseCause::Manual)
     );
+    assert_eq!(MonthCloseCause::LastAccount.as_str(), "last_account");
+    assert_eq!(MonthCloseCause::Manual.as_str(), "manual");
     assert_eq!(MonthCloseCause::parse("other"), None);
 }
 
@@ -199,5 +201,14 @@ fn the_month_closes_iff_every_required_account_is_closed_over_generated_companie
                 .collect();
             assert_eq!(open.is_empty(), every_required_closed);
         }
+        let open = open_required(
+            accounts.iter().map(|(id, timeline)| (*id, timeline)),
+            month,
+            &closed,
+        );
+        let every_required_closed = accounts.iter().all(|(id, timeline)| {
+            !reference(timeline, month, ACCOUNT_REQUIRED_FROM_FIRST_MONTH) || closed.contains(id)
+        });
+        assert_eq!(open.is_empty(), every_required_closed);
     }
 }

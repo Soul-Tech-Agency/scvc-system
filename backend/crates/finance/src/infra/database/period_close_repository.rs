@@ -6,12 +6,19 @@ use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::month_close_repository::{
+    hold_month_close_keys, insert_month_close, live_month_close, open_required_accounts,
+    share_company_key,
+};
 use super::{conflict, corrupt};
+use crate::application::repositories::traits::month_close_repository::NewMonthClose;
 use crate::application::repositories::traits::period_close_repository::{
-    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, NewAccountClose,
-    PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite, StatementStamp,
+    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, MonthCloseIntent,
+    NewAccountClose, PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite,
+    StatementStamp,
 };
 use crate::enterprise::entities::bank_statement::last_day;
+use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::Exclusion;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
@@ -45,14 +52,16 @@ async fn lock_account(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Uuid,
+    removed: bool,
 ) -> Result<Option<String>, RepositoryError> {
     sqlx::query_scalar(
         "SELECT kind FROM finance.accounts
-         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+         WHERE id = $1 AND company_id = $2 AND ($3 OR deleted_at IS NULL)
          FOR NO KEY UPDATE",
     )
     .bind(account_id)
     .bind(company_id)
+    .bind(removed)
     .fetch_optional(&mut *conn)
     .await
     .map_err(|error| contention(error.into()))
@@ -94,7 +103,7 @@ async fn has_live_close(
     .await?)
 }
 
-async fn current_snapshot(
+pub(crate) async fn current_snapshot(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Uuid,
@@ -286,7 +295,8 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         action: &ActionPerformed,
     ) -> Result<SettingsWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
-        if lock_account(&mut tx, change.company_id, change.account_id)
+        share_company_key(&mut tx, change.company_id).await?;
+        if lock_account(&mut tx, change.company_id, change.account_id, false)
             .await?
             .is_none()
         {
@@ -355,12 +365,14 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         &self,
         close: &NewAccountClose,
         expected: &CloseSnapshot,
+        month: &MonthCloseIntent,
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<CloseWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
-        hold_periods(&mut tx, &[(close.company_id, close.month)]).await?;
-        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id).await? else {
+        hold_month_close_keys(&mut tx, close.company_id, close.month).await?;
+        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id, true).await?
+        else {
             return Err(conflict("accounts"));
         };
         if has_live_close(
@@ -407,9 +419,34 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
         .bind(matched_lines)
         .execute(&mut *tx)
         .await?;
+        let month_closed = live_month_close(&mut tx, close.company_id, close.month)
+            .await?
+            .is_none()
+            && open_required_accounts(&mut tx, close.company_id, close.month)
+                .await?
+                .is_empty();
         outbox::enqueue(&mut tx, action, events).await?;
+        if month_closed {
+            insert_month_close(
+                &mut tx,
+                &NewMonthClose {
+                    id: month.id,
+                    company_id: close.company_id,
+                    month: close.month,
+                    closed_by: close.closed_by,
+                    closed_at: close.closed_at,
+                },
+                MonthCloseCause::LastAccount,
+            )
+            .await?;
+            outbox::enqueue(&mut tx, &month.action, &month.events).await?;
+        }
         tx.commit().await?;
-        Ok(CloseWrite::Closed)
+        Ok(if month_closed {
+            CloseWrite::ClosedWithMonth
+        } else {
+            CloseWrite::Closed
+        })
     }
 
     async fn reopen_set(
@@ -436,7 +473,7 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
             .map(|close| (reopen.company_id, close.month))
             .collect();
         hold_periods(&mut tx, &keys).await?;
-        if lock_account(&mut tx, reopen.company_id, reopen.account_id)
+        if lock_account(&mut tx, reopen.company_id, reopen.account_id, true)
             .await?
             .is_none()
         {

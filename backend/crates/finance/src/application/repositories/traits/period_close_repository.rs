@@ -81,9 +81,17 @@ pub struct NewAccountClose {
     pub matched_lines: usize,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonthCloseIntent {
+    pub id: Uuid,
+    pub action: ActionPerformed,
+    pub events: Vec<EventEnvelope>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseWrite {
     Closed,
+    ClosedWithMonth,
     AlreadyClosed,
 }
 
@@ -147,6 +155,7 @@ pub trait PeriodCloseRepository: Send + Sync {
         &self,
         close: &NewAccountClose,
         expected: &CloseSnapshot,
+        month: &MonthCloseIntent,
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<CloseWrite, RepositoryError>;
