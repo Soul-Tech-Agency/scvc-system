@@ -228,3 +228,9 @@ Security carry-overs for #129 (QA [Security], 2026-12-19):
 | #129 S1-I frontend part 2 | frontend-dev (Integration) | CR+Security APPROVED b918c2a3 (L1: validate month from 422 details); frontend-qa in progress | agent/fe-int129 | after QA: L1 + I2 + hide "Fechar mês"/"Reabrir mês" + month reads on the real contract |
 | #129 deploy 1 verification | — | backend §10 GREEN on 7fd3600f (13387 tests; gate vs 3c31c945 pass); rerun backend after S2-A1 commit A lands; e2e with 4 workers (user 2026-12-21) | — | PR to main, move build/first-round |
 | #87 v6 document templates with variables | PO → Architect + designer | spec merged PR #40 (M-1..M-24 for the user's review); ADR 0035 amendment and screen specs in progress | agent/arch-forms, agent/ux-forms | backend-dev + frontend-dev slice 1 |
+
+### For the user when back (2026-12-21)
+
+- **#87 advisory ignores (risk acceptance, user only):** RUSTSEC-2026-0194 and 0195 (quick-xml 0.38 DoS, reached only through Typst's embedded CSL styles); 0206 and 0192 (rustybuzz and ttf-parser unmaintained, shaping user text with the 4 embedded fonts); unmaintained bincode, yaml-rust, unsafe-libyaml and paste. Security recommends accepting, with three conditions: a program-safety test, a review at each Typst update, and a dated record. Branch agent/forms-k; nothing merges to main before the user decides.
+- **#87 review list:** spec "Para revisão do usuário" (M-1..M-26), designer DD-1..DD-16, ADR A2.15 [Arch-21] texts, the key refusal text "Chaves de integração não acessam modelos nem documentos para impressão.".
+- **#129 rulings for review:** S2-A1 Q1 to Q5 (months-list start, accounts listed, "Fechar mês" with zero required accounts, removed-but-required accounts, marks moved to S2-A3); S1-I R13; staged deploy.
