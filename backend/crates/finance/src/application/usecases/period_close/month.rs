@@ -107,8 +107,15 @@ impl CloseMonthUseCase {
             .record(actor.company_id(), month, last_day(month))
             .await?;
         let oldest = oldest_closable_month(record.accounts.iter().map(|account| &account.timeline));
-        if oldest.is_none_or(|oldest| month < oldest) {
-            return Err(before_oldest());
+        match oldest {
+            None => {
+                return Err(invalid(
+                    "month",
+                    "Cadastre uma conta antes de fechar um mês.",
+                ));
+            }
+            Some(oldest) if month < oldest => return Err(before_oldest()),
+            Some(_) => {}
         }
         let close = NewMonthClose {
             id: Uuid::now_v7(),

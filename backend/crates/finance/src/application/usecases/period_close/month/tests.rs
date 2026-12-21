@@ -704,5 +704,12 @@ async fn fechar_mes_refuses_a_company_without_accounts() {
         .unwrap_err();
 
     assert_eq!(code(&error), "invalid");
+    match &error {
+        UseCaseError::Domain(DomainError::Invalid { field, message }) => {
+            assert_eq!(*field, "month");
+            assert_eq!(message, "Cadastre uma conta antes de fechar um mês.");
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
     assert!(bench.month_rows(JULY).is_empty());
 }
