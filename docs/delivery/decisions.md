@@ -1418,3 +1418,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Context: the "Fechamento" screen starts from the month list and the month page, whose routes are S2-A1. Slice 1 alone cannot be opened.
 - Rejected: wait and ship slice 1 and all of S2-A1 together (about one day later, one e2e run).
 - Canonical: docs/adr/0045-period-close.md (slice table); board.
+
+## 2026-12-21: document templates with variables (#87 extended), built without waiting for the user
+
+- Request (user, 2026-12-21, about 01:50): "crie uma sessão onde eu consiga criar padrão de templates, onde variáveis são inseridas e eu consiga imprimir, um exemplo de uso: criar um template de contrato onde muda apenas as informações do comprador ou vendedor, ficha de aplicação, ficha de compra, etc". Also: "eu vou dormir, não dependa de mim para fazer isso que eu pedi agora".
+- Decision (Maestro, under that delegation): extend backlog #87 (printable forms, spec v2, ADR 0035) with text templates that hold variables filled from system records (company, partner as buyer or seller, contract, and so on), alongside the block builder. The open questions Q-PO-1, 4, 5, 7 and 9 to 15 are taken as the PO's recommendations. ADR 0035 goes ahead without the user's sign-off. Every choice made this way is listed for the user to review when they are back.
+- Context: the user did not know NF-e issuing to SEFAZ already exists; that need is covered (sale with a fixed price, "Emitir nota").
+- Canonical: docs/product/features/printable-forms.md, docs/adr/0035-printable-forms.md.
