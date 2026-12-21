@@ -7,14 +7,14 @@ use uuid::Uuid;
 use super::bank_statement_repository::{
     FakeBankStatementRepository, FakeMonthClose, FakeReopen, FakeStatementState,
 };
-use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
 use crate::application::repositories::traits::period_close_repository::{
     AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, MonthCloseIntent,
-    NewAccountClose,
-    PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite, StatementStamp,
+    NewAccountClose, PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite,
+    StatementStamp,
 };
 use crate::enterprise::entities::bank_statement::last_day;
+use crate::enterprise::statement::month_close::MonthCloseCause;
 
 fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(format!("finance.{table}"))
@@ -41,8 +41,7 @@ impl FakeStatementState {
         month: NaiveDate,
     ) -> Option<CloseSnapshot> {
         let found = self.accounts.iter().find(|candidate| {
-            candidate.account.company_id() == company_id
-                && candidate.account.id() == account_id
+            candidate.account.company_id() == company_id && candidate.account.id() == account_id
         })?;
         let previous = month.checked_sub_months(chrono::Months::new(1));
         let statement = self
@@ -282,8 +281,12 @@ impl PeriodCloseRepository for FakeBankStatementRepository {
             state.actions.push(action.clone());
             state.events.extend_from_slice(events);
             state.writes += 1;
-            if !state.month_open_accounts(close.company_id, close.month).is_empty()
-                || state.live_month_close(close.company_id, close.month).is_some()
+            if !state
+                .month_open_accounts(close.company_id, close.month)
+                .is_empty()
+                || state
+                    .live_month_close(close.company_id, close.month)
+                    .is_some()
             {
                 return Ok(CloseWrite::Closed);
             }

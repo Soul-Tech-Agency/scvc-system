@@ -301,7 +301,9 @@ pub(crate) async fn open_required_accounts(
     .into_iter()
     .collect();
     let open: BTreeSet<Uuid> = open_required(
-        accounts.iter().map(|account| (account.id, &account.timeline)),
+        accounts
+            .iter()
+            .map(|account| (account.id, &account.timeline)),
         month,
         &closed,
     )

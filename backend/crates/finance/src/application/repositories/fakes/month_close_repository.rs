@@ -178,7 +178,10 @@ impl MonthCloseRepository for FakeBankStatementRepository {
         events: &[EventEnvelope],
     ) -> Result<MonthCloseWrite, RepositoryError> {
         Ok(self.with(|state| {
-            if state.live_month_close(close.company_id, close.month).is_some() {
+            if state
+                .live_month_close(close.company_id, close.month)
+                .is_some()
+            {
                 return MonthCloseWrite::AlreadyClosed;
             }
             let open = state.month_open_accounts(close.company_id, close.month);
@@ -212,7 +215,9 @@ impl MonthCloseRepository for FakeBankStatementRepository {
                 return Ok(MonthReopenWrite::NotClosed);
             };
             if live != reopen.id {
-                return Err(RepositoryError::Conflict("finance.month_closes".to_string()));
+                return Err(RepositoryError::Conflict(
+                    "finance.month_closes".to_string(),
+                ));
             }
             if let Some(close) = state.month_closes.iter_mut().find(|close| close.id == live) {
                 close.reopened = true;

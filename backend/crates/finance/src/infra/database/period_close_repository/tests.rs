@@ -856,9 +856,11 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
     let usecase = CloseAccountPeriodUseCase::new(
         reader,
         Arc::new(PgPeriodCloseRepository::new(pool.clone())),
-        Arc::new(crate::infra::database::month_close_repository::PgMonthCloseRepository::new(
-            pool.clone(),
-        )),
+        Arc::new(
+            crate::infra::database::month_close_repository::PgMonthCloseRepository::new(
+                pool.clone(),
+            ),
+        ),
     );
 
     let closed = usecase

@@ -1785,7 +1785,12 @@ async fn fechar_mes_and_reabrir_mes_answer_the_month_detail_and_their_refusals(p
     assert_eq!(body["error"]["code"], "period_already_closed");
 
     let (status, body) = api
-        .call(&api.owner(), Method::POST, reopen, Some(json!({"reason": "curto"})))
+        .call(
+            &api.owner(),
+            Method::POST,
+            reopen,
+            Some(json!({"reason": "curto"})),
+        )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "invalid");
@@ -1811,7 +1816,12 @@ async fn fechar_mes_and_reabrir_mes_answer_the_month_detail_and_their_refusals(p
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
     let (status, _) = api
-        .call(&api.owner(), Method::POST, "/period-closes/months/2026-13/close", None)
+        .call(
+            &api.owner(),
+            Method::POST,
+            "/period-closes/months/2026-13/close",
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }

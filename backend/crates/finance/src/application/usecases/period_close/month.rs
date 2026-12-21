@@ -79,11 +79,12 @@ impl CloseMonthUseCase {
             closed_by: user_id,
             closed_at: shared_kernel::now(),
         };
-        let action = ActionPerformed::new(actor, "finance.month_period.close", "month_close", close.id)
-            .after(json!({
-                "month": month_text(month),
-                "cause": "manual",
-            }));
+        let action =
+            ActionPerformed::new(actor, "finance.month_period.close", "month_close", close.id)
+                .after(json!({
+                    "month": month_text(month),
+                    "cause": "manual",
+                }));
         match self.months.close_month(&close, &action, &[]).await? {
             MonthCloseWrite::Closed => {}
             MonthCloseWrite::AlreadyClosed => return Err(month_already_closed(month)),
@@ -125,7 +126,10 @@ impl ReopenMonthUseCase {
         let reason = ReopenReason::parse(&request.reason)?;
         let month = first_day(request.month);
         let company_id = actor.company_id();
-        let record = self.months.record(company_id, month, last_day(month)).await?;
+        let record = self
+            .months
+            .record(company_id, month, last_day(month))
+            .await?;
         let Some(live) = record
             .month_closes
             .iter()
@@ -141,13 +145,14 @@ impl ReopenMonthUseCase {
             reopened_at: shared_kernel::now(),
             reason,
         };
-        let action = ActionPerformed::new(actor, "finance.month_period.reopen", "month_close", live.id)
-            .after(json!({
-                "month": month_text(month),
-                "cause": "month_reopen",
-                "reason": reopen.reason.as_str(),
-            }))
-            .personal_fields(PERSONAL_FIELDS);
+        let action =
+            ActionPerformed::new(actor, "finance.month_period.reopen", "month_close", live.id)
+                .after(json!({
+                    "month": month_text(month),
+                    "cause": "month_reopen",
+                    "reason": reopen.reason.as_str(),
+                }))
+                .personal_fields(PERSONAL_FIELDS);
         match self.months.reopen_month(&reopen, &action, &[]).await? {
             MonthReopenWrite::Reopened => {}
             MonthReopenWrite::NotClosed => return Err(month_not_closed()),

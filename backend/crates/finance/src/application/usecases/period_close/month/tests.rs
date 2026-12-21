@@ -14,9 +14,9 @@ use crate::application::usecases::period_close::reopen::{
     ReopenAccountPeriodRequest, ReopenAccountPeriodResponse, ReopenAccountPeriodUseCase,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord};
-use crate::enterprise::value_objects::calendar::start_of;
 use crate::enterprise::statement::month_close::{MonthCloseCause, MonthState};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::calendar::start_of;
 use crate::enterprise::value_objects::statement_mode::StatementMode;
 
 const JULY: &str = "2026-07-01";
@@ -115,7 +115,11 @@ impl Bench {
         })
     }
 
-    async fn close_month_as(&self, actor: &Actor, month: &str) -> Result<MonthDetail, UseCaseError> {
+    async fn close_month_as(
+        &self,
+        actor: &Actor,
+        month: &str,
+    ) -> Result<MonthDetail, UseCaseError> {
         CloseMonthUseCase::new(self.reader(), self.repository.clone())
             .handle(actor, CloseMonthRequest { month: date(month) })
             .await
@@ -147,16 +151,20 @@ impl Bench {
         month: &str,
         counted: Option<i64>,
     ) -> Result<CloseAccountPeriodResponse, UseCaseError> {
-        CloseAccountPeriodUseCase::new(self.reader(), self.repository.clone(), self.repository.clone())
-            .handle(
-                actor,
-                CloseAccountPeriodRequest {
-                    account_id,
-                    month: date(month),
-                    counted_balance_cents: counted,
-                },
-            )
-            .await
+        CloseAccountPeriodUseCase::new(
+            self.reader(),
+            self.repository.clone(),
+            self.repository.clone(),
+        )
+        .handle(
+            actor,
+            CloseAccountPeriodRequest {
+                account_id,
+                month: date(month),
+                counted_balance_cents: counted,
+            },
+        )
+        .await
     }
 
     async fn reopen_account_as(
@@ -328,7 +336,10 @@ async fn fechar_mes_with_required_accounts_open_names_them_and_writes_nothing() 
     bench.set_first(scale.id(), JULY);
     bench.opened_cash("Banco sem configuração");
 
-    let error = bench.close_month_as(&bench.owner(), JULY).await.unwrap_err();
+    let error = bench
+        .close_month_as(&bench.owner(), JULY)
+        .await
+        .unwrap_err();
 
     assert_eq!(code(&error), "month_accounts_open");
     assert_eq!(
@@ -346,7 +357,10 @@ async fn fechar_mes_on_a_closed_month_answers_already_closed() {
     bench.stored_close(cash.id(), JULY);
     bench.stored_month_close(bench.company_id, JULY);
 
-    let error = bench.close_month_as(&bench.owner(), JULY).await.unwrap_err();
+    let error = bench
+        .close_month_as(&bench.owner(), JULY)
+        .await
+        .unwrap_err();
 
     assert_eq!(code(&error), "period_already_closed");
     assert_eq!(message(&error), "O mês 07/2026 já estava fechado.");

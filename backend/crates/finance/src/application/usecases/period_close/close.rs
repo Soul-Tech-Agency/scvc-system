@@ -12,11 +12,11 @@ use super::{
     already_closed, counted_differs, month_text, refusal, removed_account, require_owner_user,
 };
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
+use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::repositories::traits::period_close_repository::{
     CloseSnapshot, CloseWrite, MonthCloseIntent, NewAccountClose, PeriodCloseRepository,
     StatementStamp,
 };
-use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
 use crate::application::usecases::bank_statement::reconciliation::{
     Loaded, ReconciliationReader, not_ended,
 };

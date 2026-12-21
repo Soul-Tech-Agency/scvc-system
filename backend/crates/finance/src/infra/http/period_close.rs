@@ -208,15 +208,15 @@ pub async fn close(
         statements.closes.clone(),
         statements.months.clone(),
     )
-        .handle(
-            &actor,
-            CloseAccountPeriodRequest {
-                account_id: id,
-                month,
-                counted_balance_cents: body.counted_balance_cents,
-            },
-        )
-        .await
+    .handle(
+        &actor,
+        CloseAccountPeriodRequest {
+            account_id: id,
+            month,
+            counted_balance_cents: body.counted_balance_cents,
+        },
+    )
+    .await
     {
         Ok(response) => (
             StatusCode::CREATED,

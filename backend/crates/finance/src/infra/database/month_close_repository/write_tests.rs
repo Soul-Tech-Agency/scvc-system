@@ -101,9 +101,15 @@ impl Company {
     async fn close(&self, account: &Account, month: &str) -> Result<CloseWrite, RepositoryError> {
         let expected = {
             let mut conn = self.pool.acquire().await.unwrap();
-            current_snapshot(&mut conn, self.company_id, account.id(), "cash", date(month))
-                .await
-                .unwrap()
+            current_snapshot(
+                &mut conn,
+                self.company_id,
+                account.id(),
+                "cash",
+                date(month),
+            )
+            .await
+            .unwrap()
         };
         let close = NewAccountClose {
             id: Uuid::now_v7(),
@@ -214,11 +220,12 @@ async fn wait_for_a_lock(pool: &PgPool) {
 
 async fn key_is_free(pool: &PgPool, key: &str) -> bool {
     let mut conn = pool.acquire().await.unwrap();
-    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock_shared(hashtextextended($1, 0))")
-        .bind(key)
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
+    let got: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_lock_shared(hashtextextended($1, 0))")
+            .bind(key)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
     sqlx::query("SELECT pg_advisory_unlock_all()")
         .execute(&mut *conn)
         .await
@@ -256,7 +263,10 @@ async fn an_open_required_account_or_a_missing_first_month_keeps_the_month_open(
     company.account("Caixa sem configuração", None).await;
     company.account("Caixa novo", Some(AUGUST)).await;
 
-    assert_eq!(company.close(&first, JULY).await.unwrap(), CloseWrite::Closed);
+    assert_eq!(
+        company.close(&first, JULY).await.unwrap(),
+        CloseWrite::Closed
+    );
     assert!(company.live_month(JULY).await.is_none());
     assert_eq!(company.audits("finance.month_period.close").await, 0);
 }
@@ -276,7 +286,10 @@ async fn fechar_mes_closes_by_hand_names_open_accounts_and_refuses_a_repeat(pool
     assert!(company.live_month(JULY).await.is_none());
 
     company.raw_close(&second, JULY).await;
-    assert_eq!(company.close_month(JULY).await.unwrap(), MonthCloseWrite::Closed);
+    assert_eq!(
+        company.close_month(JULY).await.unwrap(),
+        MonthCloseWrite::Closed
+    );
     assert_eq!(company.live_month(JULY).await.unwrap().1, "manual");
     assert_eq!(
         company.close_month(JULY).await.unwrap(),
@@ -436,9 +449,10 @@ async fn a_new_account_waits_for_the_closer_holding_the_company_key_and_then_is_
         let late = late.clone();
         tokio::spawn(async move {
             let mut changes = Changes::audited(action("finance.test", late.id()));
-            changes
-                .periods
-                .push(PeriodTouch::from_month(late.company_id(), late.opening_on()));
+            changes.periods.push(PeriodTouch::from_month(
+                late.company_id(),
+                late.opening_on(),
+            ));
             changes.accounts.push(Stored::New(late));
             PgUnitOfWork::new(pool).commit(changes).await
         })
@@ -520,9 +534,7 @@ async fn two_closes_of_the_last_accounts_at_once_close_the_month_once(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
-async fn fechar_mes_waits_for_an_account_reopen_and_then_names_the_reopened_account(
-    pool: PgPool,
-) {
+async fn fechar_mes_waits_for_an_account_reopen_and_then_names_the_reopened_account(pool: PgPool) {
     let company = Company::new(&pool).await;
     let first = company.account("Caixa", Some(JULY)).await;
     let close_id = company.raw_close(&first, JULY).await;

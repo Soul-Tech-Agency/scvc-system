@@ -6,16 +6,16 @@ use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{conflict, corrupt};
-use crate::application::repositories::traits::period_close_repository::{
-    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, MonthCloseIntent,
-    NewAccountClose,
-    PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite, StatementStamp,
-};
 use super::month_close_repository::{
     hold_month_close_keys, insert_month_close, live_month_close, open_required_accounts,
 };
+use super::{conflict, corrupt};
 use crate::application::repositories::traits::month_close_repository::NewMonthClose;
+use crate::application::repositories::traits::period_close_repository::{
+    AccountReopen, CloseSettings, CloseSettingsChange, CloseSnapshot, CloseWrite, MonthCloseIntent,
+    NewAccountClose, PeriodCloseRef, PeriodCloseRepository, ReopenSet, ReopenWrite, SettingsWrite,
+    StatementStamp,
+};
 use crate::enterprise::entities::bank_statement::last_day;
 use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::Exclusion;
@@ -369,7 +369,8 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
     ) -> Result<CloseWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
         hold_month_close_keys(&mut tx, close.company_id, close.month).await?;
-        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id, true).await? else {
+        let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id, true).await?
+        else {
             return Err(conflict("accounts"));
         };
         if has_live_close(

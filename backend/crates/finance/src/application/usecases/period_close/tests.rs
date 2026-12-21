@@ -153,15 +153,15 @@ impl Bench {
             self.repository.clone(),
             self.repository.clone(),
         )
-            .handle(
-                actor,
-                CloseAccountPeriodRequest {
-                    account_id,
-                    month: date(month),
-                    counted_balance_cents: counted,
-                },
-            )
-            .await
+        .handle(
+            actor,
+            CloseAccountPeriodRequest {
+                account_id,
+                month: date(month),
+                counted_balance_cents: counted,
+            },
+        )
+        .await
     }
 
     async fn close(
@@ -184,15 +184,15 @@ impl Bench {
             self.repository.clone(),
             self.repository.clone(),
         )
-            .handle(
-                actor,
-                ReopenAccountPeriodRequest {
-                    account_id: self.account.id(),
-                    month: date(month),
-                    reason: reason.to_string(),
-                },
-            )
-            .await
+        .handle(
+            actor,
+            ReopenAccountPeriodRequest {
+                account_id: self.account.id(),
+                month: date(month),
+                reason: reason.to_string(),
+            },
+        )
+        .await
     }
 
     fn live_months(&self, account_id: Uuid) -> Vec<NaiveDate> {
@@ -457,16 +457,16 @@ async fn refuses_the_current_month() {
         bench.repository.clone(),
         bench.repository.clone(),
     )
-        .handle(
-            &bench.owner(),
-            CloseAccountPeriodRequest {
-                account_id: cash.id(),
-                month: current,
-                counted_balance_cents: Some(10_000),
-            },
-        )
-        .await
-        .unwrap_err();
+    .handle(
+        &bench.owner(),
+        CloseAccountPeriodRequest {
+            account_id: cash.id(),
+            month: current,
+            counted_balance_cents: Some(10_000),
+        },
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(code(&refused), "period_not_ended");
 }
