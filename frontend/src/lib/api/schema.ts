@@ -4038,6 +4038,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/period-closes/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_period_months"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/period-closes/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_period_month"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permissions": {
         parameters: {
             query?: never;
@@ -10402,6 +10434,13 @@ export interface components {
             /** Format: int64 */
             total_cents: number;
         };
+        LiveCloseData: {
+            /** Format: date-time */
+            closed_at: string;
+            closed_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+        };
         ManualPartnersBody: {
             /** Format: uuid */
             carrier?: string | null;
@@ -10512,6 +10551,130 @@ export interface components {
         };
         /** @enum {string} */
         MissingFieldData: "document" | "phone";
+        MonthAccountData: {
+            account: components["schemas"]["MonthAccountRefData"];
+            /** @description Always given, also above the 20-account cap */
+            balances: components["schemas"]["BalancesData"];
+            can_close: components["schemas"]["CanCloseData"] | null;
+            close: components["schemas"]["LiveCloseData"] | null;
+            /**
+             * Format: int64
+             * @description The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)
+             */
+            close_settings_version: number;
+            /**
+             * Format: int64
+             * @description `balances.difference_cents`; null above the 20 `with_statement` accounts cap
+             */
+            difference_cents: number | null;
+            /** @example 2026-07 */
+            first_close_month: string | null;
+            /** @example 2026-10 */
+            last_closed_month: string | null;
+            reopen_preview: components["schemas"]["ReopenedMonthsData"] | null;
+            required: boolean;
+            /**
+             * @description `open`, `reconciled`, `closed` or `reopened`
+             * @example open
+             */
+            state: string;
+            statement: components["schemas"]["MonthStatementData"] | null;
+            /**
+             * @description `with_statement` or `without_statement`
+             * @example with_statement
+             */
+            statement_mode: string;
+        };
+        MonthAccountRefData: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `bank`, `cash` or `card`
+             * @example bank
+             */
+            kind: string;
+            name: string;
+            removed: boolean;
+        };
+        MonthDetailBody: {
+            data: components["schemas"]["MonthDetailData"];
+        };
+        MonthDetailData: {
+            accounts: components["schemas"]["MonthAccountData"][];
+            /** @description Marks of the live close (Q-26 (a)) */
+            changed_after_close: boolean;
+            /** Format: date-time */
+            closed_at: string | null;
+            closed_by_name: string | null;
+            /** @description Newest first */
+            history: components["schemas"]["MonthHistoryData"][];
+            locks: components["schemas"]["MonthLocksData"];
+            marks: components["schemas"]["MonthMarkData"][];
+            /** @example 2026-11 */
+            month: string;
+            /**
+             * Format: int32
+             * @description Owners of the company (a count, no names), for the reopen dialogs
+             */
+            owner_count: number;
+            /**
+             * @description `open`, `closed` or `reopened`
+             * @example closed
+             */
+            state: string;
+        };
+        MonthHistoryData: {
+            account_name: string | null;
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            /** Format: int64 */
+            invoice_number: number | null;
+            /**
+             * @description `account_closed`, `account_reopened`, `month_closed`, `month_reopened` or `changed_after_close`
+             * @example month_closed
+             */
+            kind: string;
+            /** @description Personal field; null for the assistant and for integration keys */
+            reason: string | null;
+        };
+        MonthLocksData: {
+            /** @description False until the stock lock ships (Q-21 (a)); the screen then shows the notice */
+            stock: boolean;
+        };
+        MonthMarkData: {
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: int64 */
+            invoice_number: number | null;
+            /**
+             * @description `sefaz_cancellation`
+             * @example sefaz_cancellation
+             */
+            kind: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        MonthStatementData: {
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by_name: string | null;
+        };
+        MonthSummariesBody: {
+            data: components["schemas"]["MonthSummaryData"][];
+        };
+        MonthSummaryData: {
+            changed_after_close: boolean;
+            closed_accounts: number;
+            /** @example 2026-11 */
+            month: string;
+            required_accounts: number;
+            /**
+             * @description `open`, `closed` or `reopened`
+             * @example open
+             */
+            state: string;
+        };
         MovementBatchBody: {
             /** @description 1 to 50 movements, each exactly the body of `POST /movements`. */
             movements: components["schemas"]["RegisterMovementBody"][];
@@ -47854,6 +48017,173 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    finance_period_months: {
+        parameters: {
+            query: {
+                /**
+                 * @description The year, 2000 to 2100
+                 * @example 2026
+                 */
+                year: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months of the year with their state, newest first: from the current month back to the oldest month any account may close (the earliest first month to close, else the earliest opening date). At most 12 rows, not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthSummariesBody"];
+                };
+            };
+            /** @description A malformed year (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (`year` outside 2000 to 2100) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_period_month: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-11
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One month: its state, its accounts (each with what its buttons and dialogs need), what it locks, its marks and its history (reasons null for the assistant and integration keys) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthDetailBody"];
+                };
+            };
+            /** @description A malformed month (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `account:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A future month (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (`month` outside 2000 to 2100) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     app_permission_list: {

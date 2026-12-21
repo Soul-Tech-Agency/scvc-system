@@ -21,7 +21,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan, useCanAny, useIsOwner } from "@/lib/account/active-company-context";
-import { errorMessage } from "@/lib/api/api-error";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate } from "@/lib/formatters";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
@@ -32,7 +32,15 @@ import { isForbidden, isNotFound } from "@/features/finance/lib/page-errors";
 
 import { periodCloseKeys } from "../api/keys";
 import { useCloseMonth } from "../api/period-close";
-import type { MonthAccount, MonthDetail, StatementUploadResult } from "../api/types";
+import {
+  accountStateOf,
+  closeAccountKindOf,
+  monthStateOf,
+  statementModeOf,
+  type MonthAccount,
+  type MonthDetail,
+  type StatementUploadResult,
+} from "../api/types";
 import { MONTH_CLOSE_ENABLED } from "../lib/flags";
 import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
 import { closeReason } from "../lib/reconciliation";
@@ -51,6 +59,10 @@ export const RECONCILE_PAGE_PERMISSIONS = ["bank_statement:reconcile", "transact
 type DialogState =
   | { kind: "upload" | "close" | "reopen" | "settings"; row: MonthAccount }
   | { kind: "closeMonth" | "reopenMonth" };
+
+function isInvalidMonth(error: unknown): boolean {
+  return isApiError(error) && error.status === 422 && error.code === "invalid";
+}
 
 export function isValidCloseMonth(month: string, today: string = currentMonthInBrasilia()): boolean {
   return isYearMonth(month) && month <= today;
@@ -105,7 +117,7 @@ function StateCell({ row }: { row: MonthAccount }) {
       </span>
     );
   }
-  return <AccountStateBadge state={row.state} />;
+  return <AccountStateBadge state={accountStateOf(row.state)} />;
 }
 
 function ReasonLine({ id, children }: { id: string; children: ReactNode }) {
@@ -417,7 +429,9 @@ function MonthView({ month }: { month: string }) {
   };
 
   if (isForbidden(detailQuery.error)) return <ForbiddenState />;
-  if (isNotFound(detailQuery.error)) return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
+  if (isNotFound(detailQuery.error) || isInvalidMonth(detailQuery.error)) {
+    return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
+  }
 
   const breadcrumb = (
     <PageBreadcrumb trail={[{ label: MONTH_TEXTS.crumb, href: PERIOD_CLOSE_PATH }]} current={spokenMonth(month)} />
@@ -492,7 +506,7 @@ function MonthView({ month }: { month: string }) {
         title={monthTitle(month)}
         badges={
           <>
-            <MonthStateBadge state={detail.state} />
+            <MonthStateBadge state={monthStateOf(detail.state)} />
             {detail.changed_after_close ? <ChangedMark /> : null}
           </>
         }
@@ -575,7 +589,7 @@ function MonthView({ month }: { month: string }) {
           accountId={target.account.id}
           accountName={target.account.name}
           month={month}
-          mode={target.statement_mode}
+          mode={statementModeOf(target.statement_mode)}
           balanceCents={target.balances.system_cents}
           isLastAccount={isLastOpenAccount(detail, target.account.id)}
           withFunrural={withFunrural}
@@ -608,9 +622,9 @@ function MonthView({ month }: { month: string }) {
           onOpenChange={setOpen}
           accountId={target.account.id}
           accountName={target.account.name}
-          accountKind={target.account.kind}
+          accountKind={closeAccountKindOf(target.account.kind)}
           version={target.close_settings_version}
-          statementMode={target.statement_mode}
+          statementMode={statementModeOf(target.statement_mode)}
           firstCloseMonth={target.first_close_month}
           locked={target.last_closed_month !== null}
           onSaved={() => afterWrite("")}

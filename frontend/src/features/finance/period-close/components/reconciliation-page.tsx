@@ -32,6 +32,7 @@ import { useCloseMonth, useCreateMatch, useReconciliation, useRemoveMatch } from
 import { periodCloseKeys } from "../api/keys";
 import {
   accountStateOf,
+  closeAccountKindOf,
   statementModeOf,
   type Reconciliation,
   type StatementLine,
@@ -681,9 +682,9 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           onOpenChange={setDialogOpen}
           accountId={accountId}
           accountName={accountName}
-          accountKind={settingsRow.account.kind}
+          accountKind={closeAccountKindOf(settingsRow.account.kind)}
           version={settingsRow.close_settings_version}
-          statementMode={settingsRow.statement_mode}
+          statementMode={statementModeOf(settingsRow.statement_mode)}
           firstCloseMonth={settingsRow.first_close_month}
           locked={settingsRow.last_closed_month !== null}
           onSaved={() => setFocusHeading(true)}

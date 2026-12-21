@@ -402,6 +402,12 @@ describe("MonthPage", () => {
     expect(screen.getByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
   });
 
+  it("shows not found when the API refuses the month as invalid (year outside 2000-2100)", async () => {
+    failWith("get", "/period-closes/months/{month}", 422, apiError("invalid", "Mês inválido.", { field: "month" }));
+    renderPage(<MonthPage month="1999-01" />);
+    expect(await screen.findByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
+  });
+
   it("shows no accounts required", async () => {
     serveMonth(() => aMonthDetail({ accounts: [] }));
     renderPage(<MonthPage month={MONTH} />);

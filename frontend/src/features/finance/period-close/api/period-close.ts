@@ -30,12 +30,12 @@ const periodCloseApi = createApiClient<PeriodClosePaths>(API_BASE_URL);
 type AccountMonth = { accountId: string; month: string };
 
 export async function fetchCloseMonths(year: number, signal?: AbortSignal): Promise<MonthSummary[]> {
-  return dataOf(await periodCloseApi.GET("/period-closes/months", { params: { query: { year } }, signal })).data;
+  return dataOf(await api.GET("/period-closes/months", { params: { query: { year } }, signal })).data;
 }
 
 export async function fetchCloseMonth(month: string, signal?: AbortSignal): Promise<MonthDetail> {
   return dataOf(
-    await periodCloseApi.GET("/period-closes/months/{month}", { params: { path: { month } }, signal }),
+    await api.GET("/period-closes/months/{month}", { params: { path: { month } }, signal }),
   ).data;
 }
 

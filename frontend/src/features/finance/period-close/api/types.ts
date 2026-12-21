@@ -13,6 +13,17 @@ export function statementModeOf(value: string): StatementMode {
 export function accountStateOf(value: string): AccountState {
   return ACCOUNT_STATES.find((state) => state === value) ?? "open";
 }
+
+const MONTH_STATES: readonly MonthState[] = ["open", "closed", "reopened"];
+const ACCOUNT_KINDS: readonly CloseAccountKind[] = ["bank", "cash", "card"];
+
+export function monthStateOf(value: string): MonthState {
+  return MONTH_STATES.find((state) => state === value) ?? "open";
+}
+
+export function closeAccountKindOf(value: string): CloseAccountKind {
+  return ACCOUNT_KINDS.find((kind) => kind === value) ?? "cash";
+}
 export type MonthState = "open" | "closed" | "reopened";
 export type CloseAccountKind = "bank" | "cash" | "card";
 
@@ -49,7 +60,7 @@ export type Balances = Schemas["BalancesData"];
 
 export type ReopenedMonths = Schemas["ReopenedMonthsData"];
 
-export type LiveClose = { id: string; closed_at: string; closed_by_name: string | null };
+export type LiveClose = Schemas["LiveCloseData"];
 
 export type Reconciliation = Schemas["StatementReconciliationData"];
 
@@ -61,36 +72,11 @@ export type ErrorDetail = Schemas["ErrorDetail"];
 
 export type PeriodScope = Schemas["PeriodScope"];
 
-export type MonthSummary = {
-  month: string;
-  state: MonthState;
-  changed_after_close: boolean;
-  required_accounts: number;
-  closed_accounts: number;
-};
+export type MonthSummary = Schemas["MonthSummaryData"];
 
-export type MonthMark = {
-  kind: "sefaz_cancellation";
-  invoice_id: string;
-  invoice_number: number | null;
-  occurred_at: string;
-};
+export type MonthMark = Schemas["MonthMarkData"];
 
-export type MonthAccount = {
-  account: { id: string; name: string; kind: CloseAccountKind; removed: boolean };
-  statement_mode: StatementMode;
-  required: boolean;
-  first_close_month: string | null;
-  last_closed_month: string | null;
-  close_settings_version: number;
-  state: AccountState;
-  statement: { uploaded_at: string; uploaded_by_name: string | null } | null;
-  balances: Balances;
-  difference_cents: number | null;
-  close: LiveClose | null;
-  can_close: CanClose | null;
-  reopen_preview: ReopenedMonths | null;
-};
+export type MonthAccount = Schemas["MonthAccountData"];
 
 export type HistoryKind =
   | "account_closed"
@@ -99,27 +85,9 @@ export type HistoryKind =
   | "month_reopened"
   | "changed_after_close";
 
-export type HistoryEntry = {
-  kind: HistoryKind;
-  at: string;
-  by_name: string | null;
-  account_name: string | null;
-  reason: string | null;
-  invoice_number: number | null;
-};
+export type HistoryEntry = Schemas["MonthHistoryData"];
 
-export type MonthDetail = {
-  month: string;
-  state: MonthState;
-  changed_after_close: boolean;
-  closed_at: string | null;
-  closed_by_name: string | null;
-  locks: { stock: boolean };
-  marks: MonthMark[];
-  accounts: MonthAccount[];
-  history: HistoryEntry[];
-  owner_count: number;
-};
+export type MonthDetail = Schemas["MonthDetailData"];
 
 export type CloseSettingsAccount = Schemas["AccountCloseSettingsData"];
 

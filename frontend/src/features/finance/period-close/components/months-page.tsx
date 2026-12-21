@@ -24,7 +24,7 @@ import { FINANCE_PATHS } from "@/features/finance/lib/paths";
 import { isForbidden } from "@/features/finance/lib/page-errors";
 
 import { useCloseMonths, useCloseProgress } from "../api/period-close";
-import type { MonthSummary } from "../api/types";
+import { monthStateOf, type MonthSummary } from "../api/types";
 import { closeMonthPath } from "../lib/paths";
 import { MONTHS_TEXTS } from "../lib/texts";
 import { ChangedMark, MonthStateBadge } from "./period-badges";
@@ -44,7 +44,7 @@ function currentYear(): number {
 function StateCell({ row }: { row: MonthSummary }) {
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <MonthStateBadge state={row.state} />
+      <MonthStateBadge state={monthStateOf(row.state)} />
       {row.changed_after_close ? <ChangedMark /> : null}
     </span>
   );
@@ -202,7 +202,7 @@ function MonthsList() {
             >
               <span className="flex flex-wrap items-center gap-2">
                 <span className="font-medium tabular-nums">{formatYearMonth(row.month)}</span>
-                <MonthStateBadge state={row.state} />
+                <MonthStateBadge state={monthStateOf(row.state)} />
               </span>
               <span className="text-sm text-muted-foreground tabular-nums">
                 {MONTHS_TEXTS.phoneCount(row.closed_accounts, row.required_accounts)}
