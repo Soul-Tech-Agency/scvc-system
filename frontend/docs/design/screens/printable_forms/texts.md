@@ -167,6 +167,13 @@ New texts for the document screens, for the user's review. Texts that come from 
 | Button | "Imprimir contrato" |
 | Dialog | "Qual modelo?"; "Escolha o documento para o contrato {número · parceiro}."; row "{nome}" with "Versão {n}"; "Buscar modelo"; "Cancelar"; empty "Nenhum modelo disponível para este contrato."; "Fechar" |
 
+### M-25 and M-26: partner data and the permissions screen
+
+| Where | Text |
+|---|---|
+| Issue screen, contract source without `partner:read` (title is the API's) | "Você não tem permissão para ver parceiros."; "Este documento usa dados do parceiro do contrato. Para emitir, é preciso poder ver parceiros. Peça a um dono da companhia."; "Voltar para Modelos" |
+| Permissions screen, resource "Formulários", hint line of "Ver" (M-26) | "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles." |
+
 ### Texts of ADR 0035 Amendment 2 (A2.11, A2.14, A2.15), used verbatim
 
 | Where | Text |

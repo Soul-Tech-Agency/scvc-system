@@ -174,7 +174,7 @@ flowchart TD
 |---|---|
 | Open | `GET /printable-forms/templates/{id}` (with the draft), `GET /printable-forms/limits`, and the variable catalog `GET /printable-forms/document-catalog` (labels, samples and sources; the picker's "ex." texts come from its `sample`) |
 | Edit, save | `PUT /printable-forms/templates/{id}/draft` |
-| Preview | `POST /printable-forms/templates/preview` |
+| Preview | `POST /printable-forms/templates/document-preview` |
 | Publicar | `PUT .../draft`, then `POST /printable-forms/templates/{id}/publish` |
 | Rename, copy, discard, delete, create the next version | as `builder.md` and `templates.md` |
 
