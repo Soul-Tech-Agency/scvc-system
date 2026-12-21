@@ -5,6 +5,8 @@
 # and party's logo come with slices 3 and 2.
 # Every route: session users only; assistants and integration keys 403 (D12). Body limit 256 KB on JSON writes and previews (413);
 # 512 KB on draft save, publish and the document builder preview (A2.7).
+# Envelope (backend/docs/http.md, A2.16 round 3): every JSON success body is { data: ... }; a list is { data: [...], meta: PageMeta };
+# request bodies, PDFs and images are bare; errors are { error: ... }.
 # OpenAPI 3.1 fragment for the backend and MSW. Synthetic ids. Decimals are canonical strings ("1.7": dot, no exponent).
 # Errors: { error: { code, message, field?, fields?, details?, block?, excess_mm?, conflicting_template_id?, page_count? } } (kernel UseCaseError::Detailed, D12, A2.11).
 # Permissions: M = printable_form_template:manage, I = printable_form:issue, R = printable_form:read (owners have all).
@@ -12,20 +14,20 @@
 # partner.* key other than partner.name, on the issue preview, the issue and the contract picker (A2.6); each template's required_permissions lists them.
 # Counts (characters, lengths) are in Unicode scalar values, not UTF-16 units (A2.3).
 openapi: 3.1.0
-info: { title: ADR 0035 printable forms fragment (rev 7 + Amendment 2, round 2), version: "0035.9" }
+info: { title: ADR 0035 printable forms fragment (rev 7 + Amendment 2, round 3), version: "0035.10" }
 paths:
   /printable-forms/limits:
     get:
       operationId: printable_forms_limits
       description: The template limits (Q-PO-10, approved initial values), TemplateLimits::CURRENT in the backend; may change without a new ADR. Any of M, I, R.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateLimits' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/TemplateLimits' } } } } } }
   /printable-forms/document-catalog:
     get:
       operationId: printable_forms_document_catalog
       description: "Any of M, I, R. The variable catalog of documents (A2.5): groups, keys, picker labels, AC-60's printed samples and the data sources offering each; the partner roles; the free-field types. Keys are stable stored data, only ever added."
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentCatalog' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/DocumentCatalog' } } } } } }
   /printable-forms/templates:
     get:
       operationId: printable_forms_template_list
@@ -48,11 +50,10 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [data, meta]
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/TemplateSummary' } }
-                  total: { type: integer }
-                  page: { type: integer }
-                  per_page: { type: integer }
+                  data: { type: array, items: { $ref: '#/components/schemas/TemplateSummary' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
     post:
       operationId: printable_forms_template_create
       description: >-
@@ -63,7 +64,7 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, required: [name, kind], properties: { name: { type: string, maxLength: 60 }, kind: { enum: [document, form] } } } } }
       responses:
-        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "409": { $ref: '#/components/responses/NameInUse' }
         "422": { $ref: '#/components/responses/Invalid' }
   /printable-forms/templates/preview:
@@ -77,7 +78,7 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/Definition' } } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BuilderPreview' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/BuilderPreview' } } } } } }
         "413": { $ref: '#/components/responses/TooLarge' }
         "422": { $ref: '#/components/responses/Invalid' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
@@ -95,7 +96,7 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/DocumentDefinition' } } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentBuilderPreview' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/DocumentBuilderPreview' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "413": { $ref: '#/components/responses/TooLarge' }
         "422": { $ref: '#/components/responses/Invalid' }
@@ -116,7 +117,7 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/DocumentIssuePreviewBody' } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentIssuePreview' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/DocumentIssuePreview' } } } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/VersionChanged' }
@@ -144,12 +145,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, total, page, per_page]
+                required: [data, meta]
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ContractPick' } }
-                  total: { type: integer }
-                  page: { type: integer }
-                  per_page: { type: integer }
+                  data: { type: array, items: { $ref: '#/components/schemas/ContractPick' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "422": { $ref: '#/components/responses/InvalidOrArchived' }
@@ -159,7 +158,7 @@ paths:
       operationId: printable_forms_template_get
       description: R or I get the newest published definition (A2.6), also of an archived template (200 with archived true, so the issue screen shows it); M also gets the draft.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
     patch:
       operationId: printable_forms_template_rename
@@ -171,7 +170,7 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } }
       responses:
-        "200": { description: Renamed, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "200": { description: Renamed, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/NameInUse' }
         "422": { $ref: '#/components/responses/Invalid' }
@@ -197,7 +196,7 @@ paths:
               required: [definition, row_version]
               properties: { definition: { $ref: '#/components/schemas/Definition' }, row_version: { type: integer } }
       responses:
-        "200": { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "200": { description: Saved, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/TooLarge' }
@@ -206,7 +205,7 @@ paths:
       operationId: printable_forms_template_draft_start
       description: M. "Editar" — a new draft (newest published number + 1) copied from the newest published version. 409 if a draft exists.
       responses:
-        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "409": { $ref: '#/components/responses/Conflict' }
     delete:
       operationId: printable_forms_template_draft_discard
@@ -230,7 +229,7 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, required: [row_version], properties: { row_version: { type: integer } } } } }
       responses:
-        "200": { description: Published, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "200": { description: Published, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "409": { $ref: '#/components/responses/Conflict' }
         "422":
           description: >-
@@ -288,7 +287,7 @@ paths:
         required: false
         content: { application/json: { schema: { type: object, properties: { name: { type: [string, "null"], maxLength: 60, description: "default \"{nome} (cópia)\"; same rules as creation" } } } } }
       responses:
-        "201": { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Template' } } } }
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Template' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/NameInUse' }
         "422": { $ref: '#/components/responses/Invalid' }
@@ -306,12 +305,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [number, definition, layout_revision, published_at]
+                required: [data]
                 properties:
-                  number: { type: integer }
-                  definition: { $ref: '#/components/schemas/Definition' }
-                  layout_revision: { type: integer }
-                  published_at: { type: string, format: date-time }
+                  data:
+                    type: object
+                    required: [number, definition, layout_revision, published_at]
+                    properties:
+                      number: { type: integer }
+                      definition: { $ref: '#/components/schemas/Definition' }
+                      layout_revision: { type: integer }
+                      published_at: { type: string, format: date-time }
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/templates/{id}/blank:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -339,8 +342,12 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/RefValue' } }
-              example: [{ id: 0193a000-0000-7000-8000-000000000201, label: "A — Fazenda Boa Vista" }]
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/RefValue' } }
+              example: { data: [{ id: 0193a000-0000-7000-8000-000000000201, label: "A — Fazenda Boa Vista" }] }
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/templates/{id}/fill-preview:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -358,7 +365,7 @@ paths:
               required: [template_version, values]
               properties: { template_version: { type: integer }, values: { $ref: '#/components/schemas/Values' } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/FillPreview' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/FillPreview' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/VersionChanged' }
         "413": { $ref: '#/components/responses/TooLarge' }
@@ -378,9 +385,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, total, page, per_page]
+                required: [data, meta]
                 properties:
-                  items:
+                  data:
                     type: array
                     items:
                       type: object
@@ -391,9 +398,7 @@ paths:
                         width_px: { type: integer }
                         height_px: { type: integer }
                         uploaded_at: { type: string, format: date-time }
-                  total: { type: integer }
-                  page: { type: integer }
-                  per_page: { type: integer, example: 50 }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
     post:
       operationId: printable_forms_logo_upload
       description: >-
@@ -408,7 +413,11 @@ paths:
           description: Stored
           content:
             application/json:
-              schema: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
         "422":
           description: "`invalid`: the file rules (AC-46) or the per-company cap (AC-39)"
           content:
@@ -465,8 +474,8 @@ paths:
                   record_id: 0193a000-0000-7000-8000-000000000301
                   free_values: { f_produtox: Soja, f_qtdsacas: "350.5", f_precosac: 11850, f_dataentr: "2026-12-22", f_formapag: "À vista", f_obsxxxxx: null }
       responses:
-        "201": { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
-        "200": { description: Already issued with this request_id, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "201": { description: Issued, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/IssuedForm' } } } } } }
+        "200": { description: Already issued with this request_id, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/IssuedForm' } } } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/VersionChanged' }
@@ -512,18 +521,17 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [data, meta]
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/IssuedFormRow' } }
-                  total: { type: integer }
-                  page: { type: integer }
-                  per_page: { type: integer }
+                  data: { type: array, items: { $ref: '#/components/schemas/IssuedFormRow' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
   /printable-forms/issued/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
       operationId: printable_forms_issued_get
       description: "R. 404 for a document: the screen shows \"Este documento não existe mais.\" (ruling 2026-12-21)."
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedForm' } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/IssuedForm' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/issued/{id}/pdf:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -550,16 +558,20 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [template_id, template_version, duplicated_from_id, values, cleared, became_free_text, field_gone, not_registered]
+                required: [data]
                 properties:
-                  template_id: { type: string, format: uuid }
-                  template_version: { type: integer }
-                  duplicated_from_id: { type: string, format: uuid }
-                  values: { $ref: '#/components/schemas/Values' }
-                  cleared: { type: array, items: { type: string }, description: field ids with clear_on_duplicate }
-                  became_free_text: { type: array, items: { type: string }, description: value paths no longer registered, kept as free text }
-                  field_gone: { type: array, items: { type: string }, description: value paths not carried because the field is no longer in the version or changed type }
-                  not_registered: { type: array, items: { type: string }, description: value paths not carried because the registered item is gone and the field doesn't allow free text }
+                  data:
+                    type: object
+                    required: [template_id, template_version, duplicated_from_id, values, cleared, became_free_text, field_gone, not_registered]
+                    properties:
+                      template_id: { type: string, format: uuid }
+                      template_version: { type: integer }
+                      duplicated_from_id: { type: string, format: uuid }
+                      values: { $ref: '#/components/schemas/Values' }
+                      cleared: { type: array, items: { type: string }, description: field ids with clear_on_duplicate }
+                      became_free_text: { type: array, items: { type: string }, description: value paths no longer registered, kept as free text }
+                      field_gone: { type: array, items: { type: string }, description: value paths not carried because the field is no longer in the version or changed type }
+                      not_registered: { type: array, items: { type: string }, description: value paths not carried because the registered item is gone and the field doesn't allow free text }
         "404": { $ref: '#/components/responses/NotFound' }
         "422":
           description: "`template_archived`"
@@ -585,7 +597,7 @@ paths:
         required: true
         content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
       responses:
-        "200": { description: Stored, content: { application/json: { schema: { $ref: '#/components/schemas/CompanyLogo' } } } }
+        "200": { description: Stored, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CompanyLogo' } } } } } }
         "403": { description: "`forbidden`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
         "422": { $ref: '#/components/responses/Invalid' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
@@ -677,6 +689,11 @@ components:
             excess_mm: { type: string }
             conflicting_template_id: { type: string, format: uuid, description: "template_name_in_use: the active template that holds the name (Amendment 1)" }
             page_count: { type: integer, description: "document_too_long: the pages a compile counted; absent when the render budget refused before compiling (A2.7, A2.11)" }
+    PageMeta:
+      type: object
+      description: "backend/docs/http.md, Pagination"
+      required: [page, per_page, total]
+      properties: { page: { type: integer, minimum: 1 }, per_page: { type: integer, minimum: 1, maximum: 100 }, total: { type: integer, minimum: 0 } }
     PathMessage:
       type: object
       required: [path, message]
@@ -911,11 +928,12 @@ components:
       allOf:
         - { $ref: '#/components/schemas/IssuedFormRow' }
         - type: object
-          required: [file_size]
+          required: [file_size, page_count]
           properties:
             values: { oneOf: [{ $ref: '#/components/schemas/Values' }, { type: "null" }], description: "fichas; null on a document" }
             document_values: { oneOf: [{ $ref: '#/components/schemas/DocumentValues' }, { type: "null" }], description: "documents: the frozen snapshot (A2.4, M-8), for \"Valores impressos\"; null on a ficha" }
             file_size: { type: integer }
+            page_count: { type: integer, minimum: 1, description: "the stored PDF's pages (issued_forms.page_count, A2.4); a ficha has 1. The screen shows \"PDF, 84 KB, {n} páginas\"" }
     DocumentDefinition:
       type: object
       description: >-
