@@ -131,7 +131,7 @@ New texts for the document screens, for the user's review. Texts that come from 
 | Dados do documento | "Dados do documento"; options "Nenhum registro", "Um parceiro", "Contrato de compra", "Contrato de venda"; helpers "O documento não usa um cadastro. Use campos livres para o que muda.", "Quem emite escolhe um parceiro.", "Quem emite escolhe um contrato."; "Como o parceiro é chamado no documento"; "Vendedor", "Comprador", "Produtor", "Parceiro" |
 | Chips that no longer apply | "{n} variável não existe para os dados escolhidos." / "{n} variáveis não existem para os dados escolhidos."; "Ir à primeira" |
 | Campos livres | "Campos livres"; "{n} de 30"; "Novo campo livre"; "Nenhum campo livre."; "Use campos livres para o que muda a cada documento e não está no cadastro, como o local de entrega."; use "no texto {k} vezes", "no texto 1 vez", "fora do texto"; badge "Obrigatório"; "Inserir no texto"; accessible "Inserir {rótulo} no texto", "Ações do campo livre {rótulo}", "Editar", "Remover"; "Remover o campo livre {rótulo}?"; "Ele sai do modelo."; status "Campo livre removido.", "Campo livre atualizado."; "Campos livres do modelo" |
-| Free field dialog | titles "Novo campo livre", "Editar campo livre"; "Rótulo"; "Tipo"; "Texto curto", "Texto longo", "Número", "Valor em R$", "Data"; "Limite de caracteres"; "Casas decimais"; "Obrigatório para emitir"; "O documento só sai se este campo estiver preenchido."; helpers "Aceita quebras de linha, até 1.000 caracteres.", "Valor em reais, de R$ 0,00 a R$ 100.000.000.000,00.", "Sai como dd/mm/aaaa."; errors "Informe o rótulo do campo livre.", "Use de 1 a 200 caracteres."; buttons "Criar campo", "Criar e inserir no texto", "Salvar", "Criando…", "Salvando…", "Cancelar" |
+| Free field dialog | titles "Novo campo livre", "Editar campo livre"; "Rótulo"; "Tipo"; "Texto curto", "Texto longo", "Número", "Valor em R$", "Data"; "Limite de caracteres"; "Casas decimais"; "Obrigatório para emitir"; "O documento só sai se este campo estiver preenchido."; helpers "Aceita quebras de linha, até 1.000 caracteres.", "Valor em reais, de R$ 0,00 a R$ 100.000.000.000,00.", "Sai como dd/mm/aaaa."; errors "Escreva o rótulo do campo livre.", "O rótulo pode ter no máximo 40 caracteres.", "Use de 1 a 200 caracteres."; buttons "Criar campo", "Criar e inserir no texto", "Salvar", "Criando…", "Salvando…", "Cancelar" |
 | Assinaturas | "Assinaturas"; "O documento não tem linhas de assinatura."; "Adicionar assinaturas"; "Rótulo", "Legenda (opcional)"; "Subir a linha {n}", "Descer a linha {n}", "Remover a linha {n}", "Adicionar linha"; "Remover assinaturas"; "Remover as linhas de assinatura?"; "Elas saem do documento."; helper "As assinaturas saem depois do texto, na ordem de cima para baixo, e nunca ficam partidas entre duas páginas. O texto de cada linha pode crescer se o nome for longo."; "Exemplo: rótulo VENDEDOR, legenda [Vendedor › Nome] — CPF/CNPJ [Vendedor › CPF/CNPJ]."; "Inserir variável no rótulo da linha {n}" |
 
 ### Emitir documento (`document-issue.md`)
@@ -158,7 +158,7 @@ New texts for the document screens, for the user's review. Texts that come from 
 | Empty | "Nenhum formulário emitido"; "Os documentos e as fichas que você emitir aparecem aqui, do mais novo para o mais antigo."; filtered "Nenhum formulário com estes filtros. Confira o número, o período ou o texto." |
 | Detail | sections "Emissão", "Dados do documento", "Valores impressos", "Campos livres"; rows "Modelo", "Versão", "Emitido em", "Emitido por", "Arquivo", "Origem", "Registro"; "Um parceiro ({papel})"; "PDF, {n} páginas, {tamanho}"; "em branco no cadastro"; "O cadastro pode ter mudado depois da emissão."; "Abrir o contrato", "Abrir o parceiro" (with "(abre em outra aba)" in the name); "Documentos emitidos não mudam. Se o contrato ou o cadastro mudar, emita de novo para imprimir os dados novos." |
 | After issuing | "Documento Nº {n} emitido."; "Imprima agora ou baixe o PDF. O número já é deste documento."; "Emitir outro documento", "Ver todos os documentos", "Voltar ao contrato" |
-| Errors | "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." (v5's); "Este documento não existe mais." (proposed for a document, **question 5**) |
+| Errors | "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." (v5's); "Este documento não existe mais." (ruling of 2026-12-21) |
 
 ### Imprimir contrato (`../finance/contract-print.md`)
 
@@ -166,6 +166,20 @@ New texts for the document screens, for the user's review. Texts that come from 
 |---|---|
 | Button | "Imprimir contrato" |
 | Dialog | "Qual modelo?"; "Escolha o documento para o contrato {número · parceiro}."; row "{nome}" with "Versão {n}"; "Buscar modelo"; "Cancelar"; empty "Nenhum modelo disponível para este contrato."; "Fechar" |
+
+### Texts of ADR 0035 Amendment 2 (A2.11, A2.14, A2.15), used verbatim
+
+| Where | Text |
+|---|---|
+| Archived document (issue preview, issue, "Emitir outro documento") | "Este modelo está arquivado. Reative-o para emitir." |
+| Record not chosen | "Escolha o contrato." / "Escolha o {papel}." (the role in lowercase: "Escolha o vendedor.") |
+| Free field label | "Escreva o rótulo do campo livre."; "O rótulo pode ter no máximo 40 caracteres."; "Já existe um campo livre com este rótulo." |
+| Signatures | "As assinaturas têm de 1 a 4 linhas."; "Escreva o rótulo da assinatura."; "O rótulo pode ter no máximo 40 caracteres."; "A legenda pode ter no máximo 60 caracteres." |
+| Paragraph limit | "O texto pode ter no máximo 1.000 parágrafos." |
+| Free field "Número" | "Informe um valor entre 0 e 100.000.000.000." |
+| Not found (a document) | "Este documento não existe mais." |
+| Payment condition, 0 days (printed in the document) | "A prazo, no dia de cada entrega"; "Por fixação, no dia de cada fixação" |
+| Premium | "Adicional por saca" is offered only with "Contrato de compra" |
 
 ## Texts that come from the v6 spec, used verbatim
 

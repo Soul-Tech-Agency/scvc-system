@@ -2,7 +2,7 @@
 
 Feature spec: `docs/product/features/printable-forms.md` v5 (50 AC, D-1 to D-35). ADR: `docs/adr/0035-printable-forms.md` rev 7 and `docs/adr/0035-printable-forms.openapi.yaml`. Status of these specs: **designed 2026-11-26, provisional until the user approves the texts in `texts.md` and answers the questions in the report**. No design-system file was edited: what the system needs is listed in "Requests" below.
 
-**v6, slice 1 (2026-12-21): documents with variables.** Feature spec v6 (`printable-forms.md`: AC-51 to AC-72, M-1 to M-24; slice 1 is the documents). Designed 2026-12-21 under the user's delegation ("eu vou dormir, não dependa de mim"); every choice the spec left open is listed in "Decided by the designer" below, for the user's review. The block builder (v5, fichas) is slice 3: its screens below stay as written and are built later. ADR 0035 amendment (Architect, `agent/arch-forms`) was **not yet available** when these specs were written: names it has not settled are marked **[align]**, and the list is in "Open alignment points with ADR 0035".
+**v6, slice 1 (2026-12-21): documents with variables.** Feature spec v6 (`printable-forms.md`: AC-51 to AC-72, M-1 to M-24; slice 1 is the documents). Designed 2026-12-21 under the user's delegation ("eu vou dormir, não dependa de mim"); every choice the spec left open is listed in "Decided by the designer" below, for the user's review. The block builder (v5, fichas) is slice 3: its screens below stay as written and are built later. ADR 0035 Amendment 2 settled every technical name (A2.14, A2.15): see "Alignment with ADR 0035 Amendment 2".
 
 Language: this file is in English; every text the user reads is in pt-BR and is written exactly as shown.
 
@@ -18,7 +18,7 @@ Language: this file is in English; every text the user reads is in pt-BR and is 
 | **v6 slice 1** Modelos: the kind, the column and filter "Tipo" | `/formularios/modelos` | `templates.md` ("Documents (v6, slice 1)") | App, List | yes |
 | **v6 slice 1** Editor de documento (text, toolbar, pages, publish) | `/formularios/modelos/{id}/editar` (a Documento) | `document-editor.md` | App, full width workbench | desktop-first; tabs from 360 px |
 | **v6 slice 1** Variables, chips, "Dados do documento", "Campos livres", "Assinaturas" | the same screen | `document-editor-panel.md` | the panel of the editor | tabs from 360 px |
-| **v6 slice 1** Emitir documento | `/formularios/modelos/{id}/emitir` **[align]** (`?contrato=`, `?parceiro=`) | `document-issue.md` | App, two panes | yes, designed at 360 px |
+| **v6 slice 1** Emitir documento | `/formularios/modelos/{id}/emitir` (`?contrato=`, `?parceiro=`) | `document-issue.md` | App, two panes | yes, designed at 360 px |
 | **v6 slice 1** Um documento emitido | `/formularios/emitidos/{id}` (a document) | `issued-document.md` | App, Detail | yes |
 | **v6 slice 1** Formulários emitidos with "Tipo" and "Dados" | `/formularios/emitidos` | `issued-forms.md` ("Documents (v6, slice 1)") | App, List | yes |
 | **v6 slice 1** Imprimir contrato and "Qual modelo?" | `/comercial/contratos/{id}` | `../finance/contract-print.md` (and a row in `../finance/contract.md`) | the contract's header | yes |
@@ -245,19 +245,23 @@ Each one is the option most consistent with the design system where the spec lef
 | DD-15 | The issued list and its headers become neutral and masculine: "Emitido em", "Emitido por", "Nenhum formulário emitido" | the list holds documents and fichas |
 | DD-16 | The text field of a free field is validated with the same messages as `fill.md` (one vocabulary for both kinds) | same problem, same pattern |
 
-### Open alignment points with ADR 0035 (the amendment was being written in parallel)
+### Alignment with ADR 0035 Amendment 2 (A2.14, A2.15): all resolved
 
-| # | Point | The screens assume |
+The Architect settled A-1 to A-9; the screens use these names (the `[align]` marks are gone from the specs).
+
+| # | Point | Settled |
 |---|---|---|
-| A-1 | The **route names** for documents | `POST/PUT/GET /printable-forms/templates` with `kind` (`document`, `form`); `GET /printable-forms/templates?kind=&data_source=&usable=` for "Imprimir contrato"; the issue preview `POST /printable-forms/templates/{id}/document-preview`; the issue `POST /printable-forms/issued` with `record_id` and `free_fields` |
-| A-2 | The **document definition**: `data_source` (`none`, `partner`, `purchase_contract`, `sale_contract`), `partner_role` (`seller`, `buyer`, `producer`, `partner`), free field `type` (`short_text`, `long_text`, `number`, `money`, `date`), `body` nodes, `signatures` | the snake_case of the spec's glossary |
-| A-3 | The **preview answer** for a document: `pages[]` of SVG, `page_count`, and for the issue's preview `missing[]` and `invalid[]` | a list of SVG images, one per page, and at most 11 |
-| A-4 | **Paths of the errors** (`details[].path`) for the text (a node and an offset, for the first character the fonts can't print), the chips, the free fields and the signature lines | each problem can be focused: the screens need the node id or the offset |
-| A-5 | The **variable catalog** as an endpoint or a generated constant, with the labels of AC-60 and the samples of the "printed as" column | the screen has the labels and the group rules; the keys come from the ADR |
-| A-6 | The route that lists the usable templates for a member **with `printable_form:issue` only** (AC-65) | see question 2 of the report |
-| A-7 | The **issued document's values** (`field_values`' shape) for "Valores impressos", the `data_summary` for the list's "Dados", and the record's kept description | each variable with its group, label, printed text, and whether it printed blank |
-| A-8 | Which of the 10-page and 50.000-character limits come from `GET /printable-forms/limits` | all of them (the screens never hard-code a limit) |
-| A-9 | Whether a partner search by CPF/CNPJ is served by `GET /partners?search=` | yes; otherwise the Architect's print route |
+| A-1 | Routes | `POST /printable-forms/templates` `{ name, kind }` (`kind: form` refused until slice 3); `GET /printable-forms/templates?kind=&data_source=&usable=`; builder preview `POST /printable-forms/templates/document-preview`; **issue preview `POST /printable-forms/templates/{id}/issue-preview`**; issue `POST /printable-forms/issued` with `record_id` and **`free_values`**; contract picker `GET /printable-forms/templates/{id}/contracts` (rows with `quantity_text`) |
+| A-2 | Definition names | `data_source`, `partner_role`, free-field `type` as the specs assumed |
+| A-3 | Preview answer | `pages[]` of SVG (**at most 10**), `page_count`, `too_long`; the screen draws the 11th page as an A4 placeholder with the warning; the issue preview adds `missing[]` and `invalid[]` |
+| A-4 | Error paths | `body.<i>.content.<j>`, `body.<i>.items.<k>.content.<j>`, `free_fields.<id>.<prop>`, `signatures.lines.<i>.label`, `free_values.<id>`; an unprintable character adds `offset` |
+| A-5 | Catalog | `GET /printable-forms/document-catalog` (labels, `sample`, sources) |
+| A-6 | Templates for an issue-only member | the templates list and get answer `read` or `issue`; `usable=true` |
+| A-7 | Issued values | `document_values`: `record { source, id, label }`, `variables { key: { group, label, text } }` (`text: null` = blank), `free_fields { id: { label, type, value, text } }`; the list's "Dados" is `record_label` |
+| A-8 | Limits | every document limit is in `GET /printable-forms/limits` under `document` |
+| A-9 | Partner search by CPF/CNPJ | yes, `GET /partners?search=` with or without punctuation |
+
+Also adopted: "Adicional por saca" only with "Contrato de compra"; the archived document's text "Este modelo está arquivado. Reative-o para emitir."; "Este documento não existe mais."; a Word table pasted becomes one paragraph per cell; no inline PDF; the free field "Número" from 0 to 100.000.000.000 ("Informe um valor entre 0 e 100.000.000.000."); the 1.000-paragraph limit; a 0-day payment condition prints "A prazo, no dia de cada entrega" / "Por fixação, no dia de cada fixação". The questions 1 to 5 of the first report are answered by these rulings.
 
 ### Backend requests: answered (ADR 0035 Amendment 1)
 

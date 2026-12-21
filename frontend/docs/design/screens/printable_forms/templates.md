@@ -158,14 +158,14 @@ flowchart TD
 
 ## Documents (v6, slice 1)
 
-Rules: AC-1, AC-51, AC-66 of the v6 spec; M-1, M-16. Technical names not settled by the ADR 0035 amendment are marked **[align]**.
+Rules: AC-1, AC-51, AC-66 of the v6 spec; M-1, M-16. Technical names are ADR 0035 Amendment 2's.
 
 ### The column and the filter "Tipo" (AC-51)
 
 | Where | What |
 |---|---|
 | Column "Tipo" | after "Nome": a `Badge` `outline` with icon and word, **"Documento"** (`FileText`) or **"Ficha"** (`ClipboardList`); left-aligned; never color alone. Drawn for every member. Phone: in line 2 of the row, before the status badges ("[Documento] [Publicado] [Rascunho da v3]") |
-| Filter "Tipo" | a second `Select` in the `FilterBar` (6.26: search plus two main filters, no "Mais filtros"), prefix "Tipo:" hidden, options "Todos" (default), "Documento", "Ficha"; URL `tipo` = `document` or `form`; API `kind` **[align]**. Drawn for every member (the one who only fills also sees both kinds). **Until slice 3 ships, "Ficha" is not an option** (`FICHAS_ENABLED` is false: no fichas can exist), but the column and the filter exist from slice 1, as AC-51 asks; the filter with one real option still serves the member who will get fichas later without a redesign (designer decision DD-1 in `index.md`) |
+| Filter "Tipo" | a second `Select` in the `FilterBar` (6.26: search plus two main filters, no "Mais filtros"), prefix "Tipo:" hidden, options "Todos" (default), "Documento", "Ficha"; URL `tipo` = `document` or `form`; API `kind`. Drawn for every member (the one who only fills also sees both kinds). **Until slice 3 ships, "Ficha" is not an option** (`FICHAS_ENABLED` is false: no fichas can exist), but the column and the filter exist from slice 1, as AC-51 asks; the filter with one real option still serves the member who will get fichas later without a redesign (designer decision DD-1 in `index.md`) |
 | "Limpar filtros" | removes "Tipo" too; the chip reads "Tipo: Documento (remover filtro)" |
 
 ### What changes in a row by kind
@@ -183,7 +183,7 @@ The list's members who only fill see "Emitir documento" on a document row even w
 
 ### "Novo modelo" with the kind (AC-51)
 
-- **Until slice 3 (`FICHAS_ENABLED` false):** the dialog asks only the name. Description "Dê um nome para o modelo. Você escreve o texto do documento na próxima tela."; helper under the field "Este nome é o do modelo na lista. O título do documento é o que você escrever no texto."; the rest of the dialog is "Novo modelo" above. `POST /printable-forms/templates` `{ name, kind: "document" }` **[align]** → 201, goes to `/formularios/modelos/{id}/editar` with focus in the text.
+- **Until slice 3 (`FICHAS_ENABLED` false):** the dialog asks only the name. Description "Dê um nome para o modelo. Você escreve o texto do documento na próxima tela."; helper under the field "Este nome é o do modelo na lista. O título do documento é o que você escrever no texto."; the rest of the dialog is "Novo modelo" above. `POST /printable-forms/templates` `{ name, kind: "document" }` (`kind: form` is refused by the API until slice 3) → 201, goes to `/formularios/modelos/{id}/editar` with focus in the text.
 - **From slice 3:** the dialog asks first "Tipo do modelo" (`RadioGroup`, two options, **no default**, so nobody creates a ficha by pressing Enter): "Documento — texto com variáveis (contratos, fichas de compra)" and "Ficha — formulário em blocos (fichas de campo)" (the spec's two sentences; each option has the dash sentence as its description line), then the name. Description: "Escolha o tipo e dê um nome. O tipo não muda depois." Error "Escolha o tipo do modelo." (new). The helper under "Nome do modelo" follows the chosen kind (the document's sentence above, or v5's for a ficha). **The kind never changes after creation**, and "Copiar modelo" keeps it (AC-51).
 
 ### Texts that change by kind
@@ -205,7 +205,7 @@ Discard and delete texts have no ficha-only word and stay.
 |---|---|---|---|---|---|
 | Buscar por nome (`SearchInput`, accessible name "Buscar modelo") | text, debounce 300 ms | no | empty | `busca` | `search` |
 | Situação (`Select`; `manage` only) | "Todas", "Rascunho", "Publicado", "Arquivado" | no | "Todas" | `situacao` = `draft`, `published`, `archived` | `status` |
-| Tipo (`Select`, hidden prefix "Tipo:"; v6) | "Todos", "Documento" (and "Ficha" from slice 3) | no | "Todos" | `tipo` = `document`, `form` | `kind` **[align]** |
+| Tipo (`Select`, hidden prefix "Tipo:"; v6) | "Todos", "Documento" (and "Ficha" from slice 3) | no | "Todos" | `tipo` = `document`, `form` | `kind` |
 | Página | | | 1 | `pagina` | `page` |
 
 "Rascunho" is `draft` (never published); "Publicado" is `published` and is **not archived**. The API's `archived` boolean is shown by the badge; `status=archived` lists only the archived. A member who only fills sends no `status` (the API returns the published, not archived, ones).
