@@ -101,7 +101,7 @@ fn value_of(
             }
         }
         (FreeFieldType::Date, FreeValueInput::Text(text)) => {
-            let date = (text.len() == 10)
+            let date = is_iso_date(text)
                 .then(|| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok())
                 .flatten();
             date.map(|date| Some(FreeValue::Date(date)))
@@ -109,6 +109,15 @@ fn value_of(
         }
         _ => Err(INVALID_VALUE.to_string()),
     }
+}
+
+fn is_iso_date(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 10
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 pub fn normalize_line_feeds(text: &str) -> String {
@@ -173,12 +182,19 @@ fn number_value(text: &str, decimals: u32, limits: &DocumentLimits) -> Result<Fr
     if !canonical {
         return Err(INVALID_VALUE.to_string());
     }
-    let value = Decimal::from_str(text).map_err(|_| range_message())?;
+    let (integer, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.len() > decimals as usize {
+        return Err(format!("Use no máximo {decimals} casas decimais."));
+    }
+    let exact = if fraction.is_empty() {
+        integer.to_string()
+    } else {
+        format!("{integer}.{fraction}")
+    };
+    let value = Decimal::from_str(&exact).map_err(|_| range_message())?;
     if value < Decimal::from(limits.number.min) || value > Decimal::from(limits.number.max) {
         return Err(range_message());
-    }
-    if value.normalize().scale() > decimals {
-        return Err(format!("Use no máximo {decimals} casas decimais."));
     }
     Ok(FreeValue::Number(value.normalize()))
 }
@@ -696,7 +712,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "defect: decimals beyond what rust_decimal holds are rounded away and accepted"]
     fn a_number_with_more_decimals_than_a_decimal_can_hold_is_never_silently_rounded() {
         let sample = format!("1.{}1", "0".repeat(30));
         assert!(
@@ -750,7 +765,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "defect: a ten-character non-canonical date is accepted"]
     fn a_date_that_is_not_zero_padded_iso_is_refused_even_at_ten_characters() {
         let accepted: Vec<&str> = ["2026-1-1 1", "2026-1-12 ", " 2026-1-12", "2026-1-012"]
             .into_iter()
