@@ -9,6 +9,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::member_names::MemberNames;
 pub use application::ports::pdf_store::{PdfStore, StoredPdf};
 pub use application::ports::print_sources::{
     CompanyPrintSource, ContractPick, ContractPicker, ContractPrintSource, PartnerPrintSource,

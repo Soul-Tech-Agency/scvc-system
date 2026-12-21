@@ -9,16 +9,13 @@ use uuid::Uuid;
 use super::export::export_company_page;
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use crate::application::ports::fakes::member_names::FakeMemberNames;
 use crate::application::repositories::issued_form_repository::{IssuedForm, IssuedFormRepository};
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateVersion};
 use crate::enterprise::services::fixtures::ac_72;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
-
-fn company() -> Uuid {
-    Uuid::from_u128(0xC0)
-}
 
 fn action(company_id: Uuid, id: Uuid) -> ActionPerformed {
     ActionPerformed::new(
@@ -117,14 +114,18 @@ async fn issue(pool: &PgPool, template: &Template, record: Option<Uuid>) -> Issu
 
 #[sqlx::test(migrations = false)]
 async fn exports_the_issued_csv_the_versions_and_the_pdfs_by_page(pool: PgPool) {
-    let template = seed(&pool, company(), "=Ficha de Compra").await;
+    let company = Uuid::now_v7();
+    let template = seed(&pool, company, "=Ficha de Compra").await;
     let partner = Uuid::now_v7();
     let first = issue(&pool, &template, Some(partner)).await;
     issue(&pool, &template, None).await;
     let foreign = seed(&pool, Uuid::from_u128(0xC1), "Alheio").await;
     issue(&pool, &foreign, None).await;
 
-    let (tables, more) = export_company_page(&pool, company(), 1).await.unwrap();
+    let members = FakeMemberNames::default().with(company, Uuid::nil(), "=Ana Lima");
+    let (tables, more) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
     assert!(more);
     let tail = &template.id().simple().to_string()[20..];
     let folder = format!("ficha-de-compra-{tail}");
@@ -141,11 +142,12 @@ async fn exports_the_issued_csv_the_versions_and_the_pdfs_by_page(pool: PgPool) 
     let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
     assert_eq!(
         lines[0],
-        "id;modelo_id;modelo;versao;numero;emitido_em;emitido_por_id;duplicado_de_id;duplicado_de_numero;arquivo;valores;tipo;dados;registro_id"
+        "id;modelo_id;modelo;versao;numero;emitido_em;emitido_por_id;emitido_por;duplicado_de_id;duplicado_de_numero;arquivo;valores;tipo;dados;registro_id"
     );
     assert_eq!(lines.iter().filter(|line| !line.is_empty()).count(), 3);
     assert!(lines[1].starts_with(&first.id.to_string()));
     assert!(lines[1].contains(";'=Ficha de Compra;"));
+    assert!(lines[1].contains(&format!(";{};'=Ana Lima;", Uuid::nil())));
     assert!(lines[1].contains(&format!(
         "formularios/emitidos/{folder}/ficha-de-compra-0001.pdf"
     )));
@@ -154,7 +156,9 @@ async fn exports_the_issued_csv_the_versions_and_the_pdfs_by_page(pool: PgPool) 
     assert!(!csv.contains("maria souza"));
     assert!(!csv.contains("Alheio"));
 
-    let (pdfs, more) = export_company_page(&pool, company(), 2).await.unwrap();
+    let (pdfs, more) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
     assert!(!more);
     assert_eq!(pdfs.len(), 2);
     let check = pdfs[0].stored_check().unwrap();
@@ -164,17 +168,134 @@ async fn exports_the_issued_csv_the_versions_and_the_pdfs_by_page(pool: PgPool) 
     );
     assert!(matches!(
         pdfs[0].content(),
-        ExportContent::Stored { key } if *key == format!("printable_forms/{}/{}", company(), first.file_id)
+        ExportContent::Stored { key } if *key == format!("printable_forms/{}/{}", company, first.file_id)
     ));
-    let (empty, more) = export_company_page(&pool, company(), 3).await.unwrap();
+    let (empty, more) = export_company_page(&pool, &members, company, 3)
+        .await
+        .unwrap();
     assert!(empty.is_empty() && !more);
-    assert!(export_company_page(&pool, company(), 0).await.is_err());
+    assert!(
+        export_company_page(&pool, &members, company, 0)
+            .await
+            .is_err()
+    );
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_company_without_issued_documents_has_one_page(pool: PgPool) {
-    seed(&pool, company(), "Ficha").await;
-    let (tables, more) = export_company_page(&pool, company(), 1).await.unwrap();
+    let company = Uuid::now_v7();
+    seed(&pool, company, "Ficha").await;
+    let (tables, more) = export_company_page(&pool, &FakeMemberNames::default(), company, 1)
+        .await
+        .unwrap();
     assert!(!more);
     assert_eq!(tables.len(), 3);
+}
+
+async fn many_issued(pool: &PgPool, template: &Template, count: i64) {
+    sqlx::query(
+        "INSERT INTO printable_forms.form_counters (company_id, template_id, last_number)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(template.company_id())
+    .bind(template.id())
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO printable_forms.issued_forms
+           (id, company_id, template_id, template_version, kind, data_source, number,
+            template_name, field_values, search_text, file_id, file_sha256, file_size,
+            page_count, request_id, issued_by, issued_at)
+         SELECT gen_random_uuid(), $1, $2, 1, 'document', 'none', n, $3, '{}', '',
+                gen_random_uuid(), decode(repeat('ab', 32), 'hex'), 10, 1, gen_random_uuid(),
+                $4, now() - make_interval(secs => ($5 - n)::double precision)
+         FROM generate_series(1, $5) AS n",
+    )
+    .bind(template.company_id())
+    .bind(template.id())
+    .bind(template.name().as_str())
+    .bind(Uuid::nil())
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn more_than_five_hundred_pdfs_cross_the_page_boundary_in_order(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let template = seed(&pool, company, "Ficha").await;
+    many_issued(&pool, &template, 501).await;
+    let members = FakeMemberNames::default();
+    let (_, more) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+    assert!(more);
+    let (first, more) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+    assert_eq!((first.len(), more), (500, true));
+    assert!(first[0].path().ends_with("/ficha-0001.pdf"));
+    assert!(first[499].path().ends_with("/ficha-0500.pdf"));
+    let (last, more) = export_company_page(&pool, &members, company, 3)
+        .await
+        .unwrap();
+    assert_eq!((last.len(), more), (1, false));
+    assert!(last[0].path().ends_with("/ficha-0501.pdf"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_form_issued_between_pages_waits_for_the_next_export(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let template = seed(&pool, company, "Ficha").await;
+    issue(&pool, &template, None).await;
+    let members = FakeMemberNames::default();
+    let (tables, _) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+    let csv = String::from_utf8(tables[0].bytes().to_vec()).unwrap();
+    issue(&pool, &template, None).await;
+    let (pdfs, more) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+    assert_eq!((pdfs.len(), more), (1, false));
+    assert_eq!(csv.matches(".pdf").count(), 1);
+    let (_, more) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+    assert!(more);
+    let (pdfs, _) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+    assert_eq!(pdfs.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_template_renamed_between_pages_keeps_the_folder_of_page_one(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let template = seed(&pool, company, "Ficha").await;
+    issue(&pool, &template, None).await;
+    let members = FakeMemberNames::default();
+    let (tables, _) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+    let csv = String::from_utf8(tables[0].bytes().to_vec()).unwrap();
+    sqlx::query("UPDATE printable_forms.templates SET name = 'Outro nome', name_key = 'outro nome' WHERE id = $1")
+        .bind(template.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (pdfs, _) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+    assert!(pdfs[0].path().contains("/ficha-"));
+    assert!(csv.contains(pdfs[0].path()));
+    let folder = pdfs[0].path().split('/').nth(2).unwrap();
+    assert!(
+        tables[1]
+            .path()
+            .starts_with(&format!("formularios/modelos/{folder}/"))
+    );
 }

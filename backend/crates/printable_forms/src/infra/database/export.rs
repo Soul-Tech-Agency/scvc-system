@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -8,6 +9,7 @@ use shared_kernel::{DomainError, RepositoryError};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::application::ports::member_names::MemberNames;
 use crate::application::ports::pdf_store::pdf_key;
 
 const ISSUED_CSV: &str = "formularios/emitidos.csv";
@@ -15,6 +17,36 @@ const TEMPLATES_FOLDER: &str = "formularios/modelos";
 const ISSUED_FOLDER: &str = "formularios/emitidos";
 const TABLES_PAGE: u32 = 1;
 const FILES_PER_PAGE: i64 = 500;
+
+#[derive(Debug)]
+struct Snapshot {
+    forms: Vec<Uuid>,
+    folders: HashMap<Uuid, String>,
+}
+
+type Snapshots = HashMap<Uuid, Arc<Snapshot>>;
+
+static SNAPSHOTS: LazyLock<Mutex<Snapshots>> = LazyLock::new(Mutex::default);
+
+fn snapshots() -> MutexGuard<'static, Snapshots> {
+    SNAPSHOTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn take_snapshot(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Arc<Snapshot>, RepositoryError> {
+    let folders = folders(&mut *conn, company_id).await?;
+    let forms: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM printable_forms.issued_forms WHERE company_id = $1 ORDER BY issued_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let snapshot = Arc::new(Snapshot { forms, folders });
+    snapshots().insert(company_id, snapshot.clone());
+    Ok(snapshot)
+}
 
 fn corrupt(error: DomainError) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
@@ -65,12 +97,13 @@ fn source_word(source: Option<&str>) -> &'static str {
 
 pub async fn export_company_page(
     pool: &PgPool,
+    members: &dyn MemberNames,
     company_id: Uuid,
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page.checked_sub(TABLES_PAGE + 1) {
         Some(index) => pdf_files(pool, company_id, i64::from(index)).await,
-        None if page == TABLES_PAGE => tables(pool, company_id).await,
+        None if page == TABLES_PAGE => tables(pool, members, company_id).await,
         None => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
@@ -103,19 +136,18 @@ async fn folders(
 
 async fn tables(
     pool: &PgPool,
+    members: &dyn MemberNames,
     company_id: Uuid,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = snapshot(pool).await?;
-    let folders = folders(&mut tx, company_id).await?;
-    let mut files = vec![issued_csv(&mut tx, company_id, &folders).await?];
-    files.extend(versions(&mut tx, company_id, &folders).await?);
-    let has_files: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM printable_forms.issued_forms WHERE company_id = $1)",
-    )
-    .bind(company_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let taken = take_snapshot(&mut tx, company_id).await?;
+    let mut files = vec![issued_csv(&mut tx, members, company_id, &taken.folders).await?];
+    files.extend(versions(&mut tx, company_id, &taken.folders).await?);
     tx.commit().await?;
+    let has_files = !taken.forms.is_empty();
+    if !has_files {
+        snapshots().remove(&company_id);
+    }
     Ok((files, has_files))
 }
 
@@ -175,6 +207,7 @@ struct IssuedRow {
 
 async fn issued_csv(
     conn: &mut PgConnection,
+    members: &dyn MemberNames,
     company_id: Uuid,
     folders: &HashMap<Uuid, String>,
 ) -> Result<ExportEntry, RepositoryError> {
@@ -186,6 +219,7 @@ async fn issued_csv(
         "numero",
         "emitido_em",
         "emitido_por_id",
+        "emitido_por",
         "duplicado_de_id",
         "duplicado_de_numero",
         "arquivo",
@@ -213,7 +247,15 @@ async fn issued_csv(
         .fetch_all(&mut *conn)
         .await?;
         let fetched = rows.len() as i64;
+        let mut issuers: Vec<Uuid> = rows.iter().map(|row| row.issued_by).collect();
+        issuers.sort_unstable();
+        issuers.dedup();
+        let names = members
+            .names(company_id, &issuers)
+            .await
+            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
         for row in rows {
+            let issuer = names.get(&row.issued_by).cloned().unwrap_or_default();
             let file = folders
                 .get(&row.template_id)
                 .map(|folder| pdf_path(folder, &row.template_name, row.number))
@@ -226,6 +268,7 @@ async fn issued_csv(
                 CsvField::integer(row.number),
                 CsvField::date_time_seconds(row.issued_at),
                 CsvField::uuid(row.issued_by),
+                CsvField::text(issuer),
                 row.duplicated_from_id
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
@@ -263,26 +306,44 @@ async fn pdf_files(
     index: i64,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = snapshot(pool).await?;
-    let folders = folders(&mut tx, company_id).await?;
-    let rows: Vec<FileRow> = sqlx::query_as(
-        "SELECT template_id, template_name, number, file_id, file_sha256, file_size
-         FROM printable_forms.issued_forms
-         WHERE company_id = $1
-         ORDER BY issued_at, id
-         LIMIT $2 OFFSET $3",
-    )
-    .bind(company_id)
-    .bind(FILES_PER_PAGE + 1)
-    .bind(index * FILES_PER_PAGE)
-    .fetch_all(&mut *tx)
-    .await?;
+    let cached = snapshots().get(&company_id).cloned();
+    let taken = match cached {
+        Some(taken) => taken,
+        None => take_snapshot(&mut tx, company_id).await?,
+    };
+    let per_page = FILES_PER_PAGE as usize;
+    let start = usize::try_from(index)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(per_page);
+    let end = start.saturating_add(per_page).min(taken.forms.len());
+    let ids: Vec<Uuid> = taken
+        .forms
+        .get(start..end)
+        .map(<[Uuid]>::to_vec)
+        .unwrap_or_default();
+    let has_more = end < taken.forms.len();
+    if !has_more {
+        snapshots().remove(&company_id);
+    }
+    let rows: Vec<FileRow> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT template_id, template_name, number, file_id, file_sha256, file_size
+             FROM printable_forms.issued_forms
+             WHERE company_id = $1 AND id = ANY($2)
+             ORDER BY issued_at, id",
+        )
+        .bind(company_id)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?
+    };
     tx.commit().await?;
-    let has_more = rows.len() as i64 > FILES_PER_PAGE;
     let entries = rows
         .into_iter()
-        .take(FILES_PER_PAGE as usize)
         .filter_map(|row| {
-            folders.get(&row.template_id).map(|folder| {
+            taken.folders.get(&row.template_id).map(|folder| {
                 ExportEntry::stored_checked(
                     pdf_path(folder, &row.template_name, row.number),
                     pdf_key(company_id, row.file_id),
