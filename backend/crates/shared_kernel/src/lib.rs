@@ -18,6 +18,8 @@ pub mod retention;
 #[cfg(feature = "storage")]
 pub mod storage;
 pub mod text;
+#[cfg(feature = "typeset")]
+pub mod typeset;
 pub mod value_objects;
 
 pub use actor::{Actor, AssistantConfirmation, Caller, CallerKind, Origin};

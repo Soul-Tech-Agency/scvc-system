@@ -1,0 +1,334 @@
+mod fonts;
+mod world;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashMap};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use chrono::{DateTime, Datelike, FixedOffset, Timelike};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use typst::diag::{Severity, SourceDiagnostic};
+use typst::foundations::{Bytes, Datetime, Dict, Label, Selector, Smart, Str, Value};
+use typst::introspection::{Introspector, MetadataElem};
+use typst::utils::PicoStr;
+use typst::{WorldExt, comemo};
+use typst_layout::PagedDocument;
+use typst_pdf::{PdfOptions, Timestamp};
+use typst_svg::SvgOptions;
+use uuid::Uuid;
+
+pub use fonts::{FAMILY, NOTICE, covers, first_uncovered};
+
+use world::SandboxWorld;
+
+pub const DEFAULT_CONCURRENCY: usize = 2;
+pub const COMPILE_CAP: Duration = Duration::from_secs(3);
+pub const EVICT_MAX_AGE: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Program {
+    name: &'static str,
+    source: &'static str,
+}
+
+impl Program {
+    pub const fn new(name: &'static str, source: &'static str) -> Self {
+        Self { name, source }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PdfMeta {
+    pub ident: String,
+    pub timestamp: DateTime<FixedOffset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub program: Program,
+    pub inputs: BTreeMap<String, Vec<u8>>,
+    pub svg_pages: usize,
+    pub pdf: Option<PdfMeta>,
+    pub pdf_page_limit: Option<usize>,
+    pub metadata_label: Option<&'static str>,
+}
+
+impl Job {
+    pub fn new(program: Program) -> Self {
+        Self {
+            program,
+            inputs: BTreeMap::new(),
+            svg_pages: 0,
+            pdf: None,
+            pdf_page_limit: None,
+            metadata_label: None,
+        }
+    }
+
+    pub fn input(mut self, name: impl Into<String>, bytes: Vec<u8>) -> Self {
+        self.inputs.insert(name.into(), bytes);
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rendered {
+    pub page_count: usize,
+    pub svg_pages: Vec<String>,
+    pub pdf: Option<Vec<u8>>,
+    pub metadata: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TypesetError {
+    #[error("no render slot became free in time")]
+    Busy,
+    #[error("the compile passed its time cap and was abandoned")]
+    Abandoned,
+    #[error("the program failed to compile ({errors} errors, first at program line {line:?})")]
+    Compile { errors: usize, line: Option<usize> },
+    #[error("the PDF export failed")]
+    Pdf,
+    #[error("the metadata could not be read")]
+    Metadata,
+    #[error("the PDF timestamp is out of range")]
+    Timestamp,
+    #[error("the render panicked")]
+    Panicked,
+    #[error("the sandbox could not be built")]
+    Sandbox,
+}
+
+type Companies = Arc<Mutex<HashMap<Uuid, Arc<Semaphore>>>>;
+
+#[derive(Clone)]
+pub struct Typesetter {
+    slots: Arc<Semaphore>,
+    companies: Companies,
+    compile_cap: Duration,
+}
+
+pub struct RenderPermit {
+    _slot: OwnedSemaphorePermit,
+    _company: CompanyPermit,
+}
+
+struct CompanyPermit {
+    company_id: Uuid,
+    permit: Option<OwnedSemaphorePermit>,
+    companies: Companies,
+}
+
+impl Drop for CompanyPermit {
+    fn drop(&mut self) {
+        let mut companies = self
+            .companies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(self.permit.take());
+        forget_idle(&mut companies, self.company_id);
+    }
+}
+
+fn forget_idle(companies: &mut HashMap<Uuid, Arc<Semaphore>>, company_id: Uuid) {
+    if companies
+        .get(&company_id)
+        .is_some_and(|semaphore| Arc::strong_count(semaphore) == 1)
+    {
+        companies.remove(&company_id);
+    }
+}
+
+impl Typesetter {
+    pub fn new(concurrency: usize) -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(concurrency.max(1))),
+            companies: Arc::new(Mutex::new(HashMap::new())),
+            compile_cap: COMPILE_CAP,
+        }
+    }
+
+    pub fn with_compile_cap(mut self, cap: Duration) -> Self {
+        self.compile_cap = cap;
+        self
+    }
+
+    pub fn available_slots(&self) -> usize {
+        self.slots.available_permits()
+    }
+
+    pub async fn permit(
+        &self,
+        company_id: Uuid,
+        wait: Duration,
+    ) -> Result<RenderPermit, TypesetError> {
+        let company = {
+            let mut companies = self
+                .companies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(
+                companies
+                    .entry(company_id)
+                    .or_insert_with(|| Arc::new(Semaphore::new(1))),
+            )
+        };
+        let slots = Arc::clone(&self.slots);
+        let acquired = tokio::time::timeout(wait, async move {
+            let company = company.acquire_owned().await.ok()?;
+            let slot = slots.acquire_owned().await.ok()?;
+            Some((company, slot))
+        })
+        .await;
+        match acquired {
+            Ok(Some((company, slot))) => Ok(RenderPermit {
+                _slot: slot,
+                _company: CompanyPermit {
+                    company_id,
+                    permit: Some(company),
+                    companies: Arc::clone(&self.companies),
+                },
+            }),
+            _ => {
+                let mut companies = self
+                    .companies
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                forget_idle(&mut companies, company_id);
+                Err(TypesetError::Busy)
+            }
+        }
+    }
+
+    pub async fn render(&self, permit: RenderPermit, job: Job) -> Result<Rendered, TypesetError> {
+        let program = job.program.name();
+        self.run(permit, program, move || compile(&job)).await
+    }
+
+    async fn run<T, F>(
+        &self,
+        permit: RenderPermit,
+        program: &'static str,
+        work: F,
+    ) -> Result<T, TypesetError>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T, TypesetError> + Send + 'static,
+    {
+        let task = tokio::task::spawn_blocking(move || {
+            let held = permit;
+            let outcome = catch_unwind(AssertUnwindSafe(work));
+            comemo::evict(EVICT_MAX_AGE);
+            drop(held);
+            outcome
+        });
+        match tokio::time::timeout(self.compile_cap, task).await {
+            Err(_) => {
+                tracing::warn!(
+                    program,
+                    "typeset compile abandoned at the cap; its slot stays held until it ends"
+                );
+                Err(TypesetError::Abandoned)
+            }
+            Ok(Err(_)) | Ok(Ok(Err(_))) => {
+                tracing::error!(program, "typeset render panicked");
+                Err(TypesetError::Panicked)
+            }
+            Ok(Ok(Ok(result))) => result,
+        }
+    }
+}
+
+fn compile(job: &Job) -> Result<Rendered, TypesetError> {
+    let inputs: Dict = job
+        .inputs
+        .iter()
+        .map(|(name, bytes)| {
+            (
+                Str::from(name.as_str()),
+                Value::Bytes(Bytes::new(bytes.clone())),
+            )
+        })
+        .collect();
+    let world = SandboxWorld::new(job.program.source, inputs).ok_or(TypesetError::Sandbox)?;
+    let document: PagedDocument = typst::compile(&world)
+        .output
+        .map_err(|errors| compile_error(&world, &errors))?;
+    let page_count = document.pages().len();
+    let svg_pages = document
+        .pages()
+        .iter()
+        .take(job.svg_pages)
+        .map(|page| typst_svg::svg(page, &SvgOptions::default()))
+        .collect();
+    let within_limit = job.pdf_page_limit.is_none_or(|limit| page_count <= limit);
+    let pdf = match (&job.pdf, within_limit) {
+        (Some(meta), true) => Some(pdf(&document, meta)?),
+        _ => None,
+    };
+    let metadata = match job.metadata_label {
+        Some(label) => metadata(&document, label)?,
+        None => Vec::new(),
+    };
+    Ok(Rendered {
+        page_count,
+        svg_pages,
+        pdf,
+        metadata,
+    })
+}
+
+fn compile_error(world: &SandboxWorld, errors: &[SourceDiagnostic]) -> TypesetError {
+    let first = errors
+        .iter()
+        .find(|diagnostic| diagnostic.severity == Severity::Error);
+    let line = first
+        .and_then(|diagnostic| world.range(diagnostic.span))
+        .and_then(|range| world.source_text().lines().byte_to_line(range.start))
+        .and_then(|line| line.checked_sub(world::prelude().lines().count()))
+        .map(|line| line + 1);
+    TypesetError::Compile {
+        errors: errors.len(),
+        line,
+    }
+}
+
+fn pdf(document: &PagedDocument, meta: &PdfMeta) -> Result<Vec<u8>, TypesetError> {
+    let local = meta.timestamp;
+    let datetime = Datetime::from_ymd_hms(
+        local.year(),
+        u8::try_from(local.month()).map_err(|_| TypesetError::Timestamp)?,
+        u8::try_from(local.day()).map_err(|_| TypesetError::Timestamp)?,
+        u8::try_from(local.hour()).map_err(|_| TypesetError::Timestamp)?,
+        u8::try_from(local.minute()).map_err(|_| TypesetError::Timestamp)?,
+        u8::try_from(local.second()).map_err(|_| TypesetError::Timestamp)?,
+    )
+    .ok_or(TypesetError::Timestamp)?;
+    let timestamp = Timestamp::new_local(datetime, local.offset().local_minus_utc() / 60)
+        .ok_or(TypesetError::Timestamp)?;
+    let options = PdfOptions {
+        ident: Smart::Custom(meta.ident.clone()),
+        timestamp: Some(timestamp),
+        ..PdfOptions::default()
+    };
+    typst_pdf::pdf(document, &options).map_err(|_| TypesetError::Pdf)
+}
+
+fn metadata(document: &PagedDocument, label: &str) -> Result<Vec<serde_json::Value>, TypesetError> {
+    let label = Label::new(PicoStr::intern(label)).ok_or(TypesetError::Metadata)?;
+    document
+        .introspector()
+        .query(&Selector::Label(label))
+        .iter()
+        .filter_map(|content| content.to_packed::<MetadataElem>())
+        .map(|element| serde_json::to_value(&element.value).map_err(|_| TypesetError::Metadata))
+        .collect()
+}

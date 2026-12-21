@@ -2,8 +2,11 @@
 ignore = [
     # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/docs/profile-and-certificate.md
     "RUSTSEC-2023-0071",
-    # rustybuzz is unmaintained; it only shapes the fixed fonts of the DANFE PDF (krilla), never text from outside
+    # rustybuzz is unmaintained; it shapes the DANFE's fixed fonts and, since ADR 0035, user-typed text with the embedded DejaVu Sans faces only (PENDING USER ACCEPTANCE, see deny.toml)
     "RUSTSEC-2026-0206",
-    # ttf-parser is unmaintained; it only reads the fixed fonts of the DANFE PDF (krilla), never a font from outside
+    # ttf-parser is unmaintained; it reads only embedded fonts (DANFE, and since ADR 0035 the DejaVu Sans faces), glyph lookups driven by user text (PENDING USER ACCEPTANCE, see deny.toml)
     "RUSTSEC-2026-0192",
+    # quick-xml 0.38 via typst-library > hayagriva > citationberg, no fixed release upstream; parses only Typst's embedded CSL styles (PENDING USER ACCEPTANCE, see deny.toml)
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
 ]
