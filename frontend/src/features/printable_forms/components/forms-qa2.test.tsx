@@ -44,7 +44,7 @@ async function fillAndIssue(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => resetNavigation());
 
 describe("issuing, API failures", () => {
-  it.fails("keeps the values and enables Emitir again on 503 render_busy, then retries with the same request_id", async () => {
+  it("keeps the values and enables Emitir again on 503 render_busy, then retries with the same request_id", async () => {
     const user = userEvent.setup();
     serveIssueScreen();
     const posts = recorder();
@@ -99,7 +99,7 @@ describe("issuing, API failures", () => {
     expect(screen.queryByRole("button", { name: "Emitir" })).not.toBeInTheDocument();
   });
 
-  it.fails("puts a 422 invalid of a free field on that field", async () => {
+  it("puts a 422 invalid of a free field on that field", async () => {
     const user = userEvent.setup();
     serveIssueScreen();
     server.use(

@@ -94,6 +94,10 @@ export const ISSUE_PAGE_TEXTS = {
 
 const ROLE_LABELS: Record<PartnerRole, string> = { seller: "Vendedor", buyer: "Comprador", producer: "Produtor", partner: "Parceiro" };
 
+const NOT_SENT = new Error("not sent");
+
+const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const }, fallback: "none" as const };
+
 function newRequestId(): string {
   return crypto.randomUUID();
 }
@@ -248,11 +252,11 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       setRecordError(chooseError);
       setStatusText(ISSUE_PAGE_TEXTS.fix(1));
       pickerRef.current?.focus();
-      return;
+      throw NOT_SENT;
     }
     if (tooLong) {
       document.getElementById(`${id}-too-long`)?.focus();
-      return;
+      throw NOT_SENT;
     }
     const body = { template_id: template.id, template_version: currentVersion, record_id: needsRecord ? recordId : null, free_values: toFreeValues(fields, values as IssueValues, limits) };
     const key = JSON.stringify(body);
@@ -266,27 +270,27 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       failedValues.current = key;
       if (!isApiError(error)) {
         setBanner({ variant: "warning", title: errorMessage(error) });
-        return;
+        throw NOT_SENT;
       }
       if (error.status === 403) {
         setForbidden(true);
-        return;
+        throw NOT_SENT;
       }
       if (error.code === "record_unavailable") {
         setRecordId(null);
         setRecordLabel(null);
         setBanner({ variant: "destructive", title: error.message });
         window.setTimeout(() => pickerRef.current?.focus(), 0);
-        return;
+        throw NOT_SENT;
       }
       if (error.code === "document_too_long") {
         setBanner({ variant: "destructive", title: error.message || ISSUE_PAGE_TEXTS.tooLong });
-        return;
+        throw NOT_SENT;
       }
       if (error.code === "template_version_changed") {
         setBanner({ variant: "warning", title: ISSUE_PAGE_TEXTS.versionChanged });
         void queryClient.invalidateQueries({ queryKey: formsKeys.template(template.id) });
-        return;
+        throw NOT_SENT;
       }
       if (error.status === 422 && error.code === "invalid") {
         const details = detailsOf(error);
@@ -302,9 +306,10 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
         }
         const register = details.find((detail) => detail.path.startsWith("variables."));
         setBanner({ variant: "destructive", title: register ? register.message : error.message || ISSUE_PAGE_TEXTS.invalid });
-        return;
+        throw NOT_SENT;
       }
       setBanner({ variant: "warning", title: error.message });
+      throw NOT_SENT;
     }
   };
 
@@ -498,7 +503,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   }
 
   return (
-    <Form form={form} onSubmit={submit} errorSummary={false} className="flex flex-col gap-4">
+    <Form form={form} onSubmit={submit} apiErrors={ISSUE_FORM_ERRORS} errorSummary={false} className="flex flex-col gap-4">
       <p className="sr-only" role="status">
         {statusText}
       </p>
