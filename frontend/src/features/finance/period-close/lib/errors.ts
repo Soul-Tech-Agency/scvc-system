@@ -6,6 +6,9 @@ import { RECONCILIATION_TEXTS } from "./texts";
 
 export const PERIOD_CLOSED = "period_closed";
 export const PERIOD_NOT_RECONCILED = "period_not_reconciled";
+export const MONTH_ACCOUNTS_OPEN = "month_accounts_open";
+
+export type OpenAccount = { id: string; name: string };
 
 const SCOPES: readonly PeriodScope[] = ["account", "month", "intercompany"];
 
@@ -62,4 +65,16 @@ export function withMessage(error: ApiError, message: string): ApiError {
     reason: error.reason,
     details: error.details,
   });
+}
+
+function isOpenAccount(value: unknown): value is OpenAccount {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, name } = value as Record<string, unknown>;
+  return typeof id === "string" && id !== "" && typeof name === "string";
+}
+
+export function openAccountsOf(error: unknown): OpenAccount[] {
+  if (!isApiError(error) || error.code !== MONTH_ACCOUNTS_OPEN) return [];
+  const accounts = error.details.open_accounts;
+  return Array.isArray(accounts) ? accounts.filter(isOpenAccount) : [];
 }
