@@ -189,6 +189,9 @@ impl IssuedFormRepository for FakeIssuedFormRepository {
                     && filter.issued_from.is_none_or(|from| {
                         form.issued_at.with_timezone(&Sao_Paulo).date_naive() >= from
                     })
+                    && filter
+                        .issued_by
+                        .is_none_or(|user_id| form.issued_by == user_id)
                     && filter.issued_to.is_none_or(|to| {
                         form.issued_at.with_timezone(&Sao_Paulo).date_naive() <= to
                     })

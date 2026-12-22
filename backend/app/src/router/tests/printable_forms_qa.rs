@@ -351,22 +351,25 @@ async fn a_reader_an_issuer_without_record_permissions_and_a_stranger_reach_only
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    let (status, _) = only_issue
+    let (status, listed) = only_issue
         .call("GET", "/printable-forms/issued", None)
         .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(
-        status,
-        StatusCode::OK,
-        "issuing implies reading the issued list"
+        listed["meta"]["total"], 0,
+        "an issuer without read lists only what they issued"
     );
-    let (status, _) = only_issue
-        .call(
-            "GET",
-            &format!("/printable-forms/issued/{issued_id}/pdf"),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "issuing implies reading the PDF");
+    for path in [
+        format!("/printable-forms/issued/{issued_id}"),
+        format!("/printable-forms/issued/{issued_id}/pdf"),
+    ] {
+        let (status, _) = only_issue.call("GET", &path, None).await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "the owner's document: {path}"
+        );
+    }
     let (status, _) = only_issue
         .call(
             "GET",
@@ -463,12 +466,18 @@ async fn an_issuer_needs_contract_read_and_partner_read_when_the_version_prints_
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = issue_all.issue(&template, &contract).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let (status, _) = issue_all.call("GET", "/printable-forms/issued", None).await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "issuing implies reading the issued list"
-    );
+    let own_id = body["data"]["id"].as_str().unwrap().to_string();
+    let (status, listed) = issue_all.call("GET", "/printable-forms/issued", None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["meta"]["total"], 1, "only the document they issued");
+    assert_eq!(listed["data"][0]["id"], own_id.as_str());
+    for path in [
+        format!("/printable-forms/issued/{own_id}"),
+        format!("/printable-forms/issued/{own_id}/pdf"),
+    ] {
+        let (status, _) = issue_all.call("GET", &path, None).await;
+        assert_eq!(status, StatusCode::OK, "their own document: {path}");
+    }
     assert_eq!(count(&api.pool, "printable_forms.issued_forms").await, 2);
 }
 

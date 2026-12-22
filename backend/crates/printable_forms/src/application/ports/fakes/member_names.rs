@@ -9,9 +9,17 @@ use crate::application::ports::member_names::MemberNames;
 #[derive(Debug, Clone, Default)]
 pub struct FakeMemberNames {
     names: HashMap<(Uuid, Uuid), String>,
+    failing: bool,
 }
 
 impl FakeMemberNames {
+    pub fn failing() -> Self {
+        Self {
+            failing: true,
+            ..Self::default()
+        }
+    }
+
     pub fn with(mut self, company_id: Uuid, user_id: Uuid, name: &str) -> Self {
         self.names.insert((company_id, user_id), name.to_string());
         self
@@ -25,6 +33,11 @@ impl MemberNames for FakeMemberNames {
         company_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if self.failing {
+            return Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Unexpected("names unavailable".into()),
+            ));
+        }
         Ok(user_ids
             .iter()
             .filter_map(|id| {

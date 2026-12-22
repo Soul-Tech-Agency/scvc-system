@@ -75,7 +75,6 @@ struct UseCases {
     issued_list: ListIssuedFormsUseCase,
     issued_get: GetIssuedFormUseCase,
     issued_pdf: GetIssuedPdfUseCase,
-    members: Arc<dyn MemberNames>,
 }
 
 pub struct PrintableFormsPorts {
@@ -140,11 +139,11 @@ pub fn router(pool: PgPool, ports: PrintableFormsPorts, typesetter: Typesetter) 
             issuer,
             ports.pdfs.clone(),
             clock,
+            ports.members.clone(),
         ),
         issued_list: ListIssuedFormsUseCase::new(issued.clone(), ports.members.clone()),
         issued_get: GetIssuedFormUseCase::new(issued.clone(), ports.members.clone()),
         issued_pdf: GetIssuedPdfUseCase::new(issued, ports.pdfs),
-        members: ports.members,
     };
 
     Router::new()

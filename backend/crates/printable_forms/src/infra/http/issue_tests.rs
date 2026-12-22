@@ -1050,7 +1050,24 @@ async fn ac_71_end_to_end_the_contract_is_issued_listed_read_and_downloaded(pool
         format!("/printable-forms/issued/{id}/pdf"),
     ] {
         let reply = world.call(As::IssuerAll, Method::GET, &uri, None).await;
-        assert_eq!(reply.status, StatusCode::OK, "issue implies read: {uri}");
+        assert_eq!(
+            reply.status,
+            StatusCode::OK,
+            "the issuer reads their own: {uri}"
+        );
+        let colleague = world
+            .call(As::IssuerColleague, Method::GET, &uri, None)
+            .await;
+        if uri.ends_with("issued") {
+            assert_eq!(colleague.status, StatusCode::OK);
+            assert_eq!(colleague.json()["meta"]["total"], 0, "only their own rows");
+        } else {
+            assert_eq!(
+                colleague.status,
+                StatusCode::NOT_FOUND,
+                "a colleague's: {uri}"
+            );
+        }
     }
     for who in [As::Manager, As::Assistant, As::Key] {
         for uri in [
@@ -1320,6 +1337,7 @@ async fn today_and_the_number_are_taken_after_the_counter_across_midnight(pool: 
         Arc::new(DocumentRenderer::new(world.typesetter.clone())),
         world.pdfs.clone(),
         clock,
+        Arc::new(crate::application::ports::fakes::member_names::FakeMemberNames::default()),
     );
     let actor = Actor::user(
         None,
@@ -1665,4 +1683,47 @@ async fn the_issued_list_refuses_a_search_over_two_hundred_characters(pool: PgPo
         )
         .await;
     assert_eq!(picker.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_issued_list_refuses_a_malformed_date_with_400(pool: PgPool) {
+    let world = world(pool).await;
+
+    for query in ["from=2026-13-01", "to=abc"] {
+        let refused = world
+            .call(
+                As::Reader,
+                Method::GET,
+                &format!("/printable-forms/issued?{query}"),
+                None,
+            )
+            .await;
+
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(refused.code(), "bad_request", "{query}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_issued_list_refuses_a_date_outside_the_window_with_422_on_its_field(pool: PgPool) {
+    let world = world(pool).await;
+
+    for (query, field) in [("from=3000-01-01", "from"), ("to=1999-12-31", "to")] {
+        let refused = world
+            .call(
+                As::Reader,
+                Method::GET,
+                &format!("/printable-forms/issued?{query}"),
+                None,
+            )
+            .await;
+
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(refused.json()["error"]["field"], field, "{query}");
+        assert_eq!(
+            refused.message(),
+            "Informe uma data entre 01/01/2000 e 31/12/2100.",
+            "{query}"
+        );
+    }
 }

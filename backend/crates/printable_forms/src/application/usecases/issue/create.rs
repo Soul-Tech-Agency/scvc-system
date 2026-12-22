@@ -13,6 +13,7 @@ use super::{
 use crate::application::definition::values_json::document_values_json;
 use crate::application::ports::clock::Clock;
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuedPages};
+use crate::application::ports::member_names::MemberNames;
 use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::issued_form_repository::{
     IssuedForm, IssuedFormRepository, REQUEST_REPEATED,
@@ -45,6 +46,7 @@ pub struct IssueDocumentRequest {
 #[derive(Debug)]
 pub struct IssueDocumentResponse {
     pub data: IssuedForm,
+    pub issued_by_name: Option<String>,
     pub replayed: bool,
 }
 
@@ -54,6 +56,7 @@ pub struct IssueDocumentUseCase {
     issuer: Arc<dyn DocumentIssuer>,
     pdfs: Arc<dyn PdfStore>,
     clock: Arc<dyn Clock>,
+    members: Arc<dyn MemberNames>,
 }
 
 impl IssueDocumentUseCase {
@@ -63,6 +66,7 @@ impl IssueDocumentUseCase {
         issuer: Arc<dyn DocumentIssuer>,
         pdfs: Arc<dyn PdfStore>,
         clock: Arc<dyn Clock>,
+        members: Arc<dyn MemberNames>,
     ) -> Self {
         Self {
             sources,
@@ -70,6 +74,21 @@ impl IssueDocumentUseCase {
             issuer,
             pdfs,
             clock,
+            members,
+        }
+    }
+
+    async fn issuer_name(&self, form: &IssuedForm) -> Option<String> {
+        match self.members.names(form.company_id, &[form.issued_by]).await {
+            Ok(mut names) => names.remove(&form.issued_by),
+            Err(_) => {
+                tracing::warn!(
+                    issued_form_id = %form.id,
+                    company_id = %form.company_id,
+                    "the issuer's name could not be read after the issue; answered without it"
+                );
+                None
+            }
         }
     }
 
@@ -91,8 +110,10 @@ impl IssueDocumentUseCase {
                 message: REQUEST_USED.to_string(),
             });
         }
+        let issued_by_name = self.issuer_name(&form).await;
         Ok(Some(IssueDocumentResponse {
             data: form,
+            issued_by_name,
             replayed: true,
         }))
     }
@@ -219,10 +240,14 @@ impl IssueDocumentUseCase {
             .personal_fields(["/template_name"])
             .subject_ids(prepared.subject_ids());
         match session.insert(&form, &action).await {
-            Ok(()) => Ok(IssueDocumentResponse {
-                data: form,
-                replayed: false,
-            }),
+            Ok(()) => {
+                let issued_by_name = self.issuer_name(&form).await;
+                Ok(IssueDocumentResponse {
+                    data: form,
+                    issued_by_name,
+                    replayed: false,
+                })
+            }
             Err(RepositoryError::Conflict(what)) if what == REQUEST_REPEATED => self
                 .replay(actor, &request)
                 .await?
@@ -241,6 +266,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::clock::FakeClock;
     use crate::application::ports::fakes::document_issuer::FakeDocumentIssuer;
+    use crate::application::ports::fakes::member_names::FakeMemberNames;
     use crate::application::ports::fakes::pdf_store::FakePdfStore;
     use crate::application::usecases::issue::testing::*;
     use crate::application::usecases::template::testing::company;
@@ -257,6 +283,15 @@ mod tests {
     }
 
     fn harness(issuer: FakeDocumentIssuer, pdfs: FakePdfStore, clock: FakeClock) -> Harness {
+        harness_with_names(issuer, pdfs, clock, FakeMemberNames::default())
+    }
+
+    fn harness_with_names(
+        issuer: FakeDocumentIssuer,
+        pdfs: FakePdfStore,
+        clock: FakeClock,
+        names: FakeMemberNames,
+    ) -> Harness {
         let world = World::new();
         let issuer = Arc::new(issuer);
         let pdfs = Arc::new(pdfs);
@@ -266,6 +301,7 @@ mod tests {
             issuer.clone(),
             pdfs.clone(),
             Arc::new(clock),
+            Arc::new(names),
         );
         Harness {
             world,
@@ -317,6 +353,50 @@ mod tests {
 
     fn contract_004() -> Option<Uuid> {
         Some(Uuid::from_u128(4))
+    }
+
+    #[tokio::test]
+    async fn answers_the_issuer_name_of_a_company_member() {
+        let actor = issuing(&["partner:read"]);
+        let harness = harness_with_names(
+            FakeDocumentIssuer::with_pages(1),
+            FakePdfStore::default(),
+            FakeClock::at(noon()),
+            FakeMemberNames::default().with(actor.company_id(), actor.user_id().unwrap(), "Ana"),
+        );
+        let id = harness.world.template("Ficha de Compra", ac_72(), false);
+
+        let issued = harness
+            .usecase
+            .handle(&actor, request(id, maria(), ficha_values()))
+            .await
+            .unwrap();
+
+        assert_eq!(issued.issued_by_name.as_deref(), Some("Ana"));
+    }
+
+    #[tokio::test]
+    async fn a_failed_name_lookup_after_the_commit_answers_the_document_without_the_name() {
+        let harness = harness_with_names(
+            FakeDocumentIssuer::with_pages(1),
+            FakePdfStore::default(),
+            FakeClock::at(noon()),
+            FakeMemberNames::failing(),
+        );
+        let id = harness.world.template("Ficha de Compra", ac_72(), false);
+
+        let issued = harness
+            .usecase
+            .handle(
+                &issuing(&["partner:read"]),
+                request(id, maria(), ficha_values()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(issued.issued_by_name, None);
+        assert_eq!(issued.data.number, 1);
+        assert_eq!(harness.world.issued.forms().len(), 1);
     }
 
     #[tokio::test]

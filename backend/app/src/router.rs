@@ -2734,9 +2734,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn with_the_cameras_off_the_catalog_has_no_camera_code_nor_camera_implication(
-        pool: PgPool,
-    ) {
+    async fn with_the_cameras_off_the_catalog_has_no_camera_code_nor_implication(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
 
@@ -2752,10 +2750,7 @@ mod tests {
                 .iter()
                 .any(|code| code.as_str().unwrap().starts_with("camera:"))
         );
-        assert_eq!(
-            body["implied"],
-            json!({ "printable_form:issue": ["printable_form:read"] })
-        );
+        assert_eq!(body["implied"], json!({}));
         assert_eq!(body["not_configured"], json!([]));
         assert_every_listed_code_is_served(&body);
     }
@@ -2782,13 +2777,7 @@ mod tests {
             assert!(data.contains(&code), "{code}");
         }
         assert_eq!(body["not_configured"], json!(camera_codes()));
-        assert_eq!(
-            body["implied"],
-            json!({
-                "camera:watch": ["camera:read"],
-                "printable_form:issue": ["printable_form:read"]
-            })
-        );
+        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
         assert_every_listed_code_is_served(&body);
     }
 
@@ -2799,13 +2788,7 @@ mod tests {
         let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
 
         assert_eq!(body["not_configured"], json!([]));
-        assert_eq!(
-            body["implied"],
-            json!({
-                "camera:watch": ["camera:read"],
-                "printable_form:issue": ["printable_form:read"]
-            })
-        );
+        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
         assert_every_listed_code_is_served(&body);
     }
 
