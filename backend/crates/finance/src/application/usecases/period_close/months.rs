@@ -175,9 +175,15 @@ impl ListMonthsUseCase {
             ));
         };
         let record = self.months.record(actor.company_id(), start).await?;
-        let Some(oldest) =
-            oldest_closable_month(record.accounts.iter().map(|account| &account.timeline))
-        else {
+        let oldest_closed = record
+            .month_closes
+            .iter()
+            .filter(|close| close.reopen.is_none())
+            .map(|close| close.month)
+            .min();
+        let oldest_account =
+            oldest_closable_month(record.accounts.iter().map(|account| &account.timeline));
+        let Some(oldest) = oldest_account.into_iter().chain(oldest_closed).min() else {
             return Ok(ListMonthsResponse { data: Vec::new() });
         };
         let newest = end.min(first_day(today()));
@@ -364,9 +370,12 @@ impl MonthReader {
         let reasons = sees_reasons(actor);
         let mut history: Vec<HistoryEntry> = Vec::new();
         for close in &this_month {
-            let account_name = account_names
+            let Some(account_name) = account_names
                 .get(&close.account_id)
-                .map(|name| name.to_string());
+                .map(|name| Some(name.to_string()))
+            else {
+                continue;
+            };
             history.push(HistoryEntry {
                 kind: HistoryKind::AccountClosed,
                 at: close.closed_at,

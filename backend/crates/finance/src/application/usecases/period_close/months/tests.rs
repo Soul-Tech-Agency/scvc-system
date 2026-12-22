@@ -776,3 +776,45 @@ async fn a_removed_account_never_starts_the_months_list() {
 
     assert_eq!(rows.last().unwrap().month, date(AUGUST));
 }
+
+#[tokio::test]
+async fn a_removed_account_s_close_and_reopen_leave_no_history_entry() {
+    let bench = Bench::new();
+    bench.first_month_of(bench.account.id(), JULY);
+    let mut gone = bench.cash_account("Caixa antigo", "2026-01-01");
+    bench.first_month_of(gone.id(), JULY);
+    bench.close_of(gone.id(), JULY, true);
+    bench.close_of(gone.id(), JULY, false);
+    gone.remove();
+    bench.repository.with(|state| {
+        state
+            .accounts
+            .iter_mut()
+            .find(|found| found.account.id() == gone.id())
+            .unwrap()
+            .account = gone.clone();
+    });
+
+    let detail = bench.month(&bench.owner(), JULY).await.unwrap();
+
+    assert!(detail.history.is_empty(), "{:?}", detail.history);
+    assert!(
+        detail
+            .accounts
+            .iter()
+            .all(|view| view.account.id != gone.id())
+    );
+}
+
+#[tokio::test]
+async fn a_live_month_close_keeps_its_month_listed_when_the_account_that_set_it_is_removed() {
+    let bench = Bench::new();
+    bench.first_month_of(bench.account.id(), "2026-09-01");
+    bench.month_closed(bench.company_id, JULY, false);
+
+    let rows = bench.months(&bench.owner(), 2026).await.unwrap();
+
+    assert_eq!(rows.last().unwrap().month, date(JULY));
+    assert_eq!(row(&rows, JULY).state, MonthState::Closed);
+    assert!(rows.iter().any(|row| row.month == date(AUGUST)));
+}
