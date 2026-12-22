@@ -67,10 +67,12 @@ export function withMessage(error: ApiError, message: string): ApiError {
   });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function isOpenAccount(value: unknown): value is OpenAccount {
   if (typeof value !== "object" || value === null) return false;
   const { id, name } = value as Record<string, unknown>;
-  return typeof id === "string" && id !== "" && typeof name === "string";
+  return typeof id === "string" && UUID.test(id) && typeof name === "string" && name.trim() !== "";
 }
 
 export function openAccountsOf(error: unknown): OpenAccount[] {

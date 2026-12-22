@@ -4,6 +4,8 @@ import { ApiError } from "@/lib/api/api-error";
 
 import { errorMonth, lockMonthLink, notReconciledText, openAccountsOf, periodLockOf } from "./errors";
 
+const OPEN_ID = "0a000000-0000-4000-8000-000000000002";
+
 function refusal(code: string, details: Record<string, unknown> = {}) {
   return new ApiError({ status: 422, code, message: "Texto da API.", details });
 }
@@ -60,11 +62,19 @@ describe("period close error details", () => {
     expect(
       openAccountsOf(
         refusal("month_accounts_open", {
-          open_accounts: [{ id: "a1", name: "Caixa" }, { id: "", name: "x" }, { name: "sem id" }, "a2"],
+          open_accounts: [
+            { id: OPEN_ID, name: "Caixa" },
+            { id: "", name: "x" },
+            { id: "../x", name: "Caminho" },
+            { id: "a1", name: "Curto" },
+            { id: OPEN_ID, name: "   " },
+            { name: "sem id" },
+            "a2",
+          ],
         }),
       ),
-    ).toEqual([{ id: "a1", name: "Caixa" }]);
+    ).toEqual([{ id: OPEN_ID, name: "Caixa" }]);
     expect(openAccountsOf(refusal("month_accounts_open"))).toEqual([]);
-    expect(openAccountsOf(refusal("conflict", { open_accounts: [{ id: "a1", name: "Caixa" }] }))).toEqual([]);
+    expect(openAccountsOf(refusal("conflict", { open_accounts: [{ id: OPEN_ID, name: "Caixa" }] }))).toEqual([]);
   });
 });

@@ -1,17 +1,16 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
-import { TextLink } from "@/components/shared/text-link";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import { useCloseMonthAction } from "../api/period-close";
 import { MONTH_ACCOUNTS_OPEN, openAccountsOf, type OpenAccount } from "../lib/errors";
-import { reconciliationPath } from "../lib/paths";
-import { DIALOG_TEXTS, MONTH_TEXTS } from "../lib/texts";
+import { DIALOG_TEXTS } from "../lib/texts";
 import { withDialogMessage } from "./dialog-parts";
+import { MissingAccounts } from "./missing-accounts";
 
 const CODES = [
   MONTH_ACCOUNTS_OPEN,
@@ -22,21 +21,6 @@ const CODES = [
   "forbidden",
   "network",
 ] as const;
-
-function OpenAccounts({ month, accounts }: { month: string; accounts: readonly OpenAccount[] }) {
-  return (
-    <p className="text-sm">
-      {MONTH_TEXTS.missing}
-      {accounts.map((account, index) => (
-        <Fragment key={account.id}>
-          {index > 0 ? ", " : null}
-          <TextLink href={reconciliationPath(month, account.id)}>{account.name}</TextLink>
-        </Fragment>
-      ))}
-      .
-    </p>
-  );
-}
 
 export type CloseMonthDialogProps = {
   open: boolean;
@@ -97,7 +81,7 @@ export function CloseMonthDialog({
       pendingLabel={DIALOG_TEXTS.closing}
       onConfirm={confirm}
       codes={CODES}
-      notice={openAccounts.length > 0 ? <OpenAccounts month={month} accounts={openAccounts} /> : null}
+      notice={openAccounts.length > 0 ? <MissingAccounts month={month} accounts={openAccounts} /> : null}
       onCloseAutoFocus={onCloseAutoFocus}
     />
   );
