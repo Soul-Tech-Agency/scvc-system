@@ -17,6 +17,7 @@ export const CONTRACT_PICKER_TEXTS = {
   noNumber: "sem número",
   closed: "Encerrado",
   more: "Mostrar mais",
+  chosen: "Contrato escolhido",
   count: (n: number) => (n === 1 ? "1 contrato" : `${n} contratos`),
 };
 
@@ -39,6 +40,7 @@ export function ContractCombobox({
   id,
   templateId,
   knownLabel,
+  labelUnavailable = false,
   value,
   onChange,
   ref,
@@ -48,6 +50,7 @@ export function ContractCombobox({
   id?: string;
   templateId: string;
   knownLabel: string | null;
+  labelUnavailable?: boolean;
   value: string | null;
   onChange: (value: string | null) => void;
   ref?: Ref<HTMLButtonElement>;
@@ -67,7 +70,7 @@ export function ContractCombobox({
   const contracts = list.data?.pages.flatMap((page) => page.items) ?? [];
   const listed = value ? contracts.find((contract) => contract.id === value) : undefined;
   const selectedLabel =
-    value === null ? null : ((picked?.value === value ? picked.label : null) ?? (listed ? contractRowText(listed) : null) ?? knownLabel);
+    value === null ? null : ((picked?.value === value ? picked.label : null) ?? (listed ? contractRowText(listed) : null) ?? knownLabel ?? (labelUnavailable ? CONTRACT_PICKER_TEXTS.chosen : null));
 
   return (
     <AsyncCombobox

@@ -3,7 +3,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { body, formsApi, page, wire, type WireObject } from "./client";
 import { formsKeys } from "./keys";
 import type {
-  DataSource,
   DocumentCatalog,
   DocumentDefinition,
   Page,
@@ -96,10 +95,6 @@ export function useTemplates(query: TemplateListQuery, { enabled = true }: { ena
     placeholderData: keepPreviousData,
     enabled,
   });
-}
-
-export function useUsableDocumentTemplates(dataSource: DataSource, { enabled = true }: { enabled?: boolean } = {}) {
-  return useTemplates({ kind: "document", data_source: dataSource, usable: true }, { enabled });
 }
 
 export function useTemplate(id: string, { enabled = true }: { enabled?: boolean } = {}) {

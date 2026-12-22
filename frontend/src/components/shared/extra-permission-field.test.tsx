@@ -9,6 +9,13 @@ import { ExtraPermissionField } from "./extra-permission-field";
 const WATCH = EXTRA_PERMISSIONS[0];
 
 describe("ExtraPermissionField", () => {
+  it("renders no empty description and no lock line for an extra without them", () => {
+    const bare = { code: "x:do", resource: "x", label: "Fazer", description: "" };
+    const { container } = render(<ExtraPermissionField permission={bare} checked onChange={() => undefined} canGrant notConfigured={false} />);
+    expect(screen.getByRole("checkbox", { name: "Fazer" })).not.toHaveAttribute("aria-describedby");
+    expect(container.querySelector("[data-slot=field-description]")).toBeNull();
+  });
+
   it("grants Assistir and explains the lock on Ver while checked", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();

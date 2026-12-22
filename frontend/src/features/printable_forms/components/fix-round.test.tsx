@@ -209,3 +209,16 @@ describe("contract picker", () => {
     expect(await screen.findByRole("option", { name: /025\/2026/ })).toBeInTheDocument();
   });
 });
+
+describe("preselected contract", () => {
+  it("shows a fallback label instead of loading forever when the issue preview fails", async () => {
+    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
+    serveBasics();
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: aDefinition({ free_fields: [] }) } }));
+    server.use(
+      http.post(url("/printable-forms/templates/:id/issue-preview"), () => HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 })),
+    );
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    expect(await screen.findByText("Contrato escolhido")).toBeInTheDocument();
+  });
+});

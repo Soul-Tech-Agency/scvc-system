@@ -69,7 +69,7 @@ describe("security headers in next.config", () => {
   it("lets a hidden frame of the page print a stored PDF from a blob URL, and still refuses to be framed", async () => {
     const csp = await policyFor({ NODE_ENV: "production" });
 
-    expect(csp.get("frame-src")).toEqual(["'self'", "blob:"]);
+    expect(csp.get("frame-src")).toEqual(["blob:"]);
     expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
   });
 

@@ -154,7 +154,7 @@ export type ExtraPermission = {
   resource: string;
   label: string;
   description: string;
-  lockHelp: string;
+  lockHelp?: string;
 };
 
 export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
@@ -169,15 +169,14 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     code: "printable_form:issue",
     resource: "printable_form",
     label: "Preencher e emitir",
-    description: "",
-    lockHelp: "",
+    description: "Emite documentos e fichas a partir dos modelos publicados. Já inclui Ver em Formulários.",
+    lockHelp: "Com Preencher e emitir marcado, Ver em Formulários fica marcado e não pode ser desmarcado.",
   },
   {
     code: "printable_form_template:manage",
     resource: "printable_form_template",
     label: "Montar e publicar",
-    description: "",
-    lockHelp: "",
+    description: "Cria, edita, publica, copia e arquiva os modelos de documento.",
   },
 ];
 

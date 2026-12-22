@@ -28,6 +28,8 @@ function failureMessage(error: unknown, notFoundMessage: string | undefined): st
   return errorMessage(error);
 }
 
+export const PRINT_FRAME_LIFETIME_MS = 60_000;
+
 function printInFrame(blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const frame = document.createElement("iframe");
@@ -38,6 +40,13 @@ function printInFrame(blob: Blob): void {
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   frame.src = url;
+  let cleaned = false;
+  const cleanUp = () => {
+    if (cleaned) return;
+    cleaned = true;
+    frame.remove();
+    URL.revokeObjectURL(url);
+  };
   frame.onload = () => {
     try {
       frame.contentWindow?.focus();
@@ -45,12 +54,9 @@ function printInFrame(blob: Blob): void {
     } catch {
       notify.error(PDF_TEXTS.blocked);
     }
-    window.setTimeout(() => {
-      frame.remove();
-      URL.revokeObjectURL(url);
-    }, 60_000);
   };
   document.body.append(frame);
+  window.setTimeout(cleanUp, PRINT_FRAME_LIFETIME_MS);
 }
 
 export type PdfFile = { blob: Blob; fileName: string | null };

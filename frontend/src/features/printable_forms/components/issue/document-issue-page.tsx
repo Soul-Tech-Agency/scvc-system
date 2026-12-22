@@ -350,6 +350,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
               ref={pickerRef}
               templateId={template.id}
               knownLabel={recordLabel}
+              labelUnavailable={preview.status === "error"}
               value={recordId}
               aria-invalid={recordError !== null}
               aria-describedby={recordError ? `${id}-record-error` : undefined}
