@@ -169,8 +169,7 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     code: "printable_form:issue",
     resource: "printable_form",
     label: "Preencher e emitir",
-    description: "Emite documentos e fichas a partir dos modelos publicados. Já inclui Ver em Formulários.",
-    lockHelp: "Com Preencher e emitir marcado, Ver em Formulários fica marcado e não pode ser desmarcado.",
+    description: "Emitir documentos e ver os que você emitiu.",
   },
   {
     code: "printable_form_template:manage",
