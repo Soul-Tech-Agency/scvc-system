@@ -13,6 +13,7 @@ struct Digits {
     bank: String,
     branch: Option<String>,
     account: String,
+    raw_account: String,
 }
 
 fn digits(text: &str) -> String {
@@ -58,6 +59,15 @@ fn file_digits(file: &OfxAccount) -> Result<Digits, Unreadable> {
         bank,
         branch,
         account,
+        raw_account: if file
+            .account_id
+            .chars()
+            .all(|character| character.is_ascii_digit())
+        {
+            file.account_id.clone()
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -106,17 +116,21 @@ fn variant(file: &Digits, details: &BankDetails) -> bool {
 }
 
 const SICREDI: &str = "748";
+const SICREDI_ACCTID_DIGITS: usize = 16;
 
 fn sicredi_padded(file: &Digits, details: &BankDetails) -> bool {
     if file.bank != SICREDI || digits(details.bank_code()) != SICREDI || file.branch.is_some() {
+        return false;
+    }
+    let raw = &file.raw_account;
+    if raw.len() != SICREDI_ACCTID_DIGITS {
         return false;
     }
     let branch = digits(details.branch());
     let number = digits(details.number());
     !branch.is_empty()
         && !number.is_empty()
-        && file
-            .account
+        && raw
             .strip_prefix(branch.as_str())
             .is_some_and(|rest| digits(rest) == number)
 }
@@ -208,6 +222,39 @@ mod tests {
         assert_eq!(
             same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
             Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_a_branch_followed_by_zeros_unless_the_sixteen_digits_coincide() {
+        let accounts = [account("0012", "04567-8")];
+        for acctid in ["12000000000045678", "120000000045678", "120045678"] {
+            assert_eq!(
+                same_account(&file("748", None, acctid), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        let both = [account("0012", "04567-8"), account("0120", "04567-8")];
+        assert_eq!(
+            same_account(&file("748", None, "1200000000045678"), both[0].0, &both),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_needs_exactly_sixteen_digits() {
+        let accounts = [account("0123", "04567-8")];
+        for acctid in ["12345678", "12300000000045678", "123000000045678"] {
+            assert_eq!(
+                same_account(&file("748", None, acctid), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::Matches)
         );
     }
 
