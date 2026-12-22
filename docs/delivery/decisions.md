@@ -1457,3 +1457,16 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Backend follows ADR 0035 on the issued forms:** the issued list and detail gain `issued_by_name` (current members only, null otherwise), the detail gains `file_size`, and the issued list gains the `from`/`to` date filters. Rejected: dropping "Emitido por", the size and the period filter from the screens.
 - **"Preencher e emitir" implies "Ver"** (`printable_form:issue` → `printable_form:read`, the camera pattern), as the screen spec says; an issue-only member would otherwise see the "Modelos" menu and get 403. Rejected: narrowing the menu rule.
 - Canonical: docs/adr/0035-printable-forms.md (Architect follow-up), frontend/docs/design/screens/printable_forms/index.md.
+
+## 2026-12-22: #87 issue-only members read only their own issued documents (user)
+
+- Decision (user, 2026-12-22): a member with `printable_form:issue` and without `printable_form:read` sees and downloads only the issued documents they issued themselves. A colleague's document answers as not found. Members with `printable_form:read` see all of them.
+- Reverses the Maestro's ruling of the same day ("Preencher e emitir" implies "Ver"). The Code Reviewer flagged that the implication silently widened access to partner CPF/CNPJ, addresses and contract prices.
+- Rejected: issue implies read, which lets the member see every issued document in the company; issue without any read of issued documents, where the PDF is downloaded only at issue time.
+- Canonical: backend/crates/printable_forms/docs/issue.md, docs/personal-data.md, backend/docs/authorization.md. The spec (AC-7, M-26), the screen spec and ADR 0035 are updated in the docs follow-ups.
+
+## 2026-12-22: Sicredi hotfix released with the deploy-1 e2e evidence (user)
+
+- Decision (user): merge the Sicredi OFX hotfix without completing its own e2e matrix. Its frontend is byte-identical to main, whose full matrix ran for deploy 1. The run was stopped at 3869 of 7635 after about 6 h, at load 17 to 25.
+- Rejected: run only the desktop projects first (about 3 to 4 h); run the full matrix on a dedicated server (about 6 to 8 h, pausing deploy 2 and #87).
+- Canonical: PR #46, docs/delivery/log/2026-12-22-sicredi-ofx-hotfix.md.
