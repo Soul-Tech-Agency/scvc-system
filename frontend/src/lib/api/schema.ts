@@ -10389,6 +10389,11 @@ export interface components {
         };
         IssuedFormData: components["schemas"]["IssuedFormRowData"] & {
             document_values: Record<string, never>;
+            /**
+             * Format: int64
+             * @description The stored PDF's size in bytes
+             */
+            file_size: number;
         };
         IssuedFormListBody: {
             data: components["schemas"]["IssuedFormRowData"][];
@@ -10402,6 +10407,8 @@ export interface components {
             issued_at: string;
             /** Format: uuid */
             issued_by: string;
+            /** @description The issuer's name while a member of the company; null otherwise */
+            issued_by_name: string | null;
             kind: components["schemas"]["KindData"];
             /** Format: int64 */
             number: number;
@@ -47848,6 +47855,10 @@ export interface operations {
                 number?: number;
                 kind?: components["schemas"]["KindData"];
                 search?: string;
+                /** @description The first issue date, in Brasília time (America/Sao_Paulo), inclusive */
+                from?: string;
+                /** @description The last issue date, in Brasília time (America/Sao_Paulo), inclusive; at most one year after `from` */
+                to?: string;
                 page?: number;
                 per_page?: number;
             };
@@ -47896,7 +47907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A bad page (`invalid`) */
+            /** @description A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;

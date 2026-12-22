@@ -53,12 +53,14 @@ function contractPick(pick: ContractPickWire): ContractPick {
   return { ...rest, status: closed ? "closed" : "open" };
 }
 
+type IssuedFormWire = components["schemas"]["IssuedFormData"];
+
 function issuedRow(row: IssuedRowWire): IssuedFormRow {
-  return { ...row, issued_by_name: null };
+  return { ...row };
 }
 
-function issuedForm(form: IssuedRowWire & { document_values: unknown }): IssuedForm {
-  return { ...issuedRow(form), document_values: wire<DocumentValues | null>(form.document_values) };
+function issuedForm(form: IssuedFormWire): IssuedForm {
+  return { ...issuedRow(form), file_size: form.file_size, document_values: wire<DocumentValues | null>(form.document_values) };
 }
 
 export async function fetchContractPicks(

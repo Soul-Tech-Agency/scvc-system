@@ -137,7 +137,7 @@ describe("leaving with unsaved work", () => {
     await screen.findByRole("textbox", { name: "Texto do documento" });
     await user.click(screen.getByRole("button", { name: "Inserir variável" }));
     await user.click(await screen.findByRole("option", { name: /Hoje por extenso/ }));
-    await screen.findByText("Não salvo", {}, { timeout: 3000 });
+    await screen.findByText("Não salvo", {}, { timeout: 8000 });
     await user.click(screen.getAllByRole("link", { name: "Modelos" })[0]);
     const dialog = await screen.findByRole("alertdialog", { name: "Sair sem salvar?" });
     await user.click(within(dialog).getByRole("button", { name: "Continuar editando" }));

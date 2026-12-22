@@ -21,7 +21,7 @@ import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -97,7 +97,7 @@ function TemplatesList() {
   const router = useRouter();
   const canManage = useCan("printable_form_template:manage");
   const canIssue = useCan("printable_form:issue");
-  const canRead = useCan("printable_form:read");
+  const canRead = useCanAny(["printable_form:read", "printable_form:issue"]);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
   const [creating, setCreating] = useState(false);

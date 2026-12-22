@@ -45,6 +45,7 @@ export type PeriodFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  error?: string;
   className?: string;
 };
 
@@ -154,6 +155,7 @@ export function PeriodFilter({
   allowAll = false,
   label = PERIOD_LABEL,
   description,
+  error,
   className,
 }: PeriodFilterProps) {
   const fromId = useId();
@@ -215,7 +217,13 @@ export function PeriodFilter({
 
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("w-full font-normal md:w-auto", className)}>
+    <Button
+      type="button"
+      variant="outline"
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? `${toId}-api-error` : undefined}
+      className={cn("w-full font-normal md:w-auto", className)}
+    >
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}
@@ -264,10 +272,10 @@ export function PeriodFilter({
               id={toId}
               value={to}
               onChange={setTo}
-              aria-invalid={errors.to ? true : undefined}
-              aria-describedby={errors.to ? `${toId}-error` : undefined}
+              aria-invalid={errors.to || error ? true : undefined}
+              aria-describedby={errors.to || error ? `${toId}-error` : undefined}
             />
-            {errors.to ? <FieldErrorMessage id={`${toId}-error`} message={errors.to} /> : null}
+            {errors.to || error ? <FieldErrorMessage id={`${toId}-error`} message={errors.to ?? error} /> : null}
           </Field>
           <Button type="button" onClick={apply}>
             {APPLY_PERIOD_LABEL}
@@ -276,6 +284,8 @@ export function PeriodFilter({
       ) : null}
     </div>
   );
+
+  const apiError = error ? <FieldErrorMessage id={`${toId}-api-error`} message={error} /> : null;
 
   if (!isDesktop && !insideSheet) {
     return (
@@ -292,6 +302,7 @@ export function PeriodFilter({
           </SheetHeader>
           <div className="px-4 pb-4">{content}</div>
         </SheetContent>
+        {apiError}
       </Sheet>
     );
   }
@@ -308,6 +319,7 @@ export function PeriodFilter({
       >
         {content}
       </PopoverContent>
+      {apiError}
     </Popover>
   );
 }

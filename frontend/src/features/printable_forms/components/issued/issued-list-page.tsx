@@ -2,7 +2,7 @@
 
 import { ClipboardList, FileCheck2, FileText } from "lucide-react";
 import Link from "next/link";
-import { parseAsString } from "nuqs";
+import { parseAsString, useQueryStates } from "nuqs";
 import { useId, useState, type ReactNode } from "react";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
@@ -15,6 +15,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
+import { PeriodFilter } from "@/components/shared/period-filter";
 import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
@@ -25,6 +26,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDateTime } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import { ISSUED_PAGE_SIZE, fetchIssuedPdf, useIssuedForms } from "../../api/issued";
 import { useTemplates } from "../../api/templates";
@@ -60,8 +62,9 @@ export const ISSUED_LIST_TEXTS = {
 };
 
 const filterParsers = { busca: parseAsString, modelo: parseAsString, numero: parseAsString };
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-type SheetValues = { modelo: string | null; numero: string | null };
+type SheetValues = { period: PeriodValue; modelo: string | null; numero: string | null };
 
 function KindBadge({ kind }: { kind: IssuedFormRow["kind"] }) {
   return kind === "document" ? (
@@ -165,10 +168,14 @@ function NumberFilter({ value, onChange }: { value: string | null; onChange: (va
 function IssuedList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
+  const [today] = useState(() => todayInBrasilia());
   const templates = useTemplates({});
   const number = filters.numero && /^\d+$/.test(filters.numero) ? Number(filters.numero) : undefined;
   const query: IssuedListQuery = {
     page: pagination.page,
+    ...periodDateParams(period.value, today),
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.modelo ? { template_id: filters.modelo } : {}),
     ...(number ? { number } : {}),
@@ -177,8 +184,13 @@ function IssuedList() {
 
   if (isApiError(issued.error) && issued.error.status === 403) return <ForbiddenState />;
 
-  const isFiltered = Boolean(filters.busca || filters.modelo || filters.numero);
-  const clearAll = () => clearFilters();
+  const isFiltered = Boolean(filters.busca || filters.modelo || filters.numero) || period.value.preset !== "todos";
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+  const periodError =
+    isApiError(issued.error) && issued.error.status === 422 && issued.error.field === "to" ? issued.error.message : undefined;
   const templateOptions = (templates.data?.items ?? []).map((template) => ({ value: template.id, label: template.name }));
   if (filters.modelo && templates.data && !templateOptions.some((option) => option.value === filters.modelo)) {
     templateOptions.push({ value: filters.modelo, label: ISSUED_LIST_TEXTS.templateUnknown });
@@ -284,7 +296,7 @@ function IssuedList() {
     />
   );
 
-  const sheetValues: SheetValues = { modelo: filters.modelo, numero: filters.numero };
+  const sheetValues: SheetValues = { period: period.value, modelo: filters.modelo, numero: filters.numero };
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -304,7 +316,10 @@ function IssuedList() {
             />
           }
           values={sheetValues}
-          onChange={(values) => setFilters(values)}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters(rest);
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="select">
@@ -319,11 +334,14 @@ function IssuedList() {
               <FilterField kind="select">
                 <NumberFilter value={draft.numero} onChange={(numero) => change({ numero })} />
               </FilterField>
+              <FilterField kind="period">
+                <PeriodFilter value={draft.period} allowAll error={periodError} onChange={(next) => change({ period: next })} />
+              </FilterField>
             </>
           )}
           chips={chips}
-          filterCount={2}
-          activeCount={[filters.modelo, filters.numero].filter(Boolean).length}
+          filterCount={3}
+          activeCount={[filters.modelo, filters.numero].filter(Boolean).length + (period.value.preset === "todos" ? 0 : 1)}
           isFiltered={isFiltered}
           onClear={clearAll}
         />
@@ -339,7 +357,7 @@ function IssuedList() {
           getRowId={(row) => row.id}
           isPending={issued.isPending}
           isFetching={issued.isFetching}
-          error={issued.error}
+          error={periodError ? null : issued.error}
           onRetry={() => void issued.refetch()}
           empty={empty}
           pagination={{
@@ -374,5 +392,6 @@ function IssuedList() {
 
 export function IssuedListPage() {
   const canRead = useCan("printable_form:read");
-  return canRead ? <IssuedList /> : <ForbiddenState />;
+  const canIssue = useCan("printable_form:issue");
+  return canRead || canIssue ? <IssuedList /> : <ForbiddenState />;
 }

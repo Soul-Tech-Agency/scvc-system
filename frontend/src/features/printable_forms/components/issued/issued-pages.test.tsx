@@ -69,14 +69,42 @@ describe("IssuedListPage", () => {
     expect(query?.get("from")).toBeNull();
   });
 
-  it("shows the first-use empty state and forbids without read", async () => {
+  it("shows the first-use empty state, opens to an issue-only member, and forbids without either", async () => {
     serveIssued([]);
     const { unmount } = renderForms(<IssuedListPage />, { membership: READER });
     expect(await screen.findByRole("heading", { name: "Nenhum formulário emitido" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver modelos" })).toHaveAttribute("href", "/formularios/modelos");
     unmount();
-    renderForms(<IssuedListPage />, { membership: member(["printable_form:issue"]) });
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const issuer = renderForms(<IssuedListPage />, { membership: member(["printable_form:issue"]) });
+    expect(await screen.findByRole("heading", { name: "Nenhum formulário emitido" })).toBeInTheDocument();
+    issuer.unmount();
+    renderForms(<IssuedListPage />, { membership: member(["partner:read"]) });
+    expect(screen.queryByRole("heading", { name: "Nenhum formulário emitido" })).not.toBeInTheDocument();
+  });
+
+  it("sends the period as Brasília dates and puts a refused range on the period filter", async () => {
+    const recorded = recorder();
+    server.use(
+      http.get(url("/printable-forms/issued"), ({ request }) => {
+        recorded.queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json(
+          errorJson("invalid", "O período pode ter no máximo 366 dias.", { field: "to" }),
+          { status: 422 },
+        );
+      }),
+    );
+    renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=2025-01-01&ate=2026-12-31" });
+    expect(await screen.findByText("O período pode ter no máximo 366 dias.")).toBeInTheDocument();
+    const query = recorded.queries.at(-1);
+    expect(query?.get("from")).toBe("2025-01-01");
+    expect(query?.get("to")).toBe("2026-12-31");
+    expect(screen.getByRole("button", { name: /Período/ })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows who issued a document by name", async () => {
+    serveIssued([anIssuedRow({ issued_by_name: "Maria Souza" })]);
+    renderForms(<IssuedListPage />, { membership: READER });
+    expect((await screen.findAllByText("Maria Souza")).length).toBeGreaterThan(0);
   });
 });
 

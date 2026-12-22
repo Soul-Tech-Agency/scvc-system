@@ -167,7 +167,7 @@ function DocumentDetail({ form, justIssued, fromContract }: { form: IssuedForm; 
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.versionLabel} value={String(form.template_version)} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedAt} value={<span className="tabular-nums">{formatDateTime(form.issued_at)}</span>} />
           <LabeledValue label={ISSUED_DOCUMENT_TEXTS.issuedBy} value={form.issued_by_name ?? EMPTY_VALUE} />
-          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(form.page_count, form.file_size === undefined ? null : formatFileSize(form.file_size))} />
+          <LabeledValue label={ISSUED_DOCUMENT_TEXTS.file} value={ISSUED_DOCUMENT_TEXTS.fileText(form.page_count, formatFileSize(form.file_size))} />
         </LabeledValueList>
       </section>
       <section aria-labelledby={`${id}-data`} className="flex flex-col gap-2">
@@ -298,5 +298,6 @@ function IssuedContent({ id }: { id: string }) {
 
 export function IssuedDocumentPage({ id }: { id: string }) {
   const canRead = useCan("printable_form:read");
-  return canRead ? <IssuedContent id={id} /> : <ForbiddenState />;
+  const canIssue = useCan("printable_form:issue");
+  return canRead || canIssue ? <IssuedContent id={id} /> : <ForbiddenState />;
 }

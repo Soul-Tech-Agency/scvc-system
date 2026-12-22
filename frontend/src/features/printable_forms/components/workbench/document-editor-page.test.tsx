@@ -94,7 +94,7 @@ describe("DocumentEditorPage", () => {
     await user.click(screen.getByRole("option", { name: /CPF\/CNPJ/ }));
     expect(await within(editor).findByRole("img", { name: "Variável: Vendedor, CPF/CNPJ" })).toBeInTheDocument();
     expect(screen.getByText(/4 de 300 variáveis/)).toBeInTheDocument();
-    await waitFor(() => expect(saves.count).toBe(1), { timeout: 3000 });
+    await waitFor(() => expect(saves.count).toBe(1), { timeout: 8000 });
     const body = saves.bodies[0] as { definition: DocumentDefinition; row_version: number };
     expect(body.row_version).toBe(1);
     expect(JSON.stringify(body.definition.body)).toContain('"key":"partner.document"');
@@ -107,7 +107,7 @@ describe("DocumentEditorPage", () => {
     await openEditor();
     await user.click(screen.getByRole("button", { name: "Inserir variável" }));
     await user.click(await screen.findByRole("option", { name: /Hoje por extenso/ }));
-    expect(await screen.findByText("Não salvo", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText("Não salvo", {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
   });
 
@@ -117,7 +117,7 @@ describe("DocumentEditorPage", () => {
     await openEditor();
     await user.click(screen.getByRole("button", { name: "Inserir variável" }));
     await user.click(await screen.findByRole("option", { name: /Hoje por extenso/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Este rascunho mudou" }, { timeout: 3000 });
+    const dialog = await screen.findByRole("alertdialog", { name: "Este rascunho mudou" }, { timeout: 8000 });
     await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });

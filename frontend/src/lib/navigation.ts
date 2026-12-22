@@ -571,7 +571,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/formularios/emitidos",
     icon: FileCheck2,
     kinds: EVERY_KIND,
-    requires: "printable_form:read",
+    requires: ["printable_form:read", "printable_form:issue"],
   },
   {
     group: "team",
