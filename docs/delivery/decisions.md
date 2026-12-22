@@ -1445,3 +1445,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Rejected: hidden but still required (a refusal by an account the user can't see); hiding only accounts removed before the month.
 - Ships with deploy 2 (finance month reads + close rule, frontend drops "(removida)").
 - Canonical: backend/crates/finance/docs/period-close.md (updated by the finance dev).
+
+## 2026-12-22: Sicredi OFX hotfix risk and e2e workers (user)
+
+- **Accepted risk (user):** Sicredi OFX files (bank 748) carry no BRANCHID, only a 16-digit ACCTID (stripped branch + zero-padded account). An identical 16-digit string can belong to the same account number at two branches (fictitious: 0012 and 0120). When the company has only one of them registered, a file of the other is accepted; when both are registered, it is refused. Needs a wrong upload by a member of the same company; never crosses companies. Rejected: a confirmation step on the upload screen (about half a day more); accept now and add the confirmation later.
+- **e2e workers (user):** the Sicredi hotfix full verification runs e2e with 4 workers, again as a one-run exception (load about 5). Rejected: 2 workers (about 7h); 4 workers as the new default.
+- Canonical: backend/crates/finance/docs/period-close.md (Identity row).
