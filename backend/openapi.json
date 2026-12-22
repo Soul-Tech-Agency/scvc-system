@@ -40309,7 +40309,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Issued documents, newest first",
+            "description": "Issued documents, newest first: all of them with read; with issue but without read, only those the member issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -40339,7 +40339,7 @@
             }
           },
           "403": {
-            "description": "Missing read (`forbidden`)",
+            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40349,7 +40349,7 @@
             }
           },
           "422": {
-            "description": "A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`)",
+            "description": "A bad page; a date outside 2000-01-01 to 2100-12-31 (`invalid` on `from` or `to`); or a period that ends before it starts or is longer than a year (`invalid` on `to`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40570,7 +40570,7 @@
             }
           },
           "403": {
-            "description": "Missing read (`forbidden`)",
+            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40580,7 +40580,7 @@
             }
           },
           "404": {
-            "description": "Another company's document (`not_found`)",
+            "description": "Another company's document, or another member's for a member with issue but without read (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40668,7 +40668,7 @@
             }
           },
           "403": {
-            "description": "Missing read (`forbidden`)",
+            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40678,7 +40678,7 @@
             }
           },
           "404": {
-            "description": "Another company's document (`not_found`)",
+            "description": "Another company's document, or another member's for a member with issue but without read (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {

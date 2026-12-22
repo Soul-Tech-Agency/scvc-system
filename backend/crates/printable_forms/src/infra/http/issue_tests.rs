@@ -1708,7 +1708,7 @@ async fn the_issued_list_refuses_a_malformed_date_with_400(pool: PgPool) {
 async fn the_issued_list_refuses_a_date_outside_the_window_with_422_on_its_field(pool: PgPool) {
     let world = world(pool).await;
 
-    for (query, field) in [("from=50000-01-01", "from"), ("to=1999-12-31", "to")] {
+    for (query, field) in [("from=3000-01-01", "from"), ("to=1999-12-31", "to")] {
         let refused = world
             .call(
                 As::Reader,
