@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { delay } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/api-error";
@@ -198,5 +199,31 @@ describe("period close writes", () => {
       { reason: "Nota atrasada de julho." },
       { statement_mode: "with_statement", first_close_month: "2026-06", version: 1 },
     ]);
+  });
+});
+
+describe("month writes and reads in flight", () => {
+  it("keeps the close's answer when an older read of the month was still in flight", async () => {
+    let reads = 0;
+    server.use(
+      closeHttp.get("/period-closes/months/{month}", async ({ response }) => {
+        reads += 1;
+        if (reads > 1) await delay(300);
+        return response(200).json({ data: aMonthDetail({ state: "reopened" }) });
+      }),
+      closeHttp.post("/period-closes/months/{month}/close", ({ response }) =>
+        response(200).json({ data: aMonthDetail({ state: "closed" }) }),
+      ),
+    );
+    const { wrapper, queryClient } = wrapperWith();
+    const month = renderHook(() => useCloseMonth(MONTH), { wrapper });
+    await waitFor(() => expect(month.result.current.data?.state).toBe("reopened"));
+    void queryClient.refetchQueries({ queryKey: periodCloseKeys.month(MONTH) });
+    await waitFor(() => expect(reads).toBe(2));
+    const close = renderHook(() => useCloseMonthAction(), { wrapper });
+    await act(() => close.result.current.mutateAsync(MONTH));
+    await delay(400);
+    expect(queryClient.getQueryData<{ state: string }>(periodCloseKeys.month(MONTH))?.state).toBe("closed");
+    month.unmount();
   });
 });

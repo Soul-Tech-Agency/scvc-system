@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { aReconciliation, aSampleLine, aSyntheticLine, aSystemRow } from "../test/factories";
 import { alsoReopens } from "./months";
-import { systemRowPath } from "./paths";
+import { reconciliationPath, systemRowPath } from "./paths";
 import {
   closeReason,
   memoOf,
@@ -238,5 +238,14 @@ describe("texts", () => {
     );
     expect(MONTHS_TEXTS.count(1)).toBe("1 mês.");
     expect(DIALOG_TEXTS.countsToast(false, 1, 1)).toBe("Extrato enviado. 1 lançamento lido, 1 conciliado sozinho.");
+  });
+});
+
+describe("reconciliationPath", () => {
+  it("encodes the account id", () => {
+    expect(reconciliationPath("2026-07", "0a000000-0000-4000-8000-000000000002")).toBe(
+      "/financeiro/fechamento/2026-07/0a000000-0000-4000-8000-000000000002",
+    );
+    expect(reconciliationPath("2026-07", "../x?y")).toBe("/financeiro/fechamento/2026-07/..%2Fx%3Fy");
   });
 });

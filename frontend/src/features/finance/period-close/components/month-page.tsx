@@ -48,6 +48,7 @@ import { LOCK_LINES, MONTH_TEXTS, formatShortInstant, historyText } from "../lib
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
+import { MissingAccounts } from "./missing-accounts";
 import { PERIOD_CLOSE_READ } from "./months-page";
 import { AccountStateBadge, ChangedMark, MonthStateBadge, NoStatementBadge, NotRequiredBadge } from "./period-badges";
 import { ReopenAccountDialog, ReopenMonthDialog } from "./reopen-dialogs";
@@ -268,16 +269,12 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
         {MONTH_TEXTS.closeMonth}
       </Button>
       {open.length > 0 ? (
-        <p id={reasonId} className="text-sm text-muted-foreground">
-          {MONTH_TEXTS.missing}
-          {open.map((row, index) => (
-            <Fragment key={row.account.id}>
-              {index > 0 ? ", " : null}
-              <TextLink href={reconciliationPath(detail.month, row.account.id)}>{row.account.name}</TextLink>
-            </Fragment>
-          ))}
-          .
-        </p>
+        <MissingAccounts
+          id={reasonId}
+          month={detail.month}
+          accounts={open.map((row) => row.account)}
+          className="text-muted-foreground"
+        />
       ) : null}
     </div>
   );

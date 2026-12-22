@@ -11,7 +11,7 @@ export function closeMonthPath(month: string): string {
 }
 
 export function reconciliationPath(month: string, accountId: string): string {
-  return `${PERIOD_CLOSE_PATH}/${month}/${accountId}`;
+  return `${PERIOD_CLOSE_PATH}/${month}/${encodeURIComponent(accountId)}`;
 }
 
 export function monthTransactionsPath(accountId: string, month: string): string {

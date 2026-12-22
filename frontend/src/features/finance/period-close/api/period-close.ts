@@ -218,11 +218,12 @@ function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInp
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: (data, { accountId, month }) => {
+    onSuccess: async (data, { accountId, month }) => {
       const key = periodCloseKeys.reconciliation(accountId, month);
       if (!data) {
         return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
       }
+      await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, data);
       return refreshSummaries(queryClient, month);
     },
@@ -289,11 +290,14 @@ function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail | n
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: (data, input) => {
+    onSuccess: async (data, input) => {
       const key = periodCloseKeys.month(monthOf(input));
-      const detail = data ? queryClient.setQueryData(key, data) : queryClient.invalidateQueries({ queryKey: key });
+      if (data) {
+        await queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData(key, data);
+      }
       return Promise.all([
-        detail,
+        data ? null : queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
