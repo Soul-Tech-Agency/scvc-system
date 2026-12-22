@@ -58,7 +58,11 @@ struct RouteLimit {
     path: Path,
     limiter: Arc<RateLimiter<Uuid>>,
     retry_after: u64,
+    refunds_no_render: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRender;
 
 #[derive(Clone)]
 pub struct UserRateLimit {
@@ -75,42 +79,49 @@ impl UserRateLimit {
                     path: Path::Exact("/members"),
                     limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
                     retry_after: MEMBERS_WINDOW.as_secs(),
+                    refunds_no_render: false,
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/fiscal-profile/certificate"),
                     limiter: RateLimiter::shared(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW),
                     retry_after: CERTIFICATE_WINDOW.as_secs(),
+                    refunds_no_render: false,
                 },
                 RouteLimit {
                     method: Method::PUT,
                     path: Path::ScalePresence,
                     limiter: RateLimiter::shared(PRESENCE_LIMIT, PRESENCE_WINDOW),
                     retry_after: PRESENCE_WINDOW.as_secs(),
+                    refunds_no_render: false,
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/manual-tickets/duplicate-check"),
                     limiter: RateLimiter::shared(DUPLICATE_CHECK_LIMIT, DUPLICATE_CHECK_WINDOW),
                     retry_after: DUPLICATE_CHECK_WINDOW.as_secs(),
+                    refunds_no_render: false,
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/printable-forms/templates/document-preview"),
                     limiter: previews.clone(),
                     retry_after: PREVIEW_WINDOW.as_secs(),
+                    refunds_no_render: true,
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::TemplateAction("issue-preview"),
                     limiter: previews.clone(),
                     retry_after: PREVIEW_WINDOW.as_secs(),
+                    refunds_no_render: true,
                 },
                 RouteLimit {
                     method: Method::POST,
                     path: Path::TemplateAction("publish"),
                     limiter: previews,
                     retry_after: PREVIEW_WINDOW.as_secs(),
+                    refunds_no_render: true,
                 },
             ]),
         }
@@ -134,13 +145,21 @@ pub async fn limit(
         .iter()
         .find(|route| route.method == request.method() && route.path.matches(request.uri().path()));
 
-    let allowed = match (route, caller_id(&request)) {
-        (Some(route), Some(id)) => route.limiter.allow(id, Instant::now()),
-        _ => true,
+    let now = Instant::now();
+    let counted = match (route, caller_id(&request)) {
+        (Some(route), Some(id)) => Some((route, id, route.limiter.allow(id, now))),
+        _ => None,
     };
 
-    if allowed {
-        next.run(request).await
+    if counted.is_none_or(|(_, _, allowed)| allowed) {
+        let response = next.run(request).await;
+        if let Some((route, id, _)) = counted
+            && route.refunds_no_render
+            && response.extensions().get::<NoRender>().is_some()
+        {
+            route.limiter.refund(&id, now);
+        }
+        response
     } else {
         if matches!(route.map(|route| &route.path), Some(Path::ScalePresence)) {
             tracing::info!(outcome = "limited_rate", "scale presence report");
@@ -163,6 +182,7 @@ pub async fn limit(
 mod tests {
     use axum::Router;
     use axum::body::Body;
+    use axum::response::IntoResponse;
     use axum::routing::{post, put};
     use tower::ServiceExt;
 
@@ -521,5 +541,103 @@ mod tests {
         assert_eq!(refused.headers()[RETRY_AFTER], "600");
         assert_eq!(other_user, [StatusCode::OK]);
         assert_eq!(archive, [StatusCode::OK]);
+    }
+
+    fn answering(status: StatusCode, no_render: bool) -> Router {
+        Router::new()
+            .route(
+                "/printable-forms/templates/document-preview",
+                post(move || async move {
+                    let mut response = status.into_response();
+                    if no_render {
+                        response.extensions_mut().insert(NoRender);
+                    }
+                    response
+                }),
+            )
+            .route(
+                "/printable-forms/templates/{id}/publish",
+                post(|| async { "ok" }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                UserRateLimit::new(),
+                limit,
+            ))
+    }
+
+    #[tokio::test]
+    async fn a_refusal_marked_as_no_render_gives_the_render_back() {
+        for status in [
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            StatusCode::NOT_FOUND,
+        ] {
+            let router = answering(status, true);
+            let user = Some(CallerKind::User(Uuid::now_v7()));
+            let publish = format!("/printable-forms/templates/{TEMPLATE}/publish");
+
+            let refused = statuses(
+                &router,
+                Method::POST,
+                "/printable-forms/templates/document-preview",
+                user,
+                130,
+            )
+            .await;
+            let rendered = statuses(&router, Method::POST, &publish, user, 121).await;
+
+            assert!(refused.iter().all(|answer| *answer == status), "{status}");
+            assert!(
+                rendered[..120]
+                    .iter()
+                    .all(|answer| *answer == StatusCode::OK),
+                "{status}"
+            );
+            assert_eq!(rendered[120], StatusCode::TOO_MANY_REQUESTS, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_render_without_the_mark_spends_its_hit() {
+        let router = answering(StatusCode::SERVICE_UNAVAILABLE, false);
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let answers = statuses(
+            &router,
+            Method::POST,
+            "/printable-forms/templates/document-preview",
+            user,
+            121,
+        )
+        .await;
+
+        assert!(
+            answers[..120]
+                .iter()
+                .all(|answer| *answer == StatusCode::SERVICE_UNAVAILABLE)
+        );
+        assert_eq!(answers[120], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_mark_on_another_route_gives_nothing_back() {
+        let router = Router::new()
+            .route(
+                "/members",
+                post(|| async {
+                    let mut response = StatusCode::NOT_FOUND.into_response();
+                    response.extensions_mut().insert(NoRender);
+                    response
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                UserRateLimit::new(),
+                limit,
+            ));
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let answers = statuses(&router, Method::POST, "/members", user, 21).await;
+
+        assert_eq!(answers[20], StatusCode::TOO_MANY_REQUESTS);
     }
 }

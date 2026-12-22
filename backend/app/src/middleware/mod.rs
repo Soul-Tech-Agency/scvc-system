@@ -36,6 +36,8 @@ pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
+#[cfg(test)]
+pub use user_rate_limit::NoRender;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
     apply_with(router, config, pool, timeout::Timeouts::new())

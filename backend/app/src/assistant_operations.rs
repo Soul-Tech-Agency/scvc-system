@@ -599,7 +599,11 @@ mod tests {
                 assert_ne!(line.delete, Delete::None, "{}", operation.id);
             }
             if line.delete == Delete::Physical && line.class != Class::Purge {
-                assert_eq!(line.class, Class::Write, "{} (Q-A)", operation.id);
+                assert!(
+                    matches!(line.class, Class::Write | Class::Closed),
+                    "{} (Q-A)",
+                    operation.id
+                );
             }
         }
     }

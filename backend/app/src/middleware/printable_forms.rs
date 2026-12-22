@@ -13,6 +13,8 @@ use shared_kernel::http::error_response;
 use shared_kernel::{Caller, CallerKind};
 use uuid::Uuid;
 
+use super::user_rate_limit::NoRender;
+
 pub const DEFINITION_BODY_LIMIT: usize = 512 * 1024;
 pub const ISSUE_BODY_LIMIT: usize = 256 * 1024;
 
@@ -26,6 +28,7 @@ const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em ins
 
 pub fn guarded(router: Router) -> Router {
     router
+        .route_layer(from_fn(mark_no_render))
         .route_layer(from_fn_with_state(
             PreviewGate::default(),
             one_preview_per_user,
@@ -54,12 +57,17 @@ fn is_preview(method: &Method, path: &str) -> bool {
     method == Method::POST && matches!(path, DOCUMENT_PREVIEW_PATH | ISSUE_PREVIEW_PATH)
 }
 
+fn without_render(mut response: Response) -> Response {
+    response.extensions_mut().insert(NoRender);
+    response
+}
+
 fn too_large() -> Response {
-    error_response(
+    without_render(error_response(
         StatusCode::PAYLOAD_TOO_LARGE,
         "payload_too_large",
         "O pedido é grande demais.",
-    )
+    ))
 }
 
 fn bad_request() -> Response {
@@ -71,11 +79,24 @@ fn bad_request() -> Response {
 }
 
 fn render_busy() -> Response {
-    error_response(
+    without_render(error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "render_busy",
         RENDER_BUSY_MESSAGE,
-    )
+    ))
+}
+
+async fn mark_no_render(request: Request, next: Next) -> Response {
+    let (response, rendered) = ::printable_forms::track_renders(next.run(request)).await;
+    let refused = matches!(
+        response.status(),
+        StatusCode::NOT_FOUND | StatusCode::SERVICE_UNAVAILABLE
+    );
+    if refused && !rendered {
+        without_render(response)
+    } else {
+        response
+    }
 }
 
 enum Read {
@@ -310,6 +331,7 @@ mod tests {
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "{method} {path}"
             );
+            assert!(response.extensions().get::<NoRender>().is_some());
             assert_eq!(code_of(response).await, "payload_too_large");
         }
     }
@@ -391,6 +413,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(second.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(second.extensions().get::<NoRender>().is_some());
         assert_eq!(code_of(second).await, "render_busy");
         assert_eq!(other_user.status(), StatusCode::OK);
         assert_eq!(first.status(), StatusCode::OK);

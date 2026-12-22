@@ -103,6 +103,15 @@ impl<K: Eq + Hash> RateLimiter<K> {
         times.push_back(now);
         true
     }
+
+    pub fn refund(&self, key: &K, at: Instant) {
+        let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(times) = hits.by_key.get_mut(key)
+            && let Some(index) = times.iter().rposition(|hit| *hit == at)
+        {
+            times.remove(index);
+        }
+    }
 }
 
 impl<K: Eq + Hash + Send + 'static> RateLimiter<K> {

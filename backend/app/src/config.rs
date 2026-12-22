@@ -261,6 +261,8 @@ fn inventory_batch(
     Ok(limits)
 }
 
+const MAX_TYPESET_CONCURRENCY: usize = 64;
+
 fn typeset_concurrency(lookup: &impl Fn(&str) -> Option<String>) -> Result<usize, ConfigError> {
     optional(lookup, "TYPESET_CONCURRENCY").map_or(
         Ok(shared_kernel::typeset::DEFAULT_CONCURRENCY),
@@ -268,11 +270,11 @@ fn typeset_concurrency(lookup: &impl Fn(&str) -> Option<String>) -> Result<usize
             value
                 .parse::<usize>()
                 .ok()
-                .filter(|slots| *slots >= 1)
+                .filter(|slots| (1..=MAX_TYPESET_CONCURRENCY).contains(slots))
                 .ok_or_else(|| {
                     invalid(
                         "TYPESET_CONCURRENCY",
-                        "expected a whole number of at least 1, such as 2",
+                        "expected a whole number from 1 to 64, such as 2",
                     )
                 })
         },
@@ -1189,17 +1191,46 @@ mod tests {
                 .typeset_concurrency,
             4
         );
+        assert_eq!(
+            load(variables(&[("TYPESET_CONCURRENCY", "64")]))
+                .unwrap()
+                .typeset_concurrency,
+            64
+        );
     }
 
     #[test]
     fn rejects_a_typeset_concurrency_that_is_not_a_positive_whole_number() {
-        for value in ["0", "-1", "two", "1.5"] {
+        for value in ["0", "65", "-1", "two", "1.5"] {
             assert_eq!(
                 invalid_variable(&[("TYPESET_CONCURRENCY", value)]),
                 Some("TYPESET_CONCURRENCY"),
                 "{value}"
             );
         }
+    }
+
+    #[test]
+    fn typeset_concurrency_ignores_blanks_and_rejects_an_overflowing_number() {
+        for blank in ["", "   "] {
+            assert_eq!(
+                load(variables(&[("TYPESET_CONCURRENCY", blank)]))
+                    .unwrap()
+                    .typeset_concurrency,
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+                "{blank:?}"
+            );
+        }
+        assert_eq!(
+            load(variables(&[("TYPESET_CONCURRENCY", " 3 ")]))
+                .unwrap()
+                .typeset_concurrency,
+            3
+        );
+        assert_eq!(
+            invalid_variable(&[("TYPESET_CONCURRENCY", "99999999999999999999999")]),
+            Some("TYPESET_CONCURRENCY")
+        );
     }
 
     #[test]

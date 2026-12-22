@@ -487,6 +487,105 @@ async fn the_121st_render_request_of_a_user_in_ten_minutes_is_429(pool: PgPool) 
 }
 
 #[sqlx::test]
+async fn a_body_over_its_limit_never_spends_the_render_budget(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let oversized = json!({ "definition": "x".repeat(512 * 1024) });
+
+    for round in 0..121 {
+        let (status, _) = desk
+            .call(
+                "POST",
+                "/printable-forms/templates/document-preview",
+                Some(oversized.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{round}");
+    }
+    let (status, rendered) = preview(&desk).await;
+
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+}
+
+async fn bare_preview(
+    pool: &PgPool,
+    typesetter: shared_kernel::typeset::Typesetter,
+    owner: Uuid,
+    company_id: Uuid,
+) -> Response {
+    let router = crate::middleware::printable_forms::guarded(printable_forms::router(
+        pool.clone(),
+        crate::adapters::printable_forms_ports(
+            pool,
+            Arc::new(crate::gateways::ScratchStorage::new("render-marks")),
+        ),
+        typesetter,
+    ));
+    let request = Request::post("/printable-forms/templates/document-preview")
+        .header("content-type", "application/json")
+        .extension(Caller::new(None, shared_kernel::CallerKind::User(owner)))
+        .extension(Actor::user(
+            None,
+            owner,
+            company_id,
+            true,
+            std::collections::BTreeSet::new(),
+        ))
+        .body(Body::from(json!({ "definition": ac_71() }).to_string()))
+        .unwrap();
+    router.oneshot(request).await.unwrap()
+}
+
+async fn owner_and_company(pool: &PgPool) -> (Uuid, Uuid) {
+    party::migrate(pool).await.unwrap();
+    printable_forms::migrate(pool).await.unwrap();
+    let owner =
+        crate::adapters::testing::sign_up(pool, "ana@example.com", "+5514999999999", "52998224725")
+            .await;
+    let company_id = crate::adapters::testing::company_of(pool, owner, "11.222.333/0001-81").await;
+    (owner, company_id)
+}
+
+#[sqlx::test]
+async fn a_render_abandoned_at_the_cap_is_a_503_without_the_no_render_mark(pool: PgPool) {
+    let (owner, company_id) = owner_and_company(&pool).await;
+    let typesetter = shared_kernel::typeset::Typesetter::new(2)
+        .unwrap()
+        .with_compile_cap(Duration::from_millis(1));
+
+    let response = bare_preview(&pool, typesetter, owner, company_id).await;
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        response
+            .extensions()
+            .get::<crate::middleware::NoRender>()
+            .is_none()
+    );
+}
+
+#[sqlx::test]
+async fn a_render_refused_before_it_took_a_slot_is_marked_as_no_render(pool: PgPool) {
+    let (owner, company_id) = owner_and_company(&pool).await;
+    let typesetter = shared_kernel::typeset::Typesetter::new(2).unwrap();
+    let held = typesetter
+        .permit(company_id, Duration::from_secs(1))
+        .await
+        .unwrap();
+
+    let response = bare_preview(&pool, typesetter.clone(), owner, company_id).await;
+    drop(held);
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        response
+            .extensions()
+            .get::<crate::middleware::NoRender>()
+            .is_some()
+    );
+}
+
+#[sqlx::test]
 async fn an_integration_key_is_never_granted_a_printable_forms_permission(pool: PgPool) {
     let api = Running::start(pool).await;
     let desk = desk(&api).await;
