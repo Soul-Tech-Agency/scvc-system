@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use shared_kernel::PageRequest;
 use shared_kernel::export::ExportContent;
 
-use super::qa_78_s1a::{Person, add_member, company, person};
+use super::qa_78_s1a::{Person, add_member, company, member_id, person};
 use super::*;
 use crate::adapters::{
     FinanceContractPicker, FinanceContractPrintSource, PrintableFormsCompanyData,
@@ -1237,4 +1237,327 @@ async fn purging_one_company_forgets_its_documents_and_pdfs_and_keeps_the_neighb
     }
     assert!(api.file_storage.get(&keys[0]).await.unwrap().is_none());
     assert!(api.file_storage.get(&keys[1]).await.unwrap().is_some());
+}
+
+#[sqlx::test]
+async fn issue_implies_reading_issued_documents_and_nothing_beyond_it(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let (owner, desk, template, _, issued_id) = seeded(&api).await;
+    let issuer = restricted(
+        &desk,
+        &owner,
+        1,
+        "emissor@example.com",
+        &["printable_form:issue"],
+    )
+    .await;
+    let id = Uuid::now_v7();
+
+    for path in [
+        "/printable-forms/issued".to_string(),
+        format!("/printable-forms/issued/{issued_id}"),
+        format!("/printable-forms/issued/{issued_id}/pdf"),
+    ] {
+        let (status, body) = issuer.call("GET", &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path} {body}");
+    }
+    let mut widened = Vec::new();
+    for (method, path, body) in [
+        (
+            "POST",
+            "/printable-forms/templates".to_string(),
+            Some(json!({ "name": "Novo", "kind": "document" })),
+        ),
+        (
+            "POST",
+            "/printable-forms/templates/document-preview".to_string(),
+            Some(json!({ "definition": ac_71() })),
+        ),
+        (
+            "PATCH",
+            format!("/printable-forms/templates/{template}"),
+            Some(json!({ "name": "Outro" })),
+        ),
+        (
+            "DELETE",
+            format!("/printable-forms/templates/{template}"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{template}/draft"),
+            None,
+        ),
+        (
+            "PUT",
+            format!("/printable-forms/templates/{template}/draft"),
+            Some(json!({ "definition": ac_71(), "row_version": 1 })),
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{template}/publish"),
+            Some(json!({ "row_version": 1 })),
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{template}/archive"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{template}/reactivate"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{template}/copy"),
+            Some(json!({})),
+        ),
+        (
+            "POST",
+            format!("/printable-forms/templates/{id}/draft"),
+            None,
+        ),
+    ] {
+        let (status, _) = issuer.call(method, &path, body).await;
+        if status != StatusCode::FORBIDDEN {
+            widened.push(format!("{method} {path}: {status}"));
+        }
+    }
+
+    assert!(widened.is_empty(), "{}", widened.join("\n"));
+    assert_eq!(count(&api.pool, "printable_forms.templates").await, 1);
+}
+
+#[sqlx::test]
+async fn a_member_who_issues_reads_only_the_documents_of_the_company_he_belongs_to(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let (owner, desk) = owner_desk(&api).await;
+    let neighbor = second_company(&api, &owner).await;
+    let mut ids = Vec::new();
+    for (side, number, document) in [
+        (&desk, "004/2026", "529.982.247-25"),
+        (&neighbor, "009/2026", "111.444.777-35"),
+    ] {
+        side.fiscal_profile().await;
+        let partner = side
+            .partner("João da Silva", document, json!(["producer"]))
+            .await;
+        let contract = side.contract("purchase", number, &partner, json!({})).await;
+        let template = side.published_template().await;
+        let (status, issued) = side.issue(&template, &contract).await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        ids.push(issued["data"]["id"].as_str().unwrap().to_string());
+    }
+    let issuer = restricted(
+        &desk,
+        &owner,
+        1,
+        "emissor@example.com",
+        &["printable_form:issue"],
+    )
+    .await;
+    let outside = Desk {
+        api: &api,
+        token: issuer.token.clone(),
+        company: neighbor.company.clone(),
+    };
+
+    let (status, listed) = issuer.call("GET", "/printable-forms/issued", None).await;
+    let (own, _) = issuer
+        .call("GET", &format!("/printable-forms/issued/{}", ids[0]), None)
+        .await;
+    let (theirs, _) = issuer
+        .call("GET", &format!("/printable-forms/issued/{}", ids[1]), None)
+        .await;
+    let (theirs_pdf, _) = issuer
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{}/pdf", ids[1]),
+            None,
+        )
+        .await;
+    let (other_list, _) = outside.call("GET", "/printable-forms/issued", None).await;
+    let (other_get, _) = outside
+        .call("GET", &format!("/printable-forms/issued/{}", ids[1]), None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["meta"]["total"], 1, "{listed}");
+    assert_eq!(listed["data"][0]["id"], ids[0].as_str());
+    assert_eq!(own, StatusCode::OK);
+    assert_eq!(theirs, StatusCode::NOT_FOUND);
+    assert_eq!(theirs_pdf, StatusCode::NOT_FOUND);
+    assert_eq!(other_list, StatusCode::FORBIDDEN);
+    assert_eq!(other_get, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn the_issued_list_names_the_issuer_filters_by_brasilia_day_and_validates_the_period(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let (owner, desk, template, contract, owners) = seeded(&api).await;
+    let issuer = restricted(
+        &desk,
+        &owner,
+        1,
+        "emissor@example.com",
+        &["printable_form:issue", "contract:read", "partner:read"],
+    )
+    .await;
+    let (status, made) = issuer.issue(&template, &contract).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let members = made["data"]["issued_by_name"].clone();
+    let members_id = made["data"]["id"].as_str().unwrap().to_string();
+    let (_, listed) = desk.call("GET", "/printable-forms/issued", None).await;
+    let names: Vec<(String, Value)> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["id"].as_str().unwrap().to_string(),
+                row["issued_by_name"].clone(),
+            )
+        })
+        .collect();
+    let (_, one) = desk
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{members_id}"),
+            None,
+        )
+        .await;
+    let size: i32 =
+        sqlx::query_scalar("SELECT file_size FROM printable_forms.issued_forms WHERE id = $1")
+            .bind(members_id.parse::<Uuid>().unwrap())
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+    sqlx::query("ALTER TABLE printable_forms.issued_forms DISABLE TRIGGER USER")
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    for (id, at) in [
+        (&owners, "2026-03-10T02:30:00Z"),
+        (&members_id, "2026-03-10T03:00:00Z"),
+    ] {
+        sqlx::query(
+            "UPDATE printable_forms.issued_forms SET issued_at = $2::timestamptz WHERE id = $1",
+        )
+        .bind(id.parse::<Uuid>().unwrap())
+        .bind(at)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+    let ids_of = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, day_before) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-03-09&to=2026-03-09",
+            None,
+        )
+        .await;
+    let (_, day) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-03-10&to=2026-03-10",
+            None,
+        )
+        .await;
+    let (_, only_to) = desk
+        .call("GET", "/printable-forms/issued?to=2026-03-09", None)
+        .await;
+    let (_, only_from) = desk
+        .call("GET", "/printable-forms/issued?from=2026-03-10", None)
+        .await;
+    let (_, both) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-03-09&to=2026-03-10",
+            None,
+        )
+        .await;
+    let (reversed, reversed_body) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-03-10&to=2026-03-09",
+            None,
+        )
+        .await;
+    let (long, long_body) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-01-01&to=2027-01-02",
+            None,
+        )
+        .await;
+    let (year, _) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-01-01&to=2027-01-01",
+            None,
+        )
+        .await;
+    let (bad_from, _) = desk
+        .call("GET", "/printable-forms/issued?from=2026-13-01", None)
+        .await;
+    let (bad_to, _) = desk
+        .call("GET", "/printable-forms/issued?to=abc", None)
+        .await;
+    let mid = member_id(&api, &owner, &desk.company, issuer_user(&api).await).await;
+    let (removed, _) = desk.call("DELETE", &format!("/members/{mid}"), None).await;
+    let (_, after_removal) = desk
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{members_id}"),
+            None,
+        )
+        .await;
+
+    assert_eq!(members, "Ana");
+    assert!(
+        names.contains(&(owners.clone(), json!("Dora"))),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&(members_id.clone(), json!("Ana"))),
+        "{names:?}"
+    );
+    assert_eq!(one["data"]["file_size"], i64::from(size));
+    assert_eq!(ids_of(&day_before), vec![owners.clone()]);
+    assert_eq!(ids_of(&day), vec![members_id.clone()]);
+    assert_eq!(ids_of(&only_to), vec![owners.clone()]);
+    assert_eq!(ids_of(&only_from), vec![members_id.clone()]);
+    assert_eq!(ids_of(&both), vec![members_id.clone(), owners.clone()]);
+    assert_eq!(
+        reversed,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{reversed_body}"
+    );
+    assert_eq!(reversed_body["error"]["field"], "to");
+    assert_eq!(long, StatusCode::UNPROCESSABLE_ENTITY, "{long_body}");
+    assert_eq!(long_body["error"]["field"], "to");
+    assert_eq!(year, StatusCode::OK);
+    assert_eq!(bad_from, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_to, StatusCode::BAD_REQUEST);
+    assert_eq!(removed, StatusCode::OK);
+    assert_eq!(after_removal["data"]["issued_by_name"], Value::Null);
+    assert_eq!(after_removal["data"]["issued_by"], one["data"]["issued_by"]);
+}
+
+async fn issuer_user(api: &Running) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM party.users WHERE email = 'emissor@example.com'")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
 }
