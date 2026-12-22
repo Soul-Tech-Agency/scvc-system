@@ -1451,3 +1451,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Accepted risk (user):** Sicredi OFX files (bank 748) carry no BRANCHID, only a 16-digit ACCTID (stripped branch + zero-padded account). An identical 16-digit string can belong to the same account number at two branches (fictitious: 0012 and 0120). When the company has only one of them registered, a file of the other is accepted; when both are registered, it is refused. Needs a wrong upload by a member of the same company; never crosses companies. Rejected: a confirmation step on the upload screen (about half a day more); accept now and add the confirmation later.
 - **e2e workers (user):** the Sicredi hotfix full verification runs e2e with 4 workers, again as a one-run exception (load about 5). Rejected: 2 workers (about 7h); 4 workers as the new default.
 - Canonical: backend/crates/finance/docs/period-close.md (Identity row).
+
+## 2026-12-22: #87 contract gaps and issue implying read (Maestro, under the user's delegation of 2026-12-21; for the user's review)
+
+- **Backend follows ADR 0035 on the issued forms:** the issued list and detail gain `issued_by_name` (current members only, null otherwise), the detail gains `file_size`, and the issued list gains the `from`/`to` date filters. Rejected: dropping "Emitido por", the size and the period filter from the screens.
+- **"Preencher e emitir" implies "Ver"** (`printable_form:issue` → `printable_form:read`, the camera pattern), as the screen spec says; an issue-only member would otherwise see the "Modelos" menu and get 403. Rejected: narrowing the menu rule.
+- Canonical: docs/adr/0035-printable-forms.md (Architect follow-up), frontend/docs/design/screens/printable_forms/index.md.
