@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -38,6 +38,8 @@ pub struct IssuedFilter {
     pub number: Option<i64>,
     pub kind: Option<TemplateKind>,
     pub search: Option<String>,
+    pub issued_from: Option<NaiveDate>,
+    pub issued_to: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

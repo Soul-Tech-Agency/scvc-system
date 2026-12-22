@@ -216,6 +216,9 @@ async fn world(pool: PgPool) -> Arc<World> {
             contracts: sources.clone(),
             contract_picker: sources.clone(),
             pdfs: pdfs.clone(),
+            members: Arc::new(
+                crate::application::ports::fakes::member_names::FakeMemberNames::default(),
+            ),
         },
         typesetter.clone(),
     );
@@ -1041,7 +1044,15 @@ async fn ac_71_end_to_end_the_contract_is_issued_listed_read_and_downloaded(pool
         "Contrato 004/2026 · João da Silva"
     );
 
-    for who in [As::IssuerAll, As::Manager, As::Assistant, As::Key] {
+    for uri in [
+        "/printable-forms/issued".to_string(),
+        format!("/printable-forms/issued/{id}"),
+        format!("/printable-forms/issued/{id}/pdf"),
+    ] {
+        let reply = world.call(As::IssuerAll, Method::GET, &uri, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "issue implies read: {uri}");
+    }
+    for who in [As::Manager, As::Assistant, As::Key] {
         for uri in [
             "/printable-forms/issued".to_string(),
             format!("/printable-forms/issued/{id}"),

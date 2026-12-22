@@ -356,8 +356,8 @@ async fn a_reader_an_issuer_without_record_permissions_and_a_stranger_reach_only
         .await;
     assert_eq!(
         status,
-        StatusCode::FORBIDDEN,
-        "issuing does not read the issued list"
+        StatusCode::OK,
+        "issuing implies reading the issued list"
     );
     let (status, _) = only_issue
         .call(
@@ -366,7 +366,7 @@ async fn a_reader_an_issuer_without_record_permissions_and_a_stranger_reach_only
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::OK, "issuing implies reading the PDF");
     let (status, _) = only_issue
         .call(
             "GET",
@@ -466,8 +466,8 @@ async fn an_issuer_needs_contract_read_and_partner_read_when_the_version_prints_
     let (status, _) = issue_all.call("GET", "/printable-forms/issued", None).await;
     assert_eq!(
         status,
-        StatusCode::FORBIDDEN,
-        "issuing never reads the issued list"
+        StatusCode::OK,
+        "issuing implies reading the issued list"
     );
     assert_eq!(count(&api.pool, "printable_forms.issued_forms").await, 2);
 }

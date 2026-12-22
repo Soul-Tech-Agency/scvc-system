@@ -42,7 +42,10 @@ pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
         .map(|(_, message)| *message)
 }
 
-pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[("camera:watch", &["camera:read"])];
+pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
+    ("camera:watch", &["camera:read"]),
+    ("printable_form:issue", &["printable_form:read"]),
+];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
@@ -421,6 +424,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn issuing_printable_forms_implies_reading_them() {
+        let granted = [Permission::new("printable_form:issue", &["printable_form:issue"]).unwrap()];
+
+        let effective: Vec<String> = effective_permissions(&granted)
+            .iter()
+            .map(|permission| permission.as_str().to_string())
+            .collect();
+
+        assert!(effective.contains(&"printable_form:read".to_string()));
+        assert!(effective.contains(&"printable_form:issue".to_string()));
     }
 
     #[test]

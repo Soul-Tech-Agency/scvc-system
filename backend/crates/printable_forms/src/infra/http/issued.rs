@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -61,6 +61,10 @@ pub struct IssuedQuery {
     pub kind: Option<KindData>,
     #[param(max_length = 200)]
     pub search: Option<String>,
+    /// The first issue date, in Brasília time (America/Sao_Paulo), inclusive
+    pub from: Option<NaiveDate>,
+    /// The last issue date, in Brasília time (America/Sao_Paulo), inclusive; at most one year after `from`
+    pub to: Option<NaiveDate>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
 }
@@ -157,11 +161,14 @@ pub struct IssuedFormRowData {
     number_text: String,
     page_count: i32,
     issued_by: Uuid,
+    /// The issuer's name while a member of the company; null otherwise
+    #[schema(required = true)]
+    issued_by_name: Option<String>,
     issued_at: DateTime<Utc>,
 }
 
 impl IssuedFormRowData {
-    fn new(form: &IssuedForm) -> Self {
+    fn new(form: &IssuedForm, issued_by_name: Option<String>) -> Self {
         Self {
             id: form.id,
             template_id: form.template_id,
@@ -177,6 +184,7 @@ impl IssuedFormRowData {
             number_text: document_number(Some(form.number)),
             page_count: form.page_count,
             issued_by: form.issued_by,
+            issued_by_name,
             issued_at: form.issued_at,
         }
     }
@@ -186,6 +194,8 @@ impl IssuedFormRowData {
 pub struct IssuedFormData {
     #[serde(flatten)]
     row: IssuedFormRowData,
+    /// The stored PDF's size in bytes
+    file_size: i64,
     #[schema(value_type = Object)]
     document_values: Value,
 }
@@ -201,10 +211,11 @@ pub struct IssuedFormListBody {
     meta: PageMeta,
 }
 
-fn issued_body(form: &IssuedForm) -> IssuedFormBody {
+fn issued_body(form: &IssuedForm, issued_by_name: Option<String>) -> IssuedFormBody {
     IssuedFormBody {
         data: IssuedFormData {
-            row: IssuedFormRowData::new(form),
+            row: IssuedFormRowData::new(form, issued_by_name),
+            file_size: form.file_size,
             document_values: form.field_values.clone(),
         },
     }
@@ -386,7 +397,12 @@ pub async fn issue(
     } else {
         StatusCode::CREATED
     };
-    Ok((status, Json(issued_body(&response.data))))
+    let issued_by_name = usecases
+        .members
+        .names(actor.company_id(), &[response.data.issued_by])
+        .await?
+        .remove(&response.data.issued_by);
+    Ok((status, Json(issued_body(&response.data, issued_by_name))))
 }
 
 #[utoipa::path(
@@ -401,7 +417,7 @@ pub async fn issue(
         (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "A bad page (`invalid`)", body = ErrorBody),
+        (status = 422, description = "A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -419,13 +435,21 @@ pub async fn list(
                 number: query.number,
                 kind: query.kind.map(Into::into),
                 search: query.search,
+                from: query.from,
+                to: query.to,
                 page: query.page,
                 per_page: query.per_page,
             },
         )
         .await?;
     Ok(Json(IssuedFormListBody {
-        data: response.data.iter().map(IssuedFormRowData::new).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|form| {
+                IssuedFormRowData::new(form, response.issuer_names.get(&form.issued_by).cloned())
+            })
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -455,7 +479,7 @@ pub async fn get(
         .issued_get
         .handle(&actor, GetIssuedFormRequest { id })
         .await?;
-    Ok(Json(issued_body(&response.data)))
+    Ok(Json(issued_body(&response.data, response.issued_by_name)))
 }
 
 #[utoipa::path(

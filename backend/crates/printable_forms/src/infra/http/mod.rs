@@ -16,6 +16,7 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_issuer::DocumentIssuer;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
+use crate::application::ports::member_names::MemberNames;
 use crate::application::ports::pdf_store::PdfStore;
 use crate::application::ports::print_sources::{
     CompanyPrintSource, ContractPicker, ContractPrintSource, PartnerPrintSource,
@@ -74,6 +75,7 @@ struct UseCases {
     issued_list: ListIssuedFormsUseCase,
     issued_get: GetIssuedFormUseCase,
     issued_pdf: GetIssuedPdfUseCase,
+    members: Arc<dyn MemberNames>,
 }
 
 pub struct PrintableFormsPorts {
@@ -83,6 +85,7 @@ pub struct PrintableFormsPorts {
     pub contracts: Arc<dyn ContractPrintSource>,
     pub contract_picker: Arc<dyn ContractPicker>,
     pub pdfs: Arc<dyn PdfStore>,
+    pub members: Arc<dyn MemberNames>,
 }
 
 type PrintableFormsState = axum::extract::State<Arc<UseCases>>;
@@ -138,9 +141,10 @@ pub fn router(pool: PgPool, ports: PrintableFormsPorts, typesetter: Typesetter) 
             ports.pdfs.clone(),
             clock,
         ),
-        issued_list: ListIssuedFormsUseCase::new(issued.clone()),
-        issued_get: GetIssuedFormUseCase::new(issued.clone()),
+        issued_list: ListIssuedFormsUseCase::new(issued.clone(), ports.members.clone()),
+        issued_get: GetIssuedFormUseCase::new(issued.clone(), ports.members.clone()),
         issued_pdf: GetIssuedPdfUseCase::new(issued, ports.pdfs),
+        members: ports.members,
     };
 
     Router::new()

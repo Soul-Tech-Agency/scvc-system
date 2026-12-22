@@ -139,6 +139,7 @@ pub fn printable_forms_ports(
         contracts: Arc::new(FinanceContractPrintSource::new(pool.clone())),
         contract_picker: Arc::new(FinanceContractPicker::new(pool.clone())),
         pdfs: printable_forms_pdfs(file_storage),
+        members: Arc::new(PartyMemberDirectory::new(pool.clone())),
     }
 }
 
