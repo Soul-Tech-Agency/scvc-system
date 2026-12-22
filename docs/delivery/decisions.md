@@ -1437,3 +1437,36 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **#87 `emitidos.csv` issuer name:** current members only; a former member's name is left empty, the same rule as other exports (no names across companies). Rejected: storing the issuer's name on the issued record.
 - **#87 binary size delta:** measured later, when disk allows; not a merge blocker.
 - Canonical: docs/adr/0035-printable-forms.md (follow-ups on the board).
+
+## 2026-12-21: #129 removed accounts out of period close (user)
+
+- Decision (user, after the deploy-1 redeploy): "eu não quero que apareça as contas que foram removidas". Asked about the month close, chose "Somem e não contam": removed accounts appear in no period-close screen and are never required for "Fechar mês"; their data stays stored and in the export.
+- Replaces the Maestro's S2-A1 Q4 ruling (removed-but-required accounts listed and counted).
+- Rejected: hidden but still required (a refusal by an account the user can't see); hiding only accounts removed before the month.
+- Ships with deploy 2 (finance month reads + close rule, frontend drops "(removida)").
+- Canonical: backend/crates/finance/docs/period-close.md (updated by the finance dev).
+
+## 2026-12-22: Sicredi OFX hotfix risk and e2e workers (user)
+
+- **Accepted risk (user):** Sicredi OFX files (bank 748) carry no BRANCHID, only a 16-digit ACCTID (stripped branch + zero-padded account). An identical 16-digit string can belong to the same account number at two branches (fictitious: 0012 and 0120). When the company has only one of them registered, a file of the other is accepted; when both are registered, it is refused. Needs a wrong upload by a member of the same company; never crosses companies. Rejected: a confirmation step on the upload screen (about half a day more); accept now and add the confirmation later.
+- **e2e workers (user):** the Sicredi hotfix full verification runs e2e with 4 workers, again as a one-run exception (load about 5). Rejected: 2 workers (about 7h); 4 workers as the new default.
+- Canonical: backend/crates/finance/docs/period-close.md (Identity row).
+
+## 2026-12-22: #87 contract gaps and issue implying read (Maestro, under the user's delegation of 2026-12-21; for the user's review)
+
+- **Backend follows ADR 0035 on the issued forms:** the issued list and detail gain `issued_by_name` (current members only, null otherwise), the detail gains `file_size`, and the issued list gains the `from`/`to` date filters. Rejected: dropping "Emitido por", the size and the period filter from the screens.
+- **"Preencher e emitir" implies "Ver"** (`printable_form:issue` → `printable_form:read`, the camera pattern), as the screen spec says; an issue-only member would otherwise see the "Modelos" menu and get 403. Rejected: narrowing the menu rule.
+- Canonical: docs/adr/0035-printable-forms.md (Architect follow-up), frontend/docs/design/screens/printable_forms/index.md.
+
+## 2026-12-22: #87 issue-only members read only their own issued documents (user)
+
+- Decision (user, 2026-12-22): a member with `printable_form:issue` and without `printable_form:read` sees and downloads only the issued documents they issued themselves. A colleague's document answers as not found. Members with `printable_form:read` see all of them.
+- Reverses the Maestro's ruling of the same day ("Preencher e emitir" implies "Ver"). The Code Reviewer flagged that the implication silently widened access to partner CPF/CNPJ, addresses and contract prices.
+- Rejected: issue implies read, which lets the member see every issued document in the company; issue without any read of issued documents, where the PDF is downloaded only at issue time.
+- Canonical: backend/crates/printable_forms/docs/issue.md, docs/personal-data.md, backend/docs/authorization.md. The spec (AC-7, M-26), the screen spec and ADR 0035 are updated in the docs follow-ups.
+
+## 2026-12-22: Sicredi hotfix released with the deploy-1 e2e evidence (user)
+
+- Decision (user): merge the Sicredi OFX hotfix without completing its own e2e matrix. Its frontend is byte-identical to main, whose full matrix ran for deploy 1. The run was stopped at 3869 of 7635 after about 6 h, at load 17 to 25.
+- Rejected: run only the desktop projects first (about 3 to 4 h); run the full matrix on a dedicated server (about 6 to 8 h, pausing deploy 2 and #87).
+- Canonical: PR #46, docs/delivery/log/2026-12-22-sicredi-ofx-hotfix.md.
