@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 11 (2026-12-20)**: the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 13 (2026-12-20)**: the S1-I rulings: port pool deferred to S2-I, K3 order, match remove kind, close refusal errors, retention job, statements export source, owner count (R13); Revision 12 (2026-12-20): the S1-E rulings: export CSVs, retention audit, batch failure, purge lock timeout, paged OFX source; D5.6 retention text corrected (R12); Revision 11 (2026-12-20): the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -117,7 +117,7 @@ The libraries named below (`encoding_rs`, `quick-xml`, proptest) were not used: 
   - For each `STMTTRN`: `DTPOSTED`, `TRNAMT`, `FITID`, and `MEMO` (else `NAME`).
   - **Dates** take the first 8 digits (`YYYYMMDD`) as the bank's own date, with no time-zone conversion.
   - **Amounts** are signed decimals with `.` or `,`, at most 2 decimals, at most the R$ 100 bilhões cap, converted to cents exactly, with no float. A zero amount is skipped and counted.
-  - **Text** is NFC-normalized, without control and `Cf`/`Zl`/`Zp` characters (the `OriginalName` cleaning), trimmed and cut to 255 characters.
+  - **Text** is NFC-normalized, without control and `Cf`/`Zl`/`Zp` characters (the `OriginalName` cleaning), trimmed and cut to 255 characters. (Order superseded by R13.2.)
 - **Errors carry no content.** A `statement_invalid` names the reason in words ("arquivo sem lista de lançamentos", "valor inválido na linha {n}"), never a memo, an `ACCTID` or a value from the file.
 
 ### D5.3 Identity (AC-2), pending the user's sample
@@ -157,12 +157,12 @@ On a mismatch: `statement_wrong_account`, which names the **account's** bank, br
   - The audit of an upload holds `account_id`, `month`, `sha256`, `line_count`, and `replaced`.
   - The entities' `Debug` prints `memo: ..`.
 - **Who reads lines:** `GET …/reconciliations/{yyyy-MM}` only, for the owner, `bank_statement:reconcile` or `bank_statement:create`. Never the assistant (D10), never an integration key.
-- **Export (AC-33)** carries the statements (`extratos.csv`), their lines with memos (`linhas_dos_extratos.csv`; the company's own bank data), the matches (`conciliacoes.csv`), the closes (`fechamentos_das_contas.csv`, `fechamentos_dos_meses.csv`, reasons included) and the marks.
+- **Export (AC-33)** carries the statements (`extratos.csv`), their lines with memos (`linhas_dos_extratos.csv`; the company's own bank data), the matches (`conciliacoes.csv`), the closes (`fechamentos_das_contas.csv`, `fechamentos_dos_meses.csv`, reasons included). The marks come with S2-A1 (R12.1).
   - The original files go in `financeiro/extratos/<statement_id>.ofx` through a **paged** source (`finance::export_statements_page`, one file per page, as `fiscal::export_company_page`), not in page 1: 60 months × 10 accounts × 2 MB would not fit in memory.
 - **Retention job** `purge_expired_statements` (in `app`, daily, `System`):
-  - it deletes up to 100 statements a run with `retain_until < today`: the file, the lines, the matches and the exclusions. The closes keep their figures;
-  - it sets the bypass of D3 (no transaction is touched, but the statement of a closed period is);
-  - it writes one `ActionPerformed` `finance.bank_statement.purge` per statement, with no memo.
+  - it deletes statements with `retain_until < today` in batches of 100, in a loop, within a 60 s budget per run (R2.9 F6): the file, the lines, the matches and the exclusions. The closes keep their figures;
+  - it uses no bypass and takes no period key (R2.4; `finance.period_lock_bypass` is dropped). Q-19 lets purges run in closed periods;
+  - it writes one `ActionPerformed` `finance.bank_statement.purge` per statement, with no memo and no FITID (R12.2).
 - **Company purge:** deletes everything. **A partner's LGPD purge** does not search memos (Q-27).
 
 ## D6. Reconciliation (AC-6..AC-9, AC-19; Q-1, Q-2)
@@ -517,6 +517,8 @@ No step deletes a row that a kept match still references. A repository test repl
 
 ### R2.3 The port does not starve the pool (DBA-3, CR-9)
 
+(Timing superseded by R13.1: built in S2-I, not S1-I.)
+
 - `app` builds `FinanceClosedPeriods` on a **dedicated small pool**: at most 4 connections, `acquire_timeout` 2 s, `min_connections` 0.
 - An acquire timeout is `UseCaseError::Unavailable`: 503 on a request, and a retry by the outbox for an event.
 - The main pool never waits on itself.
@@ -632,7 +634,7 @@ Each module's `docs/period-close.md` gets a **writer catalog**: every usecase, s
 | S1-C2 | finance: close settings, account close and reopen (account row lock, bounded keys, re-read 409) | S1-B, S1-C1 |
 | S1-E | finance: `export_statements_page`, export CSVs, the retention usecase | S1-A2 |
 | S1-N | notification: reopen notice (after merging current `origin/main`) | S1-K |
-| S1-I | `[I]` app: router, body limit, uploads limiter, retention job, dedicated port pool (prepared), `openapi.json`, `assistant-operations.txt` | S1-A1..S1-N approved |
+| S1-I | `[I]` app: router, body limit, uploads limiter, retention job, dedicated port pool (prepared) (superseded by R13.1), `openapi.json`, `assistant-operations.txt` | S1-A1..S1-N approved |
 | S2-A1 | finance: month close, "Fechar mês", month reopen, required accounts (R2.13), `find_closed_months`, month reads | S1-I |
 | S2-A2 | finance: Funrural guards and `held_period_closed` (NOT VALID, VALIDATE) | S2-A1 |
 | S2-A3 | finance: intercompany B side (F8), SEFAZ mark subscriber | S2-A1 |
@@ -684,7 +686,7 @@ required(A, M) :=
 
   The months list is not paged (12 rows per year), and the designer's pager is dropped.
 - **CR-14.**
-  - `finance_statement_match_remove` is `closed` with delete kind `physical`. An undo of an automatic match writes an exclusion; it is still listed as `physical`, the strictest kind.
+  - `finance_statement_match_remove` is `closed` with delete kind `physical`. An undo of an automatic match writes an exclusion; it is still listed as `physical`, the strictest kind. (Superseded by R13.3.)
   - The assistant is recognized by `actor.caller().assistant_connection_id().is_some()`, the marker the MCP gate already uses (ADR 0004).
 - **CR-18 (optional), not taken.** Storing the matched pairs at close adds a table and copies data that cannot change while the period is closed. After a reopen the derived result is what the owner must see. The close keeps `matched_lines` and the statement's `sha256`.
 
@@ -1205,7 +1207,7 @@ The account close, the account reopen and `PATCH /accounts/{id}/close-settings` 
 | `MonthReopened` for the month closes an account reopen brings down | D7.1 step 4 | **S2-K** (the event), emitted by S2-A1/S2-K | S1 writes only the audit record. No month close can exist before S2-A1 writes one (R9.3), so no event is lost in S1 |
 | Closing and reopening an account that is removed but still required | D6.4 step 2 | **S2-A1**, with `RequiredAccounts` | 404, as for any removed account |
 | `first_close_month_after_company` (Q-23 b) on the settings PATCH | Q-23 b | **S2-A1** | not checked |
-| The 422 detail `differences` / `difference_cents` | the close's 422 `period_not_reconciled` (fragment) | **S1-I**, with a kernel `ErrorDetail` variant (shared_kernel) | the 422 carries its code and message only |
+| The 422 detail `differences` / `difference_cents` | the close's 422 `period_not_reconciled` (fragment) | **S1-I**, with a kernel `ErrorDetail` variant (shared_kernel) (superseded by R13.4) | the 422 carries its code and message only |
 
 **Binding for S2-A1/S2-K:** the account reopen must emit `MonthReopened` for each month close it brings down, once the event exists.
 
@@ -1217,6 +1219,115 @@ S1-C2 follows `0045-period-close.openapi.yaml`:
 - the settings `PATCH` carries **`version`** (optimistic check against `close_settings_version`).
 
 Where a section above uses another name, the fragment's name wins.
+
+## Revision 12 (2026-12-20): the S1-E rulings
+
+**Input:** S1-E as built (`agent/s1e129` at `5a6c41ec`: statements export, closes CSVs, statements retention) and its reviews (Code Reviewer with Database Architect, and QA [Security]: approved). The rules as built are in `backend/crates/finance/docs/period-close.md`, section "Export and retention (slice 1, S1-E)". This is a docs-only revision with no review round. Where R12 differs from the text above, R12 wins. The fragment does not change.
+
+### R12.1 The export CSVs (amends D5.6)
+
+- Page 1 of the company export carries five finance CSVs: `extratos.csv`, `linhas_dos_extratos.csv`, `conciliacoes.csv`, `fechamentos_das_contas.csv` and `fechamentos_dos_meses.csv`.
+- **Exclusions are not exported.**
+- **Month-close marks are not exported in S1.** `month_close_marks` does not exist yet. S2-A1 adds them to the export when it creates the table. The Code Reviewer recorded this as an S2-A1 follow-up.
+- Every text goes through the kernel's CSV formula guard (R2.9 F13).
+
+### R12.2 The retention audit holds no memo and no FITID (Q-27)
+
+One `finance.bank_statement.purge` per statement, written as the `System` of its company. It holds `account_id`, `month`, `sha256`, `line_count` and `retain_until` only.
+
+### R12.3 A failed batch stops the run
+
+Each batch is one transaction. If a batch fails, it rolls back and the run stops. Batches already committed stay. The next daily run picks up what is left.
+
+### R12.4 A lock timeout on the purge ends the run as "more left"
+
+As shipped by S1-E (`agent/s1e129` at `bff66638`):
+
+- The batch locks its statements first, with `SELECT … FOR UPDATE SKIP LOCKED`.
+- A second statement, under that lock, counts their lines and deletes them. So the audit's `line_count` matches the purged file's `sha256`.
+- Errors go through `shared_kernel::contention`. A lock timeout (55P03), a deadlock (40P01), a serialization failure (40001) or a statement timeout (57014) is not an error: the batch rolls back, the run ends early, and the report says `more_left = true`, as when the 60 s budget runs out.
+- Any other error stops the run (R12.3). The warn logs only the purged count.
+- Batches already committed stay (R12.3).
+
+### R12.5 The paged OFX source never skips a file
+
+`finance::export_statements_page` serves one statement file per page. A purge may run between two pages. The source must still serve every statement that survives the whole export, with no gap.
+
+As shipped by S1-E (`agent/s1e129` at `bff66638`). Keyset was not used: the export's page API carries only a page number. Instead:
+
+- Page 1 reads the company's statement ids in id order. It keeps them in a per-company store inside the process.
+- Later pages take their id from that list by position. `has_more` comes from the list.
+- Each page runs in one `REPEATABLE READ READ ONLY` transaction.
+- A statement purged between pages gives an empty page. It never shifts the later pages.
+- A statement uploaded after page 1 waits for the next export.
+- Page 1 always refreshes the list, so an aborted export never leaves a stale list in use. The entry is dropped after the last page.
+- The file query still filters by `company_id`.
+
+**Binding for S1-I:**
+
+- One export per company at a time.
+- Every page of the source runs in the same process, in the same `files()` loop of `build_company_exports` (the job runs under its advisory lock).
+- Never paged from a request handler, never across instances.
+- A missing list (a restart mid-export) falls back to re-reading the ids. That carries the old risk; it is accepted.
+
+**Known, non-blocking:** `extratos.csv` (finance page 1) and the file id list (the statements source's page 1) are read at different moments. A purge or an upload in between can make them differ by one file. This existed before S1-E.
+
+### R12.6 S1-C2 items already recorded
+
+The Code Reviewer asked that the bounded reopen keys and the `MonthReopened` deferral be recorded. They are: R11.1 and R11.3.
+
+## Revision 13 (2026-12-20): the S1-I rulings
+
+**Input:** S1-I as built (`agent/s1i129` at `ae1bf32c`: router, uploads, retention job, export wiring, `openapi.json`, `assistant-operations.txt`) and its reviews (Code Reviewer with Database Architect, and QA [Security]: approved). The Maestro made these rulings; the Code Reviewer and Database Architect agreed. This is a docs-only revision with no review round. Where R13 differs from the text above, R13 wins. The fragment does not change.
+
+### R13.1 The dedicated port pool moves to S2-I (amends R2.3, R2.11)
+
+- S1-I does not build the pool. S1 has no consumer, so a pool built now would be dead code.
+- S2-I builds it together with the `FinanceClosedPeriods` adapter, its first consumer.
+- The pool is as R2.3 says: at most 4 connections, `acquire_timeout` 2 s, `min_connections` 0.
+- An acquire timeout answers `UseCaseError::Unavailable`.
+- The 4 extra connections are recorded in `app/docs/startup.md`, in S2-I.
+
+### R13.2 K3: hidden characters first, then NFC (amends D5.2)
+
+- `shared_kernel::text::without_hidden` removes `Cc`, `Cf`, `Zl` and `Zp` characters first, then composes to NFC. It does not trim.
+- The result is always NFC. NFC first would leave a hidden character between a letter and its combining mark, and the pair would stay uncomposed.
+- `OriginalName` and finance's OFX text use it.
+- It applies to new input only. Stored rows are not rewritten.
+
+### R13.3 `finance_statement_match_remove` in `assistant-operations.txt` (amends R2.14 CR-14)
+
+- While the operation is `closed`, its delete kind is `soft`. The coverage test (ADR 0004 Q-A) allows `physical` only with class `write` or `purge`.
+- When the operation opens to the assistant, it becomes `write` with delete kind `physical`.
+
+### R13.4 Close refusal errors (amends D9, R11.3)
+
+- `UseCaseError::CloseRefused { code, message, month, differences, difference_cents }` answers 422. It is the single kind for:
+  - `period_close_order`, with `month`;
+  - `period_not_reconciled`, with `differences` and `difference_cents`, or neither when the statement or its balance is missing;
+  - `counted_balance_differs`;
+  - `statement_incomplete_period`, with `month`.
+- `period_closed` uses `UseCaseError::PeriodClosed { scope, month, account_id }`.
+- Every refusal is built through `period_close::refusal`.
+
+### R13.5 The retention job
+
+- `app/src/jobs/expired_statements.rs` runs daily at 03:30 Brasília (wall clock).
+- It runs under the job advisory lock, as `Actor::system`.
+- Today is taken in `America/Sao_Paulo`.
+
+### R13.6 The statements export source (satisfies R12.5's binding)
+
+- `FinanceStatementsData` is its own source in the `financeiro` folder, right after `FinanceCompanyData`.
+- Only `build_company_exports` pages it.
+- Paths: `financeiro/extratos/<uuid>.ofx`.
+
+### R13.7 `OwnerCount` counts without loading the contacts
+
+- The app adapter `PartyOwnerCount` must count, not load.
+- A count query `party::count_owners(pool, company_id)` replaces the use of `find_owner_contacts`.
+- So a stored contact that fails validation can't make the reconciliation GET answer 500.
+- This is a Code Reviewer LOW, being fixed on `agent/s1i129`.
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 

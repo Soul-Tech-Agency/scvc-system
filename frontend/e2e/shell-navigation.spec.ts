@@ -91,6 +91,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",

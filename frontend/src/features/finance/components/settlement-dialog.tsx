@@ -78,6 +78,7 @@ import {
 } from "../shared-accounts/texts";
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
+import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
@@ -124,6 +125,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     account_not_offered: "account",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
+    [PERIOD_CLOSED]: "alert",
   },
   fields: {
     amount: "amount",
