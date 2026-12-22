@@ -336,12 +336,7 @@ mod tests {
             padded_verdict("123", "4567-8", "1230000000045678"),
             Ok(Identity::Matches)
         );
-        for acctid in [
-            "1000000045678",
-            "123045678",
-            "123000000045678",
-            "12300000000045678",
-        ] {
+        for acctid in ["1000000045678", "123000000045678", "12300000000045678"] {
             assert_eq!(
                 padded_verdict("0123", "04567-8", acctid),
                 Ok(Identity::WrongAccount),
@@ -351,39 +346,44 @@ mod tests {
     }
 
     #[test]
-    fn sicredi_padding_refuses_a_branch_that_is_the_start_of_a_longer_branch_followed_by_zeros() {
+    fn sicredi_padding_cannot_tell_a_branch_followed_by_zeros_apart_without_the_other_account() {
         assert_eq!(
             padded_verdict("0012", "04567-8", "1200000000045678"),
-            Ok(Identity::WrongAccount)
+            Ok(Identity::Matches)
         );
         assert_eq!(
             padded_verdict("0120", "04567-8", "1200000000045678"),
             Ok(Identity::Matches)
         );
-        assert_eq!(
-            padded_verdict("0001", "04567-8", "1000000000045678"),
-            Ok(Identity::Matches)
-        );
-        assert_eq!(
-            padded_verdict("0010", "04567-8", "1000000000045678"),
-            Ok(Identity::Matches)
-        );
-        assert_eq!(
-            padded_verdict("0001", "04567-8", "1000000000045678"),
-            Ok(Identity::Matches)
-        );
+        for acctid in ["120000000045678", "12000000000045678", "120045678"] {
+            assert_eq!(
+                padded_verdict("0012", "04567-8", acctid),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        let both = [account("0012", "04567-8"), account("0120", "04567-8")];
+        for (id, _) in &both {
+            assert_eq!(
+                same_account(&file("748", None, "1200000000045678"), *id, &both),
+                Ok(Identity::WrongAccount)
+            );
+        }
     }
 
     #[test]
-    fn sicredi_padding_ignores_spaces_and_dashes_of_the_acctid_like_the_other_rules() {
-        assert_eq!(
-            padded_verdict("0123", "04567-8", "123 0000000045678"),
-            Ok(Identity::Matches)
-        );
-        assert_eq!(
-            padded_verdict("0123", "04567-8", "123-0000000045678"),
-            Ok(Identity::Matches)
-        );
+    fn sicredi_padding_refuses_an_acctid_with_spaces_or_dashes() {
+        for acctid in [
+            "123 0000000045678",
+            "123-0000000045678",
+            " 1230000000045678",
+        ] {
+            assert_eq!(
+                padded_verdict("0123", "04567-8", acctid),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
     }
 
     #[test]
