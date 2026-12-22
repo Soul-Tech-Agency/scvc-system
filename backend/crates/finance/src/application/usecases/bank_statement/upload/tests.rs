@@ -50,6 +50,12 @@ fn edited(from: &str, to: &str) -> Vec<u8> {
     text.replacen(from, to, 1).into_bytes()
 }
 
+fn edited_twice(from: &str, to: &str, second_from: &str, second_to: &str) -> Vec<u8> {
+    let text = String::from_utf8(edited(from, to)).unwrap();
+    assert!(text.contains(second_from), "{second_from}");
+    text.replacen(second_from, second_to, 1).into_bytes()
+}
+
 fn transaction(fitid: &str, posted: &str, amount: &str) -> String {
     TRANSACTION
         .replace("22948916623", fitid)
@@ -331,6 +337,107 @@ async fn refuses_a_file_of_another_account_naming_the_account() {
         .unwrap_err();
     assert_eq!(hidden.to_string(), "O extrato é de outra conta.");
     assert_eq!(bench.statements(), 0);
+}
+
+const PADDED_DIGITS: &str = "1010000000234567";
+
+fn bank_account_of(bench: &Bench, company_id: Uuid, bank: &str, branch: &str, number: &str) {
+    bench.add_account(
+        Account::new(
+            company_id,
+            "Outra",
+            AccountKind::Bank,
+            Some(BankDetails::new(bank, branch, number).unwrap()),
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap(),
+        StatementMode::WithStatement,
+    );
+}
+
+#[tokio::test]
+async fn accepts_a_sicredi_acctid_with_the_stripped_branch_and_the_padded_account() {
+    let bench = Bench::new();
+    let stored = bench
+        .upload(&bench.owner(), edited(ACCOUNT_DIGITS, PADDED_DIGITS))
+        .await;
+    assert!(stored.is_ok());
+    assert_eq!(bench.statements(), 1);
+}
+
+#[tokio::test]
+async fn refuses_a_sicredi_acctid_of_another_account_at_the_same_branch() {
+    let bench = Bench::new();
+    let refused = bench
+        .upload(&bench.owner(), edited(ACCOUNT_DIGITS, "1010000000999999"))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_wrong_account");
+    assert_eq!(bench.statements(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_sicredi_acctid_of_the_same_account_at_another_branch() {
+    let bench = Bench::new();
+    for acctid in ["1020000000234567", "1000000000234567", "10100000234567234"] {
+        let refused = bench
+            .upload(&bench.owner(), edited(ACCOUNT_DIGITS, acctid))
+            .await
+            .unwrap_err();
+        assert_eq!(code(&refused), "statement_wrong_account", "{acctid}");
+    }
+    assert_eq!(bench.statements(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_sicredi_acctid_that_fits_two_accounts_of_the_company() {
+    let bench = Bench::new();
+    bank_account_of(&bench, bench.company_id, "748", "1010", "23456-7");
+    let refused = bench
+        .upload(&bench.owner(), edited(ACCOUNT_DIGITS, PADDED_DIGITS))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_wrong_account");
+    assert_eq!(bench.statements(), 0);
+}
+
+#[tokio::test]
+async fn a_lookalike_account_of_another_company_does_not_block_the_sicredi_acctid() {
+    let bench = Bench::new();
+    bank_account_of(&bench, Uuid::now_v7(), "748", "1010", "23456-7");
+    assert!(
+        bench
+            .upload(&bench.owner(), edited(ACCOUNT_DIGITS, PADDED_DIGITS))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn refuses_the_sicredi_acctid_layout_on_another_bank() {
+    let bench = Bench::new();
+    let refused = bench
+        .upload(
+            &bench.owner(),
+            edited_twice(ACCOUNT_DIGITS, PADDED_DIGITS, "<BANKID>748", "<BANKID>001"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_wrong_account");
+}
+
+#[tokio::test]
+async fn refuses_the_sicredi_acctid_layout_when_the_file_has_a_branchid() {
+    let bench = Bench::new();
+    let text = String::from_utf8(edited(ACCOUNT_DIGITS, PADDED_DIGITS)).unwrap();
+    let with_branch = text.replacen("<ACCTID>", "<BRANCHID>0101\n<ACCTID>", 1);
+    assert!(with_branch.contains("<BRANCHID>"));
+    let refused = bench
+        .upload(&bench.owner(), with_branch.into_bytes())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "statement_wrong_account");
 }
 
 #[tokio::test]
