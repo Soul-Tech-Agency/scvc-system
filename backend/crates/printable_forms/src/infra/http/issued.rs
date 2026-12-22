@@ -397,12 +397,10 @@ pub async fn issue(
     } else {
         StatusCode::CREATED
     };
-    let issued_by_name = usecases
-        .members
-        .names(actor.company_id(), &[response.data.issued_by])
-        .await?
-        .remove(&response.data.issued_by);
-    Ok((status, Json(issued_body(&response.data, issued_by_name))))
+    Ok((
+        status,
+        Json(issued_body(&response.data, response.issued_by_name)),
+    ))
 }
 
 #[utoipa::path(
@@ -413,11 +411,11 @@ pub async fn issue(
     security(("session" = [])),
     params(IssuedQuery),
     responses(
-        (status = 200, description = "Issued documents, newest first", body = IssuedFormListBody),
+        (status = 200, description = "Issued documents, newest first: all of them with read; with issue but without read, only those the member issued", body = IssuedFormListBody),
         (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`)", body = ErrorBody),
+        (status = 403, description = "Missing both read and issue, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A bad page; a date outside 2000-01-01 to 2100-12-31 (`invalid` on `from` or `to`); or a period that ends before it starts or is longer than a year (`invalid` on `to`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -465,8 +463,8 @@ pub async fn list(
         (status = 200, description = "The issued document with the values as printed", body = IssuedFormBody),
         (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "Another company's document (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing both read and issue, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Another company's document, or another member's for a member with issue but without read (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -493,8 +491,8 @@ pub async fn get(
         (status = 200, description = "The stored PDF, byte-identical to the one issued", content_type = "application/pdf", body = Vec<u8>),
         (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing read (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "Another company's document (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing both read and issue, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Another company's document, or another member's for a member with issue but without read (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

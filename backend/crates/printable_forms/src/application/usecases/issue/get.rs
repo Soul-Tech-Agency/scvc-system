@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::application::ports::member_names::MemberNames;
 use crate::application::repositories::issued_form_repository::{IssuedForm, IssuedFormRepository};
-use crate::application::usecases::template::{READ, guard};
+use crate::application::usecases::issue::issued_reader;
 
 pub struct GetIssuedFormRequest {
     pub id: Uuid,
@@ -35,12 +35,12 @@ impl GetIssuedFormUseCase {
         actor: &Actor,
         request: GetIssuedFormRequest,
     ) -> Result<GetIssuedFormResponse, UseCaseError> {
-        guard(actor)?;
-        actor.require(READ)?;
+        let own_only = issued_reader(actor)?;
         let form = self
             .issued_forms
             .find(actor.company_id(), request.id)
             .await?
+            .filter(|form| own_only.is_none_or(|user_id| form.issued_by == user_id))
             .ok_or(UseCaseError::NotFound("issued_form"))?;
         let issued_by_name = self
             .members
@@ -123,16 +123,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn issue_implies_read_and_an_assistant_is_refused() {
-        let form = issued_form(issuer().company_id());
-        let usecase = usecase(&form, FakeMemberNames::default());
+    async fn an_issuer_without_read_gets_their_own_document_and_not_a_colleagues() {
+        let mut own = issued_form(issuer().company_id());
+        own.issued_by = issuer().user_id().unwrap();
+        let colleague = issued_form(issuer().company_id());
+        let issued = Arc::new(FakeIssuedFormRepository::new(Arc::new(
+            FakeTemplateRepository::default(),
+        )));
+        issued.seed(own.clone());
+        issued.seed(colleague.clone());
+        let usecase = GetIssuedFormUseCase::new(issued, Arc::new(FakeMemberNames::default()));
 
         assert!(
             usecase
-                .handle(&issuer(), GetIssuedFormRequest { id: form.id })
+                .handle(&issuer(), GetIssuedFormRequest { id: own.id })
                 .await
                 .is_ok()
         );
+        assert!(matches!(
+            usecase
+                .handle(&issuer(), GetIssuedFormRequest { id: colleague.id })
+                .await,
+            Err(UseCaseError::NotFound(_))
+        ));
+        assert!(
+            usecase
+                .handle(&issuing(&[]), GetIssuedFormRequest { id: colleague.id })
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_assistant_is_refused() {
+        let form = issued_form(issuer().company_id());
+        let usecase = usecase(&form, FakeMemberNames::default());
+
         assert!(matches!(
             usecase
                 .handle(&assistant(), GetIssuedFormRequest { id: form.id })

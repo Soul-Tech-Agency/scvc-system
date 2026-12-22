@@ -80,6 +80,7 @@ async fn a_counter_held_by_another_issue_answers_render_busy_and_takes_no_number
         Arc::new(FakeDocumentIssuer::with_pages(1)),
         Arc::new(FakePdfStore::default()),
         Arc::new(FakeClock::at(noon())),
+        Arc::new(crate::application::ports::fakes::member_names::FakeMemberNames::default()),
     );
     let request = || IssueDocumentRequest {
         request_id: Uuid::now_v7(),

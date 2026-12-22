@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::issued_form_repository::{IssuedForm, IssuedFormRepository};
-use crate::application::usecases::template::{READ, guard};
+use crate::application::usecases::issue::issued_reader;
 
 pub struct GetIssuedPdfRequest {
     pub id: Uuid,
@@ -32,12 +32,12 @@ impl GetIssuedPdfUseCase {
         actor: &Actor,
         request: GetIssuedPdfRequest,
     ) -> Result<GetIssuedPdfResponse, UseCaseError> {
-        guard(actor)?;
-        actor.require(READ)?;
+        let own_only = issued_reader(actor)?;
         let form = self
             .issued_forms
             .find(actor.company_id(), request.id)
             .await?
+            .filter(|form| own_only.is_none_or(|user_id| form.issued_by == user_id))
             .ok_or(UseCaseError::NotFound("issued_form"))?;
         let pdf = self
             .pdfs

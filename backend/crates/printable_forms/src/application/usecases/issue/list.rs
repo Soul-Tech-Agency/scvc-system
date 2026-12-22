@@ -10,8 +10,8 @@ use crate::application::ports::member_names::MemberNames;
 use crate::application::repositories::issued_form_repository::{
     IssuedFilter, IssuedForm, IssuedFormRepository,
 };
+use crate::application::usecases::issue::issued_reader;
 use crate::application::usecases::template::list::check_search;
-use crate::application::usecases::template::{READ, guard};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 pub struct ListIssuedFormsRequest {
@@ -34,15 +34,34 @@ pub struct ListIssuedFormsResponse {
 
 pub const MAX_PERIOD_DAYS: i64 = 366;
 
+pub const DATE_OUT_OF_RANGE: &str = "Informe uma data entre 01/01/2000 e 31/12/2100.";
+
 fn period_invalid(message: &str) -> UseCaseError {
+    invalid_on("to", message)
+}
+
+fn invalid_on(field: &'static str, message: &str) -> UseCaseError {
     DomainError::Invalid {
-        field: "to",
+        field,
         message: message.to_string(),
     }
     .into()
 }
 
+fn check_in_window(field: &'static str, date: Option<NaiveDate>) -> Result<(), UseCaseError> {
+    let earliest = NaiveDate::from_ymd_opt(2000, 1, 1);
+    let latest = NaiveDate::from_ymd_opt(2100, 12, 31);
+    match date {
+        Some(date) if Some(date) < earliest || Some(date) > latest => {
+            Err(invalid_on(field, DATE_OUT_OF_RANGE))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn check_period(from: Option<NaiveDate>, to: Option<NaiveDate>) -> Result<(), UseCaseError> {
+    check_in_window("from", from)?;
+    check_in_window("to", to)?;
     let (Some(from), Some(to)) = (from, to) else {
         return Ok(());
     };
@@ -75,8 +94,7 @@ impl ListIssuedFormsUseCase {
         actor: &Actor,
         request: ListIssuedFormsRequest,
     ) -> Result<ListIssuedFormsResponse, UseCaseError> {
-        guard(actor)?;
-        actor.require(READ)?;
+        let issued_by = issued_reader(actor)?;
         check_search(request.search.as_deref())?;
         check_period(request.from, request.to)?;
         let page = PageRequest::new(request.page, request.per_page)?;
@@ -90,6 +108,7 @@ impl ListIssuedFormsUseCase {
                 .filter(|search| !search.is_empty()),
             issued_from: request.from,
             issued_to: request.to,
+            issued_by,
         };
         let found = self
             .issued_forms
@@ -150,6 +169,69 @@ mod tests {
             })) => message,
             other => panic!("{other:?}"),
         }
+    }
+
+    fn invalid_field(
+        result: Result<ListIssuedFormsResponse, UseCaseError>,
+    ) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_each_date_outside_2000_to_2100_on_its_own_field() {
+        for (from, to, field) in [
+            (date("1999-12-31"), None, "from"),
+            (NaiveDate::from_ymd_opt(50000, 1, 1), None, "from"),
+            (None, date("2101-01-01"), "to"),
+            (
+                date("2026-01-01"),
+                NaiveDate::from_ymd_opt(50000, 1, 1),
+                "to",
+            ),
+        ] {
+            let request = ListIssuedFormsRequest {
+                from,
+                to,
+                ..request()
+            };
+
+            assert_eq!(
+                invalid_field(usecase().handle(&issuing(&[]), request).await),
+                (field, DATE_OUT_OF_RANGE.to_string()),
+                "{from:?} {to:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn takes_the_first_and_the_last_day_of_the_window() {
+        let first = ListIssuedFormsRequest {
+            from: date("2000-01-01"),
+            to: date("2000-12-31"),
+            ..request()
+        };
+        let last = ListIssuedFormsRequest {
+            from: date("2100-12-31"),
+            to: date("2100-12-31"),
+            ..request()
+        };
+
+        assert!(usecase().handle(&issuing(&[]), first).await.is_ok());
+        assert!(usecase().handle(&issuing(&[]), last).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn takes_a_whole_leap_year() {
+        let request = ListIssuedFormsRequest {
+            from: date("2028-01-01"),
+            to: date("2028-12-31"),
+            ..request()
+        };
+
+        assert!(usecase().handle(&issuing(&[]), request).await.is_ok());
     }
 
     #[tokio::test]
@@ -213,7 +295,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn needs_read_or_issue_which_implies_it_and_refuses_assistants() {
+    async fn needs_read_or_issue_and_refuses_assistants() {
         let usecase = usecase();
         assert!(usecase.handle(&issuing(&[]), request()).await.is_ok());
         assert!(usecase.handle(&issuer(), request()).await.is_ok());
@@ -221,6 +303,38 @@ mod tests {
             usecase.handle(&assistant(), request()).await,
             Err(UseCaseError::Forbidden(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_issuer_without_read_lists_only_the_documents_they_issued() {
+        let templates = Arc::new(FakeTemplateRepository::default());
+        let issued = Arc::new(FakeIssuedFormRepository::new(templates));
+        let actor = issuer();
+        let mut own = crate::application::repositories::fakes::issued_form_repository::issued_form(
+            actor.company_id(),
+        );
+        own.issued_by = actor.user_id().unwrap();
+        let colleague =
+            crate::application::repositories::fakes::issued_form_repository::issued_form(
+                actor.company_id(),
+            );
+        issued.seed(own.clone());
+        issued.seed(colleague.clone());
+        let usecase = ListIssuedFormsUseCase::new(issued, Arc::new(FakeMemberNames::default()));
+
+        let as_issuer = usecase.handle(&actor, request()).await.unwrap();
+        let as_reader = usecase.handle(&issuing(&[]), request()).await.unwrap();
+
+        assert_eq!(
+            as_issuer
+                .data
+                .iter()
+                .map(|form| form.id)
+                .collect::<Vec<_>>(),
+            [own.id]
+        );
+        assert_eq!(as_issuer.meta.total, 1);
+        assert_eq!(as_reader.meta.total, 2);
     }
 
     #[tokio::test]

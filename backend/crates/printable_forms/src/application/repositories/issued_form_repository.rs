@@ -40,6 +40,7 @@ pub struct IssuedFilter {
     pub search: Option<String>,
     pub issued_from: Option<NaiveDate>,
     pub issued_to: Option<NaiveDate>,
+    pub issued_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
