@@ -21,6 +21,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const BANK_B = "0b8f2c1e-4d3a-4e5f-9a6b-7c8d9e0f1a2b";
+
 const REOPENED = () => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] });
 const CLOSED = () =>
   aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aMonthAccount({ state: "closed" })] });
@@ -53,7 +55,7 @@ describe("month close and reopen, QA (#129 deploy 2)", () => {
       "/period-closes/months/{month}/close",
       422,
       apiError("month_accounts_open", "Ainda há contas abertas neste mês.", {
-        open_accounts: [{ id: CASH_ID, name: "Caixa da balança" }, { name: "Sem id" }, { id: "acc-2", name: "Banco B" }, "x"],
+        open_accounts: [{ id: CASH_ID, name: "Caixa da balança" }, { name: "Sem id" }, { id: BANK_B, name: "Banco B" }, "x", { id: "nao-uuid", name: "Fora do formato" }, { id: BANK_B + "0", name: " " }],
       }),
     );
     const user = userEvent.setup();
@@ -64,8 +66,9 @@ describe("month close and reopen, QA (#129 deploy 2)", () => {
 
     expect(await within(dialog).findByText("Ainda há contas abertas neste mês.")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("link").map((link) => link.textContent)).toEqual(["Caixa da balança", "Banco B"]);
-    expect(within(dialog).getByRole("link", { name: "Banco B" })).toHaveAttribute("href", `/financeiro/fechamento/${MONTH}/acc-2`);
+    expect(within(dialog).getByRole("link", { name: "Banco B" })).toHaveAttribute("href", `/financeiro/fechamento/${MONTH}/${BANK_B}`);
     expect(within(dialog).queryByText("Sem id")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Fora do formato")).not.toBeInTheDocument();
     expect(dialog).toHaveTextContent(/Falta fechar: Caixa da balança, Banco B\./);
   });
 
