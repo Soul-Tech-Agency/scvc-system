@@ -13,6 +13,7 @@ struct Digits {
     bank: String,
     branch: Option<String>,
     account: String,
+    raw_account: String,
 }
 
 fn digits(text: &str) -> String {
@@ -58,6 +59,15 @@ fn file_digits(file: &OfxAccount) -> Result<Digits, Unreadable> {
         bank,
         branch,
         account,
+        raw_account: if file
+            .account_id
+            .chars()
+            .all(|character| character.is_ascii_digit())
+        {
+            file.account_id.clone()
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -105,6 +115,26 @@ fn variant(file: &Digits, details: &BankDetails) -> bool {
     }
 }
 
+const SICREDI: &str = "748";
+const SICREDI_ACCTID_DIGITS: usize = 16;
+
+fn sicredi_padded(file: &Digits, details: &BankDetails) -> bool {
+    if file.bank != SICREDI || digits(details.bank_code()) != SICREDI || file.branch.is_some() {
+        return false;
+    }
+    let raw = &file.raw_account;
+    if raw.len() != SICREDI_ACCTID_DIGITS {
+        return false;
+    }
+    let branch = digits(details.branch());
+    let number = digits(details.number());
+    !branch.is_empty()
+        && !number.is_empty()
+        && raw
+            .strip_prefix(branch.as_str())
+            .is_some_and(|rest| digits(rest) == number)
+}
+
 pub fn same_account(
     file: &OfxAccount,
     account_id: Uuid,
@@ -119,7 +149,9 @@ pub fn same_account(
     }
     let matching: Vec<Uuid> = accounts
         .iter()
-        .filter(|(_, details)| exact(&file, details) || variant(&file, details))
+        .filter(|(_, details)| {
+            exact(&file, details) || variant(&file, details) || sicredi_padded(&file, details)
+        })
         .map(|(id, _)| *id)
         .collect();
     Ok(if matching == [account_id] {
@@ -142,10 +174,288 @@ mod tests {
     }
 
     fn account(branch: &str, number: &str) -> (Uuid, BankDetails) {
+        bank_account("748", branch, number)
+    }
+
+    fn bank_account(bank: &str, branch: &str, number: &str) -> (Uuid, BankDetails) {
         (
             Uuid::now_v7(),
-            BankDetails::new("748", branch, number).unwrap(),
+            BankDetails::new(bank, branch, number).unwrap(),
         )
+    }
+
+    const PADDED: &str = "1230000000045678";
+
+    #[test]
+    fn sicredi_matches_the_stripped_branch_then_the_zero_padded_account() {
+        let accounts = [account("0123", "04567-8"), account("0999", "11111-1")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::Matches)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_another_account_at_the_same_branch() {
+        let accounts = [account("0123", "09876-5")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_the_same_account_at_another_branch() {
+        for branch in ["0456", "0012", "1234", "0001"] {
+            let accounts = [account(branch, "04567-8")];
+            assert_eq!(
+                same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{branch}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_refuses_when_another_company_account_matches_through_the_padding_too() {
+        let accounts = [account("0123", "04567-8"), account("1230", "4567-8")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_refuses_a_branch_followed_by_zeros_unless_the_sixteen_digits_coincide() {
+        let accounts = [account("0012", "04567-8")];
+        for acctid in ["12000000000045678", "120000000045678", "120045678"] {
+            assert_eq!(
+                same_account(&file("748", None, acctid), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        let both = [account("0012", "04567-8"), account("0120", "04567-8")];
+        assert_eq!(
+            same_account(&file("748", None, "1200000000045678"), both[0].0, &both),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_needs_exactly_sixteen_digits() {
+        let accounts = [account("0123", "04567-8")];
+        for acctid in ["12345678", "12300000000045678", "123000000045678"] {
+            assert_eq!(
+                same_account(&file("748", None, acctid), accounts[0].0, &accounts),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::Matches)
+        );
+    }
+
+    #[test]
+    fn another_bank_with_the_same_digit_layout_is_still_refused() {
+        let accounts = [bank_account("001", "0123", "04567-8")];
+        assert_eq!(
+            same_account(&file("001", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_with_a_branchid_keeps_the_branch_and_number_rule() {
+        let accounts = [account("0123", "04567-8")];
+        assert_eq!(
+            same_account(&file("748", Some("0123"), PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            same_account(
+                &file("748", Some("0123"), "0000000045678"),
+                accounts[0].0,
+                &accounts
+            ),
+            Ok(Identity::Matches)
+        );
+    }
+
+    fn padded_verdict(branch: &str, number: &str, acct: &str) -> Result<Identity, Unreadable> {
+        let accounts = [account(branch, number)];
+        same_account(&file("748", None, acct), accounts[0].0, &accounts)
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_every_split_that_is_not_the_branch_then_the_number() {
+        for (branch, number, acct) in [
+            ("0123", "04567-8", "12300000000456789"),
+            ("0123", "04567-8", "1230000000045679"),
+            ("0123", "04567-8", "9990000000045678"),
+            ("0123", "04567-8", "123"),
+            ("0123", "04567-8", "1234567"),
+            ("0123", "04567-8", "4567812300000000"),
+            ("0123", "04567-8", "1239000000045678"),
+            ("0012", "04567-8", "1230000000045678"),
+            ("1234", "04567-8", "1230000000045678"),
+        ] {
+            assert_eq!(
+                padded_verdict(branch, number, acct),
+                Ok(Identity::WrongAccount),
+                "{branch} {number} {acct}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_a_branch_or_number_without_digits() {
+        for (branch, number) in [
+            ("0", "04567-8"),
+            ("0000", "04567-8"),
+            ("0123", "000"),
+            ("-", "9"),
+        ] {
+            assert_eq!(
+                padded_verdict(branch, number, "1230000000045678"),
+                Ok(Identity::WrongAccount),
+                "{branch} {number}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_padding_accepts_only_a_sixteen_digit_acctid() {
+        assert_eq!(
+            padded_verdict("0001", "04567-8", "1000000000045678"),
+            Ok(Identity::Matches)
+        );
+        assert_eq!(
+            padded_verdict("123", "4567-8", "1230000000045678"),
+            Ok(Identity::Matches)
+        );
+        for acctid in ["1000000045678", "123000000045678", "12300000000045678"] {
+            assert_eq!(
+                padded_verdict("0123", "04567-8", acctid),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_padding_cannot_tell_a_branch_followed_by_zeros_apart_without_the_other_account() {
+        assert_eq!(
+            padded_verdict("0012", "04567-8", "1200000000045678"),
+            Ok(Identity::Matches)
+        );
+        assert_eq!(
+            padded_verdict("0120", "04567-8", "1200000000045678"),
+            Ok(Identity::Matches)
+        );
+        for acctid in ["120000000045678", "12000000000045678", "120045678"] {
+            assert_eq!(
+                padded_verdict("0012", "04567-8", acctid),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+        let both = [account("0012", "04567-8"), account("0120", "04567-8")];
+        for (id, _) in &both {
+            assert_eq!(
+                same_account(&file("748", None, "1200000000045678"), *id, &both),
+                Ok(Identity::WrongAccount)
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_an_acctid_with_spaces_or_dashes() {
+        for acctid in [
+            "123 0000000045678",
+            "123-0000000045678",
+            " 1230000000045678",
+        ] {
+            assert_eq!(
+                padded_verdict("0123", "04567-8", acctid),
+                Ok(Identity::WrongAccount),
+                "{acctid}"
+            );
+        }
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_an_acctid_with_a_digit_swapped_for_a_letter() {
+        assert_eq!(
+            padded_verdict("0123", "04567-8", "123000000004567X"),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            padded_verdict("0123", "04567-8", "1230000000045678"),
+            Ok(Identity::Matches)
+        );
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_an_account_whose_number_has_an_x_check_digit() {
+        assert_eq!(
+            padded_verdict("0123", "04567-X", "1230000000045678"),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_an_over_long_acctid() {
+        let long = format!("123{}45678", "0".repeat(40));
+        assert_eq!(
+            padded_verdict("0123", "04567-8", &long),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_padding_does_not_apply_when_the_account_is_not_bank_748() {
+        let accounts = [bank_account("756", "0123", "04567-8")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            same_account(&file("756", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+    }
+
+    #[test]
+    fn sicredi_padding_refuses_the_target_when_a_sibling_matches_exactly_and_the_sibling_keeps_its_exact_match()
+     {
+        let accounts = [
+            account("0123", "04567-8"),
+            account("0777", "1230000000045678"),
+        ];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[1].0, &accounts),
+            Ok(Identity::Matches)
+        );
+    }
+
+    #[test]
+    fn sicredi_padding_is_not_blocked_by_an_unrelated_sibling() {
+        let accounts = [account("0123", "04567-8"), account("0123", "09876-5")];
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[0].0, &accounts),
+            Ok(Identity::Matches)
+        );
+        assert_eq!(
+            same_account(&file("748", None, PADDED), accounts[1].0, &accounts),
+            Ok(Identity::WrongAccount)
+        );
     }
 
     const SYNTHETIC: &str = "0000000101234567";
