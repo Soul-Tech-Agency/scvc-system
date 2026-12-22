@@ -280,3 +280,16 @@ impl Prepared {
         partner.into_iter().chain(broker).collect()
     }
 }
+
+pub fn issued_reader(actor: &Actor) -> Result<Option<Uuid>, UseCaseError> {
+    use crate::application::usecases::template::{ISSUE, READ, guard};
+    guard(actor)?;
+    if actor.has(READ) {
+        return Ok(None);
+    }
+    actor.require(ISSUE)?;
+    actor
+        .user_id()
+        .map(Some)
+        .ok_or(UseCaseError::Forbidden(READ))
+}
