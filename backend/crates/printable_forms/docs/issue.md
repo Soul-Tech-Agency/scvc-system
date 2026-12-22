@@ -28,5 +28,13 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 | contract picker | `GET /printable-forms/templates/{id}/contracts` | I + the record permissions |
 | issue preview | `POST /printable-forms/templates/{id}/issue-preview` | I + the record permissions |
 | issue | `POST /printable-forms/issued` | I + the record permissions |
-| list, get | `GET /printable-forms/issued`, `/{id}` | R |
-| PDF | `GET /printable-forms/issued/{id}/pdf` | R (the stored bytes, never re-rendered) |
+| list, get | `GET /printable-forms/issued`, `/{id}` | R (I implies R) |
+| PDF | `GET /printable-forms/issued/{id}/pdf` | R (I implies R; the stored bytes, never re-rendered) |
+
+`printable_form:issue` implies `printable_form:read` (`IMPLIED_PERMISSIONS`, Maestro decision of 2026-12-22): a member who issues documents reads the issued list, each issued document and its PDF.
+
+**The issued list** (`GET /printable-forms/issued`), newest first (`issued_at DESC, id DESC`), filters by `template_id`, `number`, `kind`, `search` (the minimal `search_text`, at most 200 characters) and the issue date `from` / `to` (`yyyy-MM-dd`, inclusive, on `issued_at` in Brasília time, America/Sao_Paulo). Either date may come alone; with both, `to` before `from` is 422 `invalid` on `to`, "A data final não pode ser antes da inicial.", and a period longer than 366 days is 422 `invalid` on `to`, "Escolha um período de até um ano.". A malformed date is 400 `bad_request`.
+
+**Issuer name.** Each row of the list, the issued document and the issue's answer carry `issued_by` and `issued_by_name`: the issuer's name through `MemberNames` (the company's current members only), `null` when the issuer is not a member of the company any more (the same rule as `emitidos.csv`, `docs/export.md`). The name is read at each answer, never stored.
+
+**The issued document** (`GET /printable-forms/issued/{id}`, and the issue's answer) adds `document_values` (the snapshot as printed) and `file_size` (the stored PDF's size in bytes).

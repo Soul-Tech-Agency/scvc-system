@@ -2,6 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use chrono_tz::America::Sao_Paulo;
+use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -12,6 +15,34 @@ use crate::application::repositories::issued_form_repository::{
     IssueSession, IssuedFilter, IssuedForm, IssuedFormRepository, LockedTemplate, PurgedCounts,
     REQUEST_REPEATED,
 };
+use crate::enterprise::value_objects::template_kind::TemplateKind;
+
+pub fn issued_form(company_id: Uuid) -> IssuedForm {
+    issued_form_at(company_id, Utc::now())
+}
+
+pub fn issued_form_at(company_id: Uuid, issued_at: DateTime<Utc>) -> IssuedForm {
+    IssuedForm {
+        id: Uuid::now_v7(),
+        company_id,
+        template_id: Uuid::now_v7(),
+        template_version: 1,
+        kind: TemplateKind::Document,
+        data_source: None,
+        record_id: None,
+        number: 1,
+        template_name: "Recibo".to_string(),
+        field_values: json!({}),
+        search_text: String::new(),
+        file_id: Uuid::now_v7(),
+        file_sha256: vec![0; 32],
+        file_size: 2048,
+        page_count: 1,
+        request_id: Uuid::now_v7(),
+        issued_by: Uuid::now_v7(),
+        issued_at,
+    }
+}
 
 #[derive(Debug, Default)]
 struct Store {
@@ -33,6 +64,10 @@ impl FakeIssuedFormRepository {
             store: Arc::default(),
             templates,
         }
+    }
+
+    pub fn seed(&self, form: IssuedForm) {
+        self.store.lock().unwrap().forms.push(form);
     }
 
     pub fn forms(&self) -> Vec<IssuedForm> {
@@ -151,6 +186,12 @@ impl IssuedFormRepository for FakeIssuedFormRepository {
                     && filter.template_id.is_none_or(|id| form.template_id == id)
                     && filter.number.is_none_or(|number| form.number == number)
                     && filter.kind.is_none_or(|kind| form.kind == kind)
+                    && filter.issued_from.is_none_or(|from| {
+                        form.issued_at.with_timezone(&Sao_Paulo).date_naive() >= from
+                    })
+                    && filter.issued_to.is_none_or(|to| {
+                        form.issued_at.with_timezone(&Sao_Paulo).date_naive() <= to
+                    })
                     && search
                         .as_deref()
                         .is_none_or(|search| form.search_text.contains(search))

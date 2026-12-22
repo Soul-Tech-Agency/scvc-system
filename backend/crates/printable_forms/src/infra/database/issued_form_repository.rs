@@ -257,7 +257,11 @@ impl IssuedFormRepository for PgIssuedFormRepository {
                AND ($2::uuid IS NULL OR template_id = $2)
                AND ($3::bigint IS NULL OR number = $3)
                AND ($4::text IS NULL OR kind = $4)
-               AND ($5::text IS NULL OR search_text LIKE $5 ESCAPE '\\')";
+               AND ($5::text IS NULL OR search_text LIKE $5 ESCAPE '\\')
+               AND ($6::date IS NULL
+                    OR (issued_at AT TIME ZONE 'America/Sao_Paulo')::date >= $6)
+               AND ($7::date IS NULL
+                    OR (issued_at AT TIME ZONE 'America/Sao_Paulo')::date <= $7)";
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM printable_forms.issued_forms {filters}"
         )))
@@ -266,17 +270,21 @@ impl IssuedFormRepository for PgIssuedFormRepository {
         .bind(filter.number)
         .bind(kind)
         .bind(search.as_deref())
+        .bind(filter.issued_from)
+        .bind(filter.issued_to)
         .fetch_one(&self.pool)
         .await?;
         let rows: Vec<IssuedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM printable_forms.issued_forms {filters}
-             ORDER BY issued_at DESC, id DESC LIMIT $6 OFFSET $7"
+             ORDER BY issued_at DESC, id DESC LIMIT $8 OFFSET $9"
         )))
         .bind(company_id)
         .bind(filter.template_id)
         .bind(filter.number)
         .bind(kind)
         .bind(search.as_deref())
+        .bind(filter.issued_from)
+        .bind(filter.issued_to)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)

@@ -206,6 +206,7 @@ async fn ac_71_is_issued_end_to_end_with_the_real_adapters_postgres_and_the_file
     let data = &issued["data"];
     assert_eq!(data["number_text"], "Nº 0001");
     assert_eq!(data["record_label"], "Contrato 004/2026 · João da Silva");
+    assert_eq!(data["issued_by_name"], "Dora");
     let variables = &data["document_values"]["variables"];
     for (key, text) in [
         ("contract.number", "004/2026"),
@@ -258,6 +259,21 @@ async fn ac_71_is_issued_end_to_end_with_the_real_adapters_postgres_and_the_file
         <sha2::Sha256 as sha2::Digest>::digest(&stored).to_vec()
     );
     assert_eq!(size as usize, stored.len());
+    assert_eq!(data["file_size"], i64::from(size));
+    let (status, listed) = desk
+        .call(
+            "GET",
+            "/printable-forms/issued?from=2026-01-01&to=2099-12-31",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{listed}");
+    assert_eq!(listed["error"]["field"], "to");
+    let (status, listed) = desk
+        .call("GET", "/printable-forms/issued?from=2026-01-01", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["data"][0]["issued_by_name"], "Dora");
 }
 
 #[sqlx::test]

@@ -278,3 +278,69 @@ async fn the_company_purge_removes_everything_once(pool: PgPool) {
         .unwrap();
     assert_eq!(kept, Some(other_template));
 }
+
+#[sqlx::test(migrations = false)]
+async fn filters_by_the_issue_date_in_brasilia_inclusive(pool: PgPool) {
+    let (repository, template_id) = setup(&pool, company()).await;
+    for (number, at) in [
+        (1, "2026-12-21T02:30:00Z"),
+        (2, "2026-12-21T03:30:00Z"),
+        (3, "2026-12-23T02:59:00Z"),
+        (4, "2026-12-23T03:00:00Z"),
+    ] {
+        let mut session = repository
+            .begin_issue(company(), template_id)
+            .await
+            .unwrap();
+        session.next_number().await.unwrap();
+        let mut issued = form(company(), template_id, number, Uuid::now_v7(), "");
+        issued.issued_at = at.parse().unwrap();
+        session
+            .insert(&issued, &action(company(), issued.id))
+            .await
+            .unwrap();
+    }
+    let page = PageRequest::new(None, None).unwrap();
+
+    let found = repository
+        .list(
+            company(),
+            &IssuedFilter {
+                issued_from: Some("2026-12-21".parse().unwrap()),
+                issued_to: Some("2026-12-22".parse().unwrap()),
+                ..Default::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let from_only = repository
+        .list(
+            company(),
+            &IssuedFilter {
+                issued_from: Some("2026-12-23".parse().unwrap()),
+                ..Default::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found
+            .items
+            .iter()
+            .map(|form| form.number)
+            .collect::<Vec<_>>(),
+        [3, 2]
+    );
+    assert_eq!(found.total, 2);
+    assert_eq!(
+        from_only
+            .items
+            .iter()
+            .map(|form| form.number)
+            .collect::<Vec<_>>(),
+        [4]
+    );
+}

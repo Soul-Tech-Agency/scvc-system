@@ -46,6 +46,8 @@ This file is the module's index: the rules every task here needs are below, and 
 printable_form_template:manage  printable_form:issue  printable_form:read
 ```
 
+`printable_form:issue` implies `printable_form:read` (`IMPLIED_PERMISSIONS`).
+
 Record permissions of other modules checked in the usecases (ADR 0035 A2.6, M-25): `partner:read`, `contract:read`.
 
 ## Pending (do not implement until defined)

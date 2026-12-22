@@ -40267,6 +40267,26 @@
             }
           },
           {
+            "name": "from",
+            "in": "query",
+            "description": "The first issue date, in Brasília time (America/Sao_Paulo), inclusive",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last issue date, in Brasília time (America/Sao_Paulo), inclusive; at most one year after `from`",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -40329,7 +40349,7 @@
             }
           },
           "422": {
-            "description": "A bad page (`invalid`)",
+            "description": "A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77534,11 +77554,17 @@
           {
             "type": "object",
             "required": [
+              "file_size",
               "document_values"
             ],
             "properties": {
               "document_values": {
                 "type": "object"
+              },
+              "file_size": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The stored PDF's size in bytes"
               }
             }
           }
@@ -77577,6 +77603,7 @@
           "number_text",
           "page_count",
           "issued_by",
+          "issued_by_name",
           "issued_at"
         ],
         "properties": {
@@ -77601,6 +77628,13 @@
           "issued_by": {
             "type": "string",
             "format": "uuid"
+          },
+          "issued_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issuer's name while a member of the company; null otherwise"
           },
           "kind": {
             "$ref": "#/components/schemas/KindData"

@@ -67,6 +67,9 @@ fn ports(kind: CompanyKind) -> super::PrintableFormsPorts {
         contracts: prints.clone(),
         contract_picker: prints,
         pdfs: Arc::new(crate::application::ports::fakes::pdf_store::FakePdfStore::default()),
+        members: Arc::new(
+            crate::application::ports::fakes::member_names::FakeMemberNames::default(),
+        ),
     }
 }
 
