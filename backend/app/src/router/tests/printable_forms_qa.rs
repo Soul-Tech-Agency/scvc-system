@@ -1249,9 +1249,9 @@ async fn purging_one_company_forgets_its_documents_and_pdfs_and_keeps_the_neighb
 }
 
 #[sqlx::test]
-async fn issue_implies_reading_issued_documents_and_nothing_beyond_it(pool: PgPool) {
+async fn an_issuer_without_read_has_no_manage_route(pool: PgPool) {
     let api = Running::start(pool).await;
-    let (owner, desk, template, _, issued_id) = seeded(&api).await;
+    let (owner, desk, template, _, _) = seeded(&api).await;
     let issuer = restricted(
         &desk,
         &owner,
@@ -1261,15 +1261,6 @@ async fn issue_implies_reading_issued_documents_and_nothing_beyond_it(pool: PgPo
     )
     .await;
     let id = Uuid::now_v7();
-
-    for path in [
-        "/printable-forms/issued".to_string(),
-        format!("/printable-forms/issued/{issued_id}"),
-        format!("/printable-forms/issued/{issued_id}/pdf"),
-    ] {
-        let (status, body) = issuer.call("GET", &path, None).await;
-        assert_eq!(status, StatusCode::OK, "{path} {body}");
-    }
     let mut widened = Vec::new();
     for (method, path, body) in [
         (
@@ -1339,7 +1330,9 @@ async fn issue_implies_reading_issued_documents_and_nothing_beyond_it(pool: PgPo
 }
 
 #[sqlx::test]
-async fn a_member_who_issues_reads_only_the_documents_of_the_company_he_belongs_to(pool: PgPool) {
+async fn an_issuer_without_read_never_reaches_another_company_or_a_colleagues_document(
+    pool: PgPool,
+) {
     let api = Running::start(pool).await;
     let (owner, desk) = owner_desk(&api).await;
     let neighbor = second_company(&api, &owner).await;
@@ -1373,18 +1366,11 @@ async fn a_member_who_issues_reads_only_the_documents_of_the_company_he_belongs_
     };
 
     let (status, listed) = issuer.call("GET", "/printable-forms/issued", None).await;
-    let (own, _) = issuer
+    let (own_company, _) = issuer
         .call("GET", &format!("/printable-forms/issued/{}", ids[0]), None)
         .await;
     let (theirs, _) = issuer
         .call("GET", &format!("/printable-forms/issued/{}", ids[1]), None)
-        .await;
-    let (theirs_pdf, _) = issuer
-        .call(
-            "GET",
-            &format!("/printable-forms/issued/{}/pdf", ids[1]),
-            None,
-        )
         .await;
     let (other_list, _) = outside.call("GET", "/printable-forms/issued", None).await;
     let (other_get, _) = outside
@@ -1392,13 +1378,192 @@ async fn a_member_who_issues_reads_only_the_documents_of_the_company_he_belongs_
         .await;
 
     assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(listed["meta"]["total"], 1, "{listed}");
-    assert_eq!(listed["data"][0]["id"], ids[0].as_str());
-    assert_eq!(own, StatusCode::OK);
+    assert_eq!(listed["meta"]["total"], 0, "{listed}");
+    assert_eq!(own_company, StatusCode::NOT_FOUND, "the owner's document");
     assert_eq!(theirs, StatusCode::NOT_FOUND);
-    assert_eq!(theirs_pdf, StatusCode::NOT_FOUND);
     assert_eq!(other_list, StatusCode::FORBIDDEN);
     assert_eq!(other_get, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn an_issuer_without_read_sees_only_their_own_documents_through_every_route_and_filter(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let (owner, desk, template, contract, owners) = seeded(&api).await;
+    let permissions = ["printable_form:issue", "contract:read", "partner:read"];
+    let first = restricted(&desk, &owner, 1, "um@example.com", &permissions).await;
+    let second = restricted(&desk, &owner, 2, "dois@example.com", &permissions).await;
+    let joao: Uuid = sqlx::query_scalar("SELECT id FROM party.partners WHERE company_id = $1")
+        .bind(desk.company_id())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    let joao = joao.to_string();
+    let other_contract = desk
+        .contract("purchase", "005/2026", &joao, json!({}))
+        .await;
+    let mut mine = Vec::new();
+    for _ in 0..2 {
+        let (status, made) = first.issue(&template, &contract).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        mine.push(made["data"]["id"].as_str().unwrap().to_string());
+    }
+    let (status, made) = second.issue(&template, &other_contract).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let colleagues = made["data"]["id"].as_str().unwrap().to_string();
+    let colleagues_number = made["data"]["number"].clone();
+
+    let ids = |body: &Value| -> Vec<String> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, all_mine) = first.call("GET", "/printable-forms/issued", None).await;
+    let (_, everything) = desk.call("GET", "/printable-forms/issued", None).await;
+    let mut leaks = Vec::new();
+    for query in [
+        "search=005".to_string(),
+        format!("number={colleagues_number}"),
+        format!("template_id={template}"),
+        "kind=document".to_string(),
+        "from=2026-01-01&to=2026-12-31".to_string(),
+        "from=2020-01-01".to_string(),
+        "search=005&template_id=".to_string() + &template,
+    ] {
+        let (status, body) = first
+            .call("GET", &format!("/printable-forms/issued?{query}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{query} {body}");
+        if ids(&body).contains(&colleagues) || ids(&body).contains(&owners) {
+            leaks.push(format!("{query}: {body}"));
+        }
+        let total = body["meta"]["total"].as_i64().unwrap();
+        if total != ids(&body).len() as i64 {
+            leaks.push(format!(
+                "{query}: total {total} counts rows beyond the page"
+            ));
+        }
+    }
+    let (_, by_colleague_text) = first
+        .call("GET", "/printable-forms/issued?search=005", None)
+        .await;
+    let (_, owner_by_text) = desk
+        .call("GET", "/printable-forms/issued?search=005", None)
+        .await;
+    let (_, page_two) = first
+        .call("GET", "/printable-forms/issued?per_page=1&page=2", None)
+        .await;
+    let (_, page_three) = first
+        .call("GET", "/printable-forms/issued?per_page=1&page=3", None)
+        .await;
+    let (hidden, hidden_body) = first
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{colleagues}"),
+            None,
+        )
+        .await;
+    let (missing, missing_body) = first
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{}", Uuid::now_v7()),
+            None,
+        )
+        .await;
+    let (hidden_pdf, hidden_pdf_body) = first
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{colleagues}/pdf"),
+            None,
+        )
+        .await;
+    let (missing_pdf, missing_pdf_body) = first
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{}/pdf", Uuid::now_v7()),
+            None,
+        )
+        .await;
+    let (owner_doc, _) = first
+        .call("GET", &format!("/printable-forms/issued/{owners}"), None)
+        .await;
+    let (own_get, _) = first
+        .call("GET", &format!("/printable-forms/issued/{}", mine[0]), None)
+        .await;
+    let (own_pdf, _) = first
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{}/pdf", mine[0]),
+            None,
+        )
+        .await;
+    let (colleague_reads_own, _) = second
+        .call(
+            "GET",
+            &format!("/printable-forms/issued/{colleagues}"),
+            None,
+        )
+        .await;
+
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
+    assert_eq!(all_mine["meta"]["total"], 2, "{all_mine}");
+    let mut listed = ids(&all_mine);
+    listed.sort();
+    let mut expected = mine.clone();
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(everything["meta"]["total"], 4, "a reader sees everything");
+    assert_eq!(by_colleague_text["meta"]["total"], 0);
+    assert_eq!(owner_by_text["meta"]["total"], 1);
+    assert_eq!(page_two["meta"]["total"], 2);
+    assert_eq!(ids(&page_two).len(), 1);
+    assert_eq!(page_three["meta"]["total"], 2);
+    assert!(ids(&page_three).is_empty());
+    assert_eq!(hidden, StatusCode::NOT_FOUND);
+    assert_eq!(
+        hidden_body, missing_body,
+        "the 404 does not tell the document exists"
+    );
+    assert_eq!(missing, StatusCode::NOT_FOUND);
+    assert_eq!(hidden_pdf, StatusCode::NOT_FOUND);
+    assert_eq!(hidden_pdf_body, missing_pdf_body);
+    assert_eq!(missing_pdf, StatusCode::NOT_FOUND);
+    assert_eq!(owner_doc, StatusCode::NOT_FOUND);
+    assert_eq!(own_get, StatusCode::OK);
+    assert_eq!(own_pdf, StatusCode::OK);
+    assert_eq!(colleague_reads_own, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn the_issue_date_filter_accepts_the_window_and_leap_days_and_refuses_the_rest(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let (_, desk) = owner_desk(&api).await;
+    let mut got = Vec::new();
+    for (query, expected, field) in [
+        ("from=2000-01-01&to=2000-01-01", StatusCode::OK, ""),
+        ("from=2100-12-31", StatusCode::OK, ""),
+        ("to=2100-12-31", StatusCode::OK, ""),
+        ("from=2024-02-29&to=2024-02-29", StatusCode::OK, ""),
+        ("from=1999-12-31", StatusCode::UNPROCESSABLE_ENTITY, "from"),
+        ("to=1999-12-31", StatusCode::UNPROCESSABLE_ENTITY, "to"),
+        ("from=2101-01-01", StatusCode::UNPROCESSABLE_ENTITY, "from"),
+        ("to=2101-01-01", StatusCode::UNPROCESSABLE_ENTITY, "to"),
+        ("from=2023-02-29", StatusCode::BAD_REQUEST, ""),
+        ("to=2026-02-30", StatusCode::BAD_REQUEST, ""),
+    ] {
+        let (status, body) = desk
+            .call("GET", &format!("/printable-forms/issued?{query}"), None)
+            .await;
+        if status != expected || (!field.is_empty() && body["error"]["field"] != field) {
+            got.push(format!("{query}: {status} {body}"));
+        }
+    }
+
+    assert!(got.is_empty(), "{}", got.join("\n"));
 }
 
 #[sqlx::test]
