@@ -46,6 +46,7 @@ export type PeriodFilterProps = {
   label?: string;
   description?: string;
   error?: string;
+  errorField?: "from" | "to";
   className?: string;
 };
 
@@ -156,6 +157,7 @@ export function PeriodFilter({
   label = PERIOD_LABEL,
   description,
   error,
+  errorField = "to",
   className,
 }: PeriodFilterProps) {
   const fromId = useId();
@@ -215,6 +217,8 @@ export function PeriodFilter({
     apply();
   };
 
+  const fromApiError = errorField === "from" ? error : undefined;
+  const toApiError = errorField === "to" ? error : undefined;
   const isAll = value.preset === "todos";
   const trigger = (
     <Button
@@ -259,11 +263,11 @@ export function PeriodFilter({
               value={from}
               onChange={setFrom}
               autoFocus={focusFrom}
-              aria-invalid={errors.from ? true : undefined}
-              aria-describedby={errors.from ? `${fromId}-error` : undefined}
+              aria-invalid={errors.from || fromApiError ? true : undefined}
+              aria-describedby={errors.from || fromApiError ? `${fromId}-error` : undefined}
             />
-            {errors.from ? (
-              <FieldErrorMessage id={`${fromId}-error`} message={errors.from} />
+            {errors.from || fromApiError ? (
+              <FieldErrorMessage id={`${fromId}-error`} message={errors.from ?? fromApiError} />
             ) : null}
           </Field>
           <Field data-invalid={errors.to ? true : undefined}>
@@ -272,10 +276,10 @@ export function PeriodFilter({
               id={toId}
               value={to}
               onChange={setTo}
-              aria-invalid={errors.to || error ? true : undefined}
-              aria-describedby={errors.to || error ? `${toId}-error` : undefined}
+              aria-invalid={errors.to || toApiError ? true : undefined}
+              aria-describedby={errors.to || toApiError ? `${toId}-error` : undefined}
             />
-            {errors.to || error ? <FieldErrorMessage id={`${toId}-error`} message={errors.to ?? error} /> : null}
+            {errors.to || toApiError ? <FieldErrorMessage id={`${toId}-error`} message={errors.to ?? toApiError} /> : null}
           </Field>
           <Button type="button" onClick={apply}>
             {APPLY_PERIOD_LABEL}

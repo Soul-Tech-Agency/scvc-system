@@ -169,7 +169,7 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     code: "printable_form:issue",
     resource: "printable_form",
     label: "Preencher e emitir",
-    description: "Emitir documentos e ver os que você emitiu.",
+    description: "Emitir fichas e documentos e ver só os que você emitiu",
   },
   {
     code: "printable_form_template:manage",

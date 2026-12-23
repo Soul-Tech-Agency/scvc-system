@@ -39,6 +39,7 @@ export const ISSUED_LIST_TEXTS = {
   title: "Formulários emitidos",
   caption: "Lista de formulários emitidos",
   count: (n: number) => (n === 1 ? "1 formulário" : `${n} formulários`),
+  ownOnly: "Somente os que você emitiu.",
   searchLabel: "Buscar em nomes e textos preenchidos",
   searchPlaceholder: "Buscar por nome, contrato ou texto",
   template: "Modelo",
@@ -165,7 +166,7 @@ function NumberFilter({ value, onChange }: { value: string | null; onChange: (va
   );
 }
 
-function IssuedList() {
+function IssuedList({ ownOnly }: { ownOnly: boolean }) {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -189,8 +190,8 @@ function IssuedList() {
     clearFilters();
     void setPeriodKeys(null);
   };
-  const periodError =
-    isApiError(issued.error) && issued.error.status === 422 && issued.error.field === "to" ? issued.error.message : undefined;
+  const periodField = isApiError(issued.error) && issued.error.status === 422 ? issued.error.field : null;
+  const periodError = periodField === "from" || periodField === "to" ? (issued.error?.message ?? undefined) : undefined;
   const templateOptions = (templates.data?.items ?? []).map((template) => ({ value: template.id, label: template.name }));
   if (filters.modelo && templates.data && !templateOptions.some((option) => option.value === filters.modelo)) {
     templateOptions.push({ value: filters.modelo, label: ISSUED_LIST_TEXTS.templateUnknown });
@@ -304,6 +305,7 @@ function IssuedList() {
         title={ISSUED_LIST_TEXTS.title}
         breadcrumb={<span className="text-sm text-muted-foreground">{TEXTS.areaGroup}</span>}
         count={total === undefined ? undefined : <span aria-live="polite">{ISSUED_LIST_TEXTS.count(total)}</span>}
+        description={ownOnly ? <span className="text-sm text-muted-foreground">{ISSUED_LIST_TEXTS.ownOnly}</span> : undefined}
       />
       <div className="mb-4">
         <FilterBar<SheetValues>
@@ -335,7 +337,7 @@ function IssuedList() {
                 <NumberFilter value={draft.numero} onChange={(numero) => change({ numero })} />
               </FilterField>
               <FilterField kind="period">
-                <PeriodFilter value={draft.period} allowAll error={periodError} onChange={(next) => change({ period: next })} />
+                <PeriodFilter value={draft.period} allowAll error={periodError} errorField={periodField === "from" ? "from" : "to"} onChange={(next) => change({ period: next })} />
               </FilterField>
             </>
           )}
@@ -393,5 +395,5 @@ function IssuedList() {
 export function IssuedListPage() {
   const canRead = useCan("printable_form:read");
   const canIssue = useCan("printable_form:issue");
-  return canRead || canIssue ? <IssuedList /> : <ForbiddenState />;
+  return canRead || canIssue ? <IssuedList ownOnly={!canRead} /> : <ForbiddenState />;
 }

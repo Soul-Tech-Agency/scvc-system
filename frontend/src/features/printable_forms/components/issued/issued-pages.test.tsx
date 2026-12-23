@@ -74,9 +74,11 @@ describe("IssuedListPage", () => {
     const { unmount } = renderForms(<IssuedListPage />, { membership: READER });
     expect(await screen.findByRole("heading", { name: "Nenhum formulário emitido" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver modelos" })).toHaveAttribute("href", "/formularios/modelos");
+    expect(screen.queryByText("Somente os que você emitiu.")).not.toBeInTheDocument();
     unmount();
     const issuer = renderForms(<IssuedListPage />, { membership: member(["printable_form:issue"]) });
     expect(await screen.findByRole("heading", { name: "Nenhum formulário emitido" })).toBeInTheDocument();
+    expect(screen.getByText("Somente os que você emitiu.")).toBeInTheDocument();
     issuer.unmount();
     renderForms(<IssuedListPage />, { membership: member(["partner:read"]) });
     expect(screen.queryByRole("heading", { name: "Nenhum formulário emitido" })).not.toBeInTheDocument();
@@ -98,6 +100,17 @@ describe("IssuedListPage", () => {
     const query = recorded.queries.at(-1);
     expect(query?.get("from")).toBe("2025-01-01");
     expect(query?.get("to")).toBe("2026-12-31");
+    expect(screen.getByRole("button", { name: /Período/ })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("puts a refused date on the period filter when the API names from", async () => {
+    server.use(
+      http.get(url("/printable-forms/issued"), () =>
+        HttpResponse.json(errorJson("invalid", "Informe uma data entre 01/01/2000 e 31/12/2100.", { field: "from" }), { status: 422 }),
+      ),
+    );
+    renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=1999-12-31&ate=2000-01-10" });
+    expect(await screen.findByText("Informe uma data entre 01/01/2000 e 31/12/2100.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Período/ })).toHaveAttribute("aria-invalid", "true");
   });
 
@@ -158,6 +171,12 @@ describe("IssuedDocumentPage", () => {
     await user.click(await screen.findByRole("button", { name: "Baixar PDF" }));
     expect(await screen.findByText("Arquivo baixado.")).toBeInTheDocument();
     expect(fetched).toBe(1);
+  });
+
+  it("says a colleague's document does not exist to an issue-only member", async () => {
+    server.use(http.get(url("/printable-forms/issued/:id"), () => HttpResponse.json(errorJson("not_found", "Registro não encontrado."), { status: 404 })));
+    renderForms(<IssuedDocumentPage id={ISSUED_ID} />, { membership: member(["printable_form:issue"]) });
+    expect(await screen.findByRole("heading", { level: 1, name: "Este documento não existe mais." })).toBeInTheDocument();
   });
 
   it("says the document no longer exists on a 404", async () => {

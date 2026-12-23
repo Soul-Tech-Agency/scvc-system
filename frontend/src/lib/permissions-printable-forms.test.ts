@@ -18,7 +18,7 @@ describe("printable forms permissions", () => {
 describe("printable forms extras", () => {
   it("explains both extras, and Preencher e emitir does not lock Ver", async () => {
     const { extraPermission } = await import("./permissions");
-    expect(extraPermission("printable_form:issue")?.description).toBe("Emitir documentos e ver os que você emitiu.");
+    expect(extraPermission("printable_form:issue")?.description).toBe("Emitir fichas e documentos e ver só os que você emitiu");
     expect(extraPermission("printable_form:issue")?.lockHelp).toBeUndefined();
     expect(extraPermission("printable_form_template:manage")?.description).toBe("Cria, edita, publica, copia e arquiva os modelos de documento.");
     expect(extraPermission("printable_form_template:manage")?.lockHelp).toBeUndefined();

@@ -47871,7 +47871,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Issued documents, newest first */
+            /** @description Issued documents, newest first: all of them with read; with issue but without read, only those the member issued */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -47898,7 +47898,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing read (`forbidden`) */
+            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -47907,7 +47907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A bad page, or a period that ends before it starts or is longer than a year (`invalid` on `to`) */
+            /** @description A bad page; a date outside 2000-01-01 to 2100-12-31 (`invalid` on `from` or `to`); or a period that ends before it starts or is longer than a year (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48087,7 +48087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing read (`forbidden`) */
+            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48096,7 +48096,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another company's document (`not_found`) */
+            /** @description Another company's document, or another member's for a member with issue but without read (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -48159,7 +48159,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing read (`forbidden`) */
+            /** @description Missing both read and issue, an assistant or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48168,7 +48168,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another company's document (`not_found`) */
+            /** @description Another company's document, or another member's for a member with issue but without read (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
