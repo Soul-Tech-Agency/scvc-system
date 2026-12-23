@@ -1,6 +1,6 @@
 # ADR 0045: Bank reconciliation and period close (#129, slices 1, 2 and 2b)
 
-**Status:** **proposed, Revision 13 (2026-12-20)**: the S1-I rulings: port pool deferred to S2-I, K3 order, match remove kind, close refusal errors, retention job, statements export source, owner count (R13); Revision 12 (2026-12-20): the S1-E rulings: export CSVs, retention audit, batch failure, purge lock timeout, paged OFX source; D5.6 retention text corrected (R12); Revision 11 (2026-12-20): the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
+**Status:** **proposed, Revision 14 (2026-12-21)**: removed accounts out of period close, user decision (R14); Revision 13 (2026-12-20): the S1-I rulings: port pool deferred to S2-I, K3 order, match remove kind, close refusal errors, retention job, statements export source, owner count (R13); Revision 12 (2026-12-20): the S1-E rulings: export CSVs, retention audit, batch failure, purge lock timeout, paged OFX source; D5.6 retention text corrected (R12); Revision 11 (2026-12-20): the S1-C2 rulings: bounded reopen keys, lock timeout of close/reopen/settings, deferred items, contract names (R11); Revision 10 (2026-12-20): R9.4's month range replaced by one company key, and the binding lock order for S2-A1's month closers (R10); Revision 9 (2026-12-19): the user reverses R8.3 (c) and (e); `month_closes` comes forward into S1-C1 (R9); Revision 8 (2026-12-19): the S1-C1 contract rulings and the intercompany refusal text (R8); Revision 7 (2026-12-19): the S1-B contract questions answered (R7); Revision 6 (2026-12-19): the text aligned with what S1-A built and approved (R6); Revision 5 (2026-12-16): contract gaps found by the frontend build closed in the fragment (R5); Revision 4 (2026-12-15): the Sicredi OFX sample folded into D5 (R4.1, R4.2) and every user question answered (R4.3); round 2 approved (QA [Security]) and approved with changes (DBA, Code Reviewer), text items folded in Revision 3; Revisions 1 to 3 kept as record. Software Architect (arch-close). Track **Full** (money, locks across five modules, an upload of personal data, owner-only actions). Reviews next: Database Architect (D4, D12), Code Reviewer, QA [Security] (D5, D9, D10).
 **Spec:** `docs/product/features/period-close.md` (decisions 1 to 6 of 2026-12-10, Q-1..Q-20 of 2026-12-14, AC-1..AC-41). **Rules:** `backend/crates/finance/docs/period-close.md`; `crates/{fiscal,inventory,payroll}/docs/period-close.md`; `crates/weighing/docs/stock.md` ("A closed month"); `crates/farming/docs/applications.md`; `crates/finance/docs/withholdings.md` (`held_period_closed`); `crates/finance/docs/intercompany-payments.md`.
 **Screens:** `frontend/docs/design/screens/finance/{reconciliation,period-close-months,period-close-month,period-close-dialogs,period-lock}.md`.
 **Contract fragment:** `docs/adr/0045-period-close.openapi.yaml`.
@@ -216,7 +216,7 @@ A pure function `reconcile(lines, transactions, manual_matches, exclusions) -> R
 `POST /accounts/{id}/period-closes {month, counted_balance_cents?}`, owner only (D10). The transaction:
 
 1. `hold_periods([(C, M)])`, exclusive.
-2. The account is live, or removed but required (D6.5). M has ended. The account has a `first_close_month` (otherwise `first_close_month_missing`, 422, "Escolha o primeiro mês a fechar desta conta."), and M ≥ it (otherwise `period_close_order`).
+2. The account is live: a removed account answers 404, like any account that is not live, so removing an account freezes its closes (no close, no reopen; R14, user 2026-12-21). M has ended. The account has a `first_close_month` (otherwise `first_close_month_missing`, 422, "Escolha o primeiro mês a fechar desta conta."), and M ≥ it (otherwise `period_close_order`).
 3. **Order (Q-7).** M is the account's first month, or (account, M−1) has a live close. Otherwise `period_close_order`, "Feche {mm/aaaa} desta conta antes.".
 4. **Conditions, on current data, after the lock.**
    - `with_statement`: a statement exists, with a compared balance (ledger of M's last day, or typed); `reconcile(...)` has empty `missing_in_system` and `missing_in_statement`; and `difference == 0`.
@@ -229,10 +229,7 @@ A pure function `reconcile(lines, transactions, manual_matches, exclusions) -> R
 
 ### D6.5 Required accounts and the month (AC-20, AC-38; Q-9, Q-23)
 
-**Required for M:** the accounts of the company with `opening_on ≤ M's last day` and that either:
-
-- are live, or were removed after M's last day (`deleted_at` in Brasília after it); or
-- were removed earlier but have a live transaction in M.
+**Required for M:** the **live** accounts of the company with `opening_on ≤ M's last day`. A removed account is never required for any month, whatever movement it had, and appears on no period-close screen (R14, user 2026-12-21; it replaces the earlier rule that a removed account stayed required while it was removed after M's last day or had a live transaction in M).
 
 **And** (Q-23): an account is also required when its `first_close_month` is null (it blocks, and the screen says "Escolha o primeiro mês…").
 
@@ -244,7 +241,7 @@ This is one predicate, `RequiredAccounts::for_month`, with tests for both answer
 - **The month closes by itself.** In the same transaction as an account close (still under the exclusive key): if every required account of M has a live close and M has no live `month_closes` row, insert it with `close_cause = last_account` and `closed_by` = the closer, then `MonthClosed` and the audit `finance.month_period.close`. This also covers AC-26 (closing an account again after a reopen).
 - **"Fechar mês" (`POST /period-closes/months/{yyyy-MM}/close`, AC-38):**
   - it needs M without a live month close (otherwise 409 `period_already_closed`) and every required account closed;
-  - otherwise `month_accounts_open` (422), with `open_accounts: [{id, name}]`, the message "Ainda há contas abertas neste mês: {nomes}." (*proposed*);
+  - otherwise `month_accounts_open` (422), with `open_accounts: [{id, name}]` (never a removed account, R14), the message "Ainda há contas abertas neste mês: {nomes}." (*proposed*);
   - `close_cause = manual`.
 - **The month's order.** A month close does **not** require M−1's month to be closed. Each account's own order already holds, and a month reopened alone (D7.1) must not block the later ones.
 - **New account (AC-15).** `register` (or an `opening_on` update) with `opening_on` in a month with a live month close answers `period_closed` (`month` scope); the trigger of D3.3 backs it.
@@ -337,13 +334,13 @@ This is one predicate, `RequiredAccounts::for_month`, with tests for both answer
 
 - `GET /period-closes/months?year=yyyy` (owner, `account:read`, assistant).
   - Its rows: `month`, `state` (`open`/`closed`/`reopened`), `changed_after_close`, `required_accounts`, `closed_accounts`.
-  - It runs from the current month back to the oldest month any account may close (the earliest `first_close_month`, else the earliest `opening_on`), in the year asked.
+  - It runs from the current month back to the oldest of: the oldest month any **live** account may close (the earliest `first_close_month` among them, else the earliest `opening_on`) and the oldest month with a live month close, in the year asked. A closed month stays listed after its account is removed (R14).
   - It holds at most 12 rows, so it has no paging.
   - `state` is `reopened` when the newest close row of M is reopened.
 - `GET /period-closes/months/{yyyy-MM}` (same callers).
   - Its fields: `month`, `state`, `changed_after_close`, `marks`, `locks: { stock }`, `closed_at`, `closed_by_name`.
-  - `accounts[]`: `account {id, name, kind, removed}`, `statement_mode`, `required`, `first_close_month`, `state` (`open`/`reconciled`/`closed`/`reopened`), `statement {uploaded_at, uploaded_by_name} | null`, `difference_cents | null`, `last_closed_month`.
-  - `history[]`: `kind`, `at`, `by_name`, `reason`. The reason is omitted for the assistant.
+  - `accounts[]` (live accounts only, R14): `account {id, name, kind, removed}` (`removed` is kept in the contract but unused: always `false`, since a removed account is never listed), `statement_mode`, `required`, `first_close_month`, `state` (`open`/`reconciled`/`closed`/`reopened`), `statement {uploaded_at, uploaded_by_name} | null`, `difference_cents | null`, `last_closed_month`.
+  - `history[]`: `kind`, `at`, `by_name`, `reason`. The reason is omitted for the assistant. A removed account's closes and reopens are skipped (R14); the month closes stay.
   - `reconciled` is computed by the same `reconcile` function, so this read costs one reconciliation per bank account. That is acceptable for ~10 accounts. A month with more than 20 `with_statement` accounts answers `difference_cents: null`, `state: open`, and the page asks for the account's own read.
 - `PATCH /accounts/{id}/close-settings {statement_mode?, first_close_month?}` (owner).
   - It is refused with `close_settings_locked` (422, "Não dá para mudar com meses fechados. Reabra a conta antes.") while the account has any live close (Q-D2 (a)). A switch to `without_statement` is also refused while an open month of the account has a statement ("Esta conta tem extrato enviado em {mm/aaaa}.").
@@ -667,6 +664,8 @@ required(A, M) :=
 ```
 
 `first_close_month` is the settings row's value, NULL without a row.
+
+**Amended by R14 (user, 2026-12-21):** the `deleted_at` branch above is superseded. The period-close reads and writes pass only live accounts (`deleted_at IS NULL`), so a removed account is never required. The predicate keeps its removal fields for its own tests only.
 
 **Above 20 `with_statement` accounts**, the month detail still gives each account its stored `closed`/`reopened` state; only `reconciled` versus `open` and `difference_cents` become unknown (`null`).
 
@@ -1162,6 +1161,7 @@ S1-C1 writes no `month_closes` row, so R10.1 is safe only if S2-A1's writers fol
 - **Taken late** (after the required accounts are read, or after deciding to close): a new account or an opening change can commit between that read and the key. The month then closes without the new account among its required accounts, and the account's probe ran before the `month_closes` row existed. This is the race R9.4 and R10.1 exist to prevent.
 - **Taken after the row lock:** the closer holds the account row `FOR NO KEY UPDATE` and waits for the company key. An account `update` of `opening_balance`/`opening_on` on that same account holds the shared company key (unit of work, at the start) and then waits for the row. That is a lock cycle. PostgreSQL breaks it as a deadlock, which the period lock answers as 409, so an ordinary account close fails for no business reason. Taking both keys first, in one sorted hold, removes the cycle, because every writer then takes keys before rows and keys in one order (D1).
 
+- **Un-removing an account is not supported.** No route brings a removed account back to live, so this condition does not cover it. A removed account never counts for a month (R14); if a restore is ever added, it changes the required set of closed months and needs its own ruling, at least the shared company key and the closed-month probe of `register` (R9.4).
 - **An account reopen needs no company key.** It inserts no `month_closes` row and does not decide that a month closes. It keeps its account-period key and row lock as built (R2.1). A **month reopen** (S2-A1) only marks a row reopened, which widens what is open, so it needs no company key either.
 - S2-A1's tests: a month close that waits on an account insert holding the shared company key, then counts the new account; an account insert that waits on a month closer holding the exclusive company key, then is refused with the latest month; an account close with its automatic month close, concurrent with an opening change on the same account, ends with no 409; a test that fails if the company key is taken after the account row lock.
 
@@ -1205,7 +1205,7 @@ The account close, the account reopen and `PATCH /accounts/{id}/close-settings` 
 | Item | Where it was | Lands in | Until then |
 |---|---|---|---|
 | `MonthReopened` for the month closes an account reopen brings down | D7.1 step 4 | **S2-K** (the event), emitted by S2-A1/S2-K | S1 writes only the audit record. No month close can exist before S2-A1 writes one (R9.3), so no event is lost in S1 |
-| Closing and reopening an account that is removed but still required | D6.4 step 2 | **S2-A1**, with `RequiredAccounts` | 404, as for any removed account |
+| ~~Closing and reopening an account that is removed but still required~~ **Withdrawn** (R14, user 2026-12-21): a removed account is never required, and its close and reopen answer 404 for good | D6.4 step 2 | not built | 404, as for any removed account |
 | `first_close_month_after_company` (Q-23 b) on the settings PATCH | Q-23 b | **S2-A1** | not checked |
 | The 422 detail `differences` / `difference_cents` | the close's 422 `period_not_reconciled` (fragment) | **S1-I**, with a kernel `ErrorDetail` variant (shared_kernel) (superseded by R13.4) | the 422 carries its code and message only |
 
@@ -1302,11 +1302,13 @@ The Code Reviewer asked that the bounded reopen keys and the `MonthReopened` def
 
 ### R13.4 Close refusal errors (amends D9, R11.3)
 
-- `UseCaseError::CloseRefused { code, message, month, differences, difference_cents }` answers 422. It is the single kind for:
+- `UseCaseError::CloseRefused { code, message, month, differences, difference_cents, open_accounts }` answers 422. It is the single kind for:
   - `period_close_order`, with `month`;
   - `period_not_reconciled`, with `differences` and `difference_cents`, or neither when the statement or its balance is missing;
   - `counted_balance_differs`;
-  - `statement_incomplete_period`, with `month`.
+  - `statement_incomplete_period`, with `month`;
+  - `month_accounts_open`, with `open_accounts` (S2-A1).
+- **As built (S2-A1):** `differences` is `Option<u16>`, saturating at 65535, and rendered in the JSON as an integer. `open_accounts` is boxed inside the variant (`Option<Box<Vec<ErrorOpenAccount>>>`, to keep `UseCaseError` small); the JSON is unchanged (`open_accounts: [{id, name}]`). Source: `crates/shared_kernel/docs/errors-and-http.md`.
 - `period_closed` uses `UseCaseError::PeriodClosed { scope, month, account_id }`.
 - Every refusal is built through `period_close::refusal`.
 
@@ -1328,6 +1330,20 @@ The Code Reviewer asked that the bounded reopen keys and the `MonthReopened` def
 - A count query `party::count_owners(pool, company_id)` replaces the use of `find_owner_contacts`.
 - So a stored contact that fails validation can't make the reconciliation GET answer 500.
 - This is a Code Reviewer LOW, being fixed on `agent/s1i129`.
+
+## Revision 14 (2026-12-21): removed accounts out of period close
+
+The user decided (2026-12-21, "Somem e não contam") that a removed account (`deleted_at` set) leaves period close:
+
+- It appears on no period-close screen: not in the months list's counts, the month page's `accounts[]` or the reconciliation account choices. The month page's `account.removed` stays in the contract, unused (always `false`).
+- It is never required for a month: neither the automatic month close, "Fechar mês" nor `month_accounts_open` counts it, whatever movement it had (D6.5, R2.13 amended).
+- Its account close and reopen answer 404, like any account that is not live (D6.4 step 2): removing an account freezes its closes. An account close racing a concurrent removal answers 409 `conflict`, and a retry 404.
+- The month page's `history[]` skips its closes and reopens; the month closes stay.
+- The months list starts at the oldest of the live accounts' oldest closable month and the oldest live month close, so a closed month stays listed after its account is removed (D8). "Fechar mês" keeps the live-account bound.
+- Its data stays stored and goes in the export (statements, lines, matches, closes); nothing is deleted.
+- R11.3's row "closing and reopening an account that is removed but still required" is withdrawn. Un-removing an account is not supported (R10.2 note).
+
+Canonical rule: `backend/crates/finance/docs/period-close.md` ("Removed accounts").
 
 ## Questions for the user (pt-BR, Revision 2: one list)
 

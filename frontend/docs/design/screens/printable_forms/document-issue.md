@@ -83,6 +83,8 @@ Rules: required when shown ("Escolha o contrato." / "Escolha o vendedor." on "Em
 
 From **"Imprimir contrato"** the page opens with `?contrato={id}`: the page reads that contract (`GET /contracts/{id}`) and chooses it; if it is removed, of another company, of the wrong kind, or the member has no `contract:read`, the picker stays empty and shows `FieldError` "Este contrato não está mais disponível. Escolha outro." (the 403 case shows the no-permission state below). Focus starts on the first free field when the record came from the URL, otherwise on the picker.
 
+**Preset contract whose preview fails** (`?contrato=` chosen, then the issue preview answers 422, 429, 503, 413 or a network error): the picker stops loading and its trigger reads **"Contrato escolhido"** (`text-muted-foreground`; confirmed), since the row's text (number, partner) could not be built. The contract stays chosen, the free fields stay editable, and the failure is in the pane's `notice` with "Atualizar a prévia" (`index.md`, rule 3). When the row loads again the trigger shows the first line as usual. The text carries no personal data and is the trigger's accessible name too.
+
 **Without any record in the company** (the list of that kind is empty at first load): in place of the picker an `Empty` (compact, icon `FileSearch`), title "Nenhum contrato de compra" / "Nenhum contrato de venda" / "Nenhum parceiro", text "Cadastre um para emitir este documento.", and a link button "Ver contratos" (to `/comercial/contratos`) or "Ver parceiros" (to `/parceiros`) when the member may open them; "Emitir" is absent.
 
 ### The free fields (AC-55, AC-60, AC-61)
@@ -171,7 +173,7 @@ flowchart TD
 | Search the records | contracts: `GET /printable-forms/templates/{id}/contracts?search=&page=` (rows carry `quantity_text`); partners: `GET /partners?search=` (finds the start of a CPF/CNPJ with or without punctuation) |
 | Preview | `POST /printable-forms/templates/{id}/issue-preview` |
 | Emitir | `POST /printable-forms/issued` |
-| Atualizar a prévia | the preview again, with the same values |
+| Atualizar a prévia | the preview again, with the same values; drawn only inside the `notice` line while a notice is shown (`index.md`, rule 3), and in "Em branco no cadastro" |
 
 ## Responsive
 
