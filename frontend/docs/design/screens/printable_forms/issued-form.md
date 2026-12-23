@@ -1,6 +1,6 @@
 # Uma ficha emitida (the detail, and where an issue ends)
 
-**Route:** `/formularios/emitidos/{id}` (`?emitida=1` right after issuing) · **Layout:** App, Detail template (3.5) · **Users:** whoever issued it, the clerk who matches the paper, the owner · **Permission to open:** `printable_form:read` · **Actions:** "Duplicar" needs `printable_form:issue` · **Company kinds:** both · **Phone:** yes (360 px)
+**Route:** `/formularios/emitidos/{id}` (`?emitida=1` right after issuing) · **Layout:** App, Detail template (3.5) · **Users:** whoever issued it, the clerk who matches the paper, the owner · **Permission to open:** `printable_form:read`, or `printable_form:issue` for what the member issued himself (`index.md`, "Issue without read"; a colleague's shows the not-found state) · **Actions:** "Duplicar" needs `printable_form:issue` · **Company kinds:** both · **Phone:** yes (360 px)
 
 Rules: `docs/product/features/printable-forms.md` AC-25, AC-29 to AC-32, AC-34, AC-36, AC-40, AC-50; ADR 0035 D5, D11, D12. Patterns: `index.md` (PDF), `design-system.md` 3.5 (Detail), 6.8, 7.2, 7.4, 7.10, 10.
 
@@ -54,7 +54,7 @@ Show an issued ficha as it was filled (read-only), reprint the very same paper, 
 
 **Header:** the title is "{template_name} · {number_text}" (the name **kept at issue**, AC-50: a later rename does not change it). Badges: `outline` "Versão {n}"; and, when it exists, the link "Duplicado da Nº {n}" (to `/formularios/emitidos/{duplicated_from_id}`; plain text if the source cannot be read).
 
-**Emissão** (`LabeledValue`s): Modelo (the name at issue), Versão, Emitida em (`dd/MM/yyyy HH:mm`, Brasília), Emitida por (`issued_by_name`, "—" when null), Arquivo ("PDF, 84 KB", `FileSize`).
+**Emissão** (`LabeledValue`s): Modelo (the name at issue), Versão, Emitida em (`dd/MM/yyyy HH:mm`, Brasília), Emitida por (`issued_by_name`, "—" when null), Arquivo ("PDF, {n} páginas, 84 KB", `FileSize`; the page count only when the API sends it, otherwise "PDF, 84 KB"; one order on both screens: type, pages, size).
 
 **Valores:** the filled values **by the version's definition**: the screen reads `GET /printable-forms/templates/{template_id}/versions/{template_version}` (`printable_forms_template_version_get`, `read`) and walks its blocks in order:
 
@@ -106,7 +106,7 @@ The print button uses the spec's two words: **"Imprimir"** when the page opens r
 | Loaded | as in the layout |
 | The definition does not load | `Alert` `warning` in "Valores": "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." with "Tentar de novo"; the buttons work |
 | The PDF does not load | toast with the API's message; 404 "Esta ficha não existe mais." |
-| Another company's ficha, or unknown | `Not found` of 6.7, "Voltar para Formulários emitidos" |
+| Another company's ficha, unknown, or (without `printable_form:read`) issued by someone else | `Not found` of 6.7, "Esta ficha não existe mais.", "Voltar para Formulários emitidos" |
 | No permission | `ForbiddenState` |
 | Right after issuing | the success `Alert` above |
 | Template archived | "Duplicar" disabled with its reason; "Imprimir" and "Baixar PDF" work (AC-4, AC-30) |
