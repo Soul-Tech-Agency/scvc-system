@@ -1,14 +1,26 @@
 "use client";
 
+import { useState } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import { useCloseMonthAction } from "../api/period-close";
+import { MONTH_ACCOUNTS_OPEN, openAccountsOf, type OpenAccount } from "../lib/errors";
 import { DIALOG_TEXTS } from "../lib/texts";
 import { withDialogMessage } from "./dialog-parts";
+import { MissingAccounts } from "./missing-accounts";
 
-const CODES = ["month_accounts_open", "period_not_ended", "period_already_closed", "conflict", "forbidden", "network"] as const;
+const CODES = [
+  MONTH_ACCOUNTS_OPEN,
+  "period_not_ended",
+  "period_already_closed",
+  "invalid",
+  "conflict",
+  "forbidden",
+  "network",
+] as const;
 
 export type CloseMonthDialogProps = {
   open: boolean;
@@ -32,11 +44,20 @@ export function CloseMonthDialog({
   onCloseAutoFocus,
 }: CloseMonthDialogProps) {
   const close = useCloseMonthAction();
+  const [openAccounts, setOpenAccounts] = useState<OpenAccount[]>([]);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpenAccounts([]);
+  }
 
   const confirm = async () => {
+    setOpenAccounts([]);
     try {
       await close.mutateAsync(month);
     } catch (error) {
+      setOpenAccounts(openAccountsOf(error));
       if (isApiError(error) && (error.status === 422 || error.status === 409)) onRefresh();
       throw withDialogMessage(error);
     }
@@ -60,6 +81,7 @@ export function CloseMonthDialog({
       pendingLabel={DIALOG_TEXTS.closing}
       onConfirm={confirm}
       codes={CODES}
+      notice={openAccounts.length > 0 ? <MissingAccounts month={month} accounts={openAccounts} /> : null}
       onCloseAutoFocus={onCloseAutoFocus}
     />
   );

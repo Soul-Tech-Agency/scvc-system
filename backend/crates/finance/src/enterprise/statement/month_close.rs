@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use chrono::NaiveDate;
+use uuid::Uuid;
 
 use crate::enterprise::entities::bank_statement::{first_day, last_day};
 
@@ -56,6 +57,17 @@ pub fn oldest_closable_month<'a>(
         })
 }
 
+pub fn open_required<'a, I>(accounts: I, month: NaiveDate, closed: &BTreeSet<Uuid>) -> Vec<Uuid>
+where
+    I: IntoIterator<Item = (Uuid, &'a AccountTimeline)>,
+{
+    accounts
+        .into_iter()
+        .filter(|(id, timeline)| timeline.required_for(month) && !closed.contains(id))
+        .map(|(id, _)| id)
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MonthCloseCause {
     LastAccount,
@@ -63,6 +75,13 @@ pub enum MonthCloseCause {
 }
 
 impl MonthCloseCause {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            MonthCloseCause::LastAccount => "last_account",
+            MonthCloseCause::Manual => "manual",
+        }
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "last_account" => Some(MonthCloseCause::LastAccount),

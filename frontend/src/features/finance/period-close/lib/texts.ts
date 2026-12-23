@@ -16,7 +16,6 @@ export const STATE_TEXTS = {
   changedMark: "Alterado após o fechamento",
   noStatement: "Sem extrato",
   notRequired: "Ainda não exigida",
-  removed: "(removida)",
 } as const;
 
 export const LOCK_TEXTS = {

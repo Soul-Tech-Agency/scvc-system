@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/api-error";
 
-import { errorMonth, lockMonthLink, notReconciledText, periodLockOf } from "./errors";
+import { errorMonth, lockMonthLink, notReconciledText, openAccountsOf, periodLockOf } from "./errors";
+
+const OPEN_ID = "0a000000-0000-4000-8000-000000000002";
 
 function refusal(code: string, details: Record<string, unknown> = {}) {
   return new ApiError({ status: 422, code, message: "Texto da API.", details });
@@ -54,5 +56,25 @@ describe("period close error details", () => {
     );
     expect(notReconciledText(refusal("period_not_reconciled"))).toBeNull();
     expect(notReconciledText(refusal("period_close_order", { differences: 2 }))).toBeNull();
+  });
+
+  it("reads the open accounts of a month_accounts_open refusal and drops malformed items", () => {
+    expect(
+      openAccountsOf(
+        refusal("month_accounts_open", {
+          open_accounts: [
+            { id: OPEN_ID, name: "Caixa" },
+            { id: "", name: "x" },
+            { id: "../x", name: "Caminho" },
+            { id: "a1", name: "Curto" },
+            { id: OPEN_ID, name: "   " },
+            { name: "sem id" },
+            "a2",
+          ],
+        }),
+      ),
+    ).toEqual([{ id: OPEN_ID, name: "Caixa" }]);
+    expect(openAccountsOf(refusal("month_accounts_open"))).toEqual([]);
+    expect(openAccountsOf(refusal("conflict", { open_accounts: [{ id: OPEN_ID, name: "Caixa" }] }))).toEqual([]);
   });
 });

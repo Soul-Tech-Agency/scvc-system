@@ -60,11 +60,14 @@ impl ReopenAccountPeriodUseCase {
         let reason = ReopenReason::parse(&request.reason)?;
         let month = first_day(request.month);
         let company_id = actor.company_id();
-        let found = self
+        let account_name = self
             .statements
             .account(company_id, request.account_id)
             .await?
-            .ok_or(UseCaseError::NotFound("account"))?;
+            .ok_or(UseCaseError::NotFound("account"))?
+            .account
+            .name()
+            .to_string();
         let set = self
             .closes
             .reopen_set(company_id, request.account_id, month)
@@ -105,7 +108,7 @@ impl ReopenAccountPeriodUseCase {
                 reopened_by: user_id,
                 reason: reopen.reason.as_str().to_string(),
                 occurred_at: reopen.reopened_at,
-                account_name: Some(found.account.name().to_string()),
+                account_name: Some(account_name),
             },
         )];
         events.extend(set.company.iter().map(|month_close| {

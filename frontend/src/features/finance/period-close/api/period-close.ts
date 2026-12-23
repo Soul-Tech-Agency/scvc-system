@@ -2,13 +2,12 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 
 import { financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
-import { API_BASE_URL, api, createApiClient, dataOf } from "@/lib/api/client";
+import { api, dataOf } from "@/lib/api/client";
 import { uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
-import type { PeriodClosePaths } from "./paths";
 import type {
   AccountPeriodClose,
   CloseAccountBody,
@@ -24,8 +23,6 @@ import type {
 export const MOVEMENTS_PAGE_SIZE = 50;
 export const STATEMENT_FILE_NAME = "extrato.ofx";
 const OLDEST_YEAR = 2000;
-
-const periodCloseApi = createApiClient<PeriodClosePaths>(API_BASE_URL);
 
 type AccountMonth = { accountId: string; month: string };
 
@@ -141,13 +138,13 @@ export async function reopenAccount({ accountId, month, reason }: AccountMonth &
   ).data;
 }
 
-export async function closeMonth(month: string): Promise<MonthDetail> {
-  return dataOf(await periodCloseApi.POST("/period-closes/months/{month}/close", { params: { path: { month } } })).data;
+export async function closeMonth(month: string): Promise<MonthDetail | null> {
+  return dataOf(await api.POST("/period-closes/months/{month}/close", { params: { path: { month } } })).data;
 }
 
-export async function reopenMonth({ month, reason }: { month: string; reason: string }): Promise<MonthDetail> {
+export async function reopenMonth({ month, reason }: { month: string; reason: string }): Promise<MonthDetail | null> {
   return dataOf(
-    await periodCloseApi.POST("/period-closes/months/{month}/reopen", { params: { path: { month } }, body: { reason } }),
+    await api.POST("/period-closes/months/{month}/reopen", { params: { path: { month } }, body: { reason } }),
   ).data;
 }
 
@@ -221,11 +218,12 @@ function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInp
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: (data, { accountId, month }) => {
+    onSuccess: async (data, { accountId, month }) => {
       const key = periodCloseKeys.reconciliation(accountId, month);
       if (!data) {
         return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
       }
+      await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, data);
       return refreshSummaries(queryClient, month);
     },
@@ -287,14 +285,19 @@ export function useReopenAccount() {
   });
 }
 
-function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail>) {
+function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail | null>, monthOf: (input: TInput) => string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: (data) => {
-      queryClient.setQueryData(periodCloseKeys.month(data.month), data);
+    onSuccess: async (data, input) => {
+      const key = periodCloseKeys.month(monthOf(input));
+      if (data) {
+        await queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData(key, data);
+      }
       return Promise.all([
+        data ? null : queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
@@ -304,11 +307,11 @@ function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail>) {
 }
 
 export function useCloseMonthAction() {
-  return useMonthWrite(closeMonth);
+  return useMonthWrite(closeMonth, (month) => month);
 }
 
 export function useReopenMonth() {
-  return useMonthWrite(reopenMonth);
+  return useMonthWrite(reopenMonth, ({ month }) => month);
 }
 
 export function useSaveCloseSettings() {

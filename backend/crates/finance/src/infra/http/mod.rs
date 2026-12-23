@@ -677,6 +677,8 @@ pub struct DocumentsApiDoc;
         period_close::reopen,
         period_month::list,
         period_month::get,
+        period_month::close,
+        period_month::reopen,
     ),
     components(schemas(
         statement::StatementUploadForm,
@@ -716,6 +718,8 @@ pub struct DocumentsApiDoc;
         period_month::MonthHistoryData,
         period_month::MonthDetailData,
         period_month::MonthDetailBody,
+        period_month::ReopenMonthBody,
+        period_month::MonthWriteBody,
     )),
     modifiers(&ActiveCompanyHeader)
 )]

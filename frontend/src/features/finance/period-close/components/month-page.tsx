@@ -41,14 +41,14 @@ import {
   type MonthDetail,
   type StatementUploadResult,
 } from "../api/types";
-import { MONTH_CLOSE_ENABLED } from "../lib/flags";
 import { closedCount, isLastOpenAccount, openRequired, requiredAccounts } from "../lib/months";
 import { closeReason } from "../lib/reconciliation";
 import { PERIOD_CLOSE_PATH, closeMonthPath, invoicePath, monthTransactionsPath, reconciliationPath } from "../lib/paths";
-import { LOCK_LINES, MONTH_TEXTS, STATE_TEXTS, formatShortInstant, historyText } from "../lib/texts";
+import { LOCK_LINES, MONTH_TEXTS, formatShortInstant, historyText } from "../lib/texts";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
+import { MissingAccounts } from "./missing-accounts";
 import { PERIOD_CLOSE_READ } from "./months-page";
 import { AccountStateBadge, ChangedMark, MonthStateBadge, NoStatementBadge, NotRequiredBadge } from "./period-badges";
 import { ReopenAccountDialog, ReopenMonthDialog } from "./reopen-dialogs";
@@ -74,10 +74,6 @@ export function useCanOpenReconciliation(): boolean {
   const canReadTransactions = useCan("transaction:read");
   const canReadAccounts = useCan("account:read");
   return isOwner || (canReconcile && canReadTransactions && canReadAccounts);
-}
-
-function accountLabel(row: MonthAccount): string {
-  return row.account.removed ? `${row.account.name} ${STATE_TEXTS.removed}` : row.account.name;
 }
 
 function StatementCell({ row }: { row: MonthAccount }) {
@@ -273,16 +269,12 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
         {MONTH_TEXTS.closeMonth}
       </Button>
       {open.length > 0 ? (
-        <p id={reasonId} className="text-sm text-muted-foreground">
-          {MONTH_TEXTS.missing}
-          {open.map((row, index) => (
-            <Fragment key={row.account.id}>
-              {index > 0 ? ", " : null}
-              <TextLink href={reconciliationPath(detail.month, row.account.id)}>{row.account.name}</TextLink>
-            </Fragment>
-          ))}
-          .
-        </p>
+        <MissingAccounts
+          id={reasonId}
+          month={detail.month}
+          accounts={open.map((row) => row.account)}
+          className="text-muted-foreground"
+        />
       ) : null}
     </div>
   );
@@ -513,7 +505,7 @@ function MonthView({ month }: { month: string }) {
         description={`${MONTH_TEXTS.closedCount(closed, required.length)}${
           detail.state === "open" ? ` ${MONTH_TEXTS.closesAlone}` : ""
         }`}
-        primaryAction={MONTH_CLOSE_ENABLED ? <MonthAction detail={detail} onOpen={openDialog} /> : null}
+        primaryAction={<MonthAction detail={detail} onOpen={openDialog} />}
         className="pb-0"
       />
       <p className="sr-only" role="status" aria-live="polite">
@@ -664,13 +656,12 @@ function MonthView({ month }: { month: string }) {
 
 function AccountName({ row, month }: { row: MonthAccount; month: string }) {
   const canOpenPage = useCanOpenReconciliation();
-  const label = accountLabel(row);
   return canOpenPage ? (
     <TextLink href={reconciliationPath(month, row.account.id)} className="wrap-anywhere">
-      {label}
+      {row.account.name}
     </TextLink>
   ) : (
-    <span className="font-medium wrap-anywhere">{label}</span>
+    <span className="font-medium wrap-anywhere">{row.account.name}</span>
   );
 }
 

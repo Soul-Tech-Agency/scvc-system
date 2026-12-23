@@ -13,7 +13,7 @@ use crate::application::usecases::bank_statement::reconciliation::{
     Balances, MonthAccountInput, ReconciliationReader, ReopenPreview,
 };
 use crate::application::usecases::invalid;
-use crate::enterprise::entities::bank_statement::{first_day, last_day};
+use crate::enterprise::entities::bank_statement::first_day;
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock};
 use crate::enterprise::statement::month_close::{
     MonthState, STOCK_LOCK_ACTIVE, oldest_closable_month,
@@ -22,6 +22,24 @@ use crate::enterprise::value_objects::calendar::today;
 
 pub const FIRST_YEAR: i32 = 2000;
 pub const LAST_YEAR: i32 = 2100;
+
+pub(crate) fn checked_month(month: NaiveDate) -> Result<NaiveDate, UseCaseError> {
+    checked_month_of("month", month)
+}
+
+pub(crate) fn checked_month_of(
+    field: &'static str,
+    month: NaiveDate,
+) -> Result<NaiveDate, UseCaseError> {
+    if (FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
+        Ok(first_day(month))
+    } else {
+        Err(invalid(
+            field,
+            &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
+        ))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthSummary {
@@ -156,13 +174,16 @@ impl ListMonthsUseCase {
                 &format!("Informe um ano entre {FIRST_YEAR} e {LAST_YEAR}."),
             ));
         };
-        let record = self
-            .months
-            .record(actor.company_id(), start, last_day(end))
-            .await?;
-        let Some(oldest) =
-            oldest_closable_month(record.accounts.iter().map(|account| &account.timeline))
-        else {
+        let record = self.months.record(actor.company_id(), start).await?;
+        let oldest_closed = record
+            .month_closes
+            .iter()
+            .filter(|close| close.reopen.is_none())
+            .map(|close| close.month)
+            .min();
+        let oldest_account =
+            oldest_closable_month(record.accounts.iter().map(|account| &account.timeline));
+        let Some(oldest) = oldest_account.into_iter().chain(oldest_closed).min() else {
             return Ok(ListMonthsResponse { data: Vec::new() });
         };
         let newest = end.min(first_day(today()));
@@ -211,10 +232,7 @@ impl MonthReader {
         let month = first_day(month);
         let company_id = actor.company_id();
         let previous = month.checked_sub_months(Months::new(1)).unwrap_or(month);
-        let record = self
-            .months
-            .record(company_id, previous, last_day(month))
-            .await?;
+        let record = self.months.record(company_id, previous).await?;
         let mut listed: Vec<&MonthAccount> = record
             .accounts
             .iter()
@@ -352,9 +370,12 @@ impl MonthReader {
         let reasons = sees_reasons(actor);
         let mut history: Vec<HistoryEntry> = Vec::new();
         for close in &this_month {
-            let account_name = account_names
+            let Some(account_name) = account_names
                 .get(&close.account_id)
-                .map(|name| name.to_string());
+                .map(|name| Some(name.to_string()))
+            else {
+                continue;
+            };
             history.push(HistoryEntry {
                 kind: HistoryKind::AccountClosed,
                 at: close.closed_at,
@@ -443,13 +464,7 @@ impl GetMonthUseCase {
         request: GetMonthRequest,
     ) -> Result<GetMonthResponse, UseCaseError> {
         actor.require(ACCOUNT_READ)?;
-        let month = first_day(request.month);
-        if !(FIRST_YEAR..=LAST_YEAR).contains(&month.year()) {
-            return Err(invalid(
-                "month",
-                &format!("Informe um mês entre {FIRST_YEAR} e {LAST_YEAR}."),
-            ));
-        }
+        let month = checked_month(request.month)?;
         if month > first_day(today()) {
             return Err(UseCaseError::NotFound("month"));
         }

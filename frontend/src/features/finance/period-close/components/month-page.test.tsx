@@ -11,6 +11,7 @@ import { farmCompany, renderPage } from "@/features/finance/test/helpers";
 
 import {
   ACCOUNT_ID,
+  CASH_ID,
   MONTH,
   aCashAccount,
   aCloseSettingsAccount,
@@ -26,7 +27,6 @@ import { aReconciliation, sampleOfxFile } from "../test/factories";
 import { MonthPage } from "./month-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-vi.mock("../lib/flags", () => ({ MONTH_CLOSE_ENABLED: true }));
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
@@ -362,7 +362,14 @@ describe("MonthPage", () => {
     first.unmount();
 
     serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] }));
-    failWith("post", "/period-closes/months/{month}/close", 422, apiError("month_accounts_open", "Ainda há contas abertas neste mês: Caixa da balança."));
+    failWith(
+      "post",
+      "/period-closes/months/{month}/close",
+      422,
+      apiError("month_accounts_open", "Ainda há contas abertas neste mês: Caixa da balança.", {
+        open_accounts: [{ id: CASH_ID, name: "Caixa da balança" }],
+      }),
+    );
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     expect(
@@ -375,6 +382,52 @@ describe("MonthPage", () => {
     expect(within(dialog).getByText("O mês volta a travar notas fiscais, Funrural, folha, encontros de contas e pagamentos entre companhias. As contas continuam fechadas.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
     expect(await within(dialog).findByText("Ainda há contas abertas neste mês: Caixa da balança.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Caixa da balança" })).toHaveAttribute(
+      "href",
+      `/financeiro/fechamento/${MONTH}/${CASH_ID}`,
+    );
+  });
+
+  it("closes the month and reads it again when the answer has no data", async () => {
+    let detail = aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] });
+    const reads = serveMonth(() => detail);
+    server.use(
+      closeHttp.post("/period-closes/months/{month}/close", ({ response }) => {
+        detail = aMonthDetail({ state: "closed", accounts: [aMonthAccount({ state: "closed" })] });
+        return response(200).json({ data: null });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar o mês de julho de 2026?" });
+    const before = reads.requests;
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Mês fechado."));
+    await waitFor(() => expect(reads.requests).toBeGreaterThan(before));
+    expect(await screen.findByRole("button", { name: "Reabrir mês" })).toBeInTheDocument();
+  });
+
+  it("reopens the month with the reason on the real route", async () => {
+    let detail = aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aMonthAccount({ state: "closed" })] });
+    serveMonth(() => detail);
+    let body: unknown = null;
+    server.use(
+      closeHttp.post("/period-closes/months/{month}/reopen", async ({ request, response }) => {
+        body = await request.json();
+        detail = aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] });
+        return response(200).json({ data: detail });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Motivo"), "Nota atrasada de julho.");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
+    expect(await screen.findByRole("button", { name: "Fechar mês" })).toBeInTheDocument();
+    expect(body).toEqual({ reason: "Nota atrasada de julho." });
   });
 
   it("shows the mark of a SEFAZ cancellation after the close (AC-39)", async () => {

@@ -55,6 +55,20 @@ fn action(id: Uuid) -> ActionPerformed {
     )
 }
 
+fn intent() -> MonthCloseIntent {
+    let id = Uuid::now_v7();
+    MonthCloseIntent {
+        id,
+        action: ActionPerformed::new(
+            &Caller::system(None),
+            "finance.month_period.close",
+            "month_close",
+            id,
+        ),
+        events: Vec::new(),
+    }
+}
+
 fn reason() -> ReopenReason {
     ReopenReason::parse("Nota de julho chegou atrasada.").unwrap()
 }
@@ -180,7 +194,7 @@ impl Pg {
         let expected = self.snapshot(month).await;
         let close = self.new_close(month, balance);
         self.repository
-            .close_period(&close, &expected, &action(close.id), &[])
+            .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     }
 
@@ -284,11 +298,11 @@ async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPoo
     );
     let written = pg
         .repository
-        .close_period(&close, &expected, &audit, &[])
+        .close_period(&close, &expected, &intent(), &audit, &[])
         .await
         .unwrap();
 
-    assert_eq!(written, CloseWrite::Closed);
+    assert_eq!(written, CloseWrite::ClosedWithMonth);
     let row: (i64, i64, String, Option<Uuid>, i32) = sqlx::query_as(
         "SELECT system_balance, compared_balance, compared_source, statement_id, matched_lines
          FROM finance.account_period_closes WHERE account_id = $1",
@@ -312,13 +326,16 @@ async fn a_close_is_written_with_its_figures_its_audit_and_its_event(pool: PgPoo
 #[sqlx::test(migrations = false)]
 async fn a_second_close_of_the_same_month_answers_already_closed_and_writes_nothing(pool: PgPool) {
     let pg = Pg::cash(&pool).await;
-    assert_eq!(pg.close(JULY, 10_000).await.unwrap(), CloseWrite::Closed);
+    assert_eq!(
+        pg.close(JULY, 10_000).await.unwrap(),
+        CloseWrite::ClosedWithMonth
+    );
     let expected = pg.snapshot(JULY).await;
     let again = pg.new_close(JULY, 10_000);
 
     let written = pg
         .repository
-        .close_period(&again, &expected, &action(again.id), &[])
+        .close_period(&again, &expected, &intent(), &action(again.id), &[])
         .await
         .unwrap();
 
@@ -342,7 +359,7 @@ async fn a_close_whose_checked_data_changed_answers_conflict_and_writes_nothing(
 
     let written = pg
         .repository
-        .close_period(&close, &expected, &action(close.id), &[])
+        .close_period(&close, &expected, &intent(), &action(close.id), &[])
         .await;
 
     assert!(is_conflict(&written), "{written:?}");
@@ -357,7 +374,7 @@ async fn a_close_whose_settings_or_previous_month_changed_answers_conflict(pool:
     let close = pg.new_close(AUGUST, 10_000);
     let written = pg
         .repository
-        .close_period(&close, &expected, &action(close.id), &[])
+        .close_period(&close, &expected, &intent(), &action(close.id), &[])
         .await;
     assert!(is_conflict(&written), "{written:?}");
 
@@ -365,7 +382,7 @@ async fn a_close_whose_settings_or_previous_month_changed_answers_conflict(pool:
     pg.raw_close(JULY).await;
     let written = pg
         .repository
-        .close_period(&close, &expected, &action(close.id), &[])
+        .close_period(&close, &expected, &intent(), &action(close.id), &[])
         .await;
     assert!(is_conflict(&written), "{written:?}");
     assert_eq!(pg.live_closes().await, [date(JULY)]);
@@ -396,7 +413,7 @@ async fn a_close_waits_for_a_writer_holding_the_key_and_then_answers_conflict(po
     let repository = PgPeriodCloseRepository::new(pool.clone());
     let closing = tokio::spawn(async move {
         repository
-            .close_period(&close, &expected, &action(close.id), &[])
+            .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
     wait_for_a_lock(&pool).await;
@@ -440,7 +457,7 @@ async fn a_close_waits_for_an_earlier_month_writer_holding_the_account_and_then_
     let repository = PgPeriodCloseRepository::new(pool.clone());
     let closing = tokio::spawn(async move {
         repository
-            .close_period(&close, &expected, &action(close.id), &[])
+            .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
     wait_for_a_lock(&pool).await;
@@ -625,7 +642,7 @@ async fn a_close_waits_for_a_reopen_holding_the_account_and_then_answers_conflic
     let repository = PgPeriodCloseRepository::new(pool.clone());
     let closing = tokio::spawn(async move {
         repository
-            .close_period(&close, &expected, &action(close.id), &[])
+            .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
     wait_for_a_lock(&pool).await;
@@ -916,7 +933,7 @@ async fn a_close_waits_for_a_settings_change_holding_the_account_and_then_answer
     let repository = PgPeriodCloseRepository::new(pool.clone());
     let closing = tokio::spawn(async move {
         repository
-            .close_period(&close, &expected, &action(close.id), &[])
+            .close_period(&close, &expected, &intent(), &action(close.id), &[])
             .await
     });
     wait_for_a_lock(&pool).await;
@@ -1041,7 +1058,7 @@ async fn a_close_waiting_on_a_held_account_row_answers_conflict_within_the_lock_
     let close = pg.new_close(JULY, 0);
     let written = pg
         .repository
-        .close_period(&close, &expected, &action(close.id), &[])
+        .close_period(&close, &expected, &intent(), &action(close.id), &[])
         .await;
 
     let waited = started.elapsed();
