@@ -85,7 +85,7 @@ paths:
         "503": { $ref: '#/components/responses/RenderBusy' }
   /printable-forms/templates/document-preview:
     post:
-      operationId: printable_forms_document_preview
+      operationId: printable_forms_template_document_preview
       description: >-
         M. Builder preview of an unsaved document definition (A2.7): every variable as its bracketed name, highlighted; footer "Nº ____" and
         "Página x de y". Reads no record. Level-1 rules are a hard 422 before any compile (A2.3); incompleteness comes back in details.
@@ -105,7 +105,7 @@ paths:
   /printable-forms/templates/{id}/issue-preview:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
-      operationId: printable_forms_document_issue_preview
+      operationId: printable_forms_template_issue_preview
       description: >-
         I, plus partner:read (data_source partner) or contract:read (a contract source), and partner:read too on a contract source whose version
         uses a partner.* key other than partner.name; else 403 "Você não tem permissão para ver contratos." / "Você não tem permissão para ver parceiros.",
@@ -131,7 +131,7 @@ paths:
       - { name: search, in: query, schema: { type: string, maxLength: 60 }, description: "contract number (contains, case ignored) or partner name (ignoring case and accents); named search: anonymized in RequestHandled" }
       - { name: page, in: query, schema: { type: integer, minimum: 1 } }
     get:
-      operationId: printable_forms_document_contracts
+      operationId: printable_forms_template_contract_list
       description: >-
         I and contract:read, plus partner:read when the version uses a partner.* key other than partner.name (403 otherwise, A2.6). The contract
         picker of a published document with a contract source (AC-59): the company's contracts of that kind not removed, open and closed, newest
@@ -435,7 +435,7 @@ paths:
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/issued:
     post:
-      operationId: printable_forms_issued_create
+      operationId: printable_forms_issued_form_issue
       description: >-
         Documents (A2.10): I plus the record permission, partner:read included when the version needs it (403); record_id required with a record source, refused with none; free_values only
         (values refused); a removed record 422 record_unavailable; over 10 pages with the real values 422 document_too_long; the values
@@ -504,8 +504,9 @@ paths:
                 document_too_long: { value: { error: { code: document_too_long, message: "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.", page_count: 11 } } }
                 partner_permission: { value: { error: { code: forbidden, message: "Você não tem permissão para ver parceiros." } } }
     get:
-      operationId: printable_forms_issued_list
-      description: R. Newest first, 20 per page.
+      operationId: printable_forms_issued_form_list
+      description: >-
+        R (every issued document), or I without R (only the documents the caller issued, issued_by = the caller; user decision 2026-12-22); with I alone the list holds only the caller's rows and meta.total counts only them. Newest first, 20 per page. from/to: each from 2000-01-01 to 2100-12-31 (else 422 invalid on its field, "Informe uma data entre 01/01/2000 e 31/12/2100."); to before from: 422 invalid on to, "A data final não pode ser antes da inicial."; over 366 days: 422 invalid on to, "Escolha um período de até um ano."; a malformed date 400.
       parameters:
         - { name: template_id, in: query, schema: { type: string, format: uuid } }
         - { name: kind, in: query, schema: { enum: [document, form] } }
@@ -528,16 +529,17 @@ paths:
   /printable-forms/issued/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
-      operationId: printable_forms_issued_get
-      description: "R. 404 for a document: the screen shows \"Este documento não existe mais.\" (ruling 2026-12-21)."
+      operationId: printable_forms_issued_form_get
+      description: "R (every issued document), or I without R (only the documents the caller issued, issued_by = the caller; user decision 2026-12-22); a colleague's document is 404, like another company's. 404 for a document: the screen shows \"Este documento não existe mais.\" (ruling 2026-12-21)."
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/IssuedForm' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/issued/{id}/pdf:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
-      operationId: printable_forms_issued_pdf
-      description: R. The stored PDF, byte-identical to the issued one; never re-rendered. The file name comes from the name stored at issue (AC-50).
+      operationId: printable_forms_issued_form_pdf
+      description: >-
+        R (every issued document), or I without R (only the documents the caller issued, issued_by = the caller; user decision 2026-12-22); a colleague's document is 404. The stored PDF, byte-identical to the issued one; never re-rendered. The file name comes from the name stored at issue (AC-50).
       responses:
         "200":
           description: PDF
@@ -908,7 +910,7 @@ components:
         free_values: { $ref: '#/components/schemas/FreeValues' }
     IssuedFormRow:
       type: object
-      required: [id, template_id, template_name, template_version, number, number_text, issued_at, issued_by_name, kind]
+      required: [id, template_id, template_name, template_version, number, number_text, issued_at, issued_by, issued_by_name, kind]
       properties:
         id: { type: string, format: uuid }
         template_id: { type: string, format: uuid }
@@ -917,7 +919,8 @@ components:
         number: { type: integer }
         number_text: { type: string, example: "Nº 0001" }
         issued_at: { type: string, format: date-time }
-        issued_by_name: { type: [string, "null"] }
+        issued_by: { type: string, format: uuid }
+        issued_by_name: { type: [string, "null"], description: "the issuer's name while a current member of the company, else null; read at each answer, never stored" }
         duplicated_from_id: { type: [string, "null"], format: uuid }
         duplicated_from_number_text: { type: [string, "null"], example: "Nº 0003", description: "the screens show \"Duplicado da Nº {n}\" (Q-PO-5 (a))" }
         kind: { enum: [document, form] }
@@ -932,8 +935,8 @@ components:
           properties:
             values: { oneOf: [{ $ref: '#/components/schemas/Values' }, { type: "null" }], description: "fichas; null on a document" }
             document_values: { oneOf: [{ $ref: '#/components/schemas/DocumentValues' }, { type: "null" }], description: "documents: the frozen snapshot (A2.4, M-8), for \"Valores impressos\"; null on a ficha" }
-            file_size: { type: integer }
-            page_count: { type: integer, minimum: 1, description: "the stored PDF's pages (issued_forms.page_count, A2.4); a ficha has 1. The screen shows \"PDF, 84 KB, {n} páginas\"" }
+            file_size: { type: integer, description: "the stored PDF's size in bytes" }
+            page_count: { type: integer, minimum: 1, description: "the stored PDF's pages (issued_forms.page_count, A2.4); a ficha has 1. The screen's \"Arquivo\" reads \"PDF, {n} páginas, 84 KB\" (type, pages, size; \"1 página\" singular), and \"PDF, 84 KB\" when there is no page count" }
     DocumentDefinition:
       type: object
       description: >-

@@ -36,8 +36,8 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Fichas e formulários | Modelos | `/formularios/modelos` | `LayoutTemplate` | any of `printable_form:read`, `printable_form_template:manage` (owners: both) |
-| Fichas e formulários | Formulários emitidos | `/formularios/emitidos` | `FileCheck2` | `printable_form:read` |
+| Fichas e formulários | Modelos | `/formularios/modelos` | `LayoutTemplate` | any of `printable_form:read`, `printable_form:issue`, `printable_form_template:manage` (owners: both) |
+| Fichas e formulários | Formulários emitidos | `/formularios/emitidos` | `FileCheck2` | `printable_form:read` or `printable_form:issue` (owners: both) |
 
 `/formularios/modelos/{id}/editar` and `.../preencher` are not menu entries; "Modelos" stays the active item (`alsoActiveFor`). `/formularios/emitidos/{id}` keeps "Formulários emitidos" active. The breadcrumb of the builder and of the fill page is "Fichas e formulários / Modelos / {nome}" (3.5; the group is not a page, so the first crumb is plain text and not a link; below 640 px the single ghost link goes to "Modelos").
 
@@ -46,8 +46,8 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 | Permission | What the screens show |
 |---|---|
 | `printable_form_template:manage` | the builder; "Novo modelo", "Editar", "Copiar modelo", "Renomear modelo", "Arquivar", "Reativar", "Descartar rascunho", "Excluir modelo"; the whole list of templates (all statuses); the logo picker. Includes reading templates and drafts |
-| `printable_form:issue` | "Preencher", "Duplicar"; the fill preview, the options of system lists, "Emitir" |
-| `printable_form:read` | the list of published templates, "Imprimir em branco", "Formulários emitidos", an issued form, "Reimprimir", "Baixar PDF" |
+| `printable_form:issue` | "Preencher", "Duplicar"; the fill preview, the options of system lists, "Emitir"; **and, only for what the member issued himself** (decision of 2026-12-22), "Formulários emitidos", the issued form or document, "Reimprimir" and "Baixar PDF" (see "Issue without read" below) |
+| `printable_form:read` | the list of published templates, "Imprimir em branco", "Formulários emitidos" (all of them, whoever issued), an issued form, "Reimprimir", "Baixar PDF" |
 | none of the three | the menu group is not drawn; a direct link shows `ForbiddenState` |
 | **v6** `printable_form:issue` + `partner:read` | "Emitir documento" of a document with "Um parceiro": the partner picker, the pages, "Emitir" |
 | **v6** `printable_form:issue` + `contract:read` | the same with a contract source; **"Imprimir contrato"** on the contract's page |
@@ -56,7 +56,17 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 | **v6** `printable_form_template:manage` | the document editor and its preview, which shows names in brackets and reads **no** partner or contract |
 | owner or `company:update` | sets the company logo (`../party/company-logo.md`); `printable_form_template:manage` alone does not |
 
-A member with `printable_form:issue` and neither `read` nor `manage` cannot list the templates (the API answers 403): the page shows `ForbiddenState`. The permissions matrix should therefore tick "Ver" when "Preencher e emitir" is ticked (Question 6 of the report). An integration key never holds these permissions, and the assistant never reaches them: nothing in these screens is offered to a key or to the assistant.
+A member with `printable_form:issue` and neither `read` nor `manage` **can** list the templates (`GET /printable-forms/templates` allows manage for all, issue or read for the usable ones; versions, limits and catalog allow manage, issue or read): "Modelos" lists the usable (published) templates with no manage actions. There is **no "issue implies read"**: the permissions matrix does not tick "Ver" by itself when "Preencher e emitir" is ticked (decision of 2026-12-22, which replaces Question 6 of the report). An integration key never holds these permissions, and the assistant never reaches them: nothing in these screens is offered to a key or to the assistant.
+
+### Issue without read (decision of 2026-12-22)
+
+A member with `printable_form:issue` and without `printable_form:read` ("Ver") sees "Formulários emitidos", the issued form or document and "Reimprimir"/"Baixar PDF" **only for what he issued himself**. Members with "Ver" see all. The API does the filtering; the screens only adapt:
+
+- **Menu:** "Formulários emitidos" and "Modelos" are both drawn ("Modelos" lists the usable templates, no manage actions).
+- **List:** the same screen. Under the count a one-line hint, `text-sm text-muted-foreground`, **only for this member**: "Somente os que você emitiu." (without it a short list looks like lost data; members with "Ver" never see it). The filter "Modelo" is drawn as for everyone (it lists the usable templates); search, Nº and Período stay. "Emitido por" stays (always his own name). Empty, nothing yet: the screen's own state is kept, with "Ver modelos".
+- **A colleague's document** (a direct link, a bookmark): the API answers 404 and the screen shows the existing not-found state, "Este documento não existe mais." (a ficha: "Esta ficha não existe mais."), with "Voltar para Formulários emitidos". It never says it exists or that it belongs to someone else.
+- **Right after issuing** (`?emitida=1`): works as for everyone, as the member issued it.
+- **Permissions screen:** the description of "Preencher e emitir" is **"Emitir fichas e documentos e ver só os que você emitiu"** (final; it replaces the interim "Emitir documentos e ver os que você emitiu", which left the fichas out); the description of "Ver" is "Ver todos os formulários emitidos". The permissions screen is not specified in `frontend/docs/design/`, so these texts live only here.
 
 ## Where the work happens: the flows
 
@@ -128,9 +138,11 @@ The page the engine draws is shown as an image: the API answers `{ svg }`; the s
 | 422 `invalid` (a limit or a safety rule, hard) | keeps the last page at `opacity-60`, `notice` "Corrija os campos marcados para atualizar a prévia." and puts each message on its field (`details[].path`) |
 | 422 `template_archived` | fill: the screen becomes read-only with the `Alert` of the API's message (see `fill.md`) |
 | 429 `too_many_requests` | keeps the last page, `notice` "Muitas tentativas. Tente novamente mais tarde." (the API's message); the form stays editable; the next change tries again after 30 seconds |
-| 503 `render_busy` | keeps the last page, `notice` "O sistema está ocupado. Tente de novo em instantes."; retries once after 3 seconds, then waits for the next change; a ghost button "Atualizar a prévia" is always there |
+| 503 `render_busy` | keeps the last page, `notice` "O sistema está ocupado. Tente de novo em instantes." with the ghost button "Atualizar a prévia"; retries once after 3 seconds, then waits for the next change or the click |
 | network error | keeps the last page, `notice` "Sem conexão com o servidor. Confira a internet e tente de novo." with "Atualizar a prévia" |
 | 413 | the API's "O pedido é grande demais." in the `notice` |
+
+**"Atualizar a prévia" is not a permanent button** (decision of 2026-12-23, less noise): it is drawn **inside the `notice` line, only while a `notice` is shown** (422, 429, 503, network, 413), and leaves with it. With no notice the preview updates by itself and there is nothing to retry. The one in "Em branco no cadastro" (`document-issue.md`) is that alert's own.
 
 The `notice` is a line **above** the page (not over it), `role="status"` for 429 and 503 and `role="alert"` for 422 and the network, with an icon. It is never color alone.
 

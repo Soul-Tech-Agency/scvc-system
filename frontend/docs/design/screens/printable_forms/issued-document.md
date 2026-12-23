@@ -1,6 +1,6 @@
 # Um documento emitido (the detail of an issued document, and where an issue ends)
 
-**Route:** `/formularios/emitidos/{id}` (`?emitida=1` right after issuing) · the same route as `issued-form.md`: the issued record's kind (`document`) decides which of the two screens renders · **Layout:** App, Detail template (3.5) · **Users:** whoever issued it, the clerk who matches the signed paper, the owner · **Permission to open:** `printable_form:read` (AC-67: reading an issued document needs nothing more) · **Actions:** none that write; "Emitir outro documento" needs `printable_form:issue` · **Company kinds:** both · **Phone:** yes (360 px) · **Slice 1**
+**Route:** `/formularios/emitidos/{id}` (`?emitida=1` right after issuing) · the same route as `issued-form.md`: the issued record's kind (`document`) decides which of the two screens renders · **Layout:** App, Detail template (3.5) · **Users:** whoever issued it, the clerk who matches the signed paper, the owner · **Permission to open:** `printable_form:read` (AC-67: reading an issued document needs nothing more), or `printable_form:issue` for the documents the member issued himself (`index.md`, "Issue without read") · **Actions:** none that write; "Emitir outro documento" needs `printable_form:issue` · **Company kinds:** both · **Phone:** yes (360 px) · **Slice 1**
 
 Rules: `docs/product/features/printable-forms.md` v6: AC-31, AC-32, AC-62, AC-63, AC-66, AC-67, AC-69, M-8, M-10. Patterns: `issued-form.md` (**the model; this file lists what differs**), `index.md` (PDF, rule 2), `design-system.md` 3.5, 6.8, 7.2, 7.4, 10.
 
@@ -92,7 +92,7 @@ The print button is **"Imprimir"** right after issuing and **"Reimprimir"** on e
 | Loaded | as in the layout |
 | The values don't load | `Alert` `warning` in "Valores impressos": "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." with "Tentar de novo" (the buttons work) |
 | The PDF doesn't load | toast with the API's message; 404 "Este documento não existe mais." (ruling of 2026-12-21) |
-| Another company's, or unknown | `Not found`, "Voltar para Formulários emitidos" |
+| Another company's, unknown, or (without `printable_form:read`) issued by someone else | `Not found`, "Este documento não existe mais.", "Voltar para Formulários emitidos" |
 | No permission | `ForbiddenState` |
 | Template archived | "Imprimir" and "Baixar PDF" work (AC-4); "Emitir outro documento" is disabled with the visible reason "Este modelo está arquivado. Reative-o para emitir." (the API's text for documents) |
 | Right after issuing | the success `Alert` |

@@ -1,6 +1,6 @@
 # Modelos (the list of templates)
 
-**Route:** `/formularios/modelos` · **Layout:** App, List template (3.5) · **Users:** the office clerk and the owner (build and manage), and any member who fills forms (a shorter list: what is ready to fill) · **Permission to open:** `printable_form:read` or `printable_form_template:manage` · **Company kinds:** `farm` and `grain_merchant` · **Phone:** yes (360 px)
+**Route:** `/formularios/modelos` · **Layout:** App, List template (3.5) · **Users:** the office clerk and the owner (build and manage), and any member who fills forms (a shorter list: what is ready to fill) · **Permission to open:** `printable_form:read`, `printable_form:issue` (usable templates only, no manage actions) or `printable_form_template:manage` · **Company kinds:** `farm` and `grain_merchant` · **Phone:** yes (360 px)
 
 Rules: `docs/product/features/printable-forms.md` (AC-1, AC-3 to AC-7, AC-30, AC-33, AC-50), ADR 0035 D12. Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.26; shared rules in `index.md`.
 
