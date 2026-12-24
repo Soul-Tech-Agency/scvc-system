@@ -108,6 +108,7 @@ function QuoteForm({
   });
 
   const [product, service] = useWatch({ control: form.control, name: ["product_unit_price", "service_unit_price"] });
+  const priced = cents(product) > 0 || cents(service) > 0;
 
   useEffect(() => {
     form.setFocus("store_name");
@@ -183,7 +184,7 @@ function QuoteForm({
         control={form.control}
         name="product_unit_price"
         label="Preço do produto"
-        note={blankNote(quote?.product_unit_price, product)}
+        note={priced ? blankNote(quote?.product_unit_price, product) : undefined}
         render={({ field, controlProps }) => (
           <MoneyInput
             {...controlProps}
@@ -202,7 +203,7 @@ function QuoteForm({
         control={form.control}
         name="service_unit_price"
         label="Mão de obra"
-        note={blankNote(quote?.service_unit_price, service)}
+        note={priced ? blankNote(quote?.service_unit_price, service) : undefined}
         description="Pode ficar em R$ 0,00 o que a loja não cobra. Informe pelo menos um dos dois."
         render={({ field, controlProps }) => (
           <MoneyInput

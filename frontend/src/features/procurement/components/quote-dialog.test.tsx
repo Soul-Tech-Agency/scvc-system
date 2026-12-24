@@ -66,6 +66,18 @@ describe("QuoteDialog", () => {
     expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
   });
 
+  it("says nothing when saving would be refused without a price", async () => {
+    const user = userEvent.setup();
+    renderDialog(aQuote({ product_unit_price: 3800, service_unit_price: 500 }));
+    await user.clear(await service());
+    expect(screen.getByText(BLANK)).toBeInTheDocument();
+    await user.clear(await product());
+    expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("Informe o preço do produto ou do serviço.")).toBeInTheDocument();
+    expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
+  });
+
   it("says nothing for a price saved as zero", async () => {
     const user = userEvent.setup();
     renderDialog(aQuote({ product_unit_price: 3800, service_unit_price: 0 }));
