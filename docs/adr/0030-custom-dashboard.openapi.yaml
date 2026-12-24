@@ -446,7 +446,7 @@ components:
             harvests: { type: array, items: { type: object, required: [id, name, crop, season, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, season: { type: [string, 'null'], enum: [first, second, third, null], description: "null for a harvest with no type (most of production's); its own line on a card" }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
     ChartNote:
       type: string
-      enum: [transfers_left_out, one_account, not_profit, expected_cash, payroll_hidden, payroll_left_out, grain_and_withheld_left_out, only_priced, todays_shareholders, farm_own_stock, company_stock, money_dated_ahead]
+      enum: [transfers_left_out, one_account, not_profit, expected_cash, payroll_hidden, payroll_left_out, grain_and_withheld_left_out, only_priced, todays_shareholders, farm_own_stock, company_stock, money_dated_ahead, offsets_included]
     ChartName:
       description: Never null. hidden is a product without product:read or a harvest without harvest:read.
       oneOf:
