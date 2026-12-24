@@ -114,6 +114,8 @@ The sheet's categories are created by each company in `finance` as today.
 
 ## Expenses (a new backlog row)
 
+**Cards and bills** are now in [credit-and-debit-cards](credit-and-debit-cards.md) (user, 2026-12-24), which wins over the Cards row below and lists what changed from it.
+
 The expense sheet covers every expense, quoted or not, so it is its own feature, to be specified later. The user's decisions, to write into `finance`'s docs when it is specified:
 
 | Topic | Decision |
