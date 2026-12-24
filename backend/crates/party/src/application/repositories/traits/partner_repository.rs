@@ -52,6 +52,8 @@ pub struct PartnerFilter {
     pub partner_type: Option<PartnerType>,
     pub search: Option<PartnerSearch>,
     pub incomplete: Option<bool>,
+    /// Leaves out the partners of type `employee` and these ones.
+    pub without_employees: Option<Vec<Uuid>>,
 }
 
 #[async_trait]

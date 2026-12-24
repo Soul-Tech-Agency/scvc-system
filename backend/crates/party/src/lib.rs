@@ -5,6 +5,7 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::employee_history::EmployeeHistory;
 pub use application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 pub use application::queries::member::{MemberContact, MemberName, MembershipSummary};
 pub use application::queries::partner::{

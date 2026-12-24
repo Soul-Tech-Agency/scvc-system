@@ -65,7 +65,9 @@ macro_rules! filter_partners {
                             WHERE ph.company_id = p.company_id AND ph.partner_id = p.id
                               AND (ph.phone LIKE '+' || $5 || '%'
                                    OR ph.phone LIKE '+55' || $5 || '%')))))
-            AND ($6::bool IS NULL OR ((p.document IS NULL OR p.phone = '') = $6))"
+            AND ($6::bool IS NULL OR ((p.document IS NULL OR p.phone = '') = $6))
+            AND ($7::uuid[] IS NULL
+                 OR (NOT 'employee' = ANY(p.types) AND p.id <> ALL($7)))"
     };
 }
 
@@ -418,7 +420,7 @@ impl PartnerRepository for PgPartnerRepository {
         let rows = sqlx::query_as::<_, PartnerRow>(concat!(
             select_partners!(),
             filter_partners!(),
-            " ORDER BY p.created_at DESC, p.id DESC LIMIT $7 OFFSET $8"
+            " ORDER BY p.created_at DESC, p.id DESC LIMIT $8 OFFSET $9"
         ))
         .bind(company_id)
         .bind(partner_type)
@@ -426,6 +428,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(document)
         .bind(phone)
         .bind(filter.incomplete)
+        .bind(filter.without_employees.as_deref())
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -442,6 +445,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(document)
         .bind(phone)
         .bind(filter.incomplete)
+        .bind(filter.without_employees.as_deref())
         .fetch_one(&self.pool)
         .await?;
 
@@ -770,6 +774,42 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn leaves_out_and_does_not_count_the_employees(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool);
+        let joao = partner(company.id(), "JOÃO da Silva", "52998224725");
+        let mut maria = partner(company.id(), "Maria Transportes", "11444777000161");
+        maria.change_types(vec![PartnerType::Carrier]).unwrap();
+        for partner in [&joao, &maria] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+
+        let mut ana = partner(company.id(), "Ana Lima", "39053344705");
+        ana.change_types(vec![PartnerType::Employee, PartnerType::Carrier])
+            .unwrap();
+        repository.register(&ana, &action(ana.id())).await.unwrap();
+        for (former, left) in [
+            (vec![], vec!["Maria Transportes", "JOÃO da Silva"]),
+            (vec![joao.id()], vec!["Maria Transportes"]),
+        ] {
+            let filter = PartnerFilter {
+                without_employees: Some(former),
+                ..PartnerFilter::default()
+            };
+            let found = repository
+                .list(company.id(), &filter, &page())
+                .await
+                .unwrap();
+            assert_eq!(found.total, left.len() as i64);
+            assert_eq!(names(&repository, company.id(), filter).await, left);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn lists_filtered_by_type_and_search(pool: PgPool) {
         migrate(&pool).await;
         let company = company(&pool).await;
@@ -796,6 +836,7 @@ mod tests {
                     partner_type: Some(PartnerType::Carrier),
                     search: None,
                     incomplete: None,
+                    without_employees: None,
                 }
             )
             .await,
@@ -809,6 +850,7 @@ mod tests {
                     partner_type: None,
                     search: PartnerSearch::new("joao"),
                     incomplete: None,
+                    without_employees: None,
                 }
             )
             .await,
@@ -822,6 +864,7 @@ mod tests {
                     partner_type: None,
                     search: PartnerSearch::new("11.444.777"),
                     incomplete: None,
+                    without_employees: None,
                 }
             )
             .await,
@@ -834,6 +877,7 @@ mod tests {
                     partner_type: Some(PartnerType::Driver),
                     search: None,
                     incomplete: None,
+                    without_employees: None,
                 },
                 &page(),
             )
@@ -887,6 +931,7 @@ mod tests {
                     partner_type: Some(PartnerType::Broker),
                     search: None,
                     incomplete: None,
+                    without_employees: None,
                 }
             )
             .await,
@@ -956,6 +1001,7 @@ mod tests {
                         partner_type: Some(partner_type),
                         search: None,
                         incomplete: None,
+                        without_employees: None,
                     }
                 )
                 .await,
@@ -1419,6 +1465,7 @@ mod tests {
                         partner_type: None,
                         search: PartnerSearch::new(term),
                         incomplete: None,
+                        without_employees: None,
                     }
                 )
                 .await,
@@ -1433,6 +1480,7 @@ mod tests {
                     partner_type: None,
                     search: PartnerSearch::new("1832"),
                     incomplete: None,
+                    without_employees: None,
                 },
                 &page(),
             )
@@ -1496,6 +1544,7 @@ mod tests {
                     partner_type: None,
                     search: PartnerSearch::new("1432"),
                     incomplete: None,
+                    without_employees: None,
                 }
             )
             .await,
@@ -1804,6 +1853,7 @@ mod tests {
             partner_type,
             search: search.and_then(PartnerSearch::new),
             incomplete,
+            without_employees: None,
         };
 
         assert_eq!(

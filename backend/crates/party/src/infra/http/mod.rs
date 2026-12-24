@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::employee_history::EmployeeHistory;
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
@@ -116,7 +117,11 @@ struct UseCases {
 
 type PartyState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
+pub fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    employee_history: Arc<dyn EmployeeHistory>,
+) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
     let contact_changes: Arc<dyn ContactChangeRepository> =
@@ -164,7 +169,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         remove_member: RemoveMemberUseCase::new(companies.clone()),
         purge_member: PurgeMemberUseCase::new(companies.clone()),
         register_partner: RegisterPartnerUseCase::new(partners.clone()),
-        list_partners: ListPartnersUseCase::new(partners.clone(), documents.clone()),
+        list_partners: ListPartnersUseCase::new(
+            partners.clone(),
+            documents.clone(),
+            employee_history,
+        ),
         get_partner: GetPartnerUseCase::new(partners.clone(), documents.clone()),
         update_partner: UpdatePartnerUseCase::new(partners.clone(), documents.clone()),
         remove_partner: RemovePartnerUseCase::new(partners.clone()),
@@ -460,6 +469,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::employee_history::no_employees;
     use crate::application::usecases::fixtures::{
         CATALOG, ana, anonymous, bruno, company_owned_by, jose,
     };
@@ -528,7 +538,7 @@ mod tests {
             }
         }
 
-        let response = router(pool.clone(), CATALOG.into())
+        let response = router(pool.clone(), CATALOG.into(), no_employees())
             .oneshot(request)
             .await
             .unwrap();
@@ -2694,7 +2704,7 @@ mod tests {
             .extensions_mut()
             .insert(Caller::new(None, CallerKind::Anonymous));
 
-        router(pool, CATALOG.into())
+        router(pool, CATALOG.into(), no_employees())
             .oneshot(request)
             .await
             .unwrap()

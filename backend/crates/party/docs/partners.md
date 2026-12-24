@@ -66,6 +66,8 @@ A partner's fiscal document: a CPF or CNPJ (`document`), an optional `state_regi
 
 **Reads:** `GET /partners/{id}` answers `documents[]` (active, in order); `GET /partners` answers `documents_count` and, when `search` matched the start of an active document, `matched_document` (`id`, `unit_name`, `masked`: a CNPJ `11.222.***/0001-**`, a CPF `529.***.***-25`); `search` also finds a partner by any active document. The data export has `companhia/documentos_fiscais.csv` (id, partner id, unit name, document, IE, the address, created at, removed at; removed ones included).
 
+Through an assistant connection, `GET /partners` leaves out the partners of type `employee` and those the `EmployeeHistory` port names, in `data` and in `meta.total`.
+
 ## Errors
 
 The codes this module answers besides the kernel's (see Errors in `backend/docs/http.md`):
