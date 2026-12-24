@@ -8331,6 +8331,8 @@ export interface components {
             user_id: string;
         };
         ConnectionListBody: {
+            /** @example https://mcp.example.com/mcp */
+            connector_url?: string | null;
             data: components["schemas"]["ConnectionData"][];
             meta: components["schemas"]["PageMeta"];
         };
@@ -21280,7 +21282,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies */
+            /** @description Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies. `connector_url`, in both views, is the public address a member gives Claude to add the connector, or null when there is none */
             200: {
                 headers: {
                     [name: string]: unknown;
