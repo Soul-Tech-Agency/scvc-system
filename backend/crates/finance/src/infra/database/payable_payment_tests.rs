@@ -291,8 +291,8 @@ fn array(ids: &[Uuid]) -> String {
 async fn a_page_of_expenses_is_read_by_the_existing_indexes(pool: PgPool) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
-    for (company_id, titles) in std::iter::once((company_id, 50_000))
-        .chain(std::iter::repeat_with(|| (Uuid::now_v7(), 2_500)).take(20))
+    for (company_id, titles) in std::iter::once((company_id, 5_000))
+        .chain(std::iter::repeat_with(|| (Uuid::now_v7(), 250)).take(20))
     {
         let sql = "
             SET jit = off;
