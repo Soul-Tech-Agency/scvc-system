@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
-import { decimalOverZero, isZero, useSelectZero } from "@/lib/zero-input";
+import { decimalOverZero, isZero, useFilledInput } from "@/lib/filled-input";
 import {
   AREA_MESSAGES,
   AREA_UNITS,
@@ -111,7 +111,7 @@ export function AreaInput({
   const [synced, setSynced] = useState(value);
   const [touched, setTouched] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const zeroHandlers = useSelectZero(isZero(value), props);
+  const filled = useFilledInput(value, props);
   const live = useDebouncedCallback((next: string) => setAnnouncement(next), ECHO_DELAY_MS);
 
   if (synced !== value) {
@@ -159,7 +159,7 @@ export function AreaInput({
       <InputGroup data-disabled={disabled || undefined}>
         <InputGroupInput
           {...props}
-          {...zeroHandlers}
+          {...filled.handlers}
           type="text"
           inputMode="decimal"
           autoComplete="off"

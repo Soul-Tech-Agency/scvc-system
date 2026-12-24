@@ -122,7 +122,11 @@ describe("the sócio permissions in the member form (#128 S0)", { timeout: 20_00
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
-    expect(sent()).toEqual({ permissions: ["partner:read"] });
+    expect(sent()).toEqual({
+      permissions: ["partner:read"],
+      current_role: "restricted",
+      current_permissions: ["partner:read", "shareholder_account:read"],
+    });
   });
 
   it("is not drawn on a farm", async () => {

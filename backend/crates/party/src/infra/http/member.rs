@@ -36,6 +36,8 @@ pub struct RegisterMemberBody {
 pub struct UpdateMemberBody {
     role: Option<MemberRole>,
     permissions: Option<Vec<String>>,
+    current_role: Option<MemberRole>,
+    current_permissions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -329,14 +331,17 @@ pub async fn get(
     params(
         ("id" = Uuid, Path, description = "The member's id"),
     ),
-    request_body = UpdateMemberBody,
+    request_body(
+        content = UpdateMemberBody,
+        description = "The fields that change and, optionally, the values the client read (`current_role`, `current_permissions`)"
+    ),
     responses(
         (status = 200, description = "The member with the new role and permissions", body = MemberBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such member in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The stored values are not `current_role` or `current_permissions`, or the company was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The company would have no owner (`last_owner`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -355,6 +360,8 @@ pub async fn update(
                 id,
                 role: body.role.map(Into::into),
                 permissions: body.permissions,
+                current_role: body.current_role.map(Into::into),
+                current_permissions: body.current_permissions,
             },
         )
         .await?;
