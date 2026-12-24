@@ -22,6 +22,8 @@ mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
+#[cfg(test)]
+pub mod upload_sessions;
 
 use std::future::Future;
 use std::pin::Pin;

@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod uploads;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
