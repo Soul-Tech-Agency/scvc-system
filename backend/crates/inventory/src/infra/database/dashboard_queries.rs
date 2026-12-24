@@ -48,6 +48,7 @@ pub async fn sum_stock_by_product(
            ON b.company_id = p.company_id AND b.product_id = p.id
           AND b.harvest_id IS NOT DISTINCT FROM $3
           AND (b.owner_id IS NULL) = $4
+          AND ($4 OR b.quantity > 0)
          WHERE p.company_id = $1 AND p.id = ANY($2)
          GROUP BY p.id",
     )
@@ -350,7 +351,10 @@ mod tests {
             .unwrap()
             .data
             .iter()
-            .filter(|balance| balance.owner_id().is_none() == (owner == StockOwner::Company))
+            .filter(|balance| match owner {
+                StockOwner::Company => balance.owner_id().is_none(),
+                StockOwner::ThirdParties => balance.owner_id().is_some() && balance.quantity() > 0,
+            })
             .map(|balance| balance.quantity())
             .sum()
     }
@@ -421,7 +425,9 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_stock_sum_nets_the_third_parties_and_keeps_the_company_stock_apart(pool: PgPool) {
+    async fn a_partner_below_zero_never_lowers_the_third_parties_sum_nor_changes_the_company_stock(
+        pool: PgPool,
+    ) {
         let seed = seed(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
         let current = Some(seed.current.id());
@@ -456,8 +462,33 @@ mod tests {
         .unwrap();
 
         assert_eq!(own[&product], 60_000_000);
-        assert_eq!(third_parties[&product], 12_000_000);
+        assert_eq!(third_parties[&product], 12_500_000);
         assert_eq!(without_harvest[&product], 70_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_third_parties_sum_is_zero_when_every_partner_is_below_zero(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        for (product, harvest_id) in [
+            (&seed.soybean, Some(seed.previous.id())),
+            (&seed.corn, None),
+            (&seed.quirera, None),
+            (&seed.diesel, None),
+        ] {
+            let sums = sum_stock_by_product(
+                &mut conn,
+                seed.company_id,
+                &[product.id()],
+                harvest_id,
+                StockOwner::ThirdParties,
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(sums[&product.id()], 0, "{}", product.name());
+        }
     }
 
     #[sqlx::test(migrations = false)]
