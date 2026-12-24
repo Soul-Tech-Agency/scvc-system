@@ -1,0 +1,20 @@
+import type { components } from "@/lib/api/schema";
+
+type Schemas = components["schemas"];
+
+export type Card = Schemas["DashboardCardData"];
+export type CardFormat = Card["format"];
+export type CardWidth = Card["width"];
+export type CardValue = Schemas["DashboardCardValueData"];
+export type Catalog = Schemas["DashboardCatalogData"];
+export type CatalogMetric = Catalog["metrics"][number];
+export type CatalogProduct = Catalog["products"][number];
+export type CatalogHarvest = Catalog["harvests"][number];
+export type Dashboard = Schemas["DashboardData"];
+export type DashboardValues = Schemas["DashboardValuesData"];
+export type Formula = Schemas["DashboardFormulaData"];
+export type FigureUnit = Schemas["DashboardUnitData"];
+export type MetricLeaf = Extract<Formula, { metric: string }>;
+export type MetricParams = NonNullable<MetricLeaf["params"]>;
+export type MetricParam = CatalogMetric["params"][number];
+export type Season = NonNullable<MetricParams["season"]>;
