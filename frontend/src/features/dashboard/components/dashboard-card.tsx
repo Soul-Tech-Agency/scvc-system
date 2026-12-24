@@ -10,12 +10,14 @@ import type { Card, CardValue, Catalog } from "../api/types";
 import { mixedUnitsText } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
 import { isMetric } from "../lib/leaves";
+import { isKnownValue } from "../lib/known-value";
 import { editCardPath } from "../lib/paths";
 import { CURRENT_HARVEST } from "../lib/rows";
 import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame } from "./card-frame";
 import { CardFigure } from "./card-value";
+import { UnsupportedBody } from "./unsupported-card";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
   no_permission: Lock,
@@ -141,7 +143,8 @@ export function DashboardCard({
         lines: null,
         reason: null,
       });
-  const units = shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
+  const isUnsupported = shown !== null && !isKnownValue(shown);
+  const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
 
   const actionFor = (state: CardValue["state"]) => {
     if (state === "unavailable" && canEdit) {
@@ -181,12 +184,14 @@ export function DashboardCard({
     >
       {shown === null ? (
         <LoadingBody card={card} />
+      ) : isUnsupported ? (
+        <UnsupportedBody />
       ) : shown.state === "ok" ? (
         <CardFigure card={card} value={shown} catalog={catalog} />
       ) : (
         <StateBody card={card} value={shown} catalog={catalog} action={actionFor(shown.state)} />
       )}
-      {shown === null || shown.state === "ok" || shown.state === "division_by_zero" ? (
+      {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words card={card} value={value} catalog={catalog} />
       ) : null}
       {units ? (

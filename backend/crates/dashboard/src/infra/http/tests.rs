@@ -1102,16 +1102,35 @@ async fn an_unsupported_card_leaves_only_by_name_or_with_the_whole_layout(pool: 
     let (status, saved) = remove(1, cards.clone(), &chart["id"]).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     assert_eq!(api.stored().await, json!([first, other]));
-    for id in [&chart["id"], &first["id"], &other["id"]] {
+    for id in [&chart["id"], &other["id"]] {
         let (status, body) = remove(2, cards.clone(), id).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(error(&body, "code"), "bad_request");
     }
+    let (status, body) = remove(2, cards, &first["id"]).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
 
     let body = json!({ "version": 2 });
     let (status, _) = api.owner(Method::DELETE, "/dashboard", Some(body)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(api.stored().await, json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_readable_card_may_take_the_id_of_one_removed_in_the_same_save(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+    let mut card = known();
+    card["id"] = stored["id"].clone();
+
+    let body = json!({ "version": 1, "cards": [card], "remove_unsupported": [stored["id"]] });
+    let (status, saved) = api.owner(Method::PUT, "/dashboard", Some(body)).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"], json!([card]));
+    assert_eq!(api.stored().await, json!([card]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1127,13 +1146,37 @@ async fn a_forged_unsupported_card_is_a_bad_request(pool: PgPool) {
     let mut in_its_place = known();
     in_its_place["id"] = stored["id"].clone();
 
-    for sent in [forged, unsupported(&number), in_its_place, stored.clone()] {
+    for sent in [forged, in_its_place, stored.clone()] {
         let (status, body) = api.put(1, &[sent]).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(error(&body, "code"), "bad_request");
     }
+    let (status, body) = api.put(1, &[unsupported(&number)]).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
+    assert!(error(&body, "message").contains("Recarregue"));
     assert_eq!(api.put(0, &[]).await.0, StatusCode::CONFLICT);
     assert_eq!(api.stored().await, json!([number, stored]));
+    assert!(actions(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_save_with_no_room_for_the_card_it_left_out_writes_nothing(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+    let mut cards: Vec<Value> = (0..24).map(|_| known()).collect();
+
+    let (status, body) = api.put(1, &cards).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "cards");
+    assert_eq!(api.stored().await, json!([stored]));
+    assert!(actions(&pool).await.is_empty());
+
+    cards.pop();
+    let (status, saved) = api.put(1, &cards).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&saved).len(), 24);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1161,7 +1204,7 @@ async fn an_error_names_the_position_sent_and_suggestions_wait_for_an_empty_layo
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_audit_keeps_an_unsupported_card_as_stored_with_its_labels_as_personal(pool: PgPool) {
+async fn the_audit_keeps_an_unsupported_card_as_stored_and_personal_whole(pool: PgPool) {
     let api = api(&pool).await;
     let (first, chart) = (known(), chart());
     api.store(&[chart.clone(), first.clone()]).await;
@@ -1171,14 +1214,7 @@ async fn the_audit_keeps_an_unsupported_card_as_stored_with_its_labels_as_person
     let written = actions(&pool).await;
     assert_eq!(
         written[0].personal_fields,
-        [
-            "/cards/0/title",
-            "/cards/0/series/0/label",
-            "/cards/0/series/1/label",
-            "/cards/1/title",
-            "/cards/1/series/0/label",
-            "/cards/1/series/1/label",
-        ]
+        ["/cards/0", "/cards/1/title", "/cards/0/title", "/cards/1"]
     );
     let action = serde_json::to_value(&written[0]).unwrap();
     assert_eq!(action["before"]["cards"][0], chart);

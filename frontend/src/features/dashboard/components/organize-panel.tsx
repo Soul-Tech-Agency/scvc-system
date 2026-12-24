@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import type { LayoutCard } from "../api/types";
-import { cardTitle } from "../lib/known-card";
+import { cardName, cardTitle } from "../lib/known-card";
 import { ORGANIZE } from "../lib/texts";
 import { useLeaveWarning } from "../lib/use-leave-warning";
 import { useNextFocus } from "../lib/use-next-focus";
@@ -82,7 +82,7 @@ export function OrganizePanel({
             variant="ghost"
             size="icon"
             className="max-md:size-11"
-            aria-label={isUp ? ORGANIZE.upName(cardTitle(card)) : ORGANIZE.downName(cardTitle(card))}
+            aria-label={isUp ? ORGANIZE.upName(cardName(card, order)) : ORGANIZE.downName(cardName(card, order))}
             data-move={`${card.id}:${direction}`}
             disabled={saving || (isUp ? index === 0 : index === order.length - 1)}
             onClick={() => move(index, direction)}
@@ -138,8 +138,8 @@ export function OrganizePanel({
                 <p className="text-sm text-muted-foreground tabular-nums">
                   {ORGANIZE.position(index, order.length)}
                 </p>
-                <p className="truncate text-sm font-medium" title={cardTitle(card)}>
-                  {cardTitle(card)}
+                <p className="truncate text-sm font-medium" title={cardTitle(card, order)}>
+                  {cardTitle(card, order)}
                 </p>
               </div>
               <div className="flex shrink-0">

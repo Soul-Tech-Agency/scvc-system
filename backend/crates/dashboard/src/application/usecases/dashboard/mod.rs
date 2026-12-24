@@ -107,20 +107,18 @@ async fn write(
         Some(stored) => stored.replaced(layout),
         None => Dashboard::new(actor.company_id(), user_id, layout),
     };
-    let before = stored.map_or_else(
-        || layout_state(&Layout::default()),
-        |stored| layout_state(stored.layout()),
-    );
-    let after = layout_state(dashboard.layout());
-    let mut personal = personal_fields(&before);
-    for field in personal_fields(&after) {
+    let empty = Layout::default();
+    let before = stored.map_or(&empty, Dashboard::layout);
+    let after = dashboard.layout();
+    let mut personal = personal_fields(before);
+    for field in personal_fields(after) {
         if !personal.contains(&field) {
             personal.push(field);
         }
     }
     let action = ActionPerformed::new(actor, action, "dashboard", dashboard.id())
-        .before(before)
-        .after(after)
+        .before(layout_state(before))
+        .after(layout_state(after))
         .personal_fields(personal)
         .subject_ids([dashboard.id(), user_id]);
     let written = match stored {

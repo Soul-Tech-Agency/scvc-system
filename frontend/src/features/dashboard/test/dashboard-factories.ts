@@ -54,6 +54,22 @@ export function aDashboard(cards: Card[], version = 3): Dashboard {
   return { version, cards };
 }
 
+export const UNKNOWN_VALUES: readonly [string, object][] = [
+  ["an unknown state", { state: "partial" }],
+  ["an unknown reason", { state: "unavailable", value: null, unit: null, reason: { code: "no_payroll" } }],
+  ["an unknown unit", { unit: "bushel" }],
+  ["an unknown warning", { warnings: [{ code: "estimated", units: ["brl"] }] }],
+  ["a warning with an unknown unit", { warnings: [{ code: "mixed_units", units: ["brl", "bushel"] }] }],
+  ["a warning without units", { warnings: [{ code: "mixed_units" }] }],
+  ["no warnings", { warnings: undefined }],
+  ["no harvests", { harvests: undefined }],
+  ["a line without its harvest", { value: null, unit: null, lines: [{ value: "1.00", unit: "sc" }] }],
+  ["a value that is not a text", { value: 1200 }],
+  ["a value that is not a number", { value: "1e3" }],
+  ["another shape", { value: undefined, points: [{ month: "2026-12", value: "1.00" }] }],
+  ["nothing in an ok answer", { value: null, unit: null }],
+];
+
 export function aCatalog(change: Partial<Catalog> = {}): Catalog {
   return {
     metrics: [

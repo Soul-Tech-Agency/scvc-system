@@ -198,10 +198,10 @@ async fn read(
     request_body = DashboardInput,
     responses(
         (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`", body = DashboardBody),
-        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored that way, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
+        (status = 409, description = "A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`)", body = ErrorBody),
         (status = 422, description = "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),

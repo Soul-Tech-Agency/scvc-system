@@ -24,8 +24,10 @@ impl SentCard {
 
 #[derive(Debug)]
 pub enum MergeError {
-    /// An unsupported card is not stored that way, or a readable one would take its place.
+    /// An unsupported card is not stored, or a readable one would take its place.
     Mismatch,
+    /// A card sent or removed as unsupported is one this build reads.
+    Outdated,
     Refused(DomainError),
 }
 
@@ -67,8 +69,19 @@ impl SentLayout {
                 Slot::Readable(_) => None,
             })
             .collect();
+        let missing = |id: Uuid| {
+            let is_read = stored
+                .slots()
+                .iter()
+                .any(|slot| matches!(slot, Slot::Readable(card) if card.id() == id));
+            if is_read {
+                MergeError::Outdated
+            } else {
+                MergeError::Mismatch
+            }
+        };
         for id in &self.removed {
-            kept.remove(id).ok_or(MergeError::Mismatch)?;
+            kept.remove(id).ok_or_else(|| missing(*id))?;
         }
         let mut slots = Vec::with_capacity(self.cards.len());
         for card in self.cards {
@@ -78,7 +91,7 @@ impl SentLayout {
                 }
                 SentCard::Readable(card) => Slot::Readable(card),
                 SentCard::Unsupported(id) => {
-                    Slot::Unsupported(kept.remove(&id).ok_or(MergeError::Mismatch)?)
+                    Slot::Unsupported(kept.remove(&id).ok_or_else(|| missing(id))?)
                 }
             });
         }
@@ -166,21 +179,39 @@ mod tests {
     }
 
     #[test]
-    fn an_id_not_stored_that_way_is_a_mismatch() {
-        let (layout, [a, x, _, _]) = stored();
+    fn an_id_that_is_not_stored_or_is_named_twice_is_a_mismatch() {
+        let (layout, [_, x, _, _]) = stored();
         let forged = Slot::Unsupported(unsupported());
-        let as_unsupported = SentLayout::new(vec![SentCard::Unsupported(a.id())], vec![]).unwrap();
 
         for sent in [
             sent(&[&forged], &[]),
             sent(&[], &[&forged]),
-            sent(&[], &[&a]),
             sent(&[&x], &[&x]),
             sent(&[], &[&x, &x]),
-            as_unsupported,
         ] {
             assert!(matches!(sent.over(&layout), Err(MergeError::Mismatch)));
         }
+    }
+
+    #[test]
+    fn a_card_sent_or_removed_as_unsupported_that_is_read_is_outdated() {
+        let (layout, [a, _, _, _]) = stored();
+        let as_unsupported = SentLayout::new(vec![SentCard::Unsupported(a.id())], vec![]).unwrap();
+
+        for sent in [as_unsupported, sent(&[], &[&a])] {
+            assert!(matches!(sent.over(&layout), Err(MergeError::Outdated)));
+        }
+    }
+
+    #[test]
+    fn a_readable_card_may_reuse_the_id_of_one_removed_in_the_same_save() {
+        let card = readable();
+        let slot = Slot::Unsupported(UnsupportedCard::new(card.id(), json!({})));
+        let layout = Layout::restore(vec![slot]).unwrap();
+        let sent =
+            SentLayout::new(vec![SentCard::Readable(card.clone())], vec![card.id()]).unwrap();
+
+        assert_saved(sent, &layout, &[&Slot::Readable(card)]);
     }
 
     #[test]

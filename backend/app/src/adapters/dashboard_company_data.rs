@@ -71,6 +71,7 @@ mod tests {
     use crate::adapters::testing::{add_member, company_of, paths_of, sign_up, text_of};
 
     const TITLE: &str = "Caixa da Maria";
+    const LABEL: &str = "Lavoura da Maria";
 
     async fn save(pool: &PgPool, company_id: Uuid, user_id: Uuid) {
         let card = json!({
@@ -220,7 +221,17 @@ mod tests {
                 .await
                 .unwrap();
             let (company_id, user_id) = (Uuid::now_v7(), Uuid::now_v7());
-            save(&pool, company_id, user_id).await;
+            let cards = [
+                json!({
+                    "id": Uuid::now_v7(), "kind": "number", "title": TITLE, "width": 1,
+                    "format": "auto", "formula": { "const": "1" },
+                }),
+                json!({
+                    "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas", "width": 2,
+                    "series": [{ "label": LABEL, "formula": { "const": "1" } }],
+                }),
+            ];
+            save_cards(&pool, company_id, user_id, &cards).await;
             let removed = EventEnvelope::new(
                 &Caller::system(None),
                 &MemberRemoved {
@@ -236,7 +247,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-            assert!(stored.to_string().contains(TITLE));
+            assert!(stored.to_string().contains(TITLE) && stored.to_string().contains(LABEL));
             let action: EventEnvelope = serde_json::from_value(stored).unwrap();
             let purged = purge(company_id, user_id);
 
@@ -254,7 +265,8 @@ mod tests {
             let records = deleted_records(&pool).await;
             assert_eq!(records.len(), 1);
             let left = records[0].0.as_ref().map(Value::to_string);
-            assert!(!left.unwrap_or_default().contains(TITLE));
+            let left = left.unwrap_or_default();
+            assert!(!left.contains(TITLE) && !left.contains(LABEL));
             if purged.event_type == UserPurged::TYPE {
                 assert!(!records[0].1.contains(&user_id));
             }

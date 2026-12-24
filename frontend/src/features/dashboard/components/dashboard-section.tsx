@@ -27,10 +27,12 @@ import {
 import type { Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
-import { cardTitle, isKnownCard } from "../lib/known-card";
+import { cardName, isKnownCard } from "../lib/known-card";
+import { isKnownValue } from "../lib/known-value";
 import {
   BUSY,
   CLEAR,
+  CONFLICT,
   LAYOUT_FAILED,
   ORGANIZE,
   PANEL,
@@ -62,10 +64,10 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const cards = layout.data?.cards ?? [];
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
-  const wantsNames = cards.some(
-    (card) =>
-      isKnownCard(card) && needsCatalog(card, values.data?.cards.find((value) => value.id === card.id)),
-  );
+  const wantsNames = cards.some((card) => {
+    const value = values.data?.cards.find((item) => item.id === card.id);
+    return isKnownCard(card) && (!value || isKnownValue(value)) && needsCatalog(card, value);
+  });
   const catalog = useCatalog(wantsNames);
   const save = useSaveDashboard();
   const reset = useResetDashboard();
@@ -145,7 +147,12 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     const rest = cards.filter((item) => item.id !== card.id);
     const removal = card.kind === "unsupported" ? { remove_unsupported: [card.id] } : {};
     try {
-      await save.mutateAsync({ version: layout.data.version, cards: rest, ...removal });
+      const saved = await save.mutateAsync({ version: layout.data.version, cards: rest, ...removal });
+      if (saved.cards.some((item) => item.id === card.id)) {
+        setConflict({ message: CONFLICT.message, order: false });
+        afterDialog.current = stayPut;
+        return;
+      }
     } catch (error) {
       if (!settleWrite(error)) throw error;
       afterDialog.current = stayPut;
@@ -331,7 +338,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       <ConfirmDialog
         open={removing?.open ?? false}
         onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
-        title={REMOVE.title(cutText(removing ? cardTitle(removing.card) : "", DIALOG_TITLE_LIMIT))}
+        title={REMOVE.title(cutText(removing ? cardName(removing.card, cards) : "", DIALOG_TITLE_LIMIT))}
         description={REMOVE.description}
         confirmLabel={REMOVE.confirm}
         pendingLabel={REMOVE.pending}

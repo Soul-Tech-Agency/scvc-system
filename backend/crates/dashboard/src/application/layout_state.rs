@@ -15,23 +15,28 @@ pub fn layout_state(layout: &Layout) -> Value {
     json!({ "cards": cards })
 }
 
-/// The JSON pointers of what a member wrote in a layout: each title, and each label of the
-/// series of a card this build may not read.
-pub fn personal_fields(state: &Value) -> Vec<String> {
-    let mut fields = Vec::new();
-    for (index, card) in items(state, "cards").iter().enumerate() {
-        fields.push(format!("/cards/{index}/title"));
-        let series = items(card, "series").len();
-        fields.extend((0..series).map(|at| format!("/cards/{index}/series/{at}/label")));
-    }
-    fields
+/// The JSON pointers of the personal data in `layout_state`: each title, and the whole of a
+/// card this build cannot read.
+pub fn personal_fields(layout: &Layout) -> Vec<String> {
+    layout
+        .slots()
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| match slot {
+            Slot::Readable(_) => format!("/cards/{index}/title"),
+            Slot::Unsupported(_) => format!("/cards/{index}"),
+        })
+        .collect()
 }
 
-fn items<'a>(value: &'a Value, name: &str) -> &'a [Value] {
-    value
-        .get(name)
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
+/// The JSON pointers of everything in a stored layout that cannot be read at all.
+pub fn every_field(state: &Value) -> Vec<String> {
+    state
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(|key| format!("/{}", key.replace('~', "~0").replace('/', "~1")))
+        .collect()
 }
 
 fn card_state(card: &Card) -> Value {

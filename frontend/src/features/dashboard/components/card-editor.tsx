@@ -2,7 +2,7 @@
 
 import { CircleHelp, Lock, SearchX } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -45,6 +45,21 @@ function EditorSkeleton() {
   );
 }
 
+function UnsupportedEditor({ title, wasOpen }: { title: string; wasOpen: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wasOpen) return;
+    const heading = box.current?.querySelector<HTMLElement>("h2");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus();
+  }, [wasOpen]);
+  return (
+    <div ref={box}>
+      <EmptyState icon={CircleHelp} title={title} description={CARD.unsupported} action={<BackToPanel />} />
+    </div>
+  );
+}
+
 function OpenedEditor({
   cardId,
   layout,
@@ -80,14 +95,7 @@ function OpenedEditor({
   });
   const current = layout.cards.find((card) => card.id === cardId);
   if (current && !isKnownCard(current)) {
-    return (
-      <EmptyState
-        icon={CircleHelp}
-        title={cardTitle(current)}
-        description={CARD.unsupported}
-        action={<BackToPanel />}
-      />
-    );
+    return <UnsupportedEditor title={cardTitle(current, layout.cards)} wasOpen={start !== null} />;
   }
 
   if (!start) {

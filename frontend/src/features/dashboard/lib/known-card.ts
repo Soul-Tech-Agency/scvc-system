@@ -1,5 +1,6 @@
 import type { Card, LayoutCard, MetricParam } from "../api/types";
-import { FORMATS, OPERATIONS, SIZES, UNTITLED_CARD } from "./texts";
+import { isObject } from "./known-value";
+import { FORMATS, OPERATIONS, SIZES, UNTITLED } from "./texts";
 
 const CARD_FIELDS = ["id", "kind", "title", "width", "format", "formula"];
 const PARAMS: Record<MetricParam, true> = {
@@ -13,10 +14,6 @@ const PARAMS: Record<MetricParam, true> = {
 };
 
 type Fields = Record<string, unknown>;
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function hasOnly(value: Fields, names: readonly string[]): boolean {
   return Object.keys(value).every((name) => names.includes(name));
@@ -57,7 +54,18 @@ export function isKnownCard(card: LayoutCard): card is Card {
   );
 }
 
-export function cardTitle(card: LayoutCard): string {
+function isUntitled(card: LayoutCard): boolean {
   const title: unknown = card.title;
-  return typeof title === "string" && title.trim() !== "" ? title : UNTITLED_CARD;
+  return typeof title !== "string" || title.trim() === "";
+}
+
+export function cardName(card: LayoutCard, cards: readonly LayoutCard[]): string {
+  if (!isUntitled(card)) return card.title ?? "";
+  const isAlone = cards.filter(isUntitled).length < 2;
+  return isAlone ? UNTITLED.name : UNTITLED.at(cards.findIndex((item) => item.id === card.id) + 1);
+}
+
+export function cardTitle(card: LayoutCard, cards: readonly LayoutCard[] = []): string {
+  const name = cardName(card, cards);
+  return isUntitled(card) ? UNTITLED.title(name) : name;
 }

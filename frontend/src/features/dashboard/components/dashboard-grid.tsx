@@ -7,7 +7,7 @@ import { notify } from "@/lib/notify";
 
 import { useRetryCard } from "../api/dashboard";
 import type { Card, CardValue, CardWidth, Catalog, DashboardValues, LayoutCard } from "../api/types";
-import { cardTitle, isKnownCard } from "../lib/known-card";
+import { cardName, cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
 import { DashboardCard } from "./dashboard-card";
@@ -110,10 +110,11 @@ export function DashboardGrid({
             <UnsupportedCard
               key={card.id}
               card={card}
+              title={cardTitle(card, cards)}
               className={SPANS[card.width ?? 1]}
               menu={
                 <ActionsMenu
-                  label={CARD_MENU.name(cardTitle(card))}
+                  label={CARD_MENU.name(cardName(card, cards))}
                   entries={[{ kind: "destructive", label: CARD_MENU.remove, onSelect: () => onRemove(card) }]}
                 />
               }

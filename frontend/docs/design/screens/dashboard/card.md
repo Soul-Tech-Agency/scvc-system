@@ -98,10 +98,13 @@ The state's text is the **card's own** text; a formula's state is decided by the
 
 A card is drawn as unsupported when the API answers `kind: "unsupported"`, and also when the screen itself does not fully know it: another `kind`, no `formula`, or a field, format, width, operation, filter or shape out of the ones above. One such card never stops the page or the other cards.
 
-- The title, or "Card sem título" (approve) without one, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver."** (approve). No value and no loading.
+The same state answers a **value** the screen does not fully know, on the panel and in the editor's preview: an unknown state, reason, unit or warning, a missing list, a line without its harvest, a value that is not a decimal text, or an `ok` with nothing in it. That card keeps its title and its whole menu (Editar, Remover), because the card itself is known; only the body changes.
+
+- The title, or "Card sem título" (approve) without one, "Card sem título (posição 2)" (approve) when two or more on the panel have none, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver."** (approve). No value and no loading.
+- Without a title the names read "Ações do card sem título", "Remover o card sem título?" and "Subir o card sem título", with the position too when there are two.
 - Its ⋯ menu has only "Remover". It moves in "Organizar cards" like the others.
-- `/painel/{id}` of such a card shows its title, the same text and "Voltar ao painel", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept.
-- Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back.
+- `/painel/{id}` of such a card shows its title, the same text and "Voltar ao painel", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept, and the focus goes to that title.
+- Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back. "Card removido." shows only when the answer no longer has the card; otherwise the conflict dialog of `home.md`.
 
 ## The units warning (AC-11)
 

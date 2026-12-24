@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LayoutCard } from "../api/types";
 import { aCard, anUnsupportedCard, BALANCE, IDS, RECEIVABLE } from "../test/dashboard-factories";
-import { cardTitle, isKnownCard } from "./known-card";
+import { cardName, cardTitle, isKnownCard } from "./known-card";
 
 const changed = (change: object) => ({ ...aCard(1), ...change }) as LayoutCard;
 
@@ -35,7 +35,23 @@ describe("isKnownCard", () => {
   });
 });
 
-it("names a card without a title", () => {
-  expect(cardTitle(anUnsupportedCard(1))).toBe("Vendas por mês");
-  for (const title of [undefined, " ", 3]) expect(cardTitle(changed({ title }))).toBe("Card sem título");
+describe("the name of a card", () => {
+  it("is its title, or says that it has none", () => {
+    const titled = anUnsupportedCard(1);
+    expect([cardTitle(titled, [titled]), cardName(titled, [titled])]).toEqual(["Vendas por mês", "Vendas por mês"]);
+    for (const title of [undefined, " ", 3]) {
+      const card = changed({ title });
+      expect([cardTitle(card, [card]), cardName(card, [card])]).toEqual(["Card sem título", "sem título"]);
+    }
+  });
+
+  it("gets the position when two cards have no title", () => {
+    const cards = [changed({ id: "a", title: "" }), aCard(2), changed({ id: "b", title: undefined })];
+    expect(cards.map((card) => cardTitle(card, cards))).toEqual([
+      "Card sem título (posição 1)",
+      "Card 2",
+      "Card sem título (posição 3)",
+    ]);
+    expect(cardName(cards[2], cards)).toBe("sem título (posição 3)");
+  });
 });

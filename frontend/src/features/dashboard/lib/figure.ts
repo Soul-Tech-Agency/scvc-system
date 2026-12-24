@@ -75,7 +75,7 @@ export function mixedUnitsText(
   const names = [
     ...new Set(
       warning.units.flatMap((unit) =>
-        unit === "product_unit" ? (ownUnits.length > 0 ? ownUnits : ["unidade do produto"]) : [UNIT_NAMES[unit] ?? UNIT_NAMES.none],
+        unit === "product_unit" ? (ownUnits.length > 0 ? ownUnits : ["unidade do produto"]) : [UNIT_NAMES[unit]],
       ),
     ),
   ];

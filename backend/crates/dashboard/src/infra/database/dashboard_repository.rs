@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::INBOX;
-use crate::application::layout_state::layout_state;
+use crate::application::layout_state::{every_field, layout_state, personal_fields};
 use crate::application::repositories::traits::dashboard_repository::{
     DashboardRepository, EndedDashboard, PurgeScope,
 };
@@ -132,6 +132,8 @@ impl DashboardRepository for PgDashboardRepository {
             company_id,
             user_id,
             version,
+            personal_fields: stored_layout(layout.clone())
+                .map_or_else(|_| every_field(&layout), |read| personal_fields(&read)),
             layout,
         }))
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError, now};
 
 use super::product_rules::{self, product_ids};
-use super::{StoredLayout, member, open_reader, read_version, unreadable, write};
+use super::{StoredLayout, member, open_reader, read_version, stale, unreadable, write};
 use crate::application::evaluation::needs::check_source_calls;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
@@ -37,6 +37,7 @@ impl From<MergeError> for UpdateDashboardError {
     fn from(error: MergeError) -> Self {
         match error {
             MergeError::Mismatch => Self::Mismatch,
+            MergeError::Outdated => Self::UseCase(stale()),
             MergeError::Refused(error) => Self::UseCase(error.into()),
         }
     }

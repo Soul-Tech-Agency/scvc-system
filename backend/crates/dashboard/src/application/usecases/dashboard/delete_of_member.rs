@@ -6,7 +6,6 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::require_system;
-use crate::application::layout_state::personal_fields;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
 
 const CLOCK_MARGIN: TimeDelta = TimeDelta::seconds(5);
@@ -57,7 +56,7 @@ impl DeleteMemberDashboardUseCase {
         let action =
             ActionPerformed::new(actor, "dashboard.dashboard.delete", "dashboard", ended.id)
                 .before(ended.layout.clone())
-                .personal_fields(personal_fields(&ended.layout))
+                .personal_fields(ended.personal_fields.clone())
                 .subject_ids([ended.id, request.user_id]);
         let deleted = self
             .dashboard_repository

@@ -19,6 +19,7 @@ import {
   IDS,
   PAYABLE,
   RECEIVABLE,
+  UNKNOWN_VALUES,
 } from "../test/dashboard-factories";
 import { CONFLICT_TEXT, fakeDashboard, HEAVY_TEXT } from "../test/dashboard-server";
 import { CardEditor } from "./card-editor";
@@ -436,7 +437,18 @@ describe("editing a card", () => {
     expect(await screen.findByText(/Este card foi criado em uma versão mais nova do sistema/)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Vendas por mês" })).toHaveFocus());
     expect(fake.callsTo("save")).toHaveLength(1);
+  });
+
+  it.each(UNKNOWN_VALUES)("keeps the form when the preview answers with %s", async (_, change) => {
+    fakeDashboard(cards()).preview = () => change;
+    open(cardId(1));
+    const text = /Este card foi criado em uma versão mais nova do sistema/;
+    const shown = await within(await screen.findByRole("region", { name: "Prévia do card" })).findAllByText(text);
+    expect(shown).toHaveLength(2);
+    expect(title()).toHaveValue("Caixa");
+    expect(button("Salvar card")).toBeEnabled();
   });
 
   it("keeps a measure the member lost, and points at a product that is gone", async () => {

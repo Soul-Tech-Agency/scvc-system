@@ -53,11 +53,11 @@ Accepted case: when a save already authorized finishes after `MemberRemoved` was
 
 | Action | When |
 |---|---|
-| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` and `/cards/{i}/series/{j}/label` in `personal_fields`, and the dashboard and the member as subjects |
+| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` in `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.dashboard.delete` | `MemberRemoved` deleted a dashboard, by `System`: the cards in `before`, the same `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.user_purged`, `dashboard.company_purged` | a purge that deleted something, with the count only |
 
-An unsupported card is recorded as it is stored. Reads are not audited.
+An unsupported card is recorded as it is stored and is personal whole (`/cards/{i}`), since this build cannot tell what in it the member wrote; so is every field of a layout that cannot be read. Reads are not audited.
 
 ## Tables
 

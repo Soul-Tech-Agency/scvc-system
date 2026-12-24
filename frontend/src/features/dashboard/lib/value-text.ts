@@ -1,5 +1,6 @@
 import type { Card, CardValue, Catalog } from "../api/types";
 import { formatFigure, productUnitOf } from "./figure";
+import { isKnownValue } from "./known-value";
 import { isFormulaCard } from "./leaves";
 import { findProduct } from "./metrics";
 import { CARD } from "./texts";
@@ -46,6 +47,7 @@ export function spokenValue(
   value: CardValue,
   catalog: Catalog | undefined,
 ): string {
+  if (!isKnownValue(value)) return CARD.unsupported;
   const productUnit = productUnitOf(card, catalog);
   if (value.lines) {
     return value.lines
