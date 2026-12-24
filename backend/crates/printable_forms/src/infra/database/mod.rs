@@ -1,3 +1,6 @@
+pub mod check_repository;
+#[cfg(test)]
+mod check_tests;
 pub mod export;
 #[cfg(test)]
 mod export_tests;

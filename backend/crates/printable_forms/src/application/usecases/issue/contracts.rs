@@ -7,7 +7,7 @@ use super::{check_record_permission, template_archived};
 use crate::application::ports::print_sources::{ContractPick, ContractPicker};
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::application::usecases::template::list::check_search;
-use crate::application::usecases::template::{ISSUE, guard, load, not_found};
+use crate::application::usecases::template::{ISSUE, guard, load_to_issue, not_found};
 use crate::enterprise::format::sacks;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::print_sources::ContractKind;
@@ -48,7 +48,7 @@ impl PickContractUseCase {
         guard(actor)?;
         actor.require(ISSUE)?;
         check_search(request.search.as_deref())?;
-        let state = load(self.templates.as_ref(), actor, request.template_id).await?;
+        let state = load_to_issue(self.templates.as_ref(), actor, request.template_id).await?;
         let version = state.published.ok_or_else(not_found)?;
         let kind = match version.definition.data_source {
             DataSource::PurchaseContract => ContractKind::Purchase,

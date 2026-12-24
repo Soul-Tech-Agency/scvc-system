@@ -26,6 +26,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/issue.md` | issue preview, contract picker, the issue transaction, numbering, the snapshot, issued reads and the PDF | changing the issue or the issued documents |
 | `docs/personal-data.md` | what is personal, where it lives, the legal basis, audit, export and purge | touching personal data, audit, export or purge |
 | `docs/export.md` | the files of the company export (AC-42, AC-70) | changing the export |
+| `docs/check.md` | the read-only command that compares two releases on the published versions and the issued documents | changing the command, the renderer, the variables or the stored snapshot |
 | `docs/integration.md` | ports, adapters `app` provides, events consumed, the inbox | changing what other modules give this module |
 
 ## Glossary
