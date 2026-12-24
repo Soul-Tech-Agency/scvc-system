@@ -1558,3 +1558,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - Converting today's card accounts still waits for the preview and "pode aplicar".
 - **"Abrir o Claude", texts approved (user, 2026-12-24).**
 - **App look (user, 2026-12-24):** not rolled out. The user approves after seeing the pilot's screens.
+- **Tasks with quotes, answers (user, 2026-12-24):**
+  - A person responsible for a task sees and adds prices in that task even without the purchase permission; buying still needs the permission. Whoever can edit tasks can therefore open a task's prices to someone by naming them responsible.
+  - The reason for not choosing the lowest price is optional when marking the quote and required when buying.
+  - Word and Excel files are only downloaded; photos and PDF open in the system.
+  - The task screen's design still waits for the user's approval, before any code.
