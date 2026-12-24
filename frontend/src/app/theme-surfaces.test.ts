@@ -110,3 +110,32 @@ describe("the amber marker and the chart amber, changed with the sidebar", () =>
     expect(token(lightTokens, "chart-2")[0]).toBeLessThan(token(lightTokens, "grain")[0]);
   });
 });
+
+describe.each(MODES)("the look of an app in %s mode", (_mode, tokens) => {
+  it.each([
+    ["primary", "accent"],
+    ["secondary-foreground", "secondary"],
+    ["foreground", "secondary"],
+    ["muted-foreground", "card"],
+    ["foreground", "card"],
+  ])("%s on %s reaches 4.5:1", (text, surface) => {
+    expect(contrastRatio(token(tokens, text), token(tokens, surface))).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it("the outline of an active filter reaches 3:1 on its own fill and on the page", () => {
+    expect(contrastRatio(token(tokens, "primary"), token(tokens, "accent"))).toBeGreaterThanOrEqual(NON_TEXT);
+    expect(contrastRatio(token(tokens, "primary"), token(tokens, "background"))).toBeGreaterThanOrEqual(NON_TEXT);
+  });
+});
+
+describe("the shape of the surfaces", () => {
+  it("keeps an edge where shadows are not drawn: high contrast and paper", () => {
+    const surface = blockAfter(css, "@utility surface {");
+    expect(surface).toContain("border: 1px solid transparent");
+    expect(blockAfter(surface, "@media print {")).toContain("border-color: var(--border)");
+  });
+
+  it("draws the dark card with a line, not with a shadow that cannot be seen", () => {
+    expect(css).toMatch(/--elevation-card: 0 0 0 1px color-mix\(in oklch, var\(--border\)/);
+  });
+});
