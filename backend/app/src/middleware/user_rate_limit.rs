@@ -29,6 +29,7 @@ enum Path {
     Exact(&'static str),
     ScalePresence,
     TemplateAction(&'static str),
+    TimeClockRelease,
 }
 
 impl Path {
@@ -41,6 +42,13 @@ impl Path {
                     segments.as_slice(),
                     ["", "scales", scale, "tickets", ticket, "presence"]
                         if !scale.is_empty() && !ticket.is_empty()
+                )
+            }
+            Path::TimeClockRelease => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "employees", id, "time-clock", "release"] if !id.is_empty()
                 )
             }
             Path::TemplateAction(action) => {
@@ -74,12 +82,20 @@ pub struct UserRateLimit {
 impl UserRateLimit {
     pub fn new() -> Self {
         let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
+        let members = RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW);
         Self {
             routes: Arc::new([
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/members"),
-                    limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
+                    limiter: members.clone(),
+                    retry_after: MEMBERS_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::TimeClockRelease,
+                    limiter: members,
                     retry_after: MEMBERS_WINDOW.as_secs(),
                     refunds_no_render: false,
                 },
@@ -201,6 +217,10 @@ mod tests {
         Router::new()
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
+            .route(
+                "/employees/{id}/time-clock/release",
+                post(|| async { "ok" }),
+            )
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
             .route(
@@ -273,6 +293,24 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn releasing_the_time_clock_shares_the_limit_of_adding_a_member() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let release = format!("/employees/{}/time-clock/release", Uuid::now_v7());
+
+        let added = statuses(&router, Method::POST, "/members", user, 12).await;
+        let released = statuses(&router, Method::POST, &release, user, 9).await;
+
+        assert!(
+            added
+                .iter()
+                .chain(&released[..8])
+                .all(|status| *status == StatusCode::OK)
+        );
+        assert_eq!(released[8], StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]

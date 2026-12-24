@@ -233,6 +233,11 @@ fn subscribers(
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
+    subscribers.push(Arc::new(
+        adapters::time_clock_limits::MemberRemovedSubscriber::new(
+            gateways.time_clock_limits.clone(),
+        ),
+    ));
     subscribers.extend(party::subscribers(pool.clone()));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
@@ -525,6 +530,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -580,6 +586,9 @@ mod tests {
                     shared_kernel::typeset::DEFAULT_CONCURRENCY,
                 )
                 .unwrap(),
+                time_clock_limits: Arc::new(
+                    crate::adapters::time_clock_limits::TimeClockLimits::new(),
+                ),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

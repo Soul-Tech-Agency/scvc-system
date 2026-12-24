@@ -22,6 +22,7 @@ mod stream_watch;
 mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
+mod time_clock_invitations;
 mod unconfirmed_users;
 pub mod upload_sessions;
 
@@ -185,6 +186,7 @@ pub fn all(
         salary_launch::at_startup(),
         employee_terminations::daily(chrono::Utc::now()),
         employee_terminations::at_startup(),
+        time_clock_invitations::job(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -358,6 +360,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 
@@ -401,6 +404,7 @@ mod tests {
                 ("salary_launch_startup", DAY),
                 ("employee_terminations", DAY),
                 ("employee_terminations_startup", DAY),
+                ("time_clock_invitations", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );

@@ -518,6 +518,10 @@ staff_employee_salary_launches             closed     -        -
 staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   closed     -        Desligar funcionário
 staff_employee_update                      closed     -        Atualizar funcionário
+staff_time_clock_get                       closed     -        -
+staff_time_clock_invite                    closed     -        -
+staff_time_clock_release                   closed     -        -
+staff_time_clock_show_account_name         closed     -        -
 staff_time_punch_add                       closed     -        Adicionar ponto ao funcionário
 staff_time_punch_change                    closed     -        Corrigir ponto
 staff_time_punch_disregard                 closed     -        Desconsiderar ponto

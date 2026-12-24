@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::BoxError;
+use crate::adapters::time_clock_limits::TimeClockLimits;
 use crate::config::{Config, Environment, FileStorageSettings, MediaConfig};
 
 pub use cached_scale_program::CachedScaleProgramSource;
@@ -29,6 +30,7 @@ pub struct Gateways {
     pub scale_program: Arc<dyn weighing::ScaleProgramSource>,
     pub media_server: Option<Arc<dyn monitoring::MediaServer>>,
     pub typesetter: shared_kernel::typeset::Typesetter,
+    pub time_clock_limits: Arc<TimeClockLimits>,
 }
 
 impl Gateways {
@@ -46,6 +48,7 @@ impl Gateways {
             scale_program: scale_program(config.scale_app_download_base_url.as_deref())?,
             media_server: config.cameras().map(media_server).transpose()?,
             typesetter: typesetter(config.typeset_concurrency)?,
+            time_clock_limits: Arc::new(TimeClockLimits::new()),
         })
     }
 }

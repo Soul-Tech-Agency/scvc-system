@@ -49,6 +49,7 @@ impl World {
         let company = api.company_of(&token).await;
         // the same database and the same file storage, with the fiscal routes mounted
         let mounted = Gateways {
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
             file_storage: api.file_storage.clone(),
             fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
             client_metadata: Arc::new(ClaudeMetadata),

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::Phone;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -99,6 +100,27 @@ impl staff::MembershipDirectory for PartyMembershipDirectory {
                 )
             })
             .collect())
+    }
+
+    async fn account_with_phone(
+        &self,
+        phone: &str,
+    ) -> Result<Option<staff::DirectoryAccount>, UseCaseError> {
+        let contact = party::Contact::Phone(Phone::new(phone)?);
+        let Some(user) = party::find_user_by_contact(&self.pool, &contact)
+            .await?
+            .filter(|user| user.confirmed && user.phone_proven)
+        else {
+            return Ok(None);
+        };
+        Ok(party::find_user_contacts(&self.pool, &[user.id])
+            .await?
+            .into_iter()
+            .next()
+            .map(|user| staff::DirectoryAccount {
+                user_id: user.user_id,
+                name: user.name,
+            }))
     }
 
     async fn user_names(&self, user_ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
@@ -379,6 +401,44 @@ mod tests {
                 bruno,
                 directory_member("+5514988888888", false, "2026-09-30")
             )])
+        );
+    }
+
+    #[sqlx::test]
+    async fn staff_finds_only_a_confirmed_account_that_proved_the_phone(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let directory = PartyMembershipDirectory::new(pool.clone());
+        let prove = |confirmed: bool, proven: bool| {
+            sqlx::query(
+                "UPDATE party.users SET confirmed_at = CASE WHEN $2 THEN now() END,
+                                        phone_proven_at = CASE WHEN $3 THEN now() END
+                 WHERE id = $1",
+            )
+            .bind(ana)
+            .bind(confirmed)
+            .bind(proven)
+            .execute(&pool)
+        };
+        let found = || staff::MembershipDirectory::account_with_phone(&directory, "+5514999999999");
+
+        for (confirmed, proven) in [(false, false), (true, false)] {
+            prove(confirmed, proven).await.unwrap();
+            assert_eq!(found().await.unwrap(), None, "{confirmed} {proven}");
+        }
+        prove(true, true).await.unwrap();
+        assert_eq!(
+            found().await.unwrap(),
+            Some(staff::DirectoryAccount {
+                user_id: ana,
+                name: "Pessoa".to_string(),
+            })
+        );
+        assert_eq!(
+            staff::MembershipDirectory::account_with_phone(&directory, "+5514988888888")
+                .await
+                .unwrap(),
+            None
         );
     }
 

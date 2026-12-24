@@ -80,6 +80,7 @@ impl Qa {
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
         let mounted = Gateways {
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
             file_storage: api.file_storage.clone(),
             fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
             client_metadata: Arc::new(ClaudeMetadata),

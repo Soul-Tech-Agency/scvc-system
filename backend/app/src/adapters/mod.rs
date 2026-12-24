@@ -54,6 +54,7 @@ mod staff_payroll_employee_directory;
 mod tasks_company_data;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod time_clock_limits;
 mod weighing_company_data;
 mod weighing_ticket_directory;
 

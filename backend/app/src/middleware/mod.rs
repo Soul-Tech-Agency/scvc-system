@@ -11,7 +11,7 @@ mod csrf;
 mod dashboard_limit;
 mod media_auth_rate;
 pub mod printable_forms;
-mod rate_limit;
+pub(crate) mod rate_limit;
 mod request_id;
 mod response_headers;
 mod service_auth;
