@@ -249,11 +249,11 @@ describe("FinanceSettingsPage: failures", () => {
     renderPage(<FinanceSettingsPage />);
 
     const markup = await screen.findByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });
-    await userEvent.type(markup, "5");
+    await userEvent.type(markup, "10005");
     await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
-    expect(markup).toHaveValue("0,05");
+    expect(markup).toHaveValue("100,05");
     expect(screen.getByRole("button", { name: "Salvar retirada" })).toBeEnabled();
   });
 
