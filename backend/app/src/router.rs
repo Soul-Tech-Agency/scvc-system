@@ -5059,6 +5059,15 @@ mod tests {
             (status, headers, body)
         };
 
+        sqlx::query("UPDATE party.users SET phone_proven_at = NULL")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM auth.login_code_attempts")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
         let unknown = refused("ninguem@example.com", wrong_code).await;
         let unproven = refused("(14) 95555-5555", wrong_code).await;
         let wrong = refused("dora@example.com", wrong_code).await;
@@ -5078,7 +5087,7 @@ mod tests {
 
         assert_eq!(unknown.0, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(unknown.2["error"]["code"], "invalid_code");
-        assert!(tries > 0);
+        assert_eq!(tries, 1);
         assert_eq!(unknown, unproven);
         assert_eq!(unknown, wrong);
         assert_eq!(unknown, capped);
