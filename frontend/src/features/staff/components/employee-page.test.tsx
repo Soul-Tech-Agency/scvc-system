@@ -47,7 +47,7 @@ describe("EmployeePage", () => {
     expect(screen.getByText("Operador de secador · admitido em 01/03/2024")).toBeInTheDocument();
     expect(screen.getByText("Turno da noite na safra.")).toBeInTheDocument();
     expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
-    expect(await screen.findByText("Acesso pelo celular")).toBeInTheDocument();
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Ver as permissões" })).toHaveAttribute("href", "/membros/m1");
     expect(screen.getByRole("button", { name: "Trocar a conta" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);

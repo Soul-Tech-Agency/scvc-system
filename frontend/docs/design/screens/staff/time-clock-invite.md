@@ -1,0 +1,43 @@
+# Convidar para bater o ponto
+
+**Route:** none of its own: the section "Acesso ao sistema" of `/funcionarios/{id}`, with a `Dialog` and a `ConfirmDialog` · **Users:** the owner and the manager (gestor) · **Permission:** owner, or `employee:read`, `employee:update`, `time_punch:update`, and `member:create` together; without them the section is the one of [employee.md](employee.md) and the state isn't read · **Company kinds:** farm and grain merchant
+
+Rules: `backend/crates/staff/docs/time-clock-invitation.md`. Feature: `docs/product/features/time-clock-invite.md` (AC-9 to AC-18). Texts T-6 to T-11 of that spec.
+
+## The section
+
+Shown for an employee who still works (`status` `active`) and whose person wasn't erased.
+
+| State | Text | Buttons |
+|---|---|---|
+| `not_invited` | "Sem acesso. Este funcionário não usa o sistema." and the other lines of `employee.md` | "Convidar para bater o ponto" (`default`), "Dar acesso" (`outline`) |
+| `invited` | "Convidado em {dd/mm/aaaa}, no celular {celular}. Ainda não criou a conta." | "Convidar de novo", "Dar acesso" (`outline`) |
+| `registered` | "Cadastrado. Falta você liberar o ponto." | "Liberar o ponto" (`default`), "Convidar de novo" (`outline`). No "Dar acesso": the name is confirmed first |
+| linked to a member | "Pronto para bater ponto, com o celular {celular}." or, with the admission in the future, "Pronto a partir de {dd/mm/aaaa}, com o celular {celular}." It comes from the employee, without reading the state | those of `employee.md` |
+| linked, no longer a member | the warning of `employee.md` | "Dar acesso de novo" |
+
+- The state is read when the page opens, when the page gets the focus back, and right after inviting.
+- Loading: a `Skeleton`. A failed read: `ErrorAlert` with the retry, and "Dar acesso".
+- After a release the member is added some moments later: the section already shows "Pronto" and reads the employee every 2 seconds, at most 10 times, instead of warning that the account left the company.
+
+## Convidar {nome} para bater o ponto
+
+`Dialog`, `sm:max-w-lg`. Text: "Abrimos o seu WhatsApp com a mensagem pronta. É você quem envia."
+
+- Field "Celular do funcionário" (`PhoneInput`, autofocus), filled with the phone of the last invitation or, without one, the partner's (needs `partner:read`). Validation as in "Dar acesso".
+- A phone different from the register: `Alert` `warning`, "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." It doesn't block.
+- "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes and the API's message shows in the dialog. If the browser blocks the tab, the button becomes a link with the same text.
+- The message: "Olá, {primeiro nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise."
+
+## Liberar o ponto para {nome}?
+
+`ConfirmDialog`, `default`. The account's name is asked only on the tap on "Liberar o ponto", and never kept.
+
+- Text: "A conta do celular {celular} está no nome de {nome na conta}. Confira se é a mesma pessoa. Ela vai ver só o que é dela." The final period of a name that ends with an initial isn't doubled.
+- Buttons: "Voltar", "É esta pessoa, liberar".
+- 409 `conflict` or `employee_account_in_use`: the API's message and only "Fechar"; the state is read again.
+- After the release the focus goes to the heading "Acesso ao sistema".
+
+## Responsive and accessibility
+
+At 360 px the buttons are full width and 44 px high. The states are sentences, never color alone.

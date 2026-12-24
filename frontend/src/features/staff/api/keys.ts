@@ -14,6 +14,7 @@ export const employeeKeys = {
   list: (params: EmployeeListParams) => [...employeeKeys.lists(), params] as const,
   details: () => [...employeeKeys.all, "detail"] as const,
   detail: (id: string) => [...employeeKeys.details(), id] as const,
+  timeClock: (id: string) => [...employeeKeys.detail(id), "time-clock"] as const,
   own: (companyId: string) => [...employeeKeys.all, "own", companyId] as const,
 };
 

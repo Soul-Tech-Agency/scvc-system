@@ -229,6 +229,7 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Funcionários | `/funcionarios` | `screens/staff/employees.md` |
 | Um funcionário | `/funcionarios/{id}` | `screens/staff/employee.md` |
 | Cadastrar (in steps) ou editar funcionário | `/funcionarios/novo`, `/funcionarios/{id}/editar` | `screens/staff/employee-form.md` |
+| Convidar para bater o ponto; Liberar o ponto (a section and two dialogs of the employee's page) | none | `screens/staff/time-clock-invite.md` |
 | Dar acesso (a dialog opened from the list and the page) | none | `screens/staff/employee-access-dialog.md` |
 | Desligar (a dialog that says when the access ends) | none | `screens/staff/employee-terminate-dialog.md` |
 | Ponto (the day of everyone) | `/ponto` | `screens/staff/time-clock-day.md` |

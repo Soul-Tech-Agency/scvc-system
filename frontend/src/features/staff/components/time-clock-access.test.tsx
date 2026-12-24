@@ -1,0 +1,291 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { components } from "@/lib/api/schema";
+import { seriousAxeViolations } from "@/test/axe";
+import { aPartnerDetail, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { invitationHref } from "../lib/invitation";
+import { PARTNER_ID, anEmployee } from "../test/factories";
+import { jsonOf, renderPage, serveEmployee, serveMembers } from "../test/helpers";
+import { EmployeePage } from "./employee-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+type Access = components["schemas"]["TimeClockAccessData"];
+
+const PHONE = "+5514999999999";
+const INVITED: Access = { state: "invited", phone: PHONE, invited_at: "2026-10-16T12:00:00Z", ready_from: null };
+const REGISTERED: Access = { ...INVITED, state: "registered" };
+const NOT_INVITED: Access = { state: "not_invited", phone: null, invited_at: null, ready_from: null };
+const REFERENCE = "01960000-0000-7000-8000-00000000ref1";
+const CONFLICT = errorBody("conflict", "Este registro mudou.");
+
+function serveAccess(first: Access) {
+  const current = { access: first, reads: 0 };
+  server.use(
+    http.get("/employees/{id}/time-clock", ({ response }) => {
+      current.reads += 1;
+      return response(200).json({ data: current.access });
+    }),
+  );
+  return current;
+}
+
+function servePartner(phone: string | null = PHONE) {
+  server.use(
+    http.get("/partners/{id}", ({ response }) =>
+      response(200).json({ data: aPartnerDetail({ id: PARTNER_ID, name: "José da Silva", phone, types: ["employee"] }) }),
+    ),
+  );
+}
+
+function serveInvitation(current: { access: Access }) {
+  const phones: unknown[] = [];
+  server.use(
+    http.post("/employees/{id}/time-clock/invitation", async ({ request, response }) => {
+      const { phone } = await jsonOf(request);
+      phones.push(phone);
+      current.access = { ...INVITED, phone: String(phone) };
+      return response(200).json({ data: current.access });
+    }),
+  );
+  return phones;
+}
+
+function serveName() {
+  const names = { asked: 0 };
+  server.use(
+    http.post("/employees/{id}/time-clock/account-name", ({ response }) => {
+      names.asked += 1;
+      return response(200).json({ data: { name: "José S. P.", phone: PHONE, reference: REFERENCE } });
+    }),
+  );
+  return names;
+}
+
+function aTab() {
+  return { opener: window as unknown, close: vi.fn(), location: { replace: vi.fn() } };
+}
+
+function openTabs(tab: ReturnType<typeof aTab> | null) {
+  return vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window | null);
+}
+
+describe("the time clock invitation on the employee's page", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+    serveMembers([]);
+    servePartner();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("invites with the phone of the register and opens WhatsApp with the message", async () => {
+    serveEmployee(anEmployee());
+    const phones = serveInvitation(serveAccess(NOT_INVITED));
+    const tab = aTab();
+    openTabs(tab);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    const dialog = await screen.findByRole("dialog", { name: "Convidar José da Silva para bater o ponto" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Celular do funcionário")).toHaveValue("(14) 99999-9999"));
+    expect(within(dialog).getByText("Abrimos o seu WhatsApp com a mensagem pronta. É você quem envia.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/diferente do que está no cadastro/)).toBeNull();
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Abrir o WhatsApp" }));
+
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledTimes(1));
+    expect(phones).toEqual([PHONE]);
+    expect(tab.opener).toBeNull();
+    expect(String(tab.location.replace.mock.calls[0]?.[0])).toMatch(/^https:\/\/wa\.me\/5514999999999\?text=Ol%C3%A1%2C%20Jos%C3%A9!/);
+    expect(await screen.findByText("Convidado em 16/10/2026, no celular (14) 99999-9999. Ainda não criou a conta.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Convidar de novo" })).toBeInTheDocument();
+  });
+
+  it("reads the state again after inviting, so a person with an account shows as signed up", async () => {
+    serveEmployee(anEmployee());
+    const current = serveAccess(NOT_INVITED);
+    server.use(
+      http.post("/employees/{id}/time-clock/invitation", ({ response }) => {
+        current.access = REGISTERED;
+        return response(200).json({ data: INVITED });
+      }),
+    );
+    openTabs(aTab());
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    await waitFor(() => expect(screen.getByLabelText("Celular do funcionário")).toHaveValue("(14) 99999-9999"));
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    expect(await screen.findByText("Cadastrado. Falta você liberar o ponto.")).toBeInTheDocument();
+  });
+
+  it("warns when the phone differs from the register, and still invites", async () => {
+    serveEmployee(anEmployee());
+    const phones = serveInvitation(serveAccess(NOT_INVITED));
+    openTabs(aTab());
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    const field = await screen.findByLabelText("Celular do funcionário");
+    await waitFor(() => expect(field).toHaveValue("(14) 99999-9999"));
+    await user.clear(field);
+    await user.type(field, "14988887777");
+    expect(
+      await screen.findByText("Este celular é diferente do que está no cadastro de José da Silva. Confira antes de enviar. O cadastro não muda."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    await waitFor(() => expect(phones).toEqual(["+5514988887777"]));
+  });
+
+  it("opens no tab for an invalid phone, and closes it when the invitation is refused", async () => {
+    serveEmployee(anEmployee());
+    serveAccess(NOT_INVITED);
+    servePartner(null);
+    server.use(
+      http.post("/employees/{id}/time-clock/invitation", ({ response }) =>
+        response(429).json(errorBody("too_many_requests", "Muitas tentativas. Tente novamente mais tarde.")),
+      ),
+    );
+    const tab = aTab();
+    const open = openTabs(tab);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "Abrir o WhatsApp" }));
+    expect(await screen.findByText("Informe o celular com DDD.")).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Celular do funcionário"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    expect(await screen.findByText("Muitas tentativas. Tente novamente mais tarde.")).toBeInTheDocument();
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(tab.location.replace).not.toHaveBeenCalled();
+  });
+
+  it("offers a link when the browser blocks the new tab", async () => {
+    serveEmployee(anEmployee());
+    serveInvitation(serveAccess(NOT_INVITED));
+    openTabs(null);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    await waitFor(() => expect(screen.getByLabelText("Celular do funcionário")).toHaveValue("(14) 99999-9999"));
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    const link = await screen.findByRole("link", { name: "Abrir o WhatsApp" });
+    expect(link).toHaveAttribute("href", expect.stringContaining("https://wa.me/5514999999999?text="));
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("reads the state again when the manager comes back to the page", async () => {
+    serveEmployee(anEmployee());
+    const current = serveAccess(INVITED);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByText(/^Convidado em 16\/10\/2026/)).toBeInTheDocument();
+    current.access = REGISTERED;
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    expect(await screen.findByText("Cadastrado. Falta você liberar o ponto.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dar acesso" })).toBeNull();
+  });
+
+  it("shows the name only after the tap, releases, and stays ready while the member is being added", async () => {
+    let employee = anEmployee();
+    let reads = 0;
+    serveEmployee(() => {
+      if (employee.user_id === null) return employee;
+      reads += 1;
+      return reads < 2 ? employee : { ...employee, user_is_member: true, user_phone: PHONE };
+    });
+    serveAccess(REGISTERED);
+    const names = serveName();
+    const references: unknown[] = [];
+    server.use(
+      http.post("/employees/{id}/time-clock/release", async ({ request, response }) => {
+        references.push((await jsonOf(request)).reference);
+        employee = { ...employee, user_id: "u1", user_is_member: false, user_phone: null };
+        return response(200).json({ data: { state: "ready", phone: PHONE, invited_at: null, ready_from: null } });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={employee.id} />);
+    const release = await screen.findByRole("button", { name: "Liberar o ponto" });
+    expect(names.asked).toBe(0);
+    await user.click(release);
+    const dialog = await screen.findByRole("alertdialog", { name: "Liberar o ponto para José da Silva?" });
+    expect(
+      within(dialog).getByText("A conta do celular (14) 99999-9999 está no nome de José S. P. Confira se é a mesma pessoa. Ela vai ver só o que é dela."),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "É esta pessoa, liberar" }));
+
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(screen.queryByText(/não é mais membro da companhia/)).toBeNull();
+    expect(references).toEqual([REFERENCE]);
+    expect(names.asked).toBe(1);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Acesso ao sistema" })).toHaveFocus());
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+  });
+
+  it("asks for a new look when something changed before the confirmation", async () => {
+    serveEmployee(anEmployee());
+    const current = serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.post("/employees/{id}/time-clock/release", ({ response }) => {
+        current.access = INVITED;
+        return response(409).json(CONFLICT);
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText("Este registro mudou.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "É esta pessoa, liberar" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Fechar" }));
+    expect(await screen.findByText(/^Convidado em 16\/10\/2026/)).toBeInTheDocument();
+  });
+
+  it("says from when an employee admitted later can punch", async () => {
+    serveEmployee(anEmployee({ admitted_on: "2026-11-02", user_id: "u1", user_phone: PHONE, user_is_member: true }));
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByText("Pronto a partir de 02/11/2026, com o celular (14) 99999-9999.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["without one of the permissions", {}, restrictedTo("employee:read", "employee:update", "time_punch:update")],
+    ["for a terminated employee", { status: "terminated" as const, terminated_on: "2026-10-01" }, undefined],
+  ])("keeps the old text and reads no state %s", async (_case, overrides, membership) => {
+    serveEmployee(anEmployee(overrides));
+    const current = serveAccess(REGISTERED);
+    renderPage(<EmployeePage id={anEmployee().id} />, membership ? { membership } : undefined);
+    expect(await screen.findByText("Sem acesso. Este funcionário não usa o sistema.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Convidar/ })).toBeNull();
+    expect(current.reads).toBe(0);
+  });
+});
+
+describe("invitationHref", () => {
+  it("writes the message of the invitation", () => {
+    const href = invitationHref(PHONE, "José da Silva", "Cerealista Boa Safra", "https://app.example/cadastro");
+    expect(decodeURIComponent(href)).toBe(
+      "https://wa.me/5514999999999?text=Olá, José! Para bater o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise.",
+    );
+  });
+});

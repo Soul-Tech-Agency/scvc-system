@@ -54,13 +54,16 @@ import {
   startedText,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { useReadAfterRelease } from "../api/time-clock-access";
 import { useReadAfterTermination } from "../lib/read-after-termination";
+import { todayIn } from "../lib/time";
 import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
 import { SalaryLaunchesSection } from "./salary-launches-section";
 import { KindBadge, SituationBadge } from "./staff-badges";
+import { TimeClockAccessSection, readyText } from "./time-clock-access-section";
 import { hasFixedSalary } from "../lib/salary";
 import { useSalaryAccess } from "../lib/salary-access";
 import { TextLink } from "@/components/shared/text-link";
@@ -117,22 +120,32 @@ function AccessSection({
   employee,
   member,
   open,
+  onRefetch,
 }: {
   employee: Employee;
   member: Member | null;
   open: (next: Open) => void;
+  onRefetch: () => void;
 }) {
   const permissions = usePermissions();
+  const { released, onReleased } = useReadAfterRelease(employee);
   const button = "max-sm:h-11 max-sm:w-full";
+  const canInvite = permissions.canGiveAccess && employee.status === "active" && employee.partner_name !== null;
   if (employee.user_id === null) {
-    return (
+    const giveAccess = permissions.canGiveAccess ? (
+      <Button
+        type="button"
+        variant={canInvite ? "outline" : "default"}
+        className={button}
+        onClick={() => open({ kind: "access", mode: "give" })}
+      >
+        Dar acesso
+      </Button>
+    ) : null;
+    const withoutAccess = (
       <div className="flex flex-col items-start gap-2">
         <p>Sem acesso. Este funcionário não usa o sistema.</p>
-        {permissions.canGiveAccess ? (
-          <Button type="button" className={button} onClick={() => open({ kind: "access", mode: "give" })}>
-            Dar acesso
-          </Button>
-        ) : null}
+        {canInvite ? null : giveAccess}
         <p className="text-sm text-muted-foreground">Para dar acesso, a pessoa se cadastra primeiro no celular dela.</p>
         {isDayLaborer(employee) ? (
           <>
@@ -150,8 +163,20 @@ function AccessSection({
         ) : null}
       </div>
     );
+    if (!canInvite) return withoutAccess;
+    return (
+      <TimeClockAccessSection
+        employee={employee}
+        onReleased={onReleased}
+        onLinked={() => focusSection("acesso")}
+        onRefresh={onRefetch}
+        giveAccess={giveAccess}
+      >
+        {withoutAccess}
+      </TimeClockAccessSection>
+    );
   }
-  if (employee.user_is_member === false) {
+  if (employee.user_is_member === false && !released) {
     return (
       <div className="flex flex-col items-start gap-3">
         <Alert variant="warning">
@@ -172,9 +197,13 @@ function AccessSection({
     <div className="flex flex-col items-start gap-2">
       <p className="inline-flex items-center gap-2">
         <Smartphone aria-hidden="true" className="size-4 shrink-0" />
-        <span>
-          Acesso pelo celular <Phone value={employee.user_phone} />
-        </span>
+        {canInvite ? (
+          <span>{readyText(released?.phone ?? employee.user_phone, employee.admitted_on > todayIn() ? employee.admitted_on : null)}</span>
+        ) : (
+          <span>
+            Acesso pelo celular <Phone value={employee.user_phone} />
+          </span>
+        )}
       </p>
       <p className="text-sm text-muted-foreground">Ele abre o sistema no celular e vê só o que é dele.</p>
       {stillHasAccess(employee) ? (
@@ -395,7 +424,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
       </Section>
 
       <Section id="acesso" title="Acesso ao sistema">
-        <AccessSection employee={employee} member={member} open={setDialog} />
+        <AccessSection employee={employee} member={member} open={setDialog} onRefetch={onRefetch} />
       </Section>
 
       {permissions.canSeeHistory ? <TextLink href={historyHref(employee.id)}>Ver o histórico deste funcionário</TextLink> : null}

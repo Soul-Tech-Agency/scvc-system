@@ -67,6 +67,8 @@ Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with th
 
 ### Acesso ao sistema
 
+For a member who may give the access (owner, or `employee:read`, `employee:update`, `time_punch:update`, and `member:create`), and an employee who still works and whose person wasn't erased, the section follows the invitation to the time clock, in [time-clock-invite.md](time-clock-invite.md): it replaces the first row below and the "Acesso pelo celular" line of the second. Everyone else sees the table as it is.
+
 | The employee | What the section shows |
 |---|---|
 | No account linked (`user_id` is `null`) | "Sem acesso. Este funcionário não usa o sistema." and the `default` button "Dar acesso" (owner or `employee:update`, `time_punch:update`, and `member:create`). A line under it: "Para dar acesso, a pessoa se cadastra primeiro no celular dela." For a diarista, a second line: "Sem acesso, ele não bate o ponto no sistema: os dias dele ficam nas diárias pagas." and, for a member with `employee_payment:read`, the link "Ver as diárias" (goes to `/financeiro/pagamentos-a-funcionarios?funcionario={partner_id}&tipo=daily_wage&periodo=todos`) |

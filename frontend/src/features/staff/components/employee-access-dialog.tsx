@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/dialog";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
-import { normalizePhone } from "@/lib/masks";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -31,13 +30,12 @@ import {
   type Employee,
 } from "../api/employees";
 import { memberKeys } from "../api/keys";
+import { signUpAddress, whatsAppLink } from "../lib/invitation";
 import { firstName, nameOf } from "../lib/labels";
 import { accessSchema, type AccessInput, type AccessValues } from "../schemas/staff-schemas";
 import { InfoLine, ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 
 export type AccessMode = "give" | "again" | "switch";
-
-const SIGN_UP_PATH = "/cadastro";
 
 function texts(mode: AccessMode, name: string) {
   if (mode === "switch") {
@@ -61,13 +59,13 @@ function texts(mode: AccessMode, name: string) {
 
 export function whatsAppHref(phone: string, name: string, company: string, address: string): string {
   const text = `Olá, ${firstName(name)}! Para usar o ponto da ${company} no celular, abra ${address}, toque em «Criar conta» e use este celular. O código chega por WhatsApp.`;
-  return `https://wa.me/55${normalizePhone(phone)}?text=${encodeURIComponent(text)}`;
+  return whatsAppLink(phone, text);
 }
 
 function SignUpHelp({ phone, name }: { phone: string; name: string }) {
   const company = useActiveCompany()?.company.name ?? "";
   const [copied, setCopied] = useState(false);
-  const address = `${window.location.origin}${SIGN_UP_PATH}`;
+  const address = signUpAddress();
 
   const copy = async () => {
     try {
