@@ -1,8 +1,10 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createQueryClient } from "@/lib/query-client";
 import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
@@ -38,7 +40,10 @@ describe("EmployeeHome", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-16T19:00:00Z"));
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    onlineManager.setOnline(true);
+  });
 
   it("shows who he is, today's punches, and what the next punch will be", async () => {
     serveOwnEmployee(anEmployee());
@@ -99,6 +104,33 @@ describe("EmployeeHome", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("O ponto não foi registrado.");
     expect(alert).toHaveTextContent("Sem conexão com o servidor.");
+  });
+
+  it("says at once that the punch was not registered in airplane mode, and never sends it later", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    let connected = false;
+    const calls = servePunch(() =>
+      connected ? HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:20:00Z", role: "entrada" } }, { status: 201 }) : HttpResponse.error(),
+    );
+    renderPage(<EmployeeHome />, { queryClient: createQueryClient({ onUnauthenticated: vi.fn() }) });
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    act(() => onlineManager.setOnline(false));
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("O ponto não foi registrado.");
+    server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await waitFor(() => expect(calls()).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("O ponto não foi registrado.");
+
+    connected = true;
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(calls()).toBe(2);
+    expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled();
   });
 
   it("sends one punch for two quick taps after a connection failure", async () => {

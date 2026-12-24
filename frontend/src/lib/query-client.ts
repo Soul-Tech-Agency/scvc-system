@@ -37,6 +37,9 @@ export function createQueryClient({
         staleTime: DEFAULT_STALE_TIME,
         retry: shouldRetry,
       },
+      mutations: {
+        networkMode: "always",
+      },
     },
   });
 }
