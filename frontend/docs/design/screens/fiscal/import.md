@@ -151,7 +151,7 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 |---|---|---|---|---|---|
 | Waiting in the queue | local | `outline` "Na fila" | — | "Cancelar" | — |
 | Sending | local | `Spinner` "Enviando… 40%" | — | "Cancelar" (aborts; "Envio cancelado.") | — |
-| Sending failed | local (network, 5xx) | `destructive` "Não enviado" | "Não conseguimos enviar este arquivo." | "Tentar de novo" (same `Idempotency-Key`) · "Tirar da lista" | — |
+| Sending failed | local (network, 5xx) | `destructive` "Não enviado" | network or a cut: "O envio foi interrompido. Verifique a conexão e envie o arquivo de novo." (T42 of [chunked-upload](../upload/chunked-upload.md)); 5xx: "Não conseguimos enviar este arquivo." | "Tentar de novo" (same `Idempotency-Key`) · "Tirar da lista" | — |
 | Refused before being stored | local: the device's check (3.2), or 422 `invalid` on `file`; **no row on the server** | `destructive` "Não enviado" | the message of 3.2, or the API's | "Tirar da lista" | — |
 | Reading | `status = expanding` | `Spinner` "Lendo…" | zip: "Abrindo o .zip…" | "Tirar do lote" | — |
 | Looking for a PDF's key | local, on a row still without a key | `Spinner` "Procurando a chave…" | — | "Tirar do lote" | — |
