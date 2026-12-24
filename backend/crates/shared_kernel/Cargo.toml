@@ -11,6 +11,7 @@ postgres = ["dep:sqlx"]
 http = ["dep:axum", "dep:tracing", "dep:utoipa"]
 export = ["dep:chrono-tz", "dep:rust_decimal"]
 storage = ["dep:bytes", "dep:futures-util"]
+photo = ["dep:image"]
 nfe = ["dep:base64", "dep:roxmltree", "dep:rsa", "dep:sha1", "dep:sha2-v0-10", "dep:x509-cert"]
 nfe-testing = ["nfe"]
 typeset-testing = ["typeset", "dep:typst-render"]
@@ -24,6 +25,7 @@ bytes = { workspace = true, optional = true }
 chrono.workspace = true
 chrono-tz = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 roxmltree = { workspace = true, optional = true }
 rsa = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
@@ -50,7 +52,7 @@ x509-cert = { workspace = true, optional = true }
 [dev-dependencies]
 fiscal-crypto.workspace = true
 rand_core.workspace = true
-shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "postgres", "storage", "typeset", "typeset-testing"] }
+shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "photo", "postgres", "storage", "typeset", "typeset-testing"] }
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true

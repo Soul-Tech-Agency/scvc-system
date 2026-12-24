@@ -4253,6 +4253,7 @@ dependencies = [
  "chrono-tz",
  "fiscal-crypto",
  "futures-util",
+ "image",
  "rand_core 0.6.4",
  "rayon",
  "roxmltree",

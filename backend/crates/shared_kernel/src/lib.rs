@@ -12,6 +12,8 @@ pub mod http;
 #[cfg(feature = "nfe")]
 pub mod nfe;
 mod pagination;
+#[cfg(feature = "photo")]
+pub mod photo;
 #[cfg(feature = "postgres")]
 mod postgres;
 pub mod retention;
