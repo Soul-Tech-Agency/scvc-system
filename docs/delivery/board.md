@@ -6,6 +6,20 @@ Status: specified · in progress · implemented · QA verified · reviewed · in
 
 Lineage: production deploys from `build/first-round` (EasyPanel, confirmed 2026-11-26). Production runs 3c31c945 (PR #14 int-1213, confirmed by the user 2026-12-20); build/first-round = main a7648bcf (PR #38, full §10 matrix on 48032a06, moved 2026-12-20) holds #15–#38 not yet deployed; deploy is the user's. Wave integration branch: `port/cameras-service-contracts` (on `build/first-round`; nothing deployed). Sessions restarted empty at 2026-11-26 00:10 and again ~11:52; work stopped at 05:24. From 12:50 the Maestri bridge is down, so the streams run as the Maestro's subagents (account 1) in the same worktrees. The session dropped again ~00:50 on 2026-11-27; resumed 01:45 with fresh subagents: #84 S1-A (c84a, finishing uncommitted work), FunRural delta (whf1), #85 S1-A QA re-check and Code Reviewer re-check of S1-A/S1-G, PO module rules (agent/po-rules), PO archived-questions comparison (read-only), designer #80/#81 (ux80, ux81) and #87 (ux87).
 
+## Paused 2026-12-24 (user: "vou parar um pouco") — resume here
+
+Production: `build/first-round` = main 786f489ec (PR #49, #129 deploy 2 + Sicredi hotfix PR #46); the redeploy is the user's. Agents were told to commit WIP, push and stop; containers and target dirs are removed by each agent.
+
+| Slice | Status | Branch / head | Next step on resume |
+|---|---|---|---|
+| #87 1-I backend (printable forms: issuer own-only, issued_by_name, file_size, from/to) | backend-qa, Code Reviewer, QA [Security] APPROVED b57d52a70 (QA tests agent/forms-int-qa 41198070e); merged with main 566c6b524, advisories accepted by the user 2026-12-24 (deny.toml/audit.toml, plus chrono/chrono-tz sync), openapi regenerated | agent/forms-int 30f0960d3 | finish the backend full validation (workspace tests, migration gate vs 786f489ec, audit/license) after merging main again (PR #51 docs only) |
+| #87 1-F frontend (screens) | Code Reviewer and QA [Security] APPROVED d9f2d5f27; frontend-qa green so far on d9f2d5f27 (lint, typecheck, build, forms e2e 67 passed, forms-qa3 11 tests); I-3 + CR lows/nits fixed | agent/fe-forms e96092f75; QA agent/fe-forms-qa2 253ec7593 | frontend-qa checks the delta d9f2d5f27..e96092f75 and gives the verdict; then frontend merges agent/forms-int and regenerates schema.ts |
+| #87 release | waiting on the two rows above | — | full §10 verification with e2e on one merged revision; user approves the AC-71 golden PDF/PNG; PR, merge, `build/first-round`, user redeploy; delivery log |
+| #80 custom dashboard S1 | ADR 0030 Delta 4 merged (PR #51): drift check done, formula depth resolved (12 leaves, depth 12), no user decision | main | after #87 merges (user: "depois disso"): wave 1 = S1-D dashboard crate, S1-Q finance, S1-Q inventory, S1-FE module (4 writers); wave 2 S1-K + S1-P after forms-int merges; wave 3 S1-A; wave 4 FE integration (plan in ADR 0030 D12) |
+| Docs follow-ups | open | — | 0045 fragment `removed` "always false"; errors-and-http.md `ErrorDetail.differences` widened from u16; printable_forms index.md:215 "ticks Ver" leftover; data_export LEIA-ME `formularios`; issue.md picker needs `partner:read`; #87 binary size delta |
+
+For the user on resume: approve the AC-71 golden PDF/PNG of #87; the #87 review lists (24 h PDF cache) and the earlier #129 rulings listed in decisions.md under "for the user's review".
+
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
 | #84 S1-C receiving capacity (AC-6a) | — | specified (ADR 0034 D14) | — | code slot | backend-dev |
