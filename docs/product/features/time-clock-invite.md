@@ -1,6 +1,6 @@
 # Inviting an employee to the time clock
 
-**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 in review; the rules of slice 2 are below, and its code starts after they are read. T-3 to T-5, T-7 to T-11, and T-13 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 in review; the rules of slice 2 are below, read and accepted; its code may start. T-3 to T-5, T-7 to T-11, and T-13 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
 
 Item 6 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md). Builds on [time-clock](time-clock.md) (#36), [employees](employees.md) (#34), [add-member](add-member.md), and [accounts-without-email](accounts-without-email.md).
 
@@ -55,7 +55,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 | Slice | Delivers | Waits for |
 |---|---|---|
 | 1 | the time limit of the punch and its guard (3), the waiting screen after sign-up (4), the address in the message (5), "Início" for who is not linked or not admitted yet (8), the short menu (9) | the user's texts |
-| 2 | the invitation, the three states (6), and the account's name before linking (7) | the reading of the rules below |
+| 2 | the invitation, the three states (6), and the account's name before linking (7) | ready; the texts before the merge |
 
 ## Acceptance criteria
 
@@ -111,7 +111,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 | Releasing | shares the hourly limit of adding a member | |
 
 - The limit per member adds up all the companies of the user. The one per company is counted only after the permission check.
-- A name whose release is completed is given back to the daily limits, of the member and of the company, and not to the hourly ones. It is given back once per release, and never for a release that is refused, expires, or is undone later.
+- A name whose release is completed is given back to the daily limits, of the member and of the company, and not to the hourly ones. It is given back once per release, and never for a release that is refused or expires. When the access is undone on the same day, the name counts again in that day's limits.
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
