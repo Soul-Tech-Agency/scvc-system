@@ -23,7 +23,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | Feature | Adds | Enabled by |
 |---|---|---|
 | (default) | everything not listed below | every crate |
-| `postgres` | the `outbox` and `inbox` functions (sqlx) | modules (for `infra/database`) and `app` |
+| `postgres` | the `outbox` and `inbox` functions and the period locks `period_lock` (sqlx) | modules (for `infra/database`) and `app` |
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 | `export` | `ExportEntry` and the CSV writer of the company data export (chrono-tz, rust_decimal); see `crates/shared_kernel/docs/data-export.md` | the modules with an `export_company` query, `data_export`, and `app` |
 | `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
@@ -48,7 +48,7 @@ src/
 │   ├── audit.rs        # ActionPerformed, RequestHandled
 │   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs
 ├── export/             # feature export: entry.rs (ExportEntry), csv.rs (CsvWriter, CsvField)
-├── postgres/           # feature postgres: outbox.rs, inbox.rs
+├── postgres/           # feature postgres: outbox.rs, inbox.rs, period_lock.rs
 ├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
 ├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
 ├── typeset/            # feature typeset: mod.rs (Typesetter, Job), world.rs, fonts.rs and fonts/ (DejaVu Sans, NOTICE)

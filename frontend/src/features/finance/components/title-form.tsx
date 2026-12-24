@@ -33,7 +33,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
 
-import { categoryKeys } from "../api/keys";
+import { categoryKeys, titleKeys } from "../api/keys";
 import {
   titleQueryOptions,
   useRegisterTitle,
@@ -114,6 +114,7 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     conflict: "none",
     title_total_fixed: "none",
     title_has_settlements: "none",
+    period_closed: "alert",
   },
   fields: {
     partner_id: "partner",
@@ -261,6 +262,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     if (!isApiError(error)) return;
     if (error.code === "category_kind_mismatch" || error.status === 404) void refreshPickers();
     if (error.code === "conflict") setBlocking({ message: error.message, conflict: true });
+    if (error.code === "period_closed" && current) {
+      void queryClient.invalidateQueries({ queryKey: titleKeys.detail(current.id) });
+    }
     if (error.code === "title_has_settlements") form.resetField("partner");
     if (error.code === "title_total_fixed" || error.code === "title_has_settlements") {
       setBlocking({ message: error.message, conflict: false });

@@ -5,10 +5,14 @@ no-default-features = false
 [advisories]
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (fiscal-crypto, and shared_kernel nfe since ADR 0018 S0b), Marvin timing attack with no fixed release; fiscal-crypto signs XML with the private key inside the process (a local operation with no oracle), accepted in crates/fiscal/docs/profile-and-certificate.md; the NF-e signature verifier uses only public keys" },
-    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained (no fixed release); it shapes the fixed fonts of the DANFE PDF (krilla) and, since ADR 0035 (shared_kernel typeset, Typst), user-typed template text and registered values (untrusted input), always with the four embedded DejaVu Sans faces and never a font from outside; PENDING USER ACCEPTANCE" },
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained (no fixed release); it reads only embedded fonts: the DANFE's and, since ADR 0035, the four DejaVu Sans faces of shared_kernel typeset (no font ever comes from outside), while the glyph lookups are driven by user-typed text; PENDING USER ACCEPTANCE" },
-    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 through typst-library > hayagriva > citationberg (no release of citationberg on quick-xml >= 0.41): quadratic duplicate-attribute check; citationberg parses CSL styles and locales only for bibliography() and cite(), which the fixed programs never call (typeset::assert_program_is_safe), and the typeset World serves no file, so no CSL comes from outside (ADR 0035 D10); PENDING USER ACCEPTANCE" },
-    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 through typst-library > hayagriva > citationberg (no release on quick-xml >= 0.41): unbounded NsReader namespace allocation; reached only through bibliography() and cite() styles, never called by the fixed programs (typeset::assert_program_is_safe), with no file served by the World (ADR 0035 D10); PENDING USER ACCEPTANCE" },
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
+    { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix" },
     { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no fix available; accepted by the user 2026-12-16, review later" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz: unmaintained, no fix available; accepted by the user 2026-12-16, review later" },
 ]

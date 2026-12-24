@@ -79,6 +79,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         weighing::ApiDoc::openapi(),
         finance::ApiDoc::openapi(),
         finance::DocumentsApiDoc::openapi(),
+        finance::StatementsApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),
@@ -412,6 +413,110 @@ mod tests {
 
         assert_eq!(required, ["code", "message"]);
         assert!(detail["properties"]["field"].is_object());
+    }
+
+    #[test]
+    fn the_error_detail_documents_the_period_close_fields() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let properties = &spec["components"]["schemas"]["ErrorDetail"]["properties"];
+
+        for field in [
+            "scope",
+            "month",
+            "account_id",
+            "differences",
+            "difference_cents",
+        ] {
+            assert!(properties[field].is_object(), "{field}");
+        }
+        assert_eq!(
+            spec["components"]["schemas"]["PeriodScope"]["enum"],
+            serde_json::json!(["account", "month", "intercompany"])
+        );
+    }
+
+    #[test]
+    fn the_account_carries_its_four_close_fields() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let properties = &spec["components"]["schemas"]["AccountData"]["properties"];
+
+        for field in [
+            "statement_mode",
+            "first_close_month",
+            "last_closed_month",
+            "close_settings_version",
+        ] {
+            assert!(properties[field].is_object(), "{field}");
+        }
+    }
+
+    #[test]
+    fn the_match_result_documents_its_data_as_nullable() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let data = &spec["components"]["schemas"]["StatementMatchResultBody"]["properties"]["data"];
+
+        let kinds: Vec<&str> = data["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|variant| variant["type"].as_str())
+            .collect();
+        assert!(kinds.contains(&"null"), "{data}");
+    }
+
+    #[test]
+    fn the_statement_close_and_reconciliation_routes_are_documented_with_their_statuses() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let paths = &spec["paths"];
+
+        for (path, method, statuses) in [
+            (
+                "/accounts/{id}/statements/{month}",
+                "post",
+                ["200", "201", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/statements/{month}/balance",
+                "put",
+                ["200", "409", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/reconciliations/{month}",
+                "get",
+                ["200", "404", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/reconciliations/{month}/matches",
+                "post",
+                ["201", "409", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/reconciliations/{month}/matches/{match_id}",
+                "delete",
+                ["200", "409", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/close-settings",
+                "patch",
+                ["200", "409", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/period-closes",
+                "post",
+                ["201", "409", "422", "503"],
+            ),
+            (
+                "/accounts/{id}/period-closes/{month}/reopen",
+                "post",
+                ["200", "409", "422", "503"],
+            ),
+        ] {
+            let responses = &paths[path][method]["responses"];
+            assert!(responses.is_object(), "{method} {path}");
+            for status in statuses {
+                assert!(responses[status].is_object(), "{method} {path} {status}");
+            }
+        }
     }
 
     #[test]

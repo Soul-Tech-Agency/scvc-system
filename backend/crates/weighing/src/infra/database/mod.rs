@@ -46,7 +46,7 @@ fn foreign_key_conflict(error: RepositoryError) -> RepositoryError {
             .and_then(sqlx::Error::as_database_error)
             .filter(|database| database.code().as_deref() == Some(FOREIGN_KEY_VIOLATION))
             .map(|database| database.constraint().unwrap_or("foreign_key").to_string()),
-        RepositoryError::Conflict(_) => None,
+        RepositoryError::Conflict(_) | RepositoryError::PeriodClosed { .. } => None,
     };
     constraint.map_or(error, RepositoryError::Conflict)
 }

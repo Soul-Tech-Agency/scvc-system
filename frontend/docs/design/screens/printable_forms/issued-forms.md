@@ -1,6 +1,6 @@
 # Formulários emitidos (the list of issued forms)
 
-**Route:** `/formularios/emitidos` · **Layout:** App, List template (3.5) · **Users:** the office clerk and the owner (find the paper that came back), anyone who reprints or duplicates · **Permission to open:** `printable_form:read` · **Company kinds:** both · **Phone:** yes (360 px)
+**Route:** `/formularios/emitidos` · **Layout:** App, List template (3.5) · **Users:** the office clerk and the owner (find the paper that came back), anyone who reprints or duplicates · **Permission to open:** `printable_form:read` (all issued), or `printable_form:issue` (only the member's own; the hint "Somente os que você emitiu." under the count; the "Modelo" filter and "Ver modelos" stay: `index.md`, "Issue without read") · **Company kinds:** both · **Phone:** yes (360 px)
 
 Rules: `docs/product/features/printable-forms.md` AC-29 to AC-34, AC-50; ADR 0035 D12 (`GET /printable-forms/issued`). Patterns: `design-system.md` 6.1, 6.2, 6.6, 6.26, 7.4; shared rules in `index.md`.
 

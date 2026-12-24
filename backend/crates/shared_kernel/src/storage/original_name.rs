@@ -1,9 +1,6 @@
 use std::fmt;
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
-
-use crate::text::normalize_for_search;
+use crate::text::{normalize_for_search, without_hidden};
 
 pub const ORIGINAL_NAME_MAX_CHARS: usize = 255;
 
@@ -14,16 +11,6 @@ impl fmt::Debug for OriginalName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("OriginalName(..)")
     }
-}
-
-fn is_hidden(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character.general_category(),
-            GeneralCategory::Format
-                | GeneralCategory::LineSeparator
-                | GeneralCategory::ParagraphSeparator
-        )
 }
 
 fn hex(byte: u8) -> Option<u8> {
@@ -111,10 +98,7 @@ fn parameters(header: &str) -> Vec<(String, &str)> {
 impl OriginalName {
     pub fn new(input: &str) -> Option<Self> {
         let segment = input.rsplit(['/', '\\']).next().unwrap_or(input);
-        let cleaned: String = segment
-            .nfc()
-            .filter(|character| !is_hidden(*character))
-            .collect();
+        let cleaned = without_hidden(segment);
         let trimmed = cleaned.trim();
         let cut: String = trimmed.chars().take(ORIGINAL_NAME_MAX_CHARS).collect();
         let name = cut.trim_end();
@@ -208,6 +192,14 @@ mod tests {
             Some("boleto.pdf")
         );
         assert_eq!(name("\u{FEFF}\u{200B}"), None);
+    }
+
+    #[test]
+    fn removes_a_hidden_character_between_a_letter_and_its_accent_before_composing() {
+        assert_eq!(
+            name("Joa\u{200B}\u{0303}o.pdf").as_deref(),
+            Some("João.pdf")
+        );
     }
 
     #[test]

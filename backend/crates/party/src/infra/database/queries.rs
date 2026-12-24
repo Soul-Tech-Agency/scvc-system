@@ -601,6 +601,20 @@ pub async fn find_owner_contacts(
         .collect()
 }
 
+pub async fn count_owners(pool: &PgPool, company_id: Uuid) -> Result<u32, RepositoryError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*)
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         WHERE m.company_id = $1 AND m.role = 'owner'
+           AND m.deleted_at IS NULL AND u.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
 #[cfg(test)]
 mod tests {
     use shared_kernel::events::ActionPerformed;
@@ -1367,6 +1381,21 @@ mod tests {
             others.iter().map(|owner| owner.user_id).collect::<Vec<_>>(),
             [f.ana.id()]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn count_owners_counts_an_owner_whose_stored_contact_is_invalid(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        sqlx::query("UPDATE party.users SET email = 'invalid', phone = 'invalid' WHERE id = $1")
+            .bind(f.owner.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(find_owner_contacts(&pool, f.company.id()).await.is_err());
+        assert_eq!(count_owners(&pool, f.company.id()).await.unwrap(), 1);
+        assert_eq!(count_owners(&pool, Uuid::now_v7()).await.unwrap(), 0);
     }
 
     #[sqlx::test(migrations = false)]

@@ -2,11 +2,21 @@ use std::collections::BTreeSet;
 
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 9] = [
-    "create", "read", "update", "delete", "use", "watch", "post", "manage", "issue",
+const ACTIONS: [&str; 10] = [
+    "create",
+    "read",
+    "update",
+    "delete",
+    "use",
+    "watch",
+    "post",
+    "reconcile",
+    "manage",
+    "issue",
 ];
 
-/// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5).
+/// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
+/// ADR 0045 R4.3 Q-32).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -14,6 +24,8 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "shareholder_account:read",
     "shareholder_account:post",
     "manual_ticket:create",
+    "bank_statement:create",
+    "bank_statement:reconcile",
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
@@ -21,8 +33,8 @@ const NO_PRINTABLE_FORMS: &str =
     "Chaves de integração não acessam modelos nem documentos para impressão.";
 
 /// Permission prefixes an integration key never holds, each with the text that refuses it (ADR
-/// 0033 D8.1, ADR 0049 D5, B11): cameras and their recordings, and the manual ticket, are reached
-/// only by members.
+/// 0033 D8.1, ADR 0049 D5, ADR 0045 R2.9 F9, B11): cameras and their recordings, the manual
+/// ticket, and the bank statements are reached only by members.
 pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
     ("camera:", NO_CAMERAS),
     ("camera_recording:", NO_CAMERAS),
@@ -32,6 +44,10 @@ pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
     ),
     ("printable_form:", NO_PRINTABLE_FORMS),
     ("printable_form_template:", NO_PRINTABLE_FORMS),
+    (
+        "bank_statement:",
+        "Chaves de integração não enviam nem conciliam extratos.",
+    ),
 ];
 
 /// The refusal text of the first key-forbidden prefix the permission starts with.
@@ -298,6 +314,29 @@ mod tests {
     #[test]
     fn only_an_owner_grants_the_manual_ticket() {
         assert!(OWNER_GRANTED_PERMISSIONS.contains(&"manual_ticket:create"));
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_bank_statement_permissions() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:create"));
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:reconcile"));
+    }
+
+    #[test]
+    fn reconcile_is_an_action_of_the_catalog_format() {
+        assert!(Permission::new("bank_statement:reconcile", &["bank_statement:reconcile"]).is_ok());
+    }
+
+    #[test]
+    fn a_key_never_holds_a_bank_statement_permission() {
+        for permission in ["bank_statement:create", "bank_statement:reconcile"] {
+            assert_eq!(
+                key_forbidden_message(permission),
+                Some("Chaves de integração não enviam nem conciliam extratos."),
+                "{permission}"
+            );
+        }
+        assert_eq!(key_forbidden_message("bank_account:read"), None);
     }
 
     #[test]

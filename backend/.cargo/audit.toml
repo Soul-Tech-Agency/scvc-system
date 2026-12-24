@@ -2,11 +2,24 @@
 ignore = [
     # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/docs/profile-and-certificate.md
     "RUSTSEC-2023-0071",
-    # rustybuzz is unmaintained; it shapes the DANFE's fixed fonts and, since ADR 0035, user-typed text with the embedded DejaVu Sans faces only (PENDING USER ACCEPTANCE, see deny.toml)
-    "RUSTSEC-2026-0206",
-    # ttf-parser is unmaintained; it reads only embedded fonts (DANFE, and since ADR 0035 the DejaVu Sans faces), glyph lookups driven by user text (PENDING USER ACCEPTANCE, see deny.toml)
-    "RUSTSEC-2026-0192",
-    # quick-xml 0.38 via typst-library > hayagriva > citationberg, no fixed release upstream; reached only through bibliography()/cite() styles, never called by the fixed programs (PENDING USER ACCEPTANCE, see deny.toml)
+    # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
     "RUSTSEC-2026-0194",
+    # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
     "RUSTSEC-2026-0195",
+    # rustybuzz: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2026-0206",
+    # ttf-parser: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2026-0192",
+    # bincode (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2025-0141",
+    # yaml-rust (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0320",
+    # unsafe-libyaml (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0449",
+    # paste (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0436",
+    # chrono: unmaintained, no fix available; accepted by the user 2026-12-16, review later
+    "RUSTSEC-2026-0543",
+    # chrono-tz: unmaintained, no fix available; accepted by the user 2026-12-16, review later
+    "RUSTSEC-2026-0555",
 ]

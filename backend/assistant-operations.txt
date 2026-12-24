@@ -96,10 +96,13 @@ farming_property_purge                     purge      physical Excluir proprieda
 farming_property_register                  write      -        Cadastrar propriedade
 farming_property_remove                    write      soft     Remover propriedade
 farming_property_update                    write      -        Atualizar propriedade
+finance_account_close_settings             closed     -        -
 finance_account_get                        read       -        Consultar conta
 finance_account_list                       read       -        Listar contas
 finance_account_offer_register             closed     -        -
 finance_account_offer_remove               closed     soft     -
+finance_account_period_close               closed     -        -
+finance_account_period_reopen              closed     -        -
 finance_account_purge                      purge      physical Excluir conta de vez
 finance_account_register                   write      -        Cadastrar conta
 finance_account_remove                     write      soft     Remover conta
@@ -176,6 +179,8 @@ finance_intercompany_payment_get           read       -        Ver pagamento com
 finance_intercompany_payment_list          read       -        Listar pagamentos com conta de outra companhia
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
 finance_intercompany_payment_remove        closed     soft     Estornar pagamento com conta de outra companhia
+finance_month_close                        closed     -        -
+finance_month_reopen                       closed     -        -
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
 finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -
@@ -195,6 +200,8 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_period_month                       read       -        Consultar fechamento do mês
+finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
 finance_producer_withholding_update        write      -        Atualizar retenção do produtor
 finance_purchase_get                       read       -        Consultar compra
@@ -207,6 +214,7 @@ finance_quality_standard_get               read       -        Consultar padrão
 finance_quality_standard_list              read       -        Listar padrões de qualidade
 finance_quality_standard_update            write      -        Atualizar padrão de qualidade
 finance_receiving_capacity                 read       -        Capacidade de recebimento
+finance_reconciliation_get                 closed     -        -
 finance_sale_cancel                        write      soft     Cancelar venda
 finance_sale_get                           read       -        Consultar venda
 finance_sale_list                          read       -        Listar vendas
@@ -248,6 +256,10 @@ finance_shareholder_reference_price_set    closed     -        Definir preço de
 finance_sharing_link_list                  full_read  -        Listar vínculos de contas entre companhias
 finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
+finance_statement_balance_set              closed     -        -
+finance_statement_match_create             closed     -        -
+finance_statement_match_remove             closed     soft     -
+finance_statement_upload                   closed     -        -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos

@@ -6,6 +6,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
 import { isNotFound } from "../../lib/page-errors";
+import { PERIOD_CLOSED } from "../../period-close/lib/errors";
 import { useRemoveIntercompanyPayment } from "../api/shared-accounts";
 import { payableSettlementHref, receivableSettlementHref } from "../intercompany";
 import { REVERSE_TEXTS, otherOwnerHint } from "../texts";
@@ -52,7 +53,7 @@ export function ReverseIntercompanyDialog({
       description={description}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
-      codes={["forbidden", "intercompany_title_has_settlements", ...(expense ? ["account_not_offered"] : [])]}
+      codes={["forbidden", "intercompany_title_has_settlements", PERIOD_CLOSED, ...(expense ? ["account_not_offered"] : [])]}
       codeHints={{
         intercompany_title_has_settlements: settlementLink,
         account_not_offered: otherOwnerHint(company),

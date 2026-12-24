@@ -83,6 +83,7 @@ shared_account:use
 service_contract:create  service_contract:read  service_contract:update  service_contract:delete
 service_statement:create  service_statement:read  service_statement:delete
 shareholder_account:read  shareholder_account:post
+bank_statement:create  bank_statement:reconcile
 ```
 
 Their notes (owner-granted, what grants nothing on what, decided but not built): `docs/routes-and-permissions.md`.
@@ -97,3 +98,4 @@ Routes: `docs/routes-and-permissions.md`; each topic file adds the fields, filte
 
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
+3. **Removing an account with live closes (#129, Code Reviewer M2):** whether an account `remove` stays free while the account has live closes (today it is free: no balance moves, `docs/period-close.md`), or is refused until a reopen. Until the user answers, nothing changes.

@@ -1,5 +1,6 @@
 pub mod account_repository;
 pub mod allocations;
+pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
 pub mod category_repository;
@@ -21,10 +22,12 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod intercompany_repository;
+pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
+pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 #[cfg(test)]
@@ -39,6 +42,7 @@ pub mod settlement_repository;
 pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
+pub mod statement_retention_repository;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;
@@ -188,6 +192,8 @@ mod not_charged_tests;
 mod offset_purpose_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;
+#[cfg(test)]
+mod period_lock_tests;
 #[cfg(test)]
 mod qa_74_s2_settled_tests;
 #[cfg(test)]

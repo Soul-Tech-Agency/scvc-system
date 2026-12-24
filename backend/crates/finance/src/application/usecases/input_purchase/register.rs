@@ -11,6 +11,7 @@ use super::{input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
@@ -206,7 +207,7 @@ impl RegisterInputPurchaseUseCase {
         ));
         changes.input_purchases.push(Stored::New(purchase.clone()));
         changes.titles.push(Stored::New(title));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         let labels = load_labels(
             &self.repositories,

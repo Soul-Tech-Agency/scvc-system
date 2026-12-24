@@ -808,3 +808,665 @@ Leveling (Q-W15) runs on every drop of the uncovered quantity, a cancelled waive
 - **User (2026-12-03, America/Sao_Paulo), merge rule while CI is manual:** nothing enters main without the full local verification (code checks, automated tests and end-to-end) recorded in the PR; docs-only and delivery-record changes go by PR without the verification; PR #2 (manual triggers) merged with the Code Reviewer's approval only, as an exception. Automatic triggers come back when the user solves GitHub billing. Rule in CLAUDE.md and docs/ops/delivery-and-resources.md §10.
 - **User (2026-12-11, America/Sao_Paulo), scale app release host:** Scale app releases are published in `Soul-Tech-Agency/scvc-system` (public on purpose) with the workflow's `GITHUB_TOKEN` (`contents: write` on the publish job only). `SCALE_RELEASES_TOKEN` and `LvDias/scvc-balanca-releases` are retired; `SCALE_UPDATE_BASE_URL` = `https://github.com/Soul-Tech-Agency/scvc-system/releases`. Context: the first publish failed with HTTP 403 because the personal token lacked write access; the code repository is now public, so a separate binaries-only repository is unnecessary. Rejected: keeping the separate repository and renewing the personal token. Canonical: ADR 0010 Amendment 2, `desktop/scale-app/docs/release.md`.
 - **User (2026-12-11, America/Sao_Paulo), scale app 0.1.1 tag:** the tag `scale-app-v0.1.1` (no release was ever published from it) is deleted and recreated on the `main` commit that carries the new publish flow; the app version stays 0.1.1. Rejected: releasing as 0.1.2. Context: the existing tag points at the old workflow, which fails with the retired token.
+
+- **User (2026-12-10 ~17:25, America/Sao_Paulo), resume:** scvc-system work resumes after the 2026-12-03 pause; use as much of the server as it takes without hurting efficiency. The All Win agents are stopped and their build slots and code-writer cap may be used by scvc (supersedes the 2026-11-28 "max 2 code branches" limit while All Win is stopped). Rejected: keeping 2 code branches.
+
+- **User (2026-12-10, America/Sao_Paulo), scale import stopped (urgent):** the last production ticket is scale code 1147 (2026-12-03); tickets 1148–1156 (2026-12-04 to 12-10) exist at the scale but never reached the system; the scale app is not sending. Investigate and fix the sending; when it resumes, 1148–1156 enter exactly once. No manual resend or backfill without the user's OK. Comes before any month close.
+
+- **User (2026-12-10, America/Sao_Paulo), LGPD and the assistant:** P-016 answered: employee and time-clock data never go to the assistant at any access level (unblocks #111/AC-8c, first in the queue). P-023: the consent texts must be approved by the user before frontend text B goes to production. A read-only MCP check found that "Acesso completo" today reads and writes staff, time-clock and payroll operations in production: interim hotfix blocks those operation ids for the MCP ahead of the full filter, treated as security work (QA [Security] review), and the user is told before deploying. Rejected: changing stored connection scopes in the database.
+
+- **User (2026-12-10, America/Sao_Paulo), #126 encontro de contas (offset between a payable and a receivable):** Full track. Only titles of the same partner in the same company; partial offsets allowed (amount ≤ open balance of each installment); purchases with Funrural withheld offset by their net amount, the withholding stays owed; date = the agreement date informed by the user. Answers to the PO's Q-1..Q-15: Q-1, Q-2, Q-3, Q-5, Q-7, Q-8, Q-9, Q-10, Q-11, Q-13, Q-14 as recommended; Q-4 changed: date today or earlier and not inside a closed period (account or month); Q-6 changed: reverting the originating purchase/sale is blocked while an offset exists on its title ("Estorne o encontro de contas primeiro"), no automatic reversal; Q-12 changed: reversing an offset requires a reason; Q-15 changed: no manual receivable for Dr. Marco, sócios go through the sócio current account; #126 is for partners that are not sócios. The Architect evaluates one model for compensating without a bank account (#126, sócio current account, #71 customer credit). Code only after #123 is in production. Canonical: docs/product/features/offset-settlement.md (agent/po-offset).
+
+- **User (2026-12-10, America/Sao_Paulo), new item "Conta corrente de sócio" (Full):** one running R$ ledger per sócio at SCVC Cerealista, built on the finance "sócios" setting; credits: grain sold by the sócio (no bank movement), aportes; debits: bills paid on the sócio's behalf (born as a ledger debit, not a company expense), retiradas; cash settlements move a bank account and the ledger; netting implicit. A grain debt in sacas can be priced per saca and converted to R$: closes the grain debt (status "charged") and posts sacas × price as a ledger debit, recording price, date and who; reversible only by reversal + new entry. Dr. Marco's corn debt priced at R$ 60,00/sc, on the confirmed balance at conversion time. Pending (user + accountant): whether valuing company corn delivered to a sócio needs an NF and its taxation; moving Dr. Marco's past bills from company expense to his ledger (reversal + new entry, Lucro Real, before the affected months close). Canonical: docs/product/features/partner-current-account.md (agent/po-socio).
+
+- **User (2026-12-10, America/Sao_Paulo), inventory must match reality:** a read-only production vs spreadsheet comparison was reported (corn -94.8 t summed; Cerealista vs Marco Filho 549 sc; Ayrton 2.85 sc; Pavinato -3 sc soy is a seed sale, the spreadsheet's corn line is wrong; rounding leftovers; Porto Cereais outbound recorded with Modo Agrologística as owner; residue leaving without entering). Decided: negative producer balances are acceptable and mean a grain debt with status open / charged / waived; waiving is a company loss with mandatory reason and authorizer; physical stock must add up; charging uses a price per saca set by the user (lousa as suggestion). Pending: owner vs destination on outbound loads; discount from the next delivery; who may waive; Dr. Marco via the sócio account; cleaning residue entering company stock; over-delivery to another contract or spot sale; service charge on intake or on shipment (Porto R$ 3,00/sc). #121 part 2 and #124 cover split allocation and per-branch invoicing. Data fixes only after the scale import is fixed and the user answers, each through preview + the user's OK, never deleting. Canonical: docs/product/features/inventory-reality.md (agent/po-inventory).
+
+- **User (2026-12-10, America/Sao_Paulo), monthly bank reconciliation and period close (Full):** statement upload per account (Sicredi OFX first, CSV fallback), matching with matched / missing in the system / missing in the statement, closing balance equals the statement's. Close per account by the owner locks that account's movements of the month; when all accounts close, the month closes and also locks fiscal documents and Funrural competence, inventory movements and payroll. Reopen: owner only, mandatory reason, audited; reopening any account reopens the month. Late NF: reopen, launch, close again. Accounts without a statement: the owner confirms the counted balance. Never alter a closed period except via reopen. ADR 0038, the Dr. Marco history and the inventory fixes run before the affected months close or via an authorized reopen. Canonical: docs/product/features/period-close.md (agent/po-close).
+
+- **User (2026-12-10, America/Sao_Paulo), queue:** (1) scale import fix and LGPD hotfix now; (2) keep B1, the #123 gate fix and the employee filter running; (3) security dependency updates (Fast; frontend in parallel, outside the Rust queue); (4) specs, no code: #126 final, sócio current account, inventory model, period close, with the Pending questions sent to the user in Portuguese; (5) finance code only after #123 is in production, #121 part 2 keeps its place; (6) cameras #85 slice 2 moves to the end of the queue.
+
+- **User (2026-12-10 night, America/Sao_Paulo), scale app 0.1.1:** "OK" to merge PR #5 (scale-app only + docs) without rerunning the backend/frontend suites and e2e, and to tag `scale-app-v0.1.1` and approve the `scale-release` environment. Merged ccb3a3d4; tag pushed. The release cannot run: GitHub Actions jobs are refused for billing (account payments failed), and the workflow is manual dispatch only. Rejected: running the full suites first (urgent, no backend/frontend code in the PR).
+
+- **User (2026-12-11 morning, America/Sao_Paulo):** GitHub Actions billing fixed by the user; Actions are used ONLY for the scale app (`scale-app.yml`), never for backend/frontend/license/e2e workflows (those stay local per the 2026-12-03 rule). "pode fazer o merge": PRs #6 (#123, d90f9cc9), #7 (frontend deps, 01dc3406) and #8 (Rust deps, 3fa1bc8a) merged. PR #9 (LGPD) waits for the full e2e and the user's F-5 / AC-3 answers. The first dispatch of the 0.1.1 release (run 48762397199) was still refused for billing.
+
+- **Maestro (2026-12-11 night, America/Sao_Paulo), #121 part 2 B3, reversible:** (1) a title or commission of origin `sale_allocation` answers `origin_sale_id` (the sale's id) so screens link to the sale; (2) the titles list filter `origin=sale` ("Venda") also returns `sale_allocation` receivables; `origin_id` filtering stays exact. To confirm with the user. Rejected: a dual-origin fallback so B3 could ship before R2 (about 8 sites with permanent dual semantics).
+
+## 2026-12-12 — User answers to the delivery report (#121 part 2, #128 S0, B2, R2)
+
+- **R2 (ADR 0037 D3):** not approved. Prerequisite: a read-only dry-run report per company (affected sales, receivable and commission totals before/after, which must match exactly, and the sales that don't fit). Money rows are append-only: a correction is a reversal plus new entries. R2 ships only with B3, never before, and only after the user's explicit "pode aplicar". Canonical: ADR 0037 R2 amendment (agent/adr0037r2, pending).
+- **B2 FK `offsets_sale_company_fkey`:** approved under conditions. An orphan check must return zero (otherwise list the orphans for the user); composite (sale_id, company_id); NOT VALID, then VALIDATE in a separate step.
+- **Titles filter "Venda":** confirmed that it includes split-part receivables. Each row shows its part and buyer. This replaces the Maestro's reversible decision of 2026-12-11.
+- **Manual receivable vs "Pago em nome do sócio":** mutually exclusive. The second action is blocked with an error. Existing conflicts are listed for manual resolution; no automatic fix.
+- **Title deletion:** no hard-delete screen. Deletion is allowed only with no settlements or movements, admin-only and audited; everything else uses cancel or reversal.
+- **"Com saldo não alocado":** excludes producer sales, which stay reachable through their own filter.
+- **Freed fixation quantity:** no automatic flow. Backlog item: a future suggestion with manual confirmation.
+- **Split suggestion:** requires contract-view permission.
+- **Commission on a kept reversal:** the answer needs clarification (pending).
+- **Price edit that undoes splits:** warn, listing the affected splits. Block instead when a part has a settlement or an authorized invoice.
+- **Copy:**
+  - integration-key refusal approved;
+  - "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir." approved;
+  - position overflow becomes "Não foi possível calcular a posição: os valores ultrapassam o limite suportado. Fale com o suporte.";
+  - export label "Alocação de vendas" (several sales) or "Alocação de venda".
+- **PRs:** the user merges #12 then #13. #11 needs the full local verification on its head first. Canonical product docs: agent/po-1212 (pending).
+
+## 2026-12-12 (afternoon) — User answers, second round
+
+- **Commission on a reversal that keeps the sale valid (Q-19):** rule (a). A commission follows its part's receivable: a part that lost its receivable has its commission undone, and a part that keeps it keeps its commission.
+  - The receivable and commission are reversed (append-only), never removed.
+  - A commission already paid to the broker becomes a broker debit that offsets the next payment.
+  - Open: what happens to a settled part's receivable when the ticket is reversed (credit or refund). If that part is refunded, its commission is reversed too. The Architect is preparing a proposal.
+- **#111 F-5:** the assistant keeps seeing totals that include payroll. The per-row running balance (`balance_after`) is removed from every movement list the assistant receives; it gets only the opening and closing balance of the period. Optional, if cheap: fold "personnel" into "other" for the assistant when the company has fewer than 3 employees in the period.
+- **#111 AC-3:** same 403, with two messages: one for the HR exclusion and one generic message for any other denial. Texts in the spec update on agent/lgpd111.
+- **R2:** the Architect must also evaluate a third option, a single-part allocation per legacy sale plus a satellite link table (insert-only). The three options are compared on rows created, report noise, query complexity and rollback, and brought to the user together with the dry-run results.
+- **Server queue (`heavy`):** the user installs it after the Maestro's corrections: nullglob, refusal when the slots are missing, and a separate e2e lane.
+- **E2E:**
+  - backlog items: fix 1.F-13 (contrast) so main goes green, and fix the load-only failures instead of tolerating them;
+  - the Maestro proposes per-PR affected-area specs plus a nightly full run.
+- **PRs:** the user is merging #12 and #13.
+
+## 2026-12-12 (evening) — ADR 0037 R2 rev 2 and item 9 answers
+
+Canonical: `docs/adr/0037-sale-allocations-r2-append-only.md` on agent/adr0037r2 (Architect to fold these in).
+
+1. **R2:** option (S) chosen, a link table that only receives inserts. Options (A, dual read forever) and (B, reversal + relaunch) were rejected.
+2. **A part leaving a split:**
+   - its receivable becomes "Estornado" through a reversal without bank movement;
+   - its commission gets a reversal entry;
+   - an already-paid commission becomes a broker debit.
+3. **"Vendas estornadas com recebimento":** approved, with the three choices (relaunch, buyer credit, refund). If such cases are rare, it may ship right after B4 instead of blocking it. The user asked how many exist today; DR-16 of the dry run answers that.
+4. **Broker debit:** always proposed for the user's confirmation, never applied automatically.
+5. **A growing broker payable:** need not be insert-only, but every change is audited (who, when, old value, new value).
+6. **A paid commission:** keeps blocking split changes for now.
+7. **One account per origin + sequence:** approved, with a database-enforced rule that at most one active (non-reversed) account exists per origin at any time, through a partial unique index or equivalent. No double billing.
+8. **Settlement reversals append-only:** yes in principle. Planned separately with an effort estimate; does not block B4.
+
+- **Release order:** the ADR 0042 migration (`offsets.purpose`) lands before or with B4.
+- **Reports to the user:** plain business language, with technical details in a separate final section.
+
+## 2026-12-13 — production state and deploy (user)
+
+- **Production state:** the deploy service showed 58ac321b ("Media guide…", 2026-12-02) as the last deploy. The user says the new release had not been deployed and that they prefer to deploy on weekends. The user is deploying on 2026-12-13. The 2026-12-03 note "#84 release A deployed" ([log](log/2026-12-03-84-release-a.md)) is therefore uncertain: the revision actually running is to be confirmed after this deploy.
+- `build/first-round` is at 53779c41 (#84 release A). Moving it to current `main` (13ec207d: #123, the frontend and Rust security updates) waits for the user's OK. After a deploy that carries #123, the user turns on "Retiradas de sócios sem taxa" by hand, only in the SCVC grain-merchant company (decision of 2026-12-02 08:25).
+- **#111 L-1 (user, 2026-12-13):** the assistant receives opening and closing period balances only for whole calendar months (from the 1st to the last day of a month, one or more months, ending no later than today). For any other period it receives the movements without the balances. This keeps a one-day period from revealing one employee's pay to the AI provider. Rejected: (b) send balances only to users with payroll permission; (c) accept the risk. Canonical: docs/product/features/mcp-assistant.md on agent/lgpd111.
+- **Funrural recompute (user, 2026-12-13):** option B. No screen for now: the owner runs the recompute by calling `POST /purchase-withholdings/recompute-competence` from the browser console while logged in, following the Maestro's step-by-step guide. First a dry run (writes nothing), which the user sends to the Maestro. Apply only after the user's "pode aplicar" on that plan (D-15). Rejected: (A) an owner-only screen.
+- **Deploy (user, 2026-12-13):** the user reports the weekend deploy is done and working. Expected revision: `build/first-round` 53779c41 (#84 release A); to be confirmed by the user. #84 release B (drop the two old waiver columns) waits 1–2 days of release A running clean, counted from this deploy.
+- **Maestro (2026-12-13), scale B2, reversible:** (a) the daily cap of automatic reversals also gates deletions of tickets that never entered stock, but only real automatic reversals count toward it; (b) an open removal episode goes to review (`auto_off`) when the scale's switch is turned off after it opened (AC-75); (c) "assessed Funrural" blocks through the purchase's payable title, not a separate link kind (ADR 0008 R10 item 8).
+- **Maestro (2026-12-13), correction of (c) above:** wrong reading. Per AC-65 (user answer 8, 2026-12-03) and ADR 0008, on an incoming ticket purchases, fixations and Funrural block the automatic reversal only when the reversal would leave the producer's balance below zero (inventory refuses it); a purchase's payable title is not a link of the ticket. backend-qa checks that B2's link model does not block on it.
+- **User (2026-12-13), scale B2:** (1) the three WhatsApp texts approved as written by the PO: cap reached ("A balança {nome} atingiu o limite de {limite} estornos automáticos nas últimas 24 horas. Os próximos tickets excluídos ou alterados nesta balança vão para revisão em Balança: para revisar."), daily summary at 07:00 for the previous day with the ticket codes, singular for 1 ("Ontem, {dd/mm}, {n} tickets da balança {nome} foram estornados automaticamente porque foram excluídos na balança: {códigos}. Veja em Tickets, no filtro «Excluídos na balança»."), and to-review (unchanged from 12-03). (2) Maestro readings (a) and (b) confirmed: the cap also gates tickets never in stock (only real reversals count); turning the switch off sends waiting episodes to review even if it is turned on again (Security L-2). (3) Security L-3: link amounts (title amount, settled) are hidden from callers without finance read permission; they see the link without values. Rejected: show to everyone.
+- **Maestro (2026-12-13), scale B2, reversible:** an episode in review because a link appeared after an automatic reversal (`linked_after_reversal`) is reposted when the ticket returns at the scale, as R10 item 11 says ("what the system undid alone, it redoes alone"); the review closes. Assistant classification of the switch route: `closed`.
+- **Maestro (2026-12-13), scale B2 link amounts, reversible, to confirm with the user:** the permission that shows the link money values is `title:read` (owner always). Rejected for now: `title:read` + `settlement:read`; `finance_report:read`. Canonical: docs/product/features/scale-app.md AC-65 on agent/po-scale 700c4608.
+- **Maestro (2026-12-13), scale link provider (agent/scale-links), reversible:** (1) finance has no purchase↔ticket relation, so no `purchase` link is ever returned; consistent with the user rule that an incoming ticket blocks only through the producer's balance going below zero. (2) Canceled/reverted sales and withdrawals and removed freights appear only through their live title (kind `title`). (3) A harvest closing whose sobra took the ticket counts even if reopened (conservative: review). (4) NF-e in homologation count like production ones for now (conservative). (5) The harvest name of the closing chip is filled by the adapter from the harvest catalog.
+- **Maestro (2026-12-13), #87 slice 3a, reversible:** DELETE /company/logo with no logo answers 404 `not_found`; all three logo routes refuse integration keys (ADR 0035 D12 `require_user`, GET included); `search_partner_names` orders by normalized name then id. Slice 3a is parked at the read side: the upload needs ADR 0035 slice 2's shared integration (LOGO_POLICY in shared_kernel), which goes first as the ADR's sequencing says.
+- **Maestro (2026-12-13), B3 screens, secondary texts (policy 2026-11-30: secondary texts by the Maestro/PO), reversible:** picker placeholder "Escolha o novo ticket", search label "Buscar ticket pelo código", redo history suffix "Pelo sistema." / "Por {nome}.". The designer adds them to the screen specs at the next pass.
+
+## 2026-12-13 (afternoon) — #121 part 2: R2 and the B2 foreign key (user)
+
+- **R2 approved (user, 2026-12-13):** "aprovo R2". Clears B3's H1: R2 (ADR 0037 R2 amendment, option (S), `agent/adr0037r2` @ 6e7bf7ec) is built and ships with B3. The earlier condition stands: the release that carries R2 is applied only after the user's "pode aplicar" on the read-only dry-run report (`docs/ops/checks/r2-dry-run.sql`, `agent/prodchecks`) whose totals match before and after.
+- **B2 foreign key approved (user, 2026-12-13):** `offsets_sale_company_fkey` (migrations `20261211120000` NOT VALID and `20261211120100` validate, `agent/b2-finance`) may ship.
+- **ADR 0037 R2 §13.1 (user):** option 1. When a commission is reversed, the broker's payable shrinks in place, audited (amount before/after), never below its settled amount; the excess paid becomes a broker-debit proposal. Rejected: option 2 (partial `reversal` offset on the payable).
+- **ADR 0037 R2 §13.2 (user):** option 1. New stored commission status `reversed` ("Estornada"); `commissions_origin_key` is replaced by a unique index that also excludes `reversed` (new index first, old one dropped in a later migration, §10.5). The index swap is approved by the user. Rejected: option 2 (status derived from `commission_reversals`).
+
+## 2026-12-14 (evening) — answers to the consolidated question list (user)
+
+The user accepted every recommendation of groups A–I of the Maestro's consolidated list (contract-reconciliation spec Q-1..Q-19 on agent/po-alloc 8a67b559; questions-2026-12-10.md sections A–F; board "Open with the user"; 12-13 wave items), with the changes below. Each owner PO writes them into the canonical docs.
+
+**Group A, contract reconciliation (#137–#139, docs/product/features/contract-reconciliation.md):**
+- A-1: the duplicate test receivable of ticket 658 (title 01a274e9-…, R$ 36.639,50) is removed once, by an audited script, after "pode aplicar". No delete button is built.
+- A-3: for old contracts, "Gerar a diferença" never creates a new receivable: their money is already in the bank balance. (The button stays for new operations only.)
+- A-7 (and E-12): Funrural is computed only when the purchase has the producer's invoice (NF do produtor). A purchase "S/ Nota" has no Funrural. Same rule for grain bought from a sócio.
+- A-18: the R$ 100.973,55 Cevamix (CTR2610) is not the Cerealista's: it is Marco Filho's; CTR2610 loads stay producer withdrawals, not Cerealista sales. Same for HIPERAGRO-I. The PIONEIRO contract stays out of the system for now. The sheet and the loads of each aggregated payment: the user sends them next.
+- Rest of A as recommended: reversal ("Estornado") as the general rule; link existing lançamentos (never re-point/alter them); one receivable may cover parts of several sales; a part paid with existing money earns its commission; reverse settlements before moving a part (transfer later); priced purchase may change contract while no settlement/Funrural collected; NF per part only for system-issued notes for now; same CNPJ root per partner; no default document ever (a single document shows prefilled); "no principal" does not cover payment accounts or phones; one partner per contract (read-only check first); drop sequence approved with no drop approved now; undoing a merge restores what existed and lists later records; the assistant only previews a merge, the owner applies on screen; old settlements/fixations get a CNPJ only when certain, else "Não informado"; delivery order: assistant + priced sales first, then existing money, partner documents in parallel.
+
+**Group B (12-13 wave):** all as recommended (titles filter "Venda" lists allocation receivables; link money values with `title:read`, owner always; the four proposed texts approved; warn on double counting "Pago em nome do sócio"; no title-purge screen; B4: unallocated filter excludes producer sales, freed fixation quantity returns to the contract, suggestion permission = contract read, commission of unsettled shares reversed with a kept reversal, warn before a price PATCH ends allocations). B-7: #87 slice 2 (Typst dependencies) when the build queue is light.
+
+**Group C (production):** C-2: #84 release B after 2 days of stable production counted from the 12-13/14 deploy. C-4: the Maestro builds the scale-app 0.1.1 installer on the server (as recommended). C-5: cameras stay at the end of the queue, waiting for the lawyer. Rest as recommended.
+
+**Group D (#126):** as recommended.
+
+**Group E (#128 sócio account):** as recommended, plus:
+- E-12: Funrural on a sócio's grain only with the producer's invoice (as A-7).
+- P-2: yes, move Dr. Marco's old bills to his sócio account, including the corn sale of 2026-09-23, settled against his debt with no bank payment.
+- Dr. Marco's grain debt is priced at R$ 60,00/saca.
+- Carlos's R$ 50.000,00 is the Cerealista's debt to him: an "Aporte" in Carlos's sócio account. How it is recorded today: the user answers separately.
+- Sócios pay no storage, cleaning or drying fees; quirera may be charged to sócios.
+
+**Group F (#129 close):** as recommended except F-15, which the Maestro's summary misstated. The user's rule of 2026-12-10 stands: when all accounts close, the month closes and also locks fiscal/Funrural, stock and payroll, not only Funrural. If stock does not fit v1, say so and make it the next slice; the rule does not change.
+
+**Group G (#127 inventory):** as recommended, plus:
+- G-14: follow the split rule: fill contracts in sequence, close one and the rest goes to the next; with no next contract, allow with a warning (replaces the "refuse over-delivery" recommendation).
+- G-18 (Porto, charge at intake vs exit): not answered yet; asked again.
+- G-24: Soja received in November 2026 belongs to Soja verão 2025/26, not 2026/27 (not harvested yet). Confirm the harvest in the data.
+- New: every charge or debt recorded (quirera, producers' grain debt such as Célio and Helton, a bill one company pays for another) needs a "não cobrar" (waive) option. The Cerealista ↔ Fazenda case is urgent.
+
+**Group H:** as recommended. H-5: employees and the time clock never go to the assistant, not even under full access (confirms P-016; supersedes the 2026-10-28 full-access reading).
+
+**Group I:** I-1: "#71 crédito do cliente" is the customer credit of ADR 0024.
+
+## 2026-12-14 (night) — #140 "Não cobrar" after the S0 report (user)
+
+The user ran the read-only S0 report (docs/ops/checks/waive-s0-intercompany.sql, agent/waive-s0 8ad81e2b) on production; its output stays out of the repository. Decisions:
+- The Fazenda belongs to S1 (in S1's CPF). The link between S1's partner record and the Fazenda is correct: do not change it.
+- "Não cobrar" between companies is the owner's choice, item by item. Nothing is waived automatically or by kind of item. Every waiver needs a reason written by the user (mandatory, at least 10 characters), shown on the title, on the statement and in the audit. A waiver can be undone by a reversal with a reason, deleting nothing. The system never blocks waiving a large amount and never decides for the user: it only shows a preview with the amount before confirming.
+- Examples: the L200 maintenance (R$ 1.405,00) and the São Luiz item (R$ 133,00) may be waived. The loan (R$ 170.570,45) and the corn purchase of 2026-09-23 (R$ 120.011,40) stay charged and are offset against each other in an encontro de contas, leaving R$ 50.559,05 to charge.
+- Input-purchase title 01a26515-… (R$ 2.212,20, "NF … Ticket 1096") looks attached to the wrong partner: check and show the user a preview of the correction; apply nothing.
+- Shape (c) of S0 is inverted when the description says "pago pela Cerealista": four Fazenda payables (R$ 533,50 in total) are the Fazenda's debts to the Cerealista, open in the Fazenda; they should go through the inter-company settlement (#78). Direction must not be inferred only from the company where the item is recorded.
+- "Bandeirantes" is removed from the search terms (the city name in bank statements, not the Fazenda).
+- Quirera is charged in grain, never in money: 299 sc in 7 negative balances of the corn residue product, 192 sc of them S1's. "Não cobrar" applies to it the same way: per balance, with a reason.
+- Priority: first "Não cobrar" per item, with a reason, for the items between the companies (#78 inter-company settlements, manual titles and expenses one company paid for the other); then quirera in grain.
+
+## 2026-12-14 (night, 2) — S1's account, pending items (user)
+
+- **S1's settlement (reading (b)):** the corn purchase of 2026-09-23 (R$ 120.011,40) and the loan (R$ 170.570,45) are entries in S1's sócio current account (#128); the balance of R$ 50.559,05 stays in his account. No encontro de contas between the Cerealista and the Fazenda for this. The same account receives S1's grain debt (~3.006 sc of corn at R$ 60,00/saca) and his 192 sc of corn residue (quirera).
+- **"Não cobrar" between companies:** only for the Fazenda ↔ Cerealista items (L200, São Luiz and others), chosen item by item with a reason.
+- **Sócio fees:** confirmed always (not tied to the #123 switch): sócios pay no storage, cleaning or drying; quirera may be charged.
+- **S1's grain debt (#127 Q-23):** it is real (he sold corn he did not have and delivered the Cerealista's corn). The user informs the opening quantity; the rest is debt at R$ 60,00/saca. Supersedes the 2026-12-11 "all is debt" reading.
+- **P-085:** 100 t cap, confirmation from 60 t, the same limits on scale tickets (60 t confirmation on tickets too; supersedes the 2026-12-03 80 t gross for tickets).
+- **G-18 (Porto):** still unanswered (intake or exit, "as agreed with the Porto").
+- U-1..U-13, Q-22, Q-28, Q-29: the user answers later.
+
+## 2026-12-14 (night, 3) — Maestro notes on approved designs
+
+- **Q-A (2026-12-11) and the #140 rename:** the ADR 0042 amendment #140 (agent/arch-alloc a022c633) renames the offset purposes `waiver`/`intercompany_waiver` to `not_charged`/`intercompany_not_charged` before anything is built. Only value names change; the meaning and the effect of the approved CHECKs on existing rows are identical, so the user's Q-A approval covers the renamed text. W-9 = 500, if chosen, widens an approved CHECK (no new approval needed).
+- **Design gates:** ADR 0043 and ADR 0044 (agent/arch-alloc ce32cde1) and the ADR 0042 amendment #140 (a022c633) are APPROVED by Database Architect, Code Reviewer and QA [Security] (rounds 1–2). Open user answers: U-1..U-13 (0043/0044), Z-1..Z-5 (#140); slices start with the recommended defaults where the ADR says so.
+
+## 2026-12-14 (night, 4) — #140 Z-answers (user)
+
+- Z-1 accepted: the Fazenda closes its payable as "Perdoado pelo credor" (W-2 (a)).
+- Z-2 accepted: only someone who owns both companies waives and reverses between them (W-3 (a)).
+- Z-3: own status "Não cobrado"; the reason is mandatory, 10 to 200 characters.
+- Z-4 (changes the recommendation): the reason is visible to whoever can see the title, on screens and in the audit (not restricted as personal data). The assistant also reads it, and may build the "Não cobrar" preview, but never applies or reverses it: only the owner applies, on screen.
+- Z-5 (changes the recommendation): chosen at the moment. When the title has a commission, the dialog asks "Estornar a comissão também?" with "Não" preselected. With "Sim" and the commission already paid, the system proposes the broker debit, with a preview.
+- Item 6 accepted: the amount comes prefilled with the open amount, with a "Tudo" button; the date stays empty with a "Hoje" button.
+
+## 2026-12-15 — answers to questions-2026-12-15.md (user)
+
+The user accepted every recommendation of docs/delivery/questions-2026-12-15.md, except:
+- **G-18 (Porto): on hold.** The user confirms with the Porto whether the fee is per saca received or per saca delivered. General rule reminder: cleaning/drying are charged at withdrawal (retirada). Nothing of #127 S6/S7 is built until the answer.
+- **P-1 (#127/#128 conversion of S1's grain debt): conditional.** Before keeping "refused when own stock lacks the corn", run the simulation with S1's real debt. If it would be refused (because the corn already left physically), bring it back to the user: the rule would be wrong.
+- **U-6 (ADR 0043): conditional.** Accepted only if the monthly Funrural guide is a derived value, not a stored ledger entry (append-only rule). To be confirmed by the Architect.
+- **Codes:** duplicated question codes are always written with their suffix, e.g. Q-23 (sócio), Q-28 (fech.).
+
+Data:
+- S1's initial corn = 0 sc: Q-23 (sócio) and R2-Q5 have no opening balance to enter; S1's whole negative corn balance is debt.
+- Carlos's R$ 50.000,00 is recorded as an aporte (P-3 answered).
+- Residues (quirera etc.) may or may not be charged, case by case; "Não cobrar" when applicable.
+- P2/P3 quantities, seed and price for P3, physical residue count: later. Sicredi OFX/CSV sample: the user sends next. Spreadsheet: ok.
+
+Production checks the user ran through the assistant (not the .sql files):
+1. Ticket 1096: outbound 180 kg (3 sc) soybean seed to P3, 2026-11-17, posted; its title is a manual receivable of R$ 2.212,20 in the Cerealista, open, no NF, partner matches the ticket. The description says the seed is the Fazenda's while the title sits in the Cerealista: to check.
+2. Inter-company: 3 records (São Luiz R$ 133,00; L200 maintenance R$ 1.405,00; an NFS-e of R$ 2.000,00, reversed). The W-10 bills (R$ 533,50) are not among them.
+3. R2-Q6, negative partner balances (Cerealista): corn ~3.010 sc (S1 3.006,35; two producers ~3,7); corn residue 299 sc in 7 partners (S1 192); soybean residue 303,67 sc in 4 partners; soybean of a logistics company −28.622,67 sc (24.221,67 in Soja verão 2026/27 + 4.401 sem safra) — investigate first: likely its inbound soybean was not posted in its name.
+
+## 2026-12-15 (later) — answers and production facts (user)
+
+- **U-6b (ADR 0043):** (b) — append-only for the contract change: a new installment when the withholding grows, a partial reversal with reason `withholding_left_month` when it shrinks; no edit of the guide.
+- **Q-31 (estoque):** "Abater com o saldo" (partner's own grain from another harvest) stays with the stock-movement permission.
+- **Soja verão 2026/27 start date:** still to be given (the user left it blank).
+- **G-18:** still on hold with the user.
+- **Readings confirmed:** a partner's quirera enters the Cerealista's own stock first; "zerar como perda" only on the user's explicit request. Confirming the "Não cobrar" preview counts as the user's confirmation of the broker debit.
+- **Scale app 0.1.1:** confirmed working in production; tickets 1148–1156 arrived 2026-12-11 ~09:05, and 1157–1167 too (latest 2026-12-14).
+- **Redeploy of 2026-12-14 (3c31c945):** the user is checking.
+- **Logistics partner's negative soybean (−28.622 sc):** the user found the cause — soybean of a depositor (P-Porto) enters under its own scale code (owner = the depositor) but leaves under two buyers' scale codes that are linked to the logistics partner as producer. The depositor's balance grows and the logistics partner's goes negative. The depositor is the owner withdrawing; the buyers are only the destination. Owner-vs-destination case (#127 S1): prioritize it and propose the fix with a preview first.
+- **Accountant items:** the user takes them.
+- **Screen texts:** the user asked for the single review page.
+- **OFX:** the second file received is the same one-fee July sample, now with the real account number (kept in the gitignored inbox, never committed); the fuller month and the CSV are still awaited.
+
+## 2026-12-15 (night) — screen texts approved (user)
+
+The user answered the 108-text review (handoff Appendix A IDs; matched by quoted text). 91 approved as written; changes and decisions below. General rules for all texts, current and future (to be written into frontend/docs/design/system/voice-tone.md):
+1. "Não cobrado" is the record/status name; "Não cobrar" is the action (button, dialog, permission). Always capitalized.
+2. "antes", not "primeiro", when asking for a prior action ("Estorne … antes.").
+3. "mês", not "período", in every period-close text.
+4. UI quotes are curly “ ”, not « ».
+5. Every text with {n} has a singular form ("1 diferença", "1 ticket").
+
+Decisions on flagged items: NC-19 → "Estorne o Não cobrado antes."; NC-16 approved as a second line (not joined with "—"; PO spec to be updated); FECH-37 approved as a PRIMARY text (fix patterns-period-close.md 6.28); EST-07 → "Preço abaixo da lousa de hoje, ou sem lousa cadastrada: só o dono da companhia pode cobrar assim."; EST-08 approved (R2-Q1 = owner only).
+Changed: FECH-03 "O mês está fechado em uma das companhias."; FECH-09 adds singular "Ainda há 1 diferença."; EST-03 "As {x} sc voltam para o estoque da companhia e a dívida de {dono} volta a ficar em aberto por essa quantidade. A conta a receber fica como “Estornado”. Se ela tem baixa, estorne as baixas antes." — **business rule**: a charge's receivable is never removed, it becomes "Estornado" (append-only, as in the allocations); ADR 0046 and the spec/code to be aligned; if there is a technical reason to remove, ask the user first; EST-16 curly quotes; NC-20 "Este Não cobrado não pode ser editado. Estorne-o e registre de novo."; NC-21 "Nenhuma conta com Não cobrado" (filter "Só com Não cobrado"); NC-24 "A comissão estornada junto com o Não cobrado continua estornada."; RAT-01 "Este lançamento está numa conta fechada nesse mês. Para usá-lo, o dono precisa reabrir a conta." (a lançamento locks by account, not by month).
+Singular forms required: FECH-09, EST-17, EST-19.
+Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to separate Não cobrado from paid/received per installment, then remove the notice; NC-18 approved (the pattern NC-19 follows).
+
+## 2026-12-15 (night, 2) — R4-Q1 and residue facts (user)
+
+- **R4-Q1:** the grain-debt charge (#127 G2) ships AFTER R2. Undoing a charge must reverse its receivable ("Estornado"), never remove it, which depends on R2's mechanism. If G2 ever has to ship earlier, it ships WITHOUT the "Estornar a cobrança" action until R2 is in.
+- **Residue products in production (Cerealista, read through the assistant on 2026-12-14):** "Resíduo de Milho" category animal_feed, subcategory cracked_corn, unit kilogram; "Resíduo de Soja" category animal_feed, subcategory soybean_meal, unit kilogram; neither is category grain. Negative balances: corn residue −17.940 kg (299 sc) in 7 partners; soybean residue −18.220 kg (303,67 sc) in 4 partners; all with no harvest (harvest_id NULL).
+- **Requested before releasing the residue part:** (1) the "Cobrar" refusal for residue identifies residue by the residue product configured per grain (or category animal_feed), not by category = grain; (2) define how "Não cobrar" and "Abater com o saldo" treat residue balances with no harvest (today's rule requires own grain "in that harvest") — bring a proposal before building; (3) confirm the #127 residue configuration points to these two existing products, creating no new products.
+
+## 2026-12-15 (night, 3) — R7-Q1 and R7-Q2 (user)
+
+- **R7-Q1 = (a):** "Não cobrar" on a partner's quirera takes the quantity from the Cerealista's own residue stock (residue has no harvest, so it comes from the company's "sem safra" balance). It is refused until cleaning starts posting residue (#127 S5) and the physical-count adjustment (DF-7) is done. (b) rejected: writing quirera off as a loss only on the user's explicit request, case by case (W-4 stands).
+- **R7-Q2 = yes, separate backlog item:** residue sales at the scale (corn and soybean residue) generate the buyer's receivable. Priority right after the residue part of #127. Before designing it, a read-only check: how many outbound tickets of the two residue products exist, how many kg, and how many have or lack a linked receivable.
+
+## 2026-12-15 (night, 4) — Soja 2026/27 start, ticket 1096, P3 seed, November items (user)
+
+- **Q-28 (estoque), Soja verão 2026/27 start:** no producer soybean has been received yet (all 47 inbound soybean tickets since 22/10 are Porto Cereais storage, with no harvest). Start date = the date of the first inbound soybean ticket from a producer. Until that ticket exists, the current start date stays and no ticket moves between harvests. Rejected: picking a calendar date now. Canonical: #127 spec (agent/po-inventory, PO writing).
+- **Ticket 1096 (17/11, 180 kg Semente de Soja, R$ 2.212,20 = R$ 12,29/kg):** P3 bought leftover planting seed from S1's farm; it is a seed sale by the Fazenda to P3, the Cerealista only weighed/loaded it. Corrections in one go (read-only query → preview → user's "pode aplicar"): (1) the receivable of R$ 2.212,20 belongs to the Fazenda (customer P3), not the Cerealista; (2) the stock posting was a withdrawal from P3's own balance (now −180 kg, no harvest) though P3 never deposited seed: P3 is the buyer, not the owner; the 180 kg come out of the Fazenda's seed and P3's balance returns to its value before the ticket; (3) nothing deleted: reverse and repost. Plan being prepared in agent/fix-1096; QA [Security] before it reaches the user.
+- **P3 seed and price (data item):** same case as ticket 1096: Fazenda's leftover planting seed at R$ 12,29/kg. PO to confirm there is no other P3 seed item.
+- **November items (#98 Q-F8/Q-F9/AC-5, P-106, P-085, P-016/P-023, #89):** the PO checks which are still valid; only the live ones go back to the user.
+- **PO recheck of the November items (2026-12-15):** #98 Q-F8 (a), Q-F9 (a), AC-5 text, P-106, P-085, P-016/P-023 and #89 (a)/(b) were all answered by the user on 2026-12-03 and are in the docs; none open. P3 seed: only one item, ticket 1096. Open: Q-32 (estoque), where the Porto Cereais soybean balance goes, given the 14/12 decision (move to Soja verão 2025/26) and today's "no ticket moves between harvests until the first producer ticket".
+
+## 2026-12-15 (night, 5) — ticket 1096 receivable, Porto soybean owner, encontro Q-1..Q-3 (user)
+
+- **Ticket 1096, the Cerealista's manual receivable:** (a) the existing "Remover", only if (i) it has no settlements, (ii) remove keeps the row with audit (who, when, reason) and is not a hard delete, (iii) the Fazenda receivable is created in the same step; if remove were a hard delete, (b) instead. Facts (Maestro, main title.rs): remove is soft (deleted_at), refuses titles with settlements, audits who/when with before/after, but takes no reason; purge is the hard erase and is never used here. Plan: update the description with the reason (audited) right before removing; create the Fazenda receivable first, then remove in the same session (two companies cannot share one transaction). To confirm with the user.
+- **Porto soybean leaving under the buyers' codes (INDUSPAR, GRANOSUL):** it is the Porto's grain delivered to its buyers: it debits the Porto's balance, and the logistics partner's negative soybean goes back toward zero. Matches the owner-vs-destination plan (agent/fix-owner-dest). If the plan says otherwise, bring the difference before building. The harvest the corrected exits land in (plan question 1 / Q-32 (estoque)) is still open.
+- **Q-1 (encontro):** no; the encontro date cannot be earlier than the issue date of the newer of the two titles (same rule as "Não cobrar"); a prior verbal agreement goes in the reason.
+- **Q-2 (encontro):** reversal like "Não cobrar": owner only, reason >= 10 characters, nothing deleted, both sides reopen together, refused in a closed month until it is reopened. Rejected: member reversal with settlement:delete (ADR 0048 D3.1 draft).
+- **Q-3 (encontro):** on a partner's data-deletion request, keep amounts, date and who did it (legal retention); replace the free-text reason with "Removido a pedido do titular". Rejected: keeping the reason (recommended option a).
+- **Read-only queries:** the user starts with fix-1096.
+- **R2-Q8 (record for M-I0):** the user's 2026-12-15 "accepted every recommendation" of questions-2026-12-15.md includes R2-Q8: create the "company + code" unique key on inventory products, harvests and stock movements (no data changed or deleted; the movements index built without locking). This is the approval production-data.md requires for a unique index over existing rows. Canonical: ADR 0046 R6; built in agent/g1-inventory 5b781c8c.
+
+## 2026-12-15 (handoff "manhã", relayed at night) — G-18, Sicredi OFX, manual ticket, ticket 1096 fact (user)
+
+- **G-18 (Porto storage fee): charged at the grain's entry.** Reason: cleaning the incoming soybean has technical shrink and residue; the exit is always smaller than the entry, so the charge counts everything that came in. Lifts the #127 S6/S7 hold. Rejected: charging at exit. Canonical: #127 spec (PO writing, agent/po-inventory).
+- **Sicredi statement: OFX only, no CSV.** The CSV leaves every pending list. August 2026 OFX delivered (55 entries) and stored only in the gitignored inbox (0600), never committed: its MEMOs carry third parties' names and CPFs (Q-27); samples must be masked as in docs/adr/0045-samples/.
+- **New request: "Ticket manual"** (a ticket created without the scale, same structure as a scale ticket, same stock check, corrections, reversals and closed-month locks). Name differs from "pesagem avulsa". PO drafting the spec and questions (agent/po-manual-ticket).
+- **Ticket 1096, new fact (from the handoff):** on 11/12 a purchase of inputs of 180 kg Semente de Soja (R$ 2.212,20, supplier "Marco", payable open, due 30/04/2027) was posted in the Cerealista, adding +180 kg to its own stock; P3's receivable (due 30/04/2027) is to be deducted in purchase contract 009/2026. The handoff says the user still chooses between keeping the sale in the Cerealista (path 1) and moving it to the Fazenda (path 2), while the user's answer of 2026-12-15 night said the Fazenda. Asked the user to confirm before anything is applied; the fix-1096 plan does not yet handle the 11/12 purchase.
+- **Ticket 1096 (later the same night): the user said to ignore it.** Nothing is applied; the plan stays on agent/fix-1096 (54c0ce19) as an unused record. Rejected for now: both path 1 (keep the sale in the Cerealista) and path 2 (move it to the Fazenda).
+
+## 2026-12-15 (night, 6) — answers to the open list (user)
+
+- **Q-33 (estoque) = (a):** every client billed per ticket is charged at the grain's entry, unless the contract says otherwise (explicit per-contract exception). Rejected: a free per-contract choice with no default.
+- **Q-32 (estoque) = (a):** the corrected Porto exits (buyers' codes → owner Porto) are relaunched in Soja verão 2025/26. Rejected: keeping each exit in its current harvest.
+- **Q-4 (não cobrar) = yes:** on a partner's data-deletion request, Não cobrado reasons also become "Removido a pedido do titular" (same mechanism as ADR 0048 D9.1).
+- **Q-19..Q-24 (encontro): all recommendations accepted.** Q-19 refuse payroll-category titles; Q-20 "Conferido" built (E3d); Q-21 integration payables count as unknown author (supersedes 2026-12-11); Q-22 "Estorne o encontro de contas antes."; Q-23 only the owner marks "Conferido"; Q-24 UNIQUE (id, company_id) on finance.offsets approved (no data change; production-data.md approval).
+- **Redeploy of 2026-12-14 (3c31c945): in production** (user confirmed).
+- **Manual ticket (#132):** queued; spec drafted with Q-1..Q-13 (manual) for the user (agent/po-manual-ticket 9ba69990).
+
+## 2026-12-15 (night, 7) — Porto per-ticket billing, K-14 (user)
+
+- **R9-Q1 (a):** a paid per-ticket charge stays when its ticket is undone; the ticket is flagged and charged again only after the payment is reversed. Rejected: charging again at once.
+- **R9-Q2 (a):** a price change closes the table and registers a new one. Rejected: editing the price.
+- **R9-Q3:** per-ticket prices only per saca or per tonne; moisture-point drying stays on medições.
+- **R9-Q4 yes, with conditions:** Porto's inbound tickets before the table are charged by a data fix with a preview that shows the first charged ticket's date; only tickets on or after the agreement's start are charged. 22/10/2026 is the first Porto inbound ticket's date, not a confirmed agreement date: the user confirms the start in the preview.
+- **R9-Q5:** "Receber do cliente" with settlement:create, its reversal with settlement:delete.
+- **R9-Q6 approved:** delivery_until optional only for per-ticket contracts, with a CHECK over existing rows (production-data.md approval; no data changes).
+- **Q-25 (estoque):** entry/exit is fixed at the contract's register. Rejected: changeable while the contract has no charge (PO proposal).
+- **Confirmed:** billing mode fixed after register; at most one open per-ticket table per client and product.
+- **K-14 (não cobrar) yes:** a grain or quirera "Deixar de cobrar" reason also becomes "Removido a pedido do titular" on a partner's data-deletion request, built in inventory with its own guard.
+
+## 2026-12-15 (America/Sao_Paulo), manual ticket #132 (Q-1 to Q-13 (manual))
+
+- **User:** "Aceito as recomendações de Q-1 a Q-13 (manual), com três mudanças." Canonical: docs/product/features/manual-ticket.md (branch agent/po-manual-ticket), weighing docs.
+  - Q-1 (c) gross and tare required; 2nd weighing date/time required, 1st optional (defaults to the 2nd); no future date. Q-2 (c) automatic M-{n} per company plus optional "Nº do documento de origem", searchable. Q-3 (b) new permission "Criar ticket manual", people only, never the scale key. Q-4 (b) required reason from a list ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" with text); optional attachment in a later slice. Q-5 (a) same ticket list, "Manual" mark, origin filter, origin in the export. Q-6 (a) company discount kinds, typed kilograms, optional measured value and percentage, moisture mark. Q-8 (b) refused in a closed harvest; follows the month close (#129) when it exists. Q-10 (a) no pesagem avulsa. Q-12 (a) refusal alert to the creator if still a member, else the owners. Q-13 (a) not a redo pairing for now.
+  - **Q-9 changed:** 100 t gross cap; confirmation from 60 t (inclusive), as P-085 of 2026-12-14; rejected: 80 t.
+  - **Q-7 changed:** the warning of (a) (same tractor plate, direction and day) ships in slice 1; the "Possível duplicado" mark of (b) in the next slice; (c) not now.
+  - **Q-11 changed:** the assistant creates a manual ticket (preview, confirmation token, "via assistente") only when the member has the "Criar ticket manual" permission of Q-3.
+
+## 2026-12-15 (America/Sao_Paulo), manual ticket #132, Q-14 (manual)
+
+- **User:** "Q-14: 10 caracteres no mínimo, 200 no máximo, igual ao 'Não cobrar'." The "Outro" reason text is 10 to 200 characters (supersedes the 500 maximum proposed in ADR 0049 and the spec). Canonical: docs/product/features/manual-ticket.md, weighing docs/tickets.md, ADR 0049 D7.1/D13.
+- **User asked to confirm S1 includes:** Q-9 (60 t confirmation, 100 t cap) yes; Q-7 the simple duplicate warning yes (AC-26); Q-11: in S1 the assistant cannot create manual tickets at all (operation `closed`); when the assistant's tool ships, only with "Criar ticket manual" (AC-23).
+
+## 2026-12-15 (America/Sao_Paulo), title_has_offset_history text
+
+- **User:** "pode fazer com a mensagem recomendada". The 422 `title_has_offset_history` (purge of a title with offset history, #140 N1 H1 / ADR 0048 D3.4) reads "Esta conta tem compensações no histórico e não pode ser excluída definitivamente." Rejected: "Esta conta tem histórico de compensação sem dinheiro e não pode ser excluída definitivamente." Canonical: ADR 0048 D3.4, finance docs/titles-and-settlements.md.
+
+## 2026-12-15 (America/Sao_Paulo), server speed (A, B, C)
+
+- **User:** "faça o recomendado A B C". (A) every test Postgres runs on tmpfs with fsync off. (B) e2e per PR = desktop project + specs the PR adds/changes and specs of the routes it touches in all projects; the full matrix once on the exact main revision before each production deploy. (C) free disk: build folders of our merged worktrees deleted (307 G → 288 G used). Rejected: the full e2e matrix on every PR (~10 h per run on this SSD). Canonical: docs/ops/delivery-and-resources.md §6/§10, PR #15 (docs-only, waits for the user's merge).
+
+## 2026-12-15 (America/Sao_Paulo), "Na balança" filter placement
+
+- **User:** "faça o recomendado". The "Na balança" (`balanca_status`) filter on /balanca/tickets goes in "Mais filtros"; the bar keeps 3 main filters (Período, Situação, Sentido) on one line. Rejected: a 4th main filter (bar wraps to 88 px), or swapping out one of the three. Canonical: frontend/docs/design/screens/weighing/ticket-scale-status.md §6 (updated in the rel-scale PR).
+
+## 2026-12-15 (America/Sao_Paulo), concurrency
+
+- **User:** use the server's CPU and RAM to the maximum, keep every agent busy, replace idle ones at once. Then "A": raise the cap of concurrent code-writing agents for scvc-system from 4 to 6. The 2-slot build queue stays. Rejected: keeping 4.
+
+## 2026-12-15 (America/Sao_Paulo), #140 texts and release risk
+
+- **User:** "faça o recomendado".
+  - The Não cobrar / dívida perdoada texts in agent/ux-waive 678a7b37 (patterns-not-charged.md "Texts of the estorno", not-charged-dialog.md §1) are approved as proposed.
+  - Release (b): #140 N1 may go to production after N1c, before N1e. The user accepts the risk that a purged partner's Não cobrado reasons appear in clear in compensacoes.csv until N1e. Condition: if a partner data-deletion request arrives before N1e, the Maestro tells the user and that company's export waits. Rejected: (a), holding #140 until N1e (after ADR 0048 E3b).
+  - Security L-1 is recorded as an accepted risk, accepted by the user.
+
+## 2026-12-16 (America/Sao_Paulo), three answers ("faça o recomendado")
+
+- **#140 risk acceptance widened:** the user's 2026-12-15 acceptance (a purged partner's Não cobrado reasons in clear until N1e) also covers the title screen (GET /titles/{id}, title:read holders), not only compensacoes.csv. Security N1c I-5 closed as accepted by the user.
+- **#140 expense report help line approved:** "Contas a pagar que o credor perdoou. Não entram em Pago nem no total." for the "Perdoado pelo credor" block (ADR 0042 amendment A14.5).
+- **Q-20 (manual) (a):** a person's correction of a manual ticket that changes its date, product or direction, and a person's repost of a manual ticket, are refused when they fall in a closed harvest, with the creation's text. The system's automatic reposts (closing's sobra) are never blocked. Rejected: (b) creation only.
+
+## 2026-12-16 (America/Sao_Paulo), #140 screens T-1..T-5 (não cobrar)
+
+- **T-1 (não cobrar):** a member no longer found shows "(não é mais membro)" in the name's place (P-100). Rejected: "ex-membro".
+- **T-3 (não cobrar):** no "Ver contas perdoadas" link per category in v1 (the contas list filters by due date, not the perdão's date).
+- **T-4 (não cobrar):** the contas list search box is a separate task, later.
+- **T-5 (não cobrar):** approved, with the parcelas footnote changed to "Recebido/Pago é só dinheiro. Não cobrado e Perdoado pelo credor não são pagamento." The report sub-block "Fora do total" is NOT approved yet: the user asked to see where it appears and what goes in it first.
+- **T-2 (não cobrar):** pending (the question reached the user cut off; re-sent).
+- **Board items:** the broker's commission on a Não cobrar is N1d (separate slice); the printable expense report (expense-report-print.md) carrying the "Perdoado pelo credor" block is a separate task.
+- **Dependencies:** the user asked for the 18 RustSec advisories with severity; critical/high ones reachable from the internet go before the current deliveries, the rest scheduled after.
+
+## 2026-12-16 (America/Sao_Paulo), T-2 (não cobrar) and dependencies
+
+- **T-2 (não cobrar) (a):** "Perdoado pelo credor" appears in two places of the expense report (summary line and detail table by category), on the user's condition that the forgiven amount never adds to the total paid (already the rule: A14.3, `paid` excludes creditor_forgave). Rejected: (b) detail only.
+- **"Fora do total" (forgiven block):** still pending; the user asked for an example with values.
+- **Dependencies:** the user's message approved a serde_json hotfix, a temporary close of open sign-up or a JSON body limit, and the yanked-crate bump. Maestro finding (same day): production 3c31c945 already has serde_json 1.0.157, serde 1.0.230 and pin-project-lite 0.2.19 (commit 79928e63); cargo audit on main finds 0 vulnerabilities. None of those three actions is needed; the user is told and asked whether to still close sign-up.
+
+## 2026-12-16 (America/Sao_Paulo), #140 withheld taxes
+
+- **"Fora do total" (forgiven block):** approved as shown (example with values, same day).
+- **Point 1:** "Não cobrar" / "Perdoado pelo credor" is refused on a title manually registered in the withheld-taxes category, with the same 422 `not_charged_origin_excluded` text ("Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos)."), as already for MonthlyWithholding guides and payroll.
+- **Point 2:** keep the "Impostos retidos repassados" row in the forgiven block's "Fora do total"; it shows only when its value is not zero, so a record that slipped through a gap stays visible. Rejected: removing the row.
+- **Existing data:** the user asked to list any Não cobrado / Perdoado pelo credor already on a withheld-tax title and preview a reversal before applying. Maestro: #140 has never been deployed (N1a's offset purposes are not on main/production), so no such record can exist in production; nothing to reverse.
+
+## 2026-12-16 (America/Sao_Paulo), production revision confirmed
+
+- **User:** Easypanel runs 3c31c945 (build/first-round). It contains 79928e63 (serde_json 1.0.157, serde 1.0.230, pin-project-lite 0.2.19); cargo audit on that revision: 0 vulnerabilities. No redeploy and no hotfix needed; open sign-up stays.
+
+## 2026-12-16 (America/Sao_Paulo), #140 assistant preview delivery (Architect, for the user to know)
+
+- ADR 0042 amendment A15 (agent/arch-alloc 95f44ac6): the user's Z-4 rule (the assistant may build the Não cobrar preview) is unchanged, but its delivery moves from N1 to a new slice N1-M (MCP catalog allow-list for POST reads). In N1 the assistant cannot reach the preview; the screen flow is unaffected. The preview key is HKDF-SHA256 of AUTH_CODE_SECRET, label "not-charged-preview" (A15.2); rotating the secret invalidates open previews (15 min, 409 preview_stale). To be told to the user.
+
+## 2026-12-16 (America/Sao_Paulo), merges and answers
+
+- **PR #15 and PR #16:** "pode mergear". Merged by the Maestro: #15 → a7e5e765; #16 → 580d931c (a docs-only conflict in docs/ops/delivery-and-resources.md resolved in b91446e7, keeping both e2e notes; no code changed after the verified revision e92acba1). **Before the deploy:** run the full e2e matrix on main.
+- **PRODUCTION_REF:** the user changes it only after confirming in Easypanel which SHA is running; the Maestro must not assume 3c31c945.
+- **Q-36 (fech.) (a):** the period-close screens open for the owner or `account:read`; `bank_statement:*` only adds actions.
+- **R14-Q1 (b):** for integration keys, the grain-debt history's reason, reversal reason and names are always null; only people see them.
+- **Q-16 (manual) (a):** the manual ticket's discount kinds are managed by whoever may mark scale discount codes as moisture (`discount_alias:update`).
+- **Q-17 (manual):** "Estoque da companhia" (not "Estoque próprio").
+- **Q-18 (manual):** the producer/participant search hides broker, employee and supplier partners.
+- **Q-19 (manual):** "Nº do documento de origem" has at most 60 characters.
+- **#140, a title moved into withheld taxes with a live "Perdoado pelo credor":** not blocked; the move shows a warning, and the expense report marks that row.
+- **Proposed texts:** the user wants them all in one list to approve.
+
+## 2026-12-16 (America/Sao_Paulo), cargo deny advisories
+
+- **User:** "aprovado". chrono (RUSTSEC-2026-0543) and chrono-tz (RUSTSEC-2026-0555), both "unmaintained" with no fix available, are added to `backend/deny.toml`'s advisory ignore list with that reason, to be reviewed later. They are not vulnerabilities; `cargo audit` already treats them as allowed warnings.
+
+## 2026-12-16 (America/Sao_Paulo), proposed texts (docs/delivery/textos-para-aprovar-2026-12-16.md) and Q-21 (manual)
+
+- **User:** all T-1..T-124 approved with the 3 recommended adjustments (always "dono da companhia"; T-102 → "Use o arquivo OFX do banco."; "Estorne o encontro de contas antes." stays as approved), except:
+  - **T-110 not approved:** OFX only (decided 2026-12-15); any CSV statement screen/step must be removed.
+  - **T-78:** the "Estoque" line of the "O que este mês trava" panel shows only when the stock lock is active (slice 2b); until then T-71 applies.
+  - **T-73 and T-112:** what a reopened month frees also includes encontro de contas and payments between companies.
+  - **T-1:** "A data pode ser a partir de {data}, a emissão da conta mais nova."
+  - **T-96:** "Falta o dono informar o saldo contado."
+- **Q-21 (manual) (a):** a partner with several types shows in the manual ticket search unless all its types are broker, employee or supplier.
+
+## 2026-12-16 (America/Sao_Paulo), manual ticket correction
+
+- **Q-M6 (manual): yes.** A correction also refuses a future date, with the same text as creating.
+- **Q-M7 (manual): no.** On a closed harvest, a correction that changes only the product or direction shows the closed-harvest alert with no button; "Mudar a data" appears only when the date changed.
+
+## 2026-12-16 (America/Sao_Paulo), #140 D-34 questions, grain-debt owner name, "Estoque da companhia", texts
+
+- **M-1 (a):** moving a forgiven payable into withheld taxes needs no extra confirmation; the warning shows under Categoria before saving, and "Salvar" confirms. Warning text (user's wording): "Esta conta tem R$ X perdoados pelo credor, e impostos retidos não podem ser perdoados. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos."
+- **M-2 (a):** for now the assistant warns only after the change (it repeats the warning from the update's answer); no assistant change now.
+- **M-3 (a):** payroll categories follow the same rule: the move (or turning a category with forgiven titles into payroll) is allowed, warned, and the "Pessoal" row of the forgiven block is marked.
+- **R14 follow-up, 4: yes.** In the grain-debt history the debtor partner's name (`owner_name`) stays visible to integration keys; only the actors' names and the reasons are null.
+- **5: yes.** "Estoque da companhia" replaces "Estoque próprio" across the whole system, including scale tickets and their prints.
+- **8:** the period-lock texts (not in the T-1..T-124 list) go back to "proposed"; the user approves a text only after seeing it. The Maestro sends the list.
+- **9: yes.** The month-close texts also name encontros de contas and payments between companies.
+
+## 2026-12-16 (America/Sao_Paulo), close texts and period-lock texts (L-1..L-10)
+
+- **Item 9 approved:** both month-close texts and both variations (farm without Funrural; "…pagamentos entre companhias e estoque." with the stock lock).
+- **Approved as sent:** L-2, L-3, L-6, L-7, L-8.
+- **Changed by the user:**
+  - L-1: "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura."
+  - L-4: "Há baixas em mês fechado. Um dono precisa reabrir {conta bancária} em {mm/aaaa} para mudar a categoria."
+  - L-5: "Esta compra é de {mm/aaaa}, que está fechado. Um dono precisa reabrir o mês para desfazer."
+- **General rule (user):** someone who is not an owner never reads "Reabra…"; the text says "Um dono precisa reabrir…".
+- L-9 and L-10 to be resent in full.
+
+## 2026-12-16 (America/Sao_Paulo), finance writers, accountant list, #132 S2 answers
+
+- **A (a), with limits:** at most 2 developers in finance at once. R2 goes first, with one developer; the second takes only work that does not depend on R2. A single agent owns finance's migrations. The heavy-command queue is respected.
+- **B:** the Maestro sends the user the exact list for the accountant when the PO finishes; the user asks for everything at once.
+- **14 (a):** a misspelled manual discount kind already used is only renamed (no "Desativar" for now).
+- **15 (c):** one closed-harvest text for everyone (screen and API, assistant included): "A safra {safra} está fechada. Um dono precisa reabrir a safra para lançar um ticket nela."
+- **17: no.** The kinds page does not list who holds the permission.
+- **16 not approved as designed:** changing a moisture mark must not change already-posted tickets without confirmation. User's preference: the mark applies only to the next tickets (as with the cleaning residue). If old tickets must change, a confirmation with the count: "Isto muda a secagem e a taxa de {n} tickets já lançados". The user first wants to know whether, today, (un)marking moisture changes a fee already charged and tickets of a closed month.
+
+## 2026-12-16 (America/Sao_Paulo), texts P, R, D and questions 10-13
+
+- **P-1..P-5 approved.** P-4 uses singular/plural ("1 conta" / "{n} contas") instead of "conta(s)".
+- **R-1..R-5 approved.**
+- **10 (a):** when the scale sends another name for the company's own stock, tickets and prints show "Estoque da companhia"; the scale's name appears only as "Código na balança".
+- **11 (a):** the "Reabra…" rule applies everywhere (time sheet, harvest closing, partner and service contracts): whoever can reopen reads "Reabra…"; whoever cannot reads "Um dono precisa reabrir…" or "Alguém com permissão precisa reabrir…" when it is by permission. Tasks excluded.
+- **12:** T-122 stays as approved.
+- **13 yes, full scope:** "dono da companhia" replaces "dono da empresa" everywhere: the scale program (desktop/scale-app checks.rs, view.rs), both messages in finance document/create.rs, the partner-contract screens, ADR 0048 and the spec; then a search of the whole repository.
+- **D-1..D-51 approved, except (changed by the user):**
+  - D-2: "…Mudar a marca vale só para os próximos tickets; os já lançados não mudam."
+  - D-19: renaming a kind changes it on every ticket, posted ones included: "O nome novo aparece em todos os tickets, inclusive nos já lançados."
+  - D-32: "Este tipo de desconto está em tickets e não pode ser removido."
+  - D-33: "Digite os quilos descontados que estão no ticket de papel. O sistema só subtrai do peso líquido."
+  - D-43: without a measurement, "{tipo} · {x} kg ({y}%)"; the user asked what "medido {x}" is (open).
+  - D-44: "…a entrada de {peso final} kg de {produto}…" (no fixed number).
+
+## 2026-12-16 (America/Sao_Paulo, evening), R4-Q1 again, moisture, NF-e answers, texts
+
+- **R4-Q1 → (B)** (reverses the earlier (A)): the grain-debt charge (#127 G2) ships before R2, without "Estornar a cobrança", with two conditions until R2 arrives: (1) only an owner charges a grain debt; (2) the charge asks for confirmation with the text "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço." The reversal attempt answers "Estornar a cobrança ainda não está disponível." (approved). Release order per ADR 0046 R3.3: R1 deployed (owner sets residue products) before G2.
+- **18 (a):** scale discount codes' moisture mark applies only to the next tickets (snapshot per ticket; existing tickets backfilled once with the current mark). "Pode aplicar" only after the user sees the preview (how many tickets, which harvests).
+- **D-43b:** "Leitura 18,5%", with each kind's unit.
+- **RA-1..RA-11 approved**; RA-1..RA-4: month, harvest and date must be variables, not fixed text (Maestro to confirm).
+- **Q-5 (nfe):** homologation and production numbering are independent at SEFAZ; the system needs one counter per environment; nothing to void. Accountant list: A-8 becomes "A empresa já emite NF-e hoje? Em qual série e qual o último número usado?"
+- **Q-17 (nfe) approved** (versions "vale a partir de"; the unique-index swap is approved), and it must be ready **before** NF-e issuing goes to production (CBS 2027).
+- **Accountant list:** merge A-12 and A-13 into one question about 2027; confirm the regime (Lucro Real, CRT 3); include the farm if it also issues.
+- **Everything else: as recommended, and all listed texts approved:** 19 yes (screen shows "cancelamento enviado sem resposta"); 20 → ask the accountant, no plates on no-freight sales meanwhile; Q-1..Q-4, Q-6..Q-16, Q-18, Q-19 (nfe) as recommended; F-1..F-11; the 7 discount-kind error texts.
+
+- **RA-12 approved (user, 2026-12-16):** time clock, month closed, for someone who cannot reopen: "Este mês já foi fechado. Alguém com permissão precisa reabrir o mês para ajustar."
+
+## 2026-12-16 (America/Sao_Paulo, night)
+
+- **24 (a):** the history shows "Ex-membro" for a user who left.
+- **Grain-debt charge texts approved:** "Confira antes de cobrar"; "Conferir" / "Voltar"; "Esta dívida já foi resolvida."; "O vencimento passa de 1 ano. Escolha uma data até {data}."; "Dívida de {dono} cobrada. Restam {n} dívidas em aberto." / "Resta 1 dívida em aberto."
+- **N2 approved (a):** one counter per environment; the unique index on issued note numbers becomes (company, environment, series, number); notes already issued are never renumbered. Applied after the read-only pre-check (nfe-numbering-before-n2.sql) as ADR 0050 D3 describes.
+
+## 2026-12-16 (America/Sao_Paulo, night), NF-e permissions and the engine copy
+
+- **21 (b):** the patched fiscal-core lives inside this repository (third-party/vendor folder), not as a separate fork. Conditions (user): (1) the Maestro explains the changes (the user counted three); (2) the original MIT LICENSE stays next to the copy; (3) before production, one homologation note per change: CST 20 with reduced base, CST 51 with deferral, and the IBS/CBS group.
+- **22:** integration keys lose `tax_rule:create/update/delete` automatically (user's explicit approval of this data change). Members: the user sees the list with names and decides case by case (the list runs on the user's machine; names never leave it).
+- **23 (b):** `product_tax:update` and `tax_profile:*` become owner-granted; also changing a partner's client type (partner tax profile) becomes owner-granted, for the same reason.
+- **Q-22 (manual) (a):** "%" filled once on scale codes marked moisture with no unit, with the preview before the "pode aplicar".
+- **Unit error texts approved:** "Use no máximo 10 caracteres." / "A unidade não pode ter quebra de linha nem caracteres de controle."
+
+## 2026-12-16 (America/Sao_Paulo, night), integration-key text and the vendored fiscal-core check
+
+- **Text approved:** "Chaves de integração não alteram dados fiscais nem leem o perfil fiscal."
+- **Security's L1–L6 accepted.**
+- **Monthly check of the vendored fiscal-core (user):** who does it and where it is recorded. Defined by the Maestro: on the first working day of each month, the Maestro starts a QA [Security] agent (read-only) that checks RustSec and the GitHub advisories of fiscal-core / fiscal-rs, compares the vendored copy with upstream (a new release carrying the four fields means: open the task to drop the copy), and reruns the checksum test. The result is recorded in `docs/delivery/log/<YYYY-MM-DD>-fiscal-core-monthly.md` (date, versions checked, advisories found or "none", action taken), and summarized on the board. Starts the month after the copy reaches main.
+
+## 2026-12-16 (America/Sao_Paulo, night), 25
+
+- **25 (a):** before the release that strips the nine fiscal permissions from integration keys, the Maestro sends the user the list: each integration by name (saying whether it is the scale program or the assistant) and which permission it loses. Nothing is installed until the user's ok. The list with key names runs on the user's machine (names-check file); only counts go into the repository.
+
+## 2026-12-16 (America/Sao_Paulo, night), grain-debt texts
+
+- Approved: "Nenhuma dívida em aberto."
+- Changed by the user: "Dívida de {dono} cobrada em parte. Ficam {x} sc em aberto." (sc for grain; the product's own unit otherwise).
+- Changed by the user: "O valor da cobrança fica abaixo de R$ 0,01. Aumente a quantidade ou o preço."
+
+## 2026-12-16 (America/Sao_Paulo, night), texts approved
+
+- Grain debt: "O total de {produto} no sistema está negativo (−{x} sc). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas."; "O histórico das entregas que cobriram dívidas começa na data da liberação desta tela."; "Só o dono da companhia pode não cobrar."
+- NF-e plates: F-12 "Corrigir o ticket"; F-13 "Peça a quem corrige tickets para ajustar a placa."; F-14 "Informe no máximo 20 placas."; F-15 "Uma placa informada passa de 20 caracteres."
+
+## 2026-12-16 (America/Sao_Paulo, night), #127 residue settings (26–28) and texts
+
+- **26 (a):** removing a grain clears its residue setting. If a removed grain can be restored, the restore warns that the residue link must be configured again.
+- **27 (a):** a residue product is never a grain product (ADR 0046 R7.6 wins over D7.1's crop branch).
+- **28 (a):** only the owner configures the residue product (no `product:update`, no integration keys).
+- **Texts:** "Só produtos de grão têm produto do resíduo da limpeza."; "O produto do resíduo não pode ser um produto de grão." (replaces old 3, 4 and 8, which no longer occur); approved as proposed: "O produto do resíduo não pode ser o próprio grão.", "Este grão aparece mais de uma vez.", "Envie de 1 a 100 grãos por vez.", "O produto do resíduo precisa ser medido em quilos.", "O vencimento não pode ser antes da data da cobrança."; export labels "Cobrada", "Não cobrada", "Quitada com grão", plus the history's "Coberta por lançamento manual" also in the export.
+
+## 2026-12-16 (America/Sao_Paulo, night), full e2e matrix
+
+- **User (A + B):** (A) the full e2e matrix before a production deploy runs at night, with the server dedicated to it (no other agent builds or tests meanwhile) and `--workers=6` instead of 2. (B) desktop-dark no longer runs every flow in the full matrix: it runs only the visual and accessibility specs (colors, contrast, axe). Expected time: about 2–3 h instead of ~10 h. The per-PR rule (desktop + touched specs on all projects) is unchanged.
+
+- **Workers (user, 2026-12-16):** the night matrix may use 8, 10 or 12 workers while the server is dedicated to it. PR #18 merged by the Maestro on the user's "pode fazer o merge".
+
+- **PR #19 (desktop-dark @visual):** merged by the Maestro on the user's standing "pode fazer o merge" (user, 2026-12-17).
+
+## 2026-12-17 (America/Sao_Paulo), #144 fractional quantities
+
+- **Q-1 (frac) (b):** a new fractional unit (stored in thousandths) for new products; nothing stored is rescaled.
+- **Q-2 (frac) yes:** read-only count in production of "un" products with movements and balances, before deciding Q-6's tool.
+- **Q-3 (frac) (b):** any "un" product, chosen whole or fractional at creation. **Condition:** the kind cannot change once the product has movements; changing it is only by migration.
+- **Q-4 (frac) (c):** "un" on screens; "Unidade (aceita decimais)" in the product form; never "sc".
+- **Q-5 (frac) (a):** up to 3 decimals, no trailing zeros.
+- **Q-6 (frac) (b), or (a) if the count shows many products:** manual pair of adjustments (out of the old, into the new). **Condition:** the manual adjustment is the owner's.
+- **Q-7 (frac) (a):** the new product keeps the name; the old becomes "{nome} (unidade inteira)". **Condition:** the old product, once zeroed, is deactivated for new entries.
+- **Q-8 (frac) yes:** integrations and the assistant can still create whole "un" products.
+- **Q-9 (frac) yes:** fractional doses in applications.
+- **Q-10 (frac) (a):** existing applications stay; corrections by cancel + register.
+- **Q-11 (frac) yes:** #107 keeps buying seeds in bags with per-product conversion.
+- **Q-0 (frac) still open:** the end of the request was cut off ("API: quantities for count-based products accepted in the new …").
+
+## 2026-12-17 (America/Sao_Paulo)
+
+- **User, report follow-up:** OK to merge PR #17 (batch 1216) and then PR #20 (e2e fixes), then redeploy what is on main; the Maestro's `gh pr merge` was refused by the permission classifier, so the merge method waits on the user. Scale app 0.1.1 is installed on the scale PC. Lawyer and accountant items leave the open list: NF-e issuing will be customizable and the accountant configures it in the system (PO writes the rule into the fiscal module docs; the fixed per-profile tax values are no longer asked of the accountant).
+- **#132 duplicate warning (manual):** (a) a ticket held by a scale removal episode counts as a possible duplicate. New rule: when the ticket found is in review, the warning says so, e.g. "{código}, apagado na balança e em revisão". The other variants of the warning (ux-manual e03999e6, ticket-manual-form.md: title "Atenção: pode ser o mesmo caminhão", "…Você ainda pode registrar.", plural, without codes, "Ver o ticket {código}", screen-reader text) are approved.
+- **P-1 (estoque/sócio) fixed (a):** the conversion of S1's grain debt into reais keeps the refusal while the company's stock lacks the corn; the missing entries are posted first. The simulation is no longer a condition. Still open: P-1 (safra) and P-1 (sócio, NF and tax, with the accountant).
+- **#140 Não cobrar texts:** broker's commission version (A) "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada." (the API text in ADR 0042 follows it). Approved as shown: the "Perdoado pelo credor" filter texts, the empty-list texts, "Não cobrado na conta {número}", the dialog texts (closed-at-this-value notice, "R$ 0,00 (a conta fica fechada)", commission choice, paid-commission debit proposal, "A comissão não muda."). Inter-company texts approved, replacing "Nenhuma conta do banco é mexida." with "Nenhum saldo bancário muda.". The "Estorno" label in baixas.csv/compensacoes.csv stays provisional until R2.
+- **#128 Posição do sócio texts:** the user asked to see all of them; review page with 72 numbered items (quotes «» already replaced by “”) https://claude.ai/artifact/2Uxi2RBBA7EwasHerpLoKB. Conta corrente de sócios texts wait for P-1.
+- **L-9/L-10 (period lock texts):** to be resent in full by the period-close stream. **#144 Q-0:** the user resends it.
+- **User, merges (standing):** "para de ficar me perguntando se pode fazer os merge, você sempre pode fazer": the Maestro merges PRs that meet the repository rules without asking. PR #17 and PR #20 merged 2026-12-17 (main ba9171e6).
+- **Configurable NF-e (PO questions):** Q-21 (nfe) (a) only the owner changes the company's fiscal configuration; the accountant sees and asks. Q-23 (nfe) (a) no suggested starting values: everything starts empty and the note is refused until filled. Q-24 (nfe) (a) no notice to the owner on a tax-rule change; the rule's history shows who, when, what. Q-20 (nfe) (a) the accountant chooses per validity period whether the note carries the IBS/CBS group.
+- **Q-22 (nfe) missing-data error:** replaced by messages that say what is missing, e.g. "Falta preencher os impostos na regra fiscal {regra}. Preencha em Fiscal > Regras fiscais." and "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal."; when both are missing, both show.
+- **Q-22 (manual):** yes, a ticket already "Excluído na balança" also appears in the possible-duplicate warning, as "{código}, excluído na balança" (exact variants proposed by the designer, to be shown to the user).
+- **#132 in-review sentences:** A1, A2, A3 approved as shown. A4: no "apagado(s)": two forms, "…, 1 apagado na balança e em revisão." and "…, {m} apagados na balança e em revisão."; "todos apagados na balança e em revisão" approved.
+- **#140 texts:** the payable menu item becomes "Registrar dívida perdoada pelo credor" (page) and "Registrar dívida perdoada pelo credor na conta {descrição}" (list row); the receivable "Não cobrar" items approved. Approved as shown: step titles, success toasts, per-parcela status, "(não é mais membro)", inter-company 422, payable 403, the full estorno table (receivable and payable), "Estornar a comissão também?".
+- **Still open from this round:** whether P-1 (sócio: NF and tax) stays with the accountant or is the user's; the 72 #128 texts (page open/not).
+- **User:** P-1 (sócio: NF and tax) stays with the accountant. Artifact pages from the server accounts open "not found" for the user: review material goes as a list in the chat from now on.
+- **Q-25 (nfe) (b) (user 2026-12-17):** series and number start empty; the note is refused until the owner fills them. The screen asks "Número da última nota emitida nesta série" and computes the next from it, to continue the previous system's sequence without repeating or skipping a number.
+- **#128 Posição do sócio texts (72 items, sent as a list 2026-12-17):** all approved except: 5 and 18 "A favor da empresa" → "A favor da Cerealista"; 23 → "A conta é pelo líquido. Os impostos retidos são os registrados na compra."; 43 "Deixar de cobrar" → "Não cobrar"; 53 → "Só contas a pagar podem ser marcadas como pagas em nome do sócio."; 54 → "Só sócios cadastrados nas configurações têm conta corrente."; 60 title → "Definir preço de referência do {produto}" (no safra; 63 says it applies to every safra); 70 body → "O cadastro pode ter sido retirado da lista de sócios nas configurações. Volte para a lista e tente de novo." (title "Sócio não encontrado" kept). The user asked about 3.006,33 vs 3.006,35 sc and "Milho (sem safra)" vs "Milho safrinha 2026": the spec figures are illustrative examples; S1's real figure is the user's 3.006,35 sc; the real product/safra must be read in production (agents have no production access).
+- **Q-26 (nfe) (a) with a change (user 2026-12-17):** "Número da última nota emitida" accepts 0 (no note issued yet in this series) up to 999.999.998; the series accepts 0 to 889 only (890–899 NF-e avulsa and 900–999 SCAN contingency are reserved by Sefaz). New field error approved: "Informe uma série de 0 a 889."
+- **Q-27 (nfe) (b):** switching to production is refused until the production number is filled.
+- **NF-e numbering texts approved:** "Falta preencher a série da nota fiscal. Preencha no Perfil fiscal."; "Falta preencher o número da última nota emitida em {produção / homologação}. Preencha no Perfil fiscal."; "A próxima nota será a nº {n}."; "A próxima nota em produção será a nº {n}."; "Próximo número: {n}"; "Informe um número de 0 a 999.999.998.".
+- **N1 numbering (fiscal-n1, in int-fiscal) must be amended before release:** no DEFAULT 1 for series/next_number/next_production_number (nullable, existing stored values kept). int-fiscal PR held as draft.
+- **Maestro (2026-12-17, reversible), unreleased migration edited in place:** N1 `20261216170000_add_production_numbering` was amended in place for Q-25 (next_production_number nullable, no default). It was never on main nor in production (3c31c945), verified by the Database Architect; `backend/docs/production-data.md` "never edited once committed" is read as "once on main or in production". The superseded branches fiscal-n1/n2/t1 (fully contained in int-fiscal) are removed so the old checksum cannot return; agent dev databases that applied the old N1 must be recreated. PR #21 does not release without the fiscal profile screen task (DBA M1).
+- **#145 company grain stock may go negative (user 2026-12-17, reverses "the company's own stock is never negative" of 2026-11-19 for manual grain movements and ADR 0046 D4 / Q-6 (a) of 2026-12-15 for these movements):** Q-1 (negco) (b) all grains (milho, soja, trigo, sorgo…); quirera/residues keep refusing; non-grain keeps refusing. Q-2 (negco) (a) only manual confirmed movements (correção de dono/safra, saída manual, ajuste para menos, estorno de ajuste); scale loads keep refusing (scale-load negatives may be a later item). Q-3 (negco) (a) at harvest close the company's negative joins the sobra técnica: the close proposes the adjustment at the lousa price of the date, the value enters the harvest result. Q-4 (negco) (a) harvest position shows it on "Estoque da companhia", discounted from "Da casa", not in "Devendo"; (b) the home "Saldos negativos" card counts the company stock; (c) whoever already registers movements may confirm. Grain-debt conversion (P-1) keeps refusing.
+- **Marco Filho case (user 2026-12-17):** Q-5 (negco) (b) transfer only the 4 tickets (132.320 kg) for now; Marco Filho stays at −76,54 sc until the difference is explained; the user asked for an audit of his corn movements (Milho safrinha 2026): the movement filter by owner shows only ticket 1129 (−32.840 kg, 25/11) and an "Estorno" −75.926,04 kg (19/11), not the 10/11 purchase nor tickets 1044, 1085, 1093. Q-6 (negco) (a) fixed today with existing rules (ajuste para mais "Sobra técnica" on the company stock, then correção de dono) by the user in the app; agents never run it. Open: who sold to Cevamix (CTR2610).
+- **#145 texts and questions (user 2026-12-18, America/Sao_Paulo):** texts N1–N38 approved with changes. (1) Closing (N27–N35): the company negative is **not** turned into sobra técnica automatically. The closing shows it as a separate line, and the owner chooses per line between "sobra técnica" (enters the result at the lousa price) and "cobrir com entrada", because the negative may be a missing entry (EST-01) and not profit. This reverses Q-3 (negco) (a) of 2026-12-17; N31–N33 and N35 are reworded, and Q-8..Q-14 (negco) are open (spec agent/po-negco a7b0bfcf, design agent/ux-negco 86b55001). (2) Units: sc first with kg in parentheses on every screen (N1, N3 and N28 too). (3) N3 "Disponível: 0 sc. Saldo atual: −406,90 sc (−24.414,13 kg)." without "nenhum". (4) N13 "…não tem essa quantidade no saldo sem safra…" (server, screens and assistant: agent/s1-negco 5797d410, agent/fe-negco-inv 0957d89f, agent/mcp-negco b7195cc8; Code Reviewer APPROVED). (5) N16 "Lançamento estornado." unless only an adjustment can be reversed there. (6) N34 (owner) drops "se for o dono". (7) N37/N38 add "sc" after −{y} and {x}. B1 the Saldos label is "Saldo negativo"; B2 the company's negative row has only "Registrar movimento"; B3 the assistant keeps the plain hyphen; B4 the assistant may leave the company stock negative after the user confirms the preview (integrations never). Still open: whether N14, N17, N18, N21–N24 and N30 were dropped or approved; the Saldos table unit order for partner rows ((a) sc on top in every row, recommended).
+- **NF-e profile (user 2026-12-18):** C1 approved: "Falta preencher o número da última nota emitida em produção. Preencha no Perfil fiscal antes de passar para produção." C2 (a): changing the series asks for the last number issued again (spec agent/po-nfe ef2b7319, AC-34..AC-42). C3 (Q-28/Q-29, reserved series and switching to production with an empty series) later; Q-30, Q-31 (nfe) open.
+- **Marco Filho / Cevamix (user 2026-12-18):** D1: Cevamix paid the whole of CTR2610 into the Cerealista's account; Marco Filho's part is the 1,800 sc NF (R$ 113.322,24 after Funrural), and the user found only one transfer of R$ 9.344 on 26/11. The user handles it once "Não cobrar" is in production. Who sold to Cevamix is still to be filled in by the user. The read-only audit of his corn movements is on main (PR #23, QA [Security] APPROVED); the user runs it.
+- **Deploy (user 2026-12-18 ~10:47):** "quando finalizar tudo e eu puder realizar o deploy com o máximo de atualizações possíveis você me fala". PR #21 (ADR 0050 fiscal train, #127 grain debts, #140 Não cobrar, #132 manual ticket) merged to main 2026-12-18 after its full local verification; PR #23 and PR #24 (read-only checks, docs) merged. Open with the user: (1) the N2 pre-check `nfe-numbering-before-n2.sql` cannot run before the deploy (it reads a column N1 creates); the Database Architect proposes `nfe-numbering-per-environment.sql` plus a read-only substitute before, the N1/N2 guards during, and the original script after; (2) authorization to fast-forward `build/first-round` to the verified main revision after the full e2e matrix passes.
+- **User (2026-12-19 ~02:30, America/Sao_Paulo): "pode avançar, agora vou dormir, se quiser continuar com as atualizações, fique a vontade, não se esqueça de manter sempre o máximo de carga do servidor".** Given in answer to two questions: (1) the N2 pre-check substitution (`nfe-numbering-per-environment.sql` plus the read-only substitute before the deploy, the N1/N2 guards during, the original `nfe-numbering-before-n2.sql` after) is accepted; (2) `build/first-round` fast-forwarded 3c31c945 → b5699ef3 by the Maestro (no force). The deploy itself stays with the user. The user asks to keep working and to keep the server at full use; the Maestro reads this as running the most parallel work the capacity limits allow (4 code writers, 2 compiling), not as lifting those limits.
+- **#129 intercompany period refusal text (user 2026-12-19):** "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas." It replaces the generic "O período está fechado em uma das companhias." proposed by the S1-C1 dev. {nome} is the company whose month is closed. Canonical record: ADR 0045 R8.4 (agent/adr0045-r8); implemented in the S1-C1 review round, with QA [Security] confirming that naming the other company is acceptable.
+- **#129 S1-C1 owner decisions (user 2026-12-19):**
+  - The intercompany refusal text is the same for every user: "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas."
+  - Accepted risk: a member of the paying company can learn whether a month of the other company is open or closed, never amounts. Both sides have the same owner, so there is no generic fallback text.
+  - The security safeguards all apply:
+    - name only that payment's company;
+    - refuse only after every other check;
+    - show the entry's month, never how far the other company has closed;
+    - never show the other company's balances or account data.
+  - The closed-account text stays.
+  - (1) The refusal names the month of the entry. Kept.
+  - (2) A new account whose opening date falls in a closed month is refused now, in S1-C1, not deferred to S2-A1, because an opening balance in a closed month changes an already reconciled balance. This reverses ADR 0045 R8.3(e).
+  - (3) An intercompany settlement with no account on the paying side must still lock the title's category and planting, by the title's company and date, because a category change in a closed month changes that month's result. This reverses R8.3(c), and the user treats it as a defect.
+- **Open texts delegated to the Maestro (user 2026-12-19, "pode rodar a bateria e use os textos que você recomenda").**
+  - The full e2e matrix is authorized. It runs on the dedicated server after the S1-C1 review round.
+  - Texts approved as the Maestro recommended:
+    - NF-e series change (b): "O contador da série {antiga} não passa para a nova.".
+    - Integration-key refusal: "Chaves de integração não enviam nem conciliam extratos.".
+    - OFX: "O mês {mm/aaaa} ainda não terminou." and "Não foi possível ler o extrato: {motivo}".
+    - Current, not-ended month: "O mês ainda não terminou. O extrato e o fechamento ficam para depois de {dd/mm/aaaa}.".
+    - Toasts: "Conciliado." and "Saldo informado.".
+    - S1-B:
+      - "Este mês tem lançamentos demais para conciliar de uma vez."
+      - "Escolha ao menos uma linha e um lançamento."
+      - "Escolha no máximo 50 linhas ou 50 lançamentos de cada vez."
+      - "Concilie uma linha com vários lançamentos, ou várias linhas com um lançamento."
+      - "Esta linha ou este lançamento já está conciliado."
+    - R7:
+      - "Esta conta só fecha a partir do primeiro mês escolhido nas configurações."
+      - "Sugestão: 1 lançamento"
+  - The reopen notice (subject and body) and the AC-37 reopen warning had no draft. The PO drafts them under this delegation and the Maestro approves. The WhatsApp template still needs Meta approval before it can be sent.
+  - Not texts, so still open with the user: NF-e AC-35 (A or B), paging the sem-extrato list beyond 50 (m6), #145 Saldos table and Q-8..Q-14 (negco).
+- **#145 closing and period-close answers (user 2026-12-19):**
+  - (m6) The sem-extrato account's entries stay at 50 on screen, with "Ver no extrato completo". When the month has more than 50 entries, the screen shows "Mostrando 50 de {N}" next to the link.
+  - Saldos table: sacks on top and kg below on every row, partners included.
+  - Q-8 (negco) (a): the closing closes, and the negative stays in stock out of the sobra and the result. Added requirement: after the harvest is closed, the missing inbound entry can still be posted into that closed harvest for that product, up to the remaining negative, and the closed-harvest lock must not block it. If this conflicts with the lock design, the user is told before building.
+  - Q-9 (a): one line per product, one choice for the whole negative.
+  - Q-10, the user's own rule: anyone allowed to close the harvest may choose "Cobrir com entrada" and close. Only the owner may choose "Sobra técnica", because it creates result with no cash or grain coming in (same reasoning as R2-Q1 and R2-Q4). A non-owner sees "Sobra técnica" disabled, with a short reason that only the owner can choose it.
+  - Q-11 (a): no option preselected.
+  - Q-12 (a): "Fechar safra" stays disabled until every line has a choice.
+  - Q-13 (a): refused loads keep becoming a sale at the closing, and the stock keeps the same negative.
+  - Q-14 (a): the proposed N9 text is used, and N19 and N25 are adjusted the same way.
+  - "Everything else as recommended": #129 ruling (3), the intercompany title lock, uses the settlement's date. The reopen notice goes to every owner only, and the accountant would be a separate item.
+- **#129 S1 company-month locks (user 2026-12-19): option (a).**
+  - A month counts as closed for the whole company only when a `finance.month_closes` row exists, never derived from account closes (ADR 0045 R9, PR #33).
+  - Both locks ship in S1-C1: the new-account opening lock and the intercompany title category and planting lock by the payment date. Their tests insert a month-close row directly.
+  - S2-A1 (close the company month) is the next finance slice after S1-C2 and S1-E.
+  - The S1-C1 hand-off notes say plainly that the two locks refuse nothing until the first company month is closed.
+  - Rejected: (b), a month counting as closed once any account close covers it.
+- **#145 Q-15 (negco), the entry into a closed harvest (user 2026-12-19): option (a), on the user's condition.**
+  - After a harvest is closed with "Cobrir com entrada", the missing inbound entry can be posted directly into that closed harvest, for that product only, capped at the remaining negative. It is a "Lançar entrada" button on the closing's line, posting an increase adjustment capped under a lock.
+  - Nothing else in the closed harvest is unlocked. The paths that already accept entries into a closed harvest today stay as they are.
+  - Canonical record: ADR 0052 Amendment 1, A7 (agent/arch-negco2).
+- **#145 screen points decided by the Maestro (texts and design were delegated by the user on 2026-12-19; each can be reversed):**
+  - The "Lançar entrada" quantity is typed in kg, as in the movement form, with the sacas shown under it.
+  - A reopened closing shows no button.
+  - "Lançar entrada" is a dialog on the closing page.
+  - The non-owner N34 variant is approved.
+  - The closing choice ships before "Lançar entrada" (S2c), as ADR 0052 A11 allows.
+  - A closed-month refusal of the entry shows the API's #129 period_closed text.
+  - The designer's texts N9, N19, N25, N27-N35 and N39-N50 are approved (agent/ux-negco2).
+- **#145 Q-16 (negco) and the cover-entry quantity (Maestro, 2026-12-20, under the user's delegation of 2026-12-19):** Q-16 is taken as option (a), refused whole above the remaining negative, because the user accepted Q-15 (a) only "capped at the remaining negative, with nothing else unlocked" and left the rest "as you recommended"; ADR 0052 A7/A7.1 implements it with the approved `negative_cover_exceeds` text. The cover-entry dialog accepts up to 3 decimals in kg (gram precision of the remaining negative), not 2 as `frontend/docs/design/screens/finance/harvest-closing.md` says; the designer updates the screen and the PO closes Q-16 and AC-23 in the spec.
+- **#129 S1-C2 developer questions (Maestro, 2026-12-20, technical or under the user's delegation of texts on 2026-12-19):** the reopen holds the keys of the account's live closes from M on plus the account row and a re-read (bounded; R2.8 "every month from M" to be amended by the Architect); `counted_balance_differs` and the PATCH field `version` follow the contract fragment; `first_close_month_missing` uses the screens' text ("…o primeiro mês a fechar desta conta."). Provisional texts, Maestro recommendation, listed for the user: `period_already_closed` "Essa conta já estava fechada em {mm/aaaa}."; `invalid` counted balance "O saldo contado só vale para contas sem extrato.".
+
+## 2026-12-21: e2e with 4 workers for the #129 slice 1 verification
+
+- Decision (user): run the full e2e matrix of the #129 slice 1 PR once with `--workers=4` instead of 2, to cut it from about 6.4 h to about 3.5 h. Load-only failures are rerun alone. No other heavy build runs at the same time.
+- Context: the user asked to speed up period close with OFX. 8 workers on 2026-12-18 gave hundreds of load-only failures.
+- Rejected: keep 2 workers (policy of 2026-11-30, which stays the default).
+- Canonical: docs/ops/delivery-and-resources.md (unchanged; this is a one-run exception).
+
+## 2026-12-21: #129 period close ships in two deploys
+
+- Decision (user): deploy in stages. Deploy 1 is slice 1 (OFX upload, reconciliation, account close and reopen per month) plus the S2-A1 month reads (`GET /period-closes/months`, `GET /period-closes/months/{month}`). "Fechar mês" and "Reabrir mês" stay hidden, and no other module locks yet. Deploy 2 follows with the rest of S2-A1 (month close and reopen, required accounts, the R9 locks).
+- Context: the "Fechamento" screen starts from the month list and the month page, whose routes are S2-A1. Slice 1 alone cannot be opened.
+- Rejected: wait and ship slice 1 and all of S2-A1 together (about one day later, one e2e run).
+- Canonical: docs/adr/0045-period-close.md (slice table); board.
+
+## 2026-12-21: document templates with variables (#87 extended), built without waiting for the user
+
+- Request (user, 2026-12-21, about 01:50): "crie uma sessão onde eu consiga criar padrão de templates, onde variáveis são inseridas e eu consiga imprimir, um exemplo de uso: criar um template de contrato onde muda apenas as informações do comprador ou vendedor, ficha de aplicação, ficha de compra, etc". Also: "eu vou dormir, não dependa de mim para fazer isso que eu pedi agora".
+- Decision (Maestro, under that delegation): extend backlog #87 (printable forms, spec v2, ADR 0035) with text templates that hold variables filled from system records (company, partner as buyer or seller, contract, and so on), alongside the block builder. The open questions Q-PO-1, 4, 5, 7 and 9 to 15 are taken as the PO's recommendations. ADR 0035 goes ahead without the user's sign-off. Every choice made this way is listed for the user to review when they are back.
+- Context: the user did not know NF-e issuing to SEFAZ already exists; that need is covered (sale with a fixed price, "Emitir nota").
+- Canonical: docs/product/features/printable-forms.md, docs/adr/0035-printable-forms.md.
+- **#87 H1, personal data on a contract-sourced document (Maestro, 2026-12-21, under the user's delegation of the same night; for the user's review):** with a contract as the data source, the picker, the preview and the issue also require `partner:read` whenever the template version uses any `partner.*` key other than `partner.name`. This keeps M-9 ("the print never shows a member data he can't already read") and finance's existing rule (the buyer's document only with `partner:read`). Rejected: an explicit exception that lets `contract:read` alone print the partner's CPF/CNPJ, IE, address and phone. Canonical: ADR 0035 A2.12.
+
+## 2026-12-21: #129 deploy 1 menu, and #87 1-I integration questions (Maestro, under the user's delegation; for the user's review)
+
+- **#129 deploy 1 keeps the "Fechamento" menu entry.** Deploy 1 ships the month list and the month page (read-only), so the Financeiro group lists "Fechamento" after "Lançamentos"; only "Fechar mês"/"Reabrir mês" stay hidden. The e2e expectation in `shell-navigation.spec.ts` was out of date and is updated. Rejected: hiding the menu entry (the month reads would be unreachable).
+- **#87 integration-key refusal text:** keep the kernel's "Chaves de integração não acessam modelos nem documentos para impressão." (names both templates and issued documents). Rejected: ADR A2.9's "…não usam fichas e documentos.". The ADR is updated in the Architect's docs follow-up.
+- **#87 operationIds:** keep the module's generated names (e.g. `printable_forms_issued_form_issue`); fragment 0035.10 is updated to match. Rejected: renaming 6 operations in code.
+- **#87 `emitidos.csv` issuer name:** current members only; a former member's name is left empty, the same rule as other exports (no names across companies). Rejected: storing the issuer's name on the issued record.
+- **#87 binary size delta:** measured later, when disk allows; not a merge blocker.
+- Canonical: docs/adr/0035-printable-forms.md (follow-ups on the board).
+
+## 2026-12-21: #129 removed accounts out of period close (user)
+
+- Decision (user, after the deploy-1 redeploy): "eu não quero que apareça as contas que foram removidas". Asked about the month close, chose "Somem e não contam": removed accounts appear in no period-close screen and are never required for "Fechar mês"; their data stays stored and in the export.
+- Replaces the Maestro's S2-A1 Q4 ruling (removed-but-required accounts listed and counted).
+- Rejected: hidden but still required (a refusal by an account the user can't see); hiding only accounts removed before the month.
+- Ships with deploy 2 (finance month reads + close rule, frontend drops "(removida)").
+- Canonical: backend/crates/finance/docs/period-close.md (updated by the finance dev).
+
+## 2026-12-22: Sicredi OFX hotfix risk and e2e workers (user)
+
+- **Accepted risk (user):** Sicredi OFX files (bank 748) carry no BRANCHID, only a 16-digit ACCTID (stripped branch + zero-padded account). An identical 16-digit string can belong to the same account number at two branches (fictitious: 0012 and 0120). When the company has only one of them registered, a file of the other is accepted; when both are registered, it is refused. Needs a wrong upload by a member of the same company; never crosses companies. Rejected: a confirmation step on the upload screen (about half a day more); accept now and add the confirmation later.
+- **e2e workers (user):** the Sicredi hotfix full verification runs e2e with 4 workers, again as a one-run exception (load about 5). Rejected: 2 workers (about 7h); 4 workers as the new default.
+- Canonical: backend/crates/finance/docs/period-close.md (Identity row).
+
+## 2026-12-22: #87 contract gaps and issue implying read (Maestro, under the user's delegation of 2026-12-21; for the user's review)
+
+- **Backend follows ADR 0035 on the issued forms:** the issued list and detail gain `issued_by_name` (current members only, null otherwise), the detail gains `file_size`, and the issued list gains the `from`/`to` date filters. Rejected: dropping "Emitido por", the size and the period filter from the screens.
+- **"Preencher e emitir" implies "Ver"** (`printable_form:issue` → `printable_form:read`, the camera pattern), as the screen spec says; an issue-only member would otherwise see the "Modelos" menu and get 403. Rejected: narrowing the menu rule.
+- Canonical: docs/adr/0035-printable-forms.md (Architect follow-up), frontend/docs/design/screens/printable_forms/index.md.
+
+## 2026-12-22: #87 issue-only members read only their own issued documents (user)
+
+- Decision (user, 2026-12-22): a member with `printable_form:issue` and without `printable_form:read` sees and downloads only the issued documents they issued themselves. A colleague's document answers as not found. Members with `printable_form:read` see all of them.
+- Reverses the Maestro's ruling of the same day ("Preencher e emitir" implies "Ver"). The Code Reviewer flagged that the implication silently widened access to partner CPF/CNPJ, addresses and contract prices.
+- Rejected: issue implies read, which lets the member see every issued document in the company; issue without any read of issued documents, where the PDF is downloaded only at issue time.
+- Canonical: backend/crates/printable_forms/docs/issue.md, docs/personal-data.md, backend/docs/authorization.md. The spec (AC-7, M-26), the screen spec and ADR 0035 are updated in the docs follow-ups.
+
+## 2026-12-22: Sicredi hotfix released with the deploy-1 e2e evidence (user)
+
+- Decision (user): merge the Sicredi OFX hotfix without completing its own e2e matrix. Its frontend is byte-identical to main, whose full matrix ran for deploy 1. The run was stopped at 3869 of 7635 after about 6 h, at load 17 to 25.
+- Rejected: run only the desktop projects first (about 3 to 4 h); run the full matrix on a dedicated server (about 6 to 8 h, pausing deploy 2 and #87).
+- Canonical: PR #46, docs/delivery/log/2026-12-22-sicredi-ofx-hotfix.md.

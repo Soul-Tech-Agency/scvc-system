@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+import { fileSchema, moneySchema, type FileFieldValue, type NumberFieldValue } from "@/lib/form-schemas";
+import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
+
+import { DIALOG_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+
+export const REASON_MIN = 10;
+export const REASON_MAX = 200;
+export const STATEMENT_ACCEPT = ".ofx";
+export const STATEMENT_MAX_BYTES = 2 * 1024 * 1024;
+
+export const STATEMENT_FILE_MESSAGES = {
+  type: "Use o arquivo OFX, com final .ofx.",
+  tooLarge: "O arquivo passa de 2 MB. Escolha um menor.",
+  empty: "O arquivo está vazio.",
+};
+
+export const STATEMENT_FILE_REQUIRED = "Escolha o arquivo do extrato.";
+
+export function reasonLength(reason: string): number {
+  return reason.trim().length;
+}
+
+export const reasonSchema = z.object({
+  reason: z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(
+      z
+        .string()
+        .min(REASON_MIN, { error: DIALOG_TEXTS.reasonInvalid })
+        .max(REASON_MAX, { error: DIALOG_TEXTS.reasonInvalid })
+        .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, { error: DIALOG_TEXTS.reasonInvalid }),
+    ),
+});
+
+export type ReasonInput = z.input<typeof reasonSchema>;
+export type ReasonValues = z.output<typeof reasonSchema>;
+
+export const statementUploadSchema = z.object({
+  file: fileSchema({ requiredMessage: STATEMENT_FILE_REQUIRED }),
+});
+
+export type StatementUploadInput = { file: FileFieldValue };
+export type StatementUploadValues = z.output<typeof statementUploadSchema>;
+
+export const statementBalanceSchema = z.object({
+  balance_cents: moneySchema({ positive: false, requiredMessage: RECONCILIATION_TEXTS.typeBalance }),
+});
+
+export type StatementBalanceInput = { balance_cents: NumberFieldValue };
+export type StatementBalanceValues = z.output<typeof statementBalanceSchema>;
+
+export const closeSettingsSchema = z.object({
+  statement_mode: z.string().pipe(z.enum(["with_statement", "without_statement"], { error: DIALOG_TEXTS.modeRequired })),
+  first_close_month: z
+    .string()
+    .refine((value) => value === "" || isYearMonth(value), { error: MONTH_MESSAGES.invalid })
+    .transform((value) => (value === "" ? undefined : value)),
+});
+
+export type CloseSettingsInput = z.input<typeof closeSettingsSchema>;
+export type CloseSettingsValues = z.output<typeof closeSettingsSchema>;

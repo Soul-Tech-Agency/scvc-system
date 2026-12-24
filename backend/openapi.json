@@ -587,6 +587,392 @@
         ]
       }
     },
+    "/accounts/{id}/close-settings": {
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_close_settings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCloseSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account with its close settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountCloseSettingsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed meanwhile (`conflict`, version)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`close_settings_locked` (the account has a closed month, or leaving the statement while one was sent); `invalid` (`with_statement` on a cash or card account, a malformed month or mode, `first_close_month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/period-closes": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_period_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseAccountPeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The close of (account, month), checked again under the lock on current data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPeriodCloseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_already_closed`; `conflict` (the checked data changed before the lock, a lock timeout or a deadlock: nothing written, try again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/period-closes/{month}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_account_period_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenAccountPeriodBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The months reopened: the account's live closes from the month on, and the company's live month closes among them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenedMonthsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_not_closed` (already reopened, or never closed); `conflict` (the closes changed before the lock, a lock timeout or a deadlock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`reason`: 10 to 200 characters, no control characters)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/accounts/{id}/purge": {
       "post": {
         "tags": [
@@ -671,6 +1057,683 @@
           },
           "422": {
             "description": "The account has transactions, even removed ones (`account_has_transactions`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_reconciliation_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statement summary, the balances, the three lists and the matches of (account, month); automatic matches are computed on each read. One bounded document, not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementReconciliationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile` or `bank_statement:create`, or `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reconciliation_too_large` (over 10.000 system rows or 50.000 candidate pairs), `period_not_ended`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}/matches": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_match_create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStatementMatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The reconciliation after the manual match; `data` is null when it could not be read after the write (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company, or no statement for the month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A line or transaction already in a manual match (`already_matched`), or one changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`match_totals_differ`; `invalid` (an empty side, more than 50 ids on a side, n:m, or an id that is not a line of this statement or a live transaction of the account in the month); `period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/reconciliations/{month}/matches/{match_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_match_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          },
+          {
+            "name": "match_id",
+            "in": "path",
+            "description": "A manual match's id, or the line's id of an automatic match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reconciliation after the undo; an automatic pair is not proposed again while the statement lasts; `data` is null when it could not be read after the write (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account, statement or match (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The pair changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/statements/{month}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_upload",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "description": "One part `file`: the account's Sicredi OFX of the month, up to 2 MB and 5.000 lançamentos",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced (`replaced` true), or the same file again (`replaced` false, nothing written)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementUploadBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Stored; `data` is the reconciliation after the automatic match, null without `transaction:read` and `account:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementUploadBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `file` part, a body cut midway, or a malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:create`, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another upload of the same account and month at the same moment (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`statement_invalid` (unreadable, over 2 MB, over 5.000 lançamentos, more than one account, unsupported encoding, no period, no bank or account), `period_not_ended`, `statement_wrong_account` (names the account's bank, branch and number only with `account:read`), `statement_incomplete_period`, `statement_not_expected`, `period_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/statements/{month}/balance": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_balance_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementBalanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reconciliation after the typed balance (the `GET` body); `data` is null without `transaction:read` and `account:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBalanceResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:create` and `bank_statement:reconcile`, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company, or no statement for the month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The statement changed meanwhile (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `balance_cents` (over the cap, or the file already has the balance of the month's last day), `period_closed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -39283,6 +40346,434 @@
         ]
       }
     },
+    "/period-closes/months": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_period_months",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year, 2000 to 2100",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 2100,
+              "minimum": 2000
+            },
+            "example": 2026
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months of the year with their state, newest first: from the current month back to the oldest month any account may close (the earliest first month to close, else the earliest opening date). At most 12 rows, not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSummariesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed year (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`year` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/period-closes/months/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_period_month",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One month: its state, its accounts (each with what its buttons and dialogs need), what it locks, its marks and its history (reasons null for the assistant and integration keys)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthDetailBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A future month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/period-closes/months/{month}/close": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_month_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "\"Fechar mês\": the month closed by hand (cause `manual`) when every required account is closed; answers the month detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthWriteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_already_closed`; `conflict` (a lock timeout or a deadlock: nothing written, try again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`month_accounts_open` (the message names the open required accounts); `period_not_ended`; `invalid` (`month` outside 2000 to 2100, before the oldest month any account may close, or a company without accounts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/period-closes/months/{month}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_month_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-11"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenMonthBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "\"Reabrir mês\": only this month's lock lifts; its accounts and every later month stay closed. Answers the month detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthWriteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month or body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/permissions": {
       "get": {
         "tags": [
@@ -40144,2511 +41635,6 @@
           },
           {
             "integration_key": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/document-catalog": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_document_catalog",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The variable catalog of documents",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CatalogBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/issued": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_issued_form_list",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "template_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "number",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/KindData"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "description": "The first issue date, in Brasília time (America/Sao_Paulo), inclusive",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "description": "The last issue date, in Brasília time (America/Sao_Paulo), inclusive; at most one year after `from`",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "per_page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Issued documents, newest first: all of them with read; with issue but without read, only those the member issued",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedFormListBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A bad page; a date outside 2000-01-01 to 2100-12-31 (`invalid` on `from` or `to`); or a period that ends before it starts or is longer than a year (`invalid` on `to`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_issued_form_issue",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IssueBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The same request_id was already issued: that document",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedFormBody"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Issued, numbered and stored",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedFormBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing issue or the record permission (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template or record (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A newer version was published (`template_version_changed`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Over 256 KB (`payload_too_large`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The engine or the storage is busy (`render_busy`); nothing stored, no number taken; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/issued/{id}": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_issued_form_get",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The issued document",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The issued document with the values as printed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedFormBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's document, or another member's for a member with issue but without read (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/issued/{id}/pdf": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_issued_form_pdf",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The issued document",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The stored PDF, byte-identical to the one issued",
-            "content": {
-              "application/pdf": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "integer",
-                    "format": "int32",
-                    "minimum": 0
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing both read and issue, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's document, or another member's for a member with issue but without read (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/limits": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_limits",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The current template limits",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LimitsBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_list",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/StatusQuery"
-            }
-          },
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/KindData"
-            }
-          },
-          {
-            "name": "data_source",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/DataSourceData"
-            }
-          },
-          {
-            "name": "usable",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 60
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "per_page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Templates by name; read or issue without manage see only usable ones",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateListBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed query (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A bad page (`invalid`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_create",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateTemplateBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The template with its empty draft 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "An active template holds the name (`template_name_in_use`, with `conflicting_template_id`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A bad name, or kind form until slice 3 (`invalid`, with `field`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/document-preview": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_document_preview",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocumentPreviewBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Up to 10 SVG pages, the page count (null when the budget cut the compile) and the incompleteness warnings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocumentBuilderPreviewBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "purchase_contract on a farm (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Over 512 KB (`payload_too_large`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A shape, limit or character refusal (`invalid`, with `details`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The preview budget (`too_many_requests`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_get",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The template; manage also gets the draft; an archived one answers with archived true",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template, or never published for read or issue (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_delete",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Published or with issued documents (`invalid`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "patch": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_rename",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenameTemplateBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Renamed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "An active template holds the name (`template_name_in_use`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A bad name (`invalid`, with `field`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/archive": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_archive",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Archived",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/contracts": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_contract_list",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The company's contracts of the template's kind, not removed, newest first, 20 per page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContractPickListBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing issue or the record permission (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template, or one without a contract source (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "An archived template (`template_archived`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/copy": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_copy",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "Optional; the name defaults to \"{nome} (cópia)\"",
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/CopyTemplateBody"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The copy, with its draft 1",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "An active template holds the name (`template_name_in_use`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A bad name (`invalid`, with `field`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/draft": {
-      "put": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_draft_save",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveDraftBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Saved (an incomplete draft is saved)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template, no draft, or purchase_contract on a farm (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The draft changed meanwhile (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Over 512 KB (`payload_too_large`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A shape, limit, character or removal-guard refusal (`invalid`, with `details`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_draft_start",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "A new draft copied from the newest published version",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A draft exists (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_draft_discard",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Discarded"
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template or no draft (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The draft changed meanwhile (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The only draft of a never-published template (`invalid`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/issue-preview": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_issue_preview",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocumentIssuePreviewBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Up to 10 pages with the real values, the blanks listed in missing and the empty required fields in invalid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuePreviewResponseBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing issue or the record permission (`forbidden`, \"Você não tem permissão para ver contratos.\" / \"... parceiros.\")",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template or record, or a contract of the other kind (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A newer version was published (`template_version_changed`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Over 256 KB (`payload_too_large`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable` or `template_archived`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The preview budget (`too_many_requests`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/publish": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_publish",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PublishBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Published",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template, no draft, or purchase_contract on a farm (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The draft changed meanwhile (`conflict`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Over 512 KB (`payload_too_large`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Every incomplete item at once, the 10-page one among them (`invalid`, \"O modelo tem itens incompletos.\")",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The preview budget, shared with the builder and issue previews (`too_many_requests`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The engine is busy (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/reactivate": {
-      "post": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_reactivate",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Reactivated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "An active template took the name (`template_name_in_use`, with `conflicting_template_id`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/printable-forms/templates/{id}/versions/{number}": {
-      "get": {
-        "tags": [
-          "printable_forms"
-        ],
-        "operationId": "printable_forms_template_version_get",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XCompanyId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The template",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "number",
-            "in": "path",
-            "description": "A published version's number",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A published version's definition",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VersionResponseBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A malformed path, query, header or body (`bad_request`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not logged in (`unauthenticated`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Neither read nor issue, an assistant or an integration key (`forbidden`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Another company's template, or not a published version (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unexpected error (`internal`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
-          }
-        },
-        "security": [
-          {
-            "session": []
           }
         ]
       }
@@ -64825,6 +63811,40 @@
           }
         }
       },
+      "AccountCloseSettingsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountCloseSettingsData"
+          }
+        }
+      },
+      "AccountCloseSettingsData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "first_transaction_on"
+            ],
+            "properties": {
+              "first_transaction_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The first live transaction's date; `null` when none"
+              }
+            }
+          }
+        ]
+      },
       "AccountData": {
         "type": "object",
         "required": [
@@ -64837,7 +63857,11 @@
           "balance",
           "has_transactions",
           "created_at",
-          "deleted_at"
+          "deleted_at",
+          "statement_mode",
+          "first_close_month",
+          "last_closed_month",
+          "close_settings_version"
         ],
         "properties": {
           "balance": {
@@ -64855,6 +63879,11 @@
               }
             ]
           },
+          "close_settings_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -64865,6 +63894,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first month to close, `yyyy-MM`; null while not chosen",
+            "example": "2026-10"
           },
           "has_transactions": {
             "type": "boolean"
@@ -64877,6 +63914,14 @@
             "type": "string",
             "example": "bank"
           },
+          "last_closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's last live closed month, `yyyy-MM`; null without one (\"Fechada até {mm/aaaa}\")",
+            "example": "2026-11"
+          },
           "name": {
             "type": "string"
           },
@@ -64887,6 +63932,11 @@
           "opening_on": {
             "type": "string",
             "format": "date"
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement` (ADR 0045 AccountReadAdditions)",
+            "example": "with_statement"
           }
         }
       },
@@ -64940,6 +63990,71 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "AccountPeriodCloseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountPeriodCloseData"
+          }
+        }
+      },
+      "AccountPeriodCloseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "month",
+          "closed_at",
+          "closed_by_name",
+          "system_balance_cents",
+          "compared_balance_cents",
+          "compared_source",
+          "month_closed"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compared_balance_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "compared_source": {
+            "type": "string",
+            "description": "`ledger`, `typed` or `counted`"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-07"
+          },
+          "month_closed": {
+            "type": "boolean",
+            "description": "True when this close also closed the month"
+          },
+          "system_balance_cents": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -66485,6 +65600,43 @@
           }
         }
       },
+      "BalancesData": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "statement_cents",
+          "system_cents",
+          "difference_cents"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "description": "The month's last day"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Statement minus system; null while `statement_cents` is null"
+          },
+          "statement_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The compared balance (ledger of the last day, or typed); null while there is none, and always null for `without_statement`"
+          },
+          "system_cents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Opening balance plus the live transactions up to `as_of`"
+          }
+        }
+      },
       "BankBody": {
         "type": "object",
         "required": [
@@ -67091,6 +66243,50 @@
           }
         }
       },
+      "CanCloseData": {
+        "type": "object",
+        "required": [
+          "ok",
+          "reason",
+          "differences",
+          "difference_cents",
+          "month"
+        ],
+        "properties": {
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "differences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "For `period_not_reconciled`: items in both falta lists",
+            "minimum": 0
+          },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `period_close_order`: the account's next month to close, `yyyy-MM`; null when the month is before the first month to close"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`period_not_reconciled`, `statement_missing`, `statement_balance_missing`, `period_close_order`, `first_close_month_missing`, `period_not_ended` or `period_already_closed`"
+          }
+        }
+      },
       "CancelBody": {
         "type": "object",
         "properties": {
@@ -67138,98 +66334,6 @@
           "reason": {
             "type": "string",
             "example": "Não precisa mais"
-          }
-        }
-      },
-      "CatalogBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/CatalogData"
-          }
-        }
-      },
-      "CatalogData": {
-        "type": "object",
-        "required": [
-          "groups",
-          "partner_roles",
-          "free_field_types"
-        ],
-        "properties": {
-          "free_field_types": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/KeyLabelData"
-            }
-          },
-          "groups": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogGroupData"
-            }
-          },
-          "partner_roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/KeyLabelData"
-            }
-          }
-        }
-      },
-      "CatalogGroupData": {
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "variables"
-        ],
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "variables": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogVariableData"
-            }
-          }
-        }
-      },
-      "CatalogVariableData": {
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "sources"
-        ],
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "sample": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DataSourceData"
-            }
           }
         }
       },
@@ -68198,6 +67302,29 @@
             "example": 3
           }
         }
+      },
+      "CloseAccountPeriodBody": {
+        "type": "object",
+        "required": [
+          "month"
+        ],
+        "properties": {
+          "counted_balance_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Required for `without_statement`; refused (`invalid`) for `with_statement`",
+            "example": 1320000
+          },
+          "month": {
+            "type": "string",
+            "description": "The month to close, `yyyy-MM`",
+            "example": "2026-11"
+          }
+        },
+        "additionalProperties": false
       },
       "CloseHarvestBody": {
         "type": "object",
@@ -70597,83 +69724,6 @@
           }
         }
       },
-      "ContractPickData": {
-        "type": "object",
-        "required": [
-          "id",
-          "number",
-          "partner_name",
-          "product_name",
-          "harvest_name",
-          "quantity_grams",
-          "quantity_text",
-          "closed",
-          "created_at"
-        ],
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "harvest_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "number": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "partner_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "product_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "quantity_grams": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "quantity_text": {
-            "type": "string",
-            "example": "1.000,00 sc"
-          }
-        }
-      },
-      "ContractPickListBody": {
-        "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContractPickData"
-            }
-          },
-          "meta": {
-            "$ref": "#/components/schemas/PageMeta"
-          }
-        }
-      },
       "ContractPriceBody": {
         "type": "object",
         "required": [
@@ -70788,18 +69838,6 @@
             }
           }
         }
-      },
-      "CopyTemplateBody": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
       },
       "CorrectRunBody": {
         "type": "object",
@@ -71177,19 +70215,30 @@
           }
         }
       },
-      "CreateTemplateBody": {
+      "CreateStatementMatchBody": {
         "type": "object",
         "required": [
-          "name",
-          "kind"
+          "line_ids",
+          "transaction_ids"
         ],
         "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/KindData"
+          "line_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "minItems": 1
           },
-          "name": {
-            "type": "string",
-            "example": "Contrato de compra de grãos"
+          "transaction_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "minItems": 1
           }
         },
         "additionalProperties": false
@@ -71237,15 +70286,6 @@
             }
           }
         }
-      },
-      "DataSourceData": {
-        "type": "string",
-        "enum": [
-          "none",
-          "partner",
-          "purchase_contract",
-          "sale_contract"
-        ]
       },
       "DayEmployeeData": {
         "type": "object",
@@ -71682,50 +70722,6 @@
           }
         }
       },
-      "DocumentBuilderPreviewBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DocumentBuilderPreviewData"
-          }
-        }
-      },
-      "DocumentBuilderPreviewData": {
-        "type": "object",
-        "required": [
-          "pages",
-          "page_count",
-          "too_long",
-          "details"
-        ],
-        "properties": {
-          "details": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PathMessage"
-            }
-          },
-          "page_count": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "pages": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "too_long": {
-            "type": "boolean"
-          }
-        }
-      },
       "DocumentData": {
         "type": "object",
         "required": [
@@ -71847,112 +70843,6 @@
           }
         }
       },
-      "DocumentIssuePreviewBody": {
-        "type": "object",
-        "required": [
-          "template_version"
-        ],
-        "properties": {
-          "free_values": {
-            "type": "object"
-          },
-          "record_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "template_version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
-      "DocumentLimitsData": {
-        "type": "object",
-        "required": [
-          "chars",
-          "chips",
-          "body_blocks",
-          "pages",
-          "page_breaks",
-          "free_fields",
-          "free_field_label",
-          "short_text_max_chars",
-          "long_text_max_chars",
-          "number",
-          "money_max_cents",
-          "signature_lines",
-          "signature_label",
-          "signature_caption",
-          "long_text_line_feeds",
-          "render_budget"
-        ],
-        "properties": {
-          "body_blocks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "chars": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "chips": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "free_field_label": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "free_fields": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "long_text_line_feeds": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "long_text_max_chars": {
-            "$ref": "#/components/schemas/RangeWithDefaultData"
-          },
-          "money_max_cents": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "number": {
-            "$ref": "#/components/schemas/NumberLimitsData"
-          },
-          "page_breaks": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "pages": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "render_budget": {
-            "$ref": "#/components/schemas/RenderBudgetData"
-          },
-          "short_text_max_chars": {
-            "$ref": "#/components/schemas/RangeWithDefaultData"
-          },
-          "signature_caption": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "signature_label": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "signature_lines": {
-            "$ref": "#/components/schemas/RangeData"
-          }
-        }
-      },
       "DocumentLinkData": {
         "type": "object",
         "required": [
@@ -72069,18 +70959,6 @@
             "format": "uuid"
           }
         }
-      },
-      "DocumentPreviewBody": {
-        "type": "object",
-        "required": [
-          "definition"
-        ],
-        "properties": {
-          "definition": {
-            "type": "object"
-          }
-        },
-        "additionalProperties": false
       },
       "DocumentVersionData": {
         "type": "object",
@@ -72218,32 +71096,6 @@
           }
         }
       },
-      "DraftData": {
-        "type": "object",
-        "required": [
-          "number",
-          "definition",
-          "row_version",
-          "updated_at"
-        ],
-        "properties": {
-          "definition": {
-            "type": "object"
-          },
-          "number": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "row_version": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "DraftDefaultsBody": {
         "type": "object",
         "required": [
@@ -72323,6 +71175,36 @@
           },
           "removed": {
             "type": "boolean"
+          }
+        }
+      },
+      "DroppedMatchData": {
+        "type": "object",
+        "required": [
+          "match_id",
+          "posted_on",
+          "total_cents",
+          "line_count"
+        ],
+        "properties": {
+          "line_count": {
+            "type": "integer",
+            "example": 1,
+            "minimum": 1
+          },
+          "match_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posted_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-07-12"
+          },
+          "total_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": 120000
           }
         }
       },
@@ -73324,6 +72206,14 @@
           "message"
         ],
         "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ADR 0045 D9: the account of a `period_closed` with scope `account`; omitted otherwise."
+          },
           "balance": {
             "oneOf": [
               {
@@ -73334,53 +72224,30 @@
               }
             ]
           },
-          "block": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "ADR 0035 D4: the first block that doesn't fit of `template_overflow`."
-          },
           "code": {
             "type": "string"
           },
-          "conflicting_template_id": {
+          "difference_cents": {
             "type": [
-              "string",
+              "integer",
               "null"
             ],
-            "format": "uuid",
-            "description": "ADR 0035 Amendment 1: the active template holding the name of `template_name_in_use`."
+            "format": "int64",
+            "description": "ADR 0045 D9: the balance difference of `period_not_reconciled`, in cents; omitted\notherwise."
           },
-          "details": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PathMessage"
-            },
-            "description": "ADR 0035 D12: every refused item of `invalid`; omitted when empty."
-          },
-          "excess_mm": {
+          "differences": {
             "type": [
-              "string",
+              "integer",
               "null"
             ],
-            "description": "ADR 0035 D4: how far `template_overflow` passes the page, in millimeters."
+            "format": "int64",
+            "description": "ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise."
           },
           "field": {
             "type": [
               "string",
               "null"
             ]
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": "ADR 0035 D7: the value paths of `form_overflow`, `null` the page itself; omitted when empty."
           },
           "harvest_id": {
             "type": [
@@ -73400,20 +72267,57 @@
           "message": {
             "type": "string"
           },
-          "page_count": {
+          "month": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int32",
-            "description": "ADR 0035 A2.11: the pages `document_too_long` would have.",
-            "minimum": 0
+            "description": "ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.",
+            "example": "2026-10"
+          },
+          "open_accounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ErrorOpenAccount"
+            },
+            "description": "ADR 0045 D9: the required accounts still open of `month_accounts_open`; omitted otherwise."
           },
           "reason": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeriodScope",
+                "description": "ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ErrorOpenAccount": {
+        "type": "object",
+        "description": "ADR 0045 D9: a required account still open, in `month_accounts_open`.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -77297,39 +76201,6 @@
           }
         ]
       },
-      "IssueBody": {
-        "type": "object",
-        "required": [
-          "request_id",
-          "template_id",
-          "template_version"
-        ],
-        "properties": {
-          "free_values": {
-            "type": "object"
-          },
-          "record_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "request_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "template_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "template_version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
       "IssueConfirmationBody": {
         "type": "object",
         "required": [
@@ -77472,233 +76343,6 @@
         },
         "additionalProperties": false
       },
-      "IssuePreviewData": {
-        "type": "object",
-        "required": [
-          "template_version",
-          "pages",
-          "page_count",
-          "too_long",
-          "record_label",
-          "missing",
-          "invalid"
-        ],
-        "properties": {
-          "invalid": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PathMessage"
-            }
-          },
-          "missing": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "page_count": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "pages": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "record_label": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "template_version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "too_long": {
-            "type": "boolean"
-          }
-        }
-      },
-      "IssuePreviewResponseBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/IssuePreviewData"
-          }
-        }
-      },
-      "IssuedFormBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/IssuedFormData"
-          }
-        }
-      },
-      "IssuedFormData": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/IssuedFormRowData"
-          },
-          {
-            "type": "object",
-            "required": [
-              "file_size",
-              "document_values"
-            ],
-            "properties": {
-              "document_values": {
-                "type": "object"
-              },
-              "file_size": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The stored PDF's size in bytes"
-              }
-            }
-          }
-        ]
-      },
-      "IssuedFormListBody": {
-        "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/IssuedFormRowData"
-            }
-          },
-          "meta": {
-            "$ref": "#/components/schemas/PageMeta"
-          }
-        }
-      },
-      "IssuedFormRowData": {
-        "type": "object",
-        "required": [
-          "id",
-          "template_id",
-          "template_version",
-          "template_name",
-          "kind",
-          "data_source",
-          "record_id",
-          "record_label",
-          "number",
-          "number_text",
-          "page_count",
-          "issued_by",
-          "issued_by_name",
-          "issued_at"
-        ],
-        "properties": {
-          "data_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DataSourceData"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "issued_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "issued_by": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "issued_by_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The issuer's name while a member of the company; null otherwise"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/KindData"
-          },
-          "number": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "number_text": {
-            "type": "string",
-            "example": "Nº 0001"
-          },
-          "page_count": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "record_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "record_label": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "template_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "template_name": {
-            "type": "string"
-          },
-          "template_version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "KeyLabelData": {
-        "type": "object",
-        "required": [
-          "key",
-          "label"
-        ],
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          }
-        }
-      },
-      "KindData": {
-        "type": "string",
-        "enum": [
-          "document",
-          "form"
-        ]
-      },
       "LastRejectionData": {
         "type": "object",
         "required": [
@@ -77748,44 +76392,6 @@
           },
           "status": {
             "$ref": "#/components/schemas/SalaryLaunchStatusData"
-          }
-        }
-      },
-      "LengthsData": {
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "name": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
-      "LimitsBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LimitsData"
-          }
-        }
-      },
-      "LimitsData": {
-        "type": "object",
-        "required": [
-          "lengths",
-          "document"
-        ],
-        "properties": {
-          "document": {
-            "$ref": "#/components/schemas/DocumentLimitsData"
-          },
-          "lengths": {
-            "$ref": "#/components/schemas/LengthsData"
           }
         }
       },
@@ -78138,6 +76744,47 @@
           }
         }
       },
+      "ListTotalData": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_cents"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LiveCloseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "closed_at",
+          "closed_by_name"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ManualPartnersBody": {
         "type": "object",
         "properties": {
@@ -78470,6 +77117,399 @@
           "document",
           "phone"
         ]
+      },
+      "MonthAccountData": {
+        "type": "object",
+        "required": [
+          "account",
+          "statement_mode",
+          "required",
+          "first_close_month",
+          "last_closed_month",
+          "close_settings_version",
+          "state",
+          "statement",
+          "balances",
+          "difference_cents",
+          "close",
+          "can_close",
+          "reopen_preview"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/MonthAccountRefData"
+          },
+          "balances": {
+            "$ref": "#/components/schemas/BalancesData",
+            "description": "Always given, also above the 20-account cap"
+          },
+          "can_close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CanCloseData",
+                "description": "Null only above the 20 `with_statement` accounts cap, where the account's own read has it"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveCloseData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "close_settings_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version `PATCH /accounts/{id}/close-settings` expects (0 while the account has the default)"
+          },
+          "difference_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`balances.difference_cents`; null above the 20 `with_statement` accounts cap"
+          },
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-07"
+          },
+          "last_closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10"
+          },
+          "reopen_preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReopenedMonthsData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `reconciled`, `closed` or `reopened`",
+            "example": "open"
+          },
+          "statement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonthStatementData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement`",
+            "example": "with_statement"
+          }
+        }
+      },
+      "MonthAccountRefData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bank`, `cash` or `card`",
+            "example": "bank"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MonthDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonthDetailData"
+          }
+        }
+      },
+      "MonthDetailData": {
+        "type": "object",
+        "required": [
+          "month",
+          "state",
+          "changed_after_close",
+          "closed_at",
+          "closed_by_name",
+          "locks",
+          "marks",
+          "accounts",
+          "history",
+          "owner_count"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthAccountData"
+            }
+          },
+          "changed_after_close": {
+            "type": "boolean",
+            "description": "Marks of the live close (Q-26 (a))"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthHistoryData"
+            },
+            "description": "Newest first"
+          },
+          "locks": {
+            "$ref": "#/components/schemas/MonthLocksData"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthMarkData"
+            }
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "owner_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Owners of the company (a count, no names), for the reopen dialogs",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `closed` or `reopened`",
+            "example": "closed"
+          }
+        }
+      },
+      "MonthHistoryData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "at",
+          "by_name",
+          "account_name",
+          "reason",
+          "invoice_number"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`account_closed`, `account_reopened`, `month_closed`, `month_reopened` or `changed_after_close`",
+            "example": "month_closed"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Personal field; null for the assistant and for integration keys"
+          }
+        }
+      },
+      "MonthLocksData": {
+        "type": "object",
+        "required": [
+          "stock"
+        ],
+        "properties": {
+          "stock": {
+            "type": "boolean",
+            "description": "False until the stock lock ships (Q-21 (a)); the screen then shows the notice"
+          }
+        }
+      },
+      "MonthMarkData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "invoice_id",
+          "invoice_number",
+          "occurred_at"
+        ],
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`sefaz_cancellation`",
+            "example": "sefaz_cancellation"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MonthStatementData": {
+        "type": "object",
+        "required": [
+          "uploaded_at",
+          "uploaded_by_name"
+        ],
+        "properties": {
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MonthSummariesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthSummaryData"
+            }
+          }
+        }
+      },
+      "MonthSummaryData": {
+        "type": "object",
+        "required": [
+          "month",
+          "state",
+          "changed_after_close",
+          "required_accounts",
+          "closed_accounts"
+        ],
+        "properties": {
+          "changed_after_close": {
+            "type": "boolean"
+          },
+          "closed_accounts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "required_accounts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `closed` or `reopened`",
+            "example": "open"
+          }
+        }
+      },
+      "MonthWriteBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonthDetailData",
+                "description": "The month detail after the write; null when it could not be read after the committed write (busy, an error): the write stands and the client refetches `GET /period-closes/months/{month}`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "MovementBatchBody": {
         "type": "object",
@@ -79349,35 +78389,6 @@
           },
           "sector": {
             "$ref": "#/components/schemas/RefData"
-          }
-        }
-      },
-      "NumberLimitsData": {
-        "type": "object",
-        "required": [
-          "max_decimals",
-          "default_decimals",
-          "min",
-          "max"
-        ],
-        "properties": {
-          "default_decimals": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "max": {
-            "type": "string",
-            "example": "100000000000"
-          },
-          "max_decimals": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "min": {
-            "type": "string",
-            "example": "0"
           }
         }
       },
@@ -81645,28 +80656,6 @@
         },
         "additionalProperties": false
       },
-      "PathMessage": {
-        "type": "object",
-        "required": [
-          "path",
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "offset": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "path": {
-            "type": "string"
-          }
-        }
-      },
       "PayableLine": {
         "allOf": [
           {
@@ -82092,6 +81081,15 @@
             }
           }
         }
+      },
+      "PeriodScope": {
+        "type": "string",
+        "description": "ADR 0045 D9: the scope of a `period_closed` refusal.",
+        "enum": [
+          "account",
+          "month",
+          "intercompany"
+        ]
       },
       "PermissionsBody": {
         "type": "object",
@@ -83786,19 +82784,6 @@
           }
         }
       },
-      "PublishBody": {
-        "type": "object",
-        "required": [
-          "row_version"
-        ],
-        "properties": {
-          "row_version": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
-      },
       "PublishUrlsData": {
         "type": "object",
         "required": [
@@ -84797,50 +83782,6 @@
           }
         }
       },
-      "RangeData": {
-        "type": "object",
-        "required": [
-          "min",
-          "max"
-        ],
-        "properties": {
-          "max": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "min": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          }
-        }
-      },
-      "RangeWithDefaultData": {
-        "type": "object",
-        "required": [
-          "min",
-          "max",
-          "default"
-        ],
-        "properties": {
-          "default": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "max": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "min": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          }
-        }
-      },
       "RateBody": {
         "type": "object",
         "required": [
@@ -85468,6 +84409,28 @@
           }
         }
       },
+      "ReconciliationAccountData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bank`, `cash` or `card`",
+            "example": "bank"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ReconciliationBody": {
         "type": "object",
         "required": [
@@ -85573,6 +84536,70 @@
             "items": {
               "$ref": "#/components/schemas/UnmatchedTitleData"
             }
+          }
+        }
+      },
+      "ReconciliationStatementData": {
+        "type": "object",
+        "required": [
+          "id",
+          "uploaded_at",
+          "uploaded_by_name",
+          "line_count",
+          "period_start",
+          "period_end",
+          "balance_source",
+          "balance_typed_by_name",
+          "retain_until",
+          "version"
+        ],
+        "properties": {
+          "balance_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`file` or `typed`; null while the statement has no balance of the month's last day"
+          },
+          "balance_typed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "retain_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -88701,77 +87728,21 @@
           }
         }
       },
-      "RenameTemplateBody": {
+      "ReopenAccountPeriodBody": {
         "type": "object",
         "required": [
-          "name"
+          "reason"
         ],
         "properties": {
-          "name": {
-            "type": "string"
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 10 to 200 characters, no line breaks or control characters",
+            "example": "Nota de compra de outubro chegou atrasada.",
+            "maxLength": 200,
+            "minLength": 10
           }
         },
         "additionalProperties": false
-      },
-      "RenderBudgetData": {
-        "type": "object",
-        "required": [
-          "weighted_chars",
-          "weights"
-        ],
-        "properties": {
-          "weighted_chars": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "weights": {
-            "$ref": "#/components/schemas/RenderWeightsData"
-          }
-        }
-      },
-      "RenderWeightsData": {
-        "type": "object",
-        "required": [
-          "char",
-          "break",
-          "block",
-          "list_item",
-          "signature_line",
-          "blank"
-        ],
-        "properties": {
-          "blank": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "block": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "break": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "char": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "list_item": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "signature_line": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        }
       },
       "ReopenHarvestClosingBody": {
         "type": "object",
@@ -88786,6 +87757,22 @@
         },
         "additionalProperties": false
       },
+      "ReopenMonthBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 10 to 200 characters, no line breaks or control characters",
+            "example": "Nota de compra de outubro chegou atrasada.",
+            "maxLength": 200,
+            "minLength": 10
+          }
+        },
+        "additionalProperties": false
+      },
       "ReopenTimeSheetBody": {
         "type": "object",
         "properties": {
@@ -88795,6 +87782,40 @@
               "null"
             ],
             "example": "Faltou a saída do dia 16"
+          }
+        }
+      },
+      "ReopenedMonthsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReopenedMonthsData"
+          }
+        }
+      },
+      "ReopenedMonthsData": {
+        "type": "object",
+        "required": [
+          "account_months",
+          "company_months"
+        ],
+        "properties": {
+          "account_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`yyyy-MM`, ascending, the month first"
+          },
+          "company_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`yyyy-MM`, ascending"
           }
         }
       },
@@ -91013,23 +90034,6 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
-      },
-      "SaveDraftBody": {
-        "type": "object",
-        "required": [
-          "definition",
-          "row_version"
-        ],
-        "properties": {
-          "definition": {
-            "type": "object"
-          },
-          "row_version": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
       },
       "ScaleBody": {
         "type": "object",
@@ -93971,6 +92975,38 @@
           }
         }
       },
+      "StatementBalanceBody": {
+        "type": "object",
+        "required": [
+          "balance_cents"
+        ],
+        "properties": {
+          "balance_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": 11880000
+          }
+        }
+      },
+      "StatementBalanceResultBody": {
+        "type": "object",
+        "description": "The reconciliation after the typed balance; `data` is null without `transaction:read` and `account:read`",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "StatementBody": {
         "type": "object",
         "required": [
@@ -94160,6 +93196,54 @@
           }
         }
       },
+      "StatementLineData": {
+        "type": "object",
+        "required": [
+          "id",
+          "posted_on",
+          "amount_cents",
+          "memo",
+          "memo_display",
+          "suggestions",
+          "suggestions_truncated"
+        ],
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "example": -5200
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memo": {
+            "type": "string",
+            "description": "As received (only the safety cleaning, NFC, at most 255 characters); personal data"
+          },
+          "memo_display": {
+            "type": "string",
+            "description": "The memo without trailing whitespace and hyphens and without leading whitespace"
+          },
+          "posted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Candidate transaction ids when the line has no automatic match; empty otherwise",
+            "maxItems": 10
+          },
+          "suggestions_truncated": {
+            "type": "boolean",
+            "description": "More than 10 candidates"
+          }
+        }
+      },
       "StatementListBody": {
         "type": "object",
         "required": [
@@ -94175,6 +93259,72 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "StatementMatchData": {
+        "type": "object",
+        "required": [
+          "match_id",
+          "kind",
+          "created_by_name",
+          "created_at",
+          "lines",
+          "transactions"
+        ],
+        "properties": {
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`automatic` or `manual`",
+            "example": "manual"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineData"
+            }
+          },
+          "match_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Manual: the match's id; automatic: the line's id"
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRowData"
+            }
+          }
+        }
+      },
+      "StatementMatchResultBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -94229,6 +93379,128 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "StatementReconciliationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StatementReconciliationData"
+          }
+        }
+      },
+      "StatementReconciliationData": {
+        "type": "object",
+        "required": [
+          "account",
+          "month",
+          "state",
+          "statement_mode",
+          "statement",
+          "balances",
+          "matched",
+          "matched_total",
+          "missing_in_system",
+          "missing_in_system_total",
+          "missing_in_statement",
+          "missing_in_statement_total",
+          "close",
+          "can_close",
+          "reopen_preview",
+          "owner_count"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ReconciliationAccountData"
+          },
+          "balances": {
+            "$ref": "#/components/schemas/BalancesData"
+          },
+          "can_close": {
+            "$ref": "#/components/schemas/CanCloseData"
+          },
+          "close": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountPeriodCloseData",
+                "description": "The live close; null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementMatchData"
+            }
+          },
+          "matched_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "missing_in_statement": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRowData"
+            }
+          },
+          "missing_in_statement_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "missing_in_system": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineData"
+            }
+          },
+          "missing_in_system_total": {
+            "$ref": "#/components/schemas/ListTotalData"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-07"
+          },
+          "owner_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Owners of the company (a count, no names)",
+            "minimum": 1
+          },
+          "reopen_preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReopenedMonthsData",
+                "description": "Null unless `state` is `closed`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `reconciled`, `closed` or `reopened`",
+            "example": "open"
+          },
+          "statement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationStatementData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement_mode": {
+            "type": "string",
+            "description": "`with_statement` or `without_statement`",
+            "example": "with_statement"
           }
         }
       },
@@ -94307,20 +93579,65 @@
           }
         }
       },
-      "StatusData": {
-        "type": "string",
-        "enum": [
-          "draft",
-          "published"
-        ]
+      "StatementUploadBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "replaced",
+          "lines_read",
+          "auto_matched",
+          "duplicates",
+          "dropped_matches"
+        ],
+        "properties": {
+          "auto_matched": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatementReconciliationData",
+                "description": "The reconciliation after the automatic match; null without `transaction:read` and `account:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dropped_matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DroppedMatchData"
+            }
+          },
+          "duplicates": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "lines_read": {
+            "type": "integer",
+            "example": 128,
+            "minimum": 0
+          },
+          "replaced": {
+            "type": "boolean"
+          }
+        }
       },
-      "StatusQuery": {
-        "type": "string",
-        "enum": [
-          "draft",
-          "published",
-          "archived"
-        ]
+      "StatementUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
       },
       "StockBalanceData": {
         "type": "object",
@@ -94456,6 +93773,78 @@
           "reversal_requested",
           "reverted"
         ]
+      },
+      "SystemRowData": {
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "occurred_on",
+          "amount_cents",
+          "origin",
+          "description",
+          "partner_name",
+          "counterpart_account_id",
+          "counterpart_account_name",
+          "category_name",
+          "title_id"
+        ],
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Signed: in +, out -",
+            "example": -5200
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counterpart_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Transfer rows: the other side's account, also when removed; null otherwise"
+          },
+          "counterpart_account_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`manual`, `settlement`, `transfer` or `intercompany`",
+            "example": "settlement"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "TaskBody": {
         "type": "object",
@@ -95042,195 +94431,6 @@
             "items": {
               "$ref": "#/components/schemas/TaxRuleVersionData"
             }
-          }
-        }
-      },
-      "TemplateBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/TemplateData"
-          }
-        }
-      },
-      "TemplateData": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "kind",
-          "data_source",
-          "required_permissions",
-          "status",
-          "published_version",
-          "has_draft",
-          "archived",
-          "issued_count",
-          "published",
-          "draft",
-          "copied_from_id"
-        ],
-        "properties": {
-          "archived": {
-            "type": "boolean"
-          },
-          "copied_from_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "data_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DataSourceData"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "draft": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DraftData"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "has_draft": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "issued_count": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/KindData"
-          },
-          "name": {
-            "type": "string"
-          },
-          "published": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/VersionData"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "published_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "required_permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "$ref": "#/components/schemas/StatusData"
-          }
-        }
-      },
-      "TemplateListBody": {
-        "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TemplateSummaryData"
-            }
-          },
-          "meta": {
-            "$ref": "#/components/schemas/PageMeta"
-          }
-        }
-      },
-      "TemplateSummaryData": {
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "kind",
-          "data_source",
-          "required_permissions",
-          "status",
-          "published_version",
-          "has_draft",
-          "archived",
-          "issued_count"
-        ],
-        "properties": {
-          "archived": {
-            "type": "boolean"
-          },
-          "data_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DataSourceData"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "has_draft": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "issued_count": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/KindData"
-          },
-          "name": {
-            "type": "string"
-          },
-          "published_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32"
-          },
-          "required_permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "contract:read",
-              "partner:read"
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/StatusData"
           }
         }
       },
@@ -98074,6 +97274,36 @@
         },
         "additionalProperties": false
       },
+      "UpdateCloseSettingsBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "first_close_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first month to close, `yyyy-MM`; unchanged when absent",
+            "example": "2026-10"
+          },
+          "statement_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`with_statement` (bank accounts only) or `without_statement`; unchanged when absent",
+            "example": "without_statement"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The settings version read (`close_settings_version`; 0 while the account has the default)"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateCompanyAssistantBody": {
         "type": "object",
         "required": [
@@ -100621,27 +99851,6 @@
           }
         }
       },
-      "VersionData": {
-        "type": "object",
-        "required": [
-          "number",
-          "definition",
-          "layout_revision"
-        ],
-        "properties": {
-          "definition": {
-            "type": "object"
-          },
-          "layout_revision": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "number": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
       "VersionListBody": {
         "type": "object",
         "required": [
@@ -100653,17 +99862,6 @@
             "items": {
               "$ref": "#/components/schemas/VersionSummaryData"
             }
-          }
-        }
-      },
-      "VersionResponseBody": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/VersionData"
           }
         }
       },
@@ -101747,10 +100945,6 @@
     {
       "name": "monitoring",
       "description": "Câmeras"
-    },
-    {
-      "name": "printable_forms",
-      "description": "Printable documents: templates with variables, drafts, publishing and the builder preview"
     }
   ]
 }

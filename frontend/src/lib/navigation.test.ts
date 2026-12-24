@@ -1,4 +1,4 @@
-import { Scale } from "lucide-react";
+import { CalendarCheck, Scale } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import type { Membership } from "@/lib/permissions";
@@ -51,6 +51,7 @@ describe("visibleNavigation", () => {
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Comissões",
@@ -67,6 +68,7 @@ describe("visibleNavigation", () => {
       "Contas a receber",
       "Contas e caixa",
       "Lançamentos",
+      "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",
@@ -144,6 +146,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
       ["/financeiro/lancamentos", "transaction:read"],
+      ["/financeiro/fechamento", "account:read"],
       ["/financeiro/compras-de-insumos", "input_purchase:read"],
       ["/financeiro/fretes", "freight:read"],
       ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
@@ -173,6 +176,26 @@ describe("visibleNavigation", () => {
       ["/auditoria/alteracoes", "change_record:read"],
       ["/auditoria/requisicoes", "request_record:read"],
     ]);
+  });
+
+  it("shows Fechamento after Lançamentos to the owner or account:read, in both kinds (#129)", () => {
+    const finance = (kind: "farm" | "grain_merchant", membership: Membership) =>
+      visibleNavigation(kind, membership)
+        .find((section) => section.label === "Financeiro")
+        ?.items ?? [];
+
+    for (const kind of ["farm", "grain_merchant"] as const) {
+      const ownerLabels = finance(kind, owner).map((item) => item.label);
+      expect(ownerLabels.indexOf("Fechamento")).toBe(ownerLabels.indexOf("Lançamentos") + 1);
+      expect(finance(kind, restricted("account:read")).map((item) => [item.label, item.href])).toContainEqual([
+        "Fechamento",
+        "/financeiro/fechamento",
+      ]);
+      expect(
+        finance(kind, restricted("bank_statement:create", "bank_statement:reconcile")).map((item) => item.label),
+      ).not.toContain("Fechamento");
+    }
+    expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
   });
 
   it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
