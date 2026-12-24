@@ -56,8 +56,8 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 
 `documents_router` (merged by `app`, which sets the upload limits on the two multipart routes):
 
-- `POST /documents` — multipart: `type`, typed fields by name, `links` (JSON `[{target, id}]`, 1–50), optional `description`, `captured_at`, `confirm_duplicate`, `confirm_unverified_signature`, `link_existing`, `upgrade_existing`, then `file` last; header `Idempotency-Key` (UUID). 201 created; 200 for a replay, the same bytes already on every target, or a nota fiscal already attached that was linked (`linked_existing: true`).
-- `POST /documents/{id}/replace` — multipart `captured_at`, `confirm_unverified_signature`, `file`; `Idempotency-Key`.
+- `POST /documents` — multipart: `type`, typed fields by name, `links` (JSON `[{target, id}]`, 1–50), optional `description`, `captured_at`, `confirm_duplicate`, `confirm_unverified_signature`, `link_existing`, `upgrade_existing`, then `file` last (or `upload_id` and `file_name` in its place, `docs/staged-uploads.md`); header `Idempotency-Key` (UUID). 201 created; 200 for a replay, the same bytes already on every target, or a nota fiscal already attached that was linked (`linked_existing: true`).
+- `POST /documents/{id}/replace` — multipart `captured_at`, `confirm_unverified_signature`, `file` (or `upload_id` and `file_name`); `Idempotency-Key`.
 - `POST /documents/xml-preview` — multipart `file` (NF-e XML): the fields, the real verdict of the shared verifier (`signature`, `verified`, and `signature_text`: the AC-35 text, `null` when verified), `fiscal_note`, `existing_document` (`null` when none or not visible, Folha included), `duplicates`, `restricted_count`. Stores nothing.
 - `GET /documents/duplicates?sha256=&access_key=&transaction_id=` — `{ duplicates, restricted_count }`.
 - `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` (paged ≤ 100; `q` searches the original name and the description, case- and accent-insensitive), `GET /documents/{id}`, `PATCH /documents/{id}` (flat fields, `description`, `version`).

@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::nfe::{ContentDigest, same_content};
-use shared_kernel::storage::ByteStream;
+use shared_kernel::storage::{ByteStream, UploadTargetKey};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -12,13 +12,14 @@ use super::upload::{Content, Unsaved, incoming, store, xml_only_as_invoice};
 use super::{
     DocumentAnswer, Documents, DuplicateAnswer, acting_user, answers, audited, document_json,
     duplicate_report, idempotency_caller, idempotency_key_reused, link_action, link_json,
-    partners_of, read_invoice_xml, request_hash, require_attach, require_manage, require_payroll,
-    seen_view, visibility,
+    partners_of, read_invoice_xml, replayed_file, request_hash, require_attach, require_manage,
+    require_payroll, seen_view, visibility,
 };
 use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, IdempotencyCaller, KeyHolder, NewDocument, Saved,
     StoredIdempotency, TargetInfo,
 };
+use crate::application::usecases::staged_upload::document_key;
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
     Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
@@ -54,6 +55,29 @@ pub struct CreatePermit {
     description: Option<String>,
     user_id: Uuid,
     caller: IdempotencyCaller,
+}
+
+impl CreatePermit {
+    pub fn upload_key(&self) -> UploadTargetKey {
+        document_key(self.form.doc_type, &self.form.links)
+    }
+
+    fn request_hash(&self, sha256: &str) -> String {
+        let form = &self.form;
+        let mut sorted_links: Vec<_> = form
+            .links
+            .iter()
+            .map(|target| json!([target.kind().as_str(), target.id()]))
+            .collect();
+        sorted_links.sort_by_key(|value| value.to_string());
+        request_hash(&json!({
+            "type": form.doc_type.as_str(),
+            "links": sorted_links,
+            "fields": form.fields,
+            "description": self.description,
+            "sha256": sha256,
+        }))
+    }
 }
 
 pub enum CreateOutcome {
@@ -240,6 +264,28 @@ impl CreateDocumentUseCase {
             return Err(idempotency_key_reused());
         }
         self.answer(actor, stored.document_id, false, false).await
+    }
+
+    /// The answer of a file sent in parts whose `Idempotency-Key` was already used, without its
+    /// bytes (ADR 0029 D5): the stored file's digest stands for the one being sent.
+    pub async fn replay(
+        &self,
+        actor: &Actor,
+        permit: &CreatePermit,
+    ) -> Result<Option<CreateOutcome>, UseCaseError> {
+        let Some((stored, sha256)) = replayed_file(
+            &self.documents,
+            actor,
+            permit.caller,
+            permit.form.idempotency_key,
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        self.replayed(actor, stored, &permit.request_hash(&sha256))
+            .await
+            .map(Some)
     }
 
     async fn holder_name(&self, actor: &Actor, document_id: Uuid) -> Result<String, UseCaseError> {
@@ -522,19 +568,7 @@ impl CreateDocumentUseCase {
     ) -> Result<(CreateOutcome, bool), UseCaseError> {
         let company_id = actor.company_id();
         let form = &permit.form;
-        let mut sorted_links: Vec<_> = form
-            .links
-            .iter()
-            .map(|target| json!([target.kind().as_str(), target.id()]))
-            .collect();
-        sorted_links.sort_by_key(|value| value.to_string());
-        let hash = request_hash(&json!({
-            "type": form.doc_type.as_str(),
-            "links": sorted_links,
-            "fields": form.fields,
-            "description": permit.description,
-            "sha256": stored.sha256,
-        }));
+        let hash = permit.request_hash(&stored.sha256);
         if let Some(found) = self
             .documents
             .repositories

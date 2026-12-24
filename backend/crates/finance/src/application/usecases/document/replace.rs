@@ -11,7 +11,7 @@ use super::create::saved_error;
 use super::upload::{Content, Unsaved, incoming, store, xml_only_as_invoice};
 use super::{
     DocumentAnswer, Documents, answers, audited, document_json, idempotency_key_reused,
-    read_invoice_xml, request_hash, require_manage, require_payroll, seen_view,
+    read_invoice_xml, replayed_file, request_hash, require_manage, require_payroll, seen_view,
 };
 use crate::application::repositories::traits::document_repository::{
     DocumentView, Idempotency, IdempotencyCaller, Saved,
@@ -93,6 +93,13 @@ pub async fn partners_of_view(
     Ok(super::partners_of(&infos))
 }
 
+fn replace_hash(document_id: Uuid, sha256: &str) -> String {
+    request_hash(&json!({
+        "replace": document_id,
+        "sha256": sha256,
+    }))
+}
+
 pub struct ReplaceForm {
     pub captured_at: Option<DateTime<Utc>>,
     pub original_name: Option<OriginalName>,
@@ -144,6 +151,42 @@ impl ReplaceDocumentUseCase {
         })
     }
 
+    async fn answer(
+        &self,
+        actor: &Actor,
+        document_id: Uuid,
+    ) -> Result<DocumentAnswer, UseCaseError> {
+        let views = self
+            .documents
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
+            .await?;
+        answers(&self.documents, actor, views, true)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(UseCaseError::NotFound("document"))
+    }
+
+    /// As `CreateDocumentUseCase::replay`.
+    pub async fn replay(
+        &self,
+        actor: &Actor,
+        permit: &ReplacePermit,
+        key: Uuid,
+    ) -> Result<Option<DocumentAnswer>, UseCaseError> {
+        let Some((stored, sha256)) =
+            replayed_file(&self.documents, actor, permit.caller, key).await?
+        else {
+            return Ok(None);
+        };
+        if stored.request_hash != replace_hash(permit.view.document.id(), &sha256) {
+            return Err(idempotency_key_reused());
+        }
+        self.answer(actor, stored.document_id).await.map(Some)
+    }
+
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -190,10 +233,7 @@ impl ReplaceDocumentUseCase {
                 return Err(error);
             }
         };
-        let hash = request_hash(&json!({
-            "replace": view.document.id(),
-            "sha256": stored.sha256,
-        }));
+        let hash = replace_hash(view.document.id(), &stored.sha256);
         let result: Result<(Uuid, bool), UseCaseError> = async {
             if let Some(found) = self
                 .documents
@@ -261,16 +301,6 @@ impl ReplaceDocumentUseCase {
                 return Err(error);
             }
         };
-        let views = self
-            .documents
-            .repositories
-            .documents
-            .views(company_id, &[document_id])
-            .await?;
-        answers(&self.documents, actor, views, true)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or(UseCaseError::NotFound("document"))
+        self.answer(actor, document_id).await
     }
 }

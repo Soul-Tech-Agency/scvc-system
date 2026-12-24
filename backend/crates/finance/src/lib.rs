@@ -78,7 +78,7 @@ pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_not
 pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
     documents_router, not_charged_router, router, service_contracts_router, shareholder_router,
-    sharing_router, statements_router,
+    sharing_router, statements_router, upload_prechecks, with_staged_uploads,
 };
 
 #[doc(hidden)]
