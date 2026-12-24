@@ -2038,6 +2038,7 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         title_ids: &[Uuid],
         hidden_partners: &[Uuid],
+        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         if title_ids.is_empty() {
             return Ok(HashMap::new());
@@ -2070,15 +2071,17 @@ impl DocumentRepository for PgDocumentRepository {
                     (SELECT count(DISTINCT x.document_id) FROM docs x WHERE x.title_id = i.title_id),
                     (SELECT count(DISTINCT x.document_id) FROM docs x
                      WHERE x.title_id = i.title_id AND x.own),
-                    EXISTS (SELECT 1 FROM docs x
-                            JOIN restricted_documents r ON r.document_id = x.document_id
-                            WHERE x.title_id = i.title_id)
-                      OR EXISTS (SELECT 1 FROM restricted_titles r WHERE r.title_id = i.title_id)
+                    NOT $4 AND (
+                      EXISTS (SELECT 1 FROM docs x
+                              JOIN restricted_documents r ON r.document_id = x.document_id
+                              WHERE x.title_id = i.title_id)
+                      OR EXISTS (SELECT 1 FROM restricted_titles r WHERE r.title_id = i.title_id))
              FROM ids i"),
         )
         .bind(company_id)
         .bind(title_ids)
         .bind(hidden_partners)
+        .bind(sees_restricted)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -2119,7 +2122,7 @@ impl DocumentRepository for PgDocumentRepository {
         if settlement_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, i64, bool, bool)> = sqlx::query_as(
+        let rows: Vec<(Uuid, i64, bool)> = sqlx::query_as(
             "SELECT s.id,
                     (SELECT count(DISTINCT l.document_id) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
@@ -2128,11 +2131,7 @@ impl DocumentRepository for PgDocumentRepository {
                        SELECT 1 FROM finance.document_links l
                        JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                        WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL
-                         AND l.doc_type IN ('comprovante', 'recibo'))),
-                    EXISTS (SELECT 1 FROM finance.document_links l
-                            JOIN finance.restricted_documents r
-                              ON r.document_id = l.document_id AND r.company_id = $1
-                            WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL)
+                         AND l.doc_type IN ('comprovante', 'recibo')))
              FROM finance.settlements s WHERE s.company_id = $1 AND s.id = ANY($2)",
         )
         .bind(company_id)
@@ -2141,13 +2140,12 @@ impl DocumentRepository for PgDocumentRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, documents, receipt_missing, restricted)| {
+            .map(|(id, documents, receipt_missing)| {
                 (
                     id,
                     SettlementDocuments {
                         documents,
                         receipt_missing,
-                        restricted,
                     },
                 )
             })

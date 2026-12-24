@@ -176,12 +176,14 @@ impl Scene {
     }
 
     async fn attach(&self, who: &Person, links: Value, text: &str) -> (StatusCode, Value) {
+        let links = links.to_string();
+        let fields = [("type", "outro"), ("links", &links), ("description", text)];
+        self.send(who, "/documents", &fields).await
+    }
+
+    async fn send(&self, who: &Person, path: &str, fields: &[(&str, &str)]) -> (StatusCode, Value) {
         let mut form = String::new();
-        for (name, value) in [
-            ("type", "outro"),
-            ("links", links.to_string().as_str()),
-            ("description", text),
-        ] {
+        for (name, value) in fields {
             form += &format!(
                 "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
             );
@@ -195,7 +197,7 @@ impl Scene {
             .router
             .clone()
             .oneshot(
-                Request::post("/documents")
+                Request::post(path)
                     .header("origin", "https://app.example.com")
                     .header("cookie", format!("session={}", who.token))
                     .header("x-company-id", &self.company)
@@ -218,6 +220,22 @@ impl Scene {
         let (status, body) = self.attach(&self.owner, links, text).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         body["data"]["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn purge(&self, company: &str) {
+        let company_id: Uuid = company.parse().unwrap();
+        let mut connection = self.pool.acquire().await.unwrap();
+        shared_kernel::outbox::enqueue_events(
+            &mut connection,
+            &[shared_kernel::events::EventEnvelope::new(
+                &shared_kernel::Caller::system(None),
+                &shared_kernel::events::CompanyPurged { company_id },
+            )],
+        )
+        .await
+        .unwrap();
+        drop(connection);
+        self.api.dispatcher.deliver_pending().await;
     }
 
     async fn assistant(&self, path: &str) -> (StatusCode, Value) {
@@ -443,4 +461,135 @@ async fn the_documents_of_an_employee_s_title_are_left_out_only_for_the_assistan
     let requests = "/request-records?route=/documents";
     assert!(listed(scene.screen(&scene.owner, requests).await).1 >= 2);
     assert_eq!(listed(scene.assistant(requests).await).1, 0);
+}
+
+#[sqlx::test]
+async fn the_records_of_a_payment_stay_restricted_after_the_other_company_is_purged(pool: PgPool) {
+    let scene = Scene::start(pool).await;
+    let (_, payroll) = scene.paid(false, true).await;
+    let (_, ordinary) = scene.paid(false, false).await;
+    let mut made = Vec::new();
+    for title in [&payroll, &ordinary] {
+        made.push(scene.document(json!([to_title(title)]), "Acerto").await);
+    }
+    let company: Uuid = scene.company.parse().unwrap();
+    let ids = async || -> BTreeSet<Uuid> {
+        finance::find_payroll_record_ids(&scene.pool, company)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect()
+    };
+    let before = ids().await;
+    assert_eq!(before.len(), 3);
+    assert_eq!(
+        listed(scene.screen(&scene.without, "/documents").await),
+        (set(&[&made[1]]), 1)
+    );
+
+    scene.purge(&scene.other).await;
+
+    let sides: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.intercompany_payments
+         WHERE expense_company_id IS NULL AND settlement_id IS NULL AND account_company_id = $1",
+    )
+    .bind(company)
+    .fetch_one(&scene.pool)
+    .await
+    .unwrap();
+    assert_eq!(sides, 2);
+    let after = ids().await;
+    assert!(after.is_superset(&before));
+    assert_eq!(after.len(), 6);
+    let nothing = (BTreeSet::new(), 0);
+    assert_eq!(
+        listed(scene.screen(&scene.without, "/documents").await),
+        nothing
+    );
+    assert_eq!(listed(scene.assistant("/documents").await), nothing);
+    assert_eq!(
+        listed(scene.screen(&scene.with, "/documents").await),
+        (set(&[&made[0], &made[1]]), 2)
+    );
+}
+
+#[sqlx::test]
+async fn every_route_of_a_restricted_document_answers_as_for_an_unknown_one(pool: PgPool) {
+    let scene = Scene::start(pool).await;
+    let (_, receivable) = scene.paid(false, true).await;
+    let settlement = scene.settle(&receivable).await;
+    let ordinary = scene.title(&scene.company, false, None).await;
+    let hidden = scene
+        .document(
+            json!([to_title(&ordinary), to_settlement(&settlement)]),
+            "Acerto",
+        )
+        .await;
+    let (_, body) = scene
+        .screen(&scene.owner, &format!("/documents/{hidden}"))
+        .await;
+    let link = body["data"]["links"][0]["id"].as_str().unwrap();
+    let sha256: String =
+        sqlx::query_scalar("SELECT sha256 FROM finance.document_versions WHERE document_id = $1")
+            .bind(hidden.parse::<Uuid>().unwrap())
+            .fetch_one(&scene.pool)
+            .await
+            .unwrap();
+    let unknown = Uuid::now_v7().to_string();
+
+    for id in [&hidden, &unknown] {
+        for (path, assistant) in [
+            ("", StatusCode::NOT_FOUND),
+            ("/file", StatusCode::FORBIDDEN),
+            ("/preview", StatusCode::FORBIDDEN),
+        ] {
+            let path = format!("/documents/{id}{path}");
+            let (status, body) = scene.screen(&scene.without, &path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+            let (status, body) = scene.assistant(&path).await;
+            assert_eq!(status, assistant, "{path}: {body}");
+        }
+        for (method, path, body) in [
+            ("PATCH", "".to_owned(), Some(json!({ "description": "x" }))),
+            (
+                "POST",
+                "/links".to_owned(),
+                Some(json!({ "links": [to_title(&ordinary)] })),
+            ),
+            ("DELETE", format!("/links/{link}"), None),
+        ] {
+            let path = format!("/documents/{id}{path}");
+            let (status, _, body) = scene
+                .api
+                .call(
+                    method,
+                    &path,
+                    Some(&scene.without.token),
+                    Some(&scene.company),
+                    body,
+                )
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+        }
+        let path = format!("/documents/{id}/replace");
+        let (status, body) = scene.send(&scene.without, &path, &[]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+
+    let same = format!("/documents/duplicates?sha256={sha256}");
+    let group = format!("/settlements/{settlement}/documents");
+    let (status, _) = scene.assistant(&same).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (status, body) in [
+        scene.screen(&scene.without, &same).await,
+        scene.screen(&scene.without, &group).await,
+        scene.assistant(&group).await,
+    ] {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!body.to_string().contains(&hidden), "{body}");
+    }
+    let (_, body) = scene.screen(&scene.owner, &same).await;
+    assert!(body.to_string().contains(&hidden), "{body}");
+    let (_, body) = scene.screen(&scene.owner, &group).await;
+    assert!(body.to_string().contains(&hidden), "{body}");
 }

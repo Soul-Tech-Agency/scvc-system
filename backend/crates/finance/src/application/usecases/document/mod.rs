@@ -146,15 +146,13 @@ pub fn document_seen(visibility: Visibility, view: &DocumentView) -> bool {
             .any(|link| link_seen(visibility, link.link.target))
 }
 
-/// The duplicate warning of one document, keeping only matches the caller may see.
-pub async fn seen_duplicates(
+/// What could repeat a document already stored.
+async fn matches_of(
     documents: &Documents,
     company_id: Uuid,
-    visibility: Visibility,
-    hidden_partners: &[Uuid],
     view: &DocumentView,
-) -> Result<Vec<DuplicateAnswer>, UseCaseError> {
-    let matches = documents
+) -> Result<Vec<DuplicateMatch>, UseCaseError> {
+    Ok(documents
         .repositories
         .documents
         .duplicates(
@@ -170,12 +168,7 @@ pub async fn seen_duplicates(
                 except: Some(view.document.id()),
             },
         )
-        .await?;
-    Ok(
-        duplicate_report(documents, company_id, visibility, hidden_partners, &matches)
-            .await?
-            .0,
-    )
+        .await?)
 }
 
 /// A document as answered, with what the caller may see of it.
@@ -238,21 +231,24 @@ pub async fn answers(
             .names(actor.company_id(), &users)
             .await?
     };
-    let hidden_partners = documents.hidden_partners(actor).await?;
-    let mut answers = Vec::with_capacity(views.len());
-    for view in views {
-        let duplicates = if with_duplicates {
-            seen_duplicates(
-                documents,
-                actor.company_id(),
-                visibility,
-                &hidden_partners,
-                &view,
-            )
-            .await?
+    let mut matches = Vec::with_capacity(views.len());
+    for view in &views {
+        matches.push(if with_duplicates {
+            matches_of(documents, actor.company_id(), view).await?
         } else {
             Vec::new()
-        };
+        });
+    }
+    let matched = matched_views(
+        documents,
+        actor.company_id(),
+        &documents.hidden_partners(actor).await?,
+        matches.iter().flatten(),
+    )
+    .await?;
+    let mut answers = Vec::with_capacity(views.len());
+    for (view, matches) in views.into_iter().zip(matches) {
+        let (duplicates, _) = report_of(visibility, &matched, &matches);
         answers.push(DocumentAnswer {
             file_name: file_name(&view.document, view.satellite.as_ref(), &view.current),
             view,
@@ -451,6 +447,28 @@ pub struct DuplicateAnswer {
     pub targets: Vec<(LinkTarget, Uuid, String, String)>,
 }
 
+async fn matched_views(
+    documents: &Documents,
+    company_id: Uuid,
+    hidden_partners: &[Uuid],
+    matches: impl Iterator<Item = &DuplicateMatch>,
+) -> Result<HashMap<Uuid, DocumentView>, UseCaseError> {
+    let mut ids: Vec<Uuid> = matches.map(|found| found.document_id).collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(documents
+        .repositories
+        .documents
+        .views(company_id, &ids, hidden_partners)
+        .await?
+        .into_iter()
+        .map(|view| (view.document.id(), view))
+        .collect())
+}
+
 /// Splits matches into the ones shown in detail and a count of the ones the caller may not see
 /// in detail (`restricted_count`). Folha-restricted matches are left out entirely for a caller
 /// without Folha (Decision 9).
@@ -461,20 +479,15 @@ pub async fn duplicate_report(
     hidden_partners: &[Uuid],
     matches: &[DuplicateMatch],
 ) -> Result<(Vec<DuplicateAnswer>, usize), UseCaseError> {
-    let mut ids: Vec<Uuid> = matches.iter().map(|found| found.document_id).collect();
-    ids.sort();
-    ids.dedup();
-    if ids.is_empty() {
-        return Ok((Vec::new(), 0));
-    }
-    let views: HashMap<Uuid, DocumentView> = documents
-        .repositories
-        .documents
-        .views(company_id, &ids, hidden_partners)
-        .await?
-        .into_iter()
-        .map(|view| (view.document.id(), view))
-        .collect();
+    let views = matched_views(documents, company_id, hidden_partners, matches.iter()).await?;
+    Ok(report_of(visibility, &views, matches))
+}
+
+fn report_of(
+    visibility: Visibility,
+    views: &HashMap<Uuid, DocumentView>,
+    matches: &[DuplicateMatch],
+) -> (Vec<DuplicateAnswer>, usize) {
     let mut shown = Vec::new();
     let mut hidden = HashSet::new();
     for found in matches {
@@ -507,7 +520,7 @@ pub async fn duplicate_report(
                 .collect(),
         });
     }
-    Ok((shown, hidden.len()))
+    (shown, hidden.len())
 }
 
 /// An NF-e XML read through the one shared verifier (Amendment 5).

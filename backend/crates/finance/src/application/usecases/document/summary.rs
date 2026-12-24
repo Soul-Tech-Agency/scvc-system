@@ -1,5 +1,5 @@
 //! What a title and its settlements carry about their documents in `GET /titles` and
-//! `GET /titles/{id}` (Decision 3 filters and indicators, Decision 9 hidden_partners).
+//! `GET /titles/{id}` (Decision 3 filters and indicators, Decision 9 restriction).
 use std::collections::HashMap;
 
 use shared_kernel::{Actor, UseCaseError};
@@ -43,7 +43,12 @@ pub async fn title_summaries(
     let hidden_partners = hidden_partners(partners, actor).await?;
     Ok(repositories
         .documents
-        .title_documents(actor.company_id(), title_ids, &hidden_partners)
+        .title_documents(
+            actor.company_id(),
+            title_ids,
+            &hidden_partners,
+            visibility.payroll,
+        )
         .await?
         .into_iter()
         .map(|(id, found)| {

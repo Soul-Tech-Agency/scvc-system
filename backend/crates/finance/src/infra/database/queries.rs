@@ -501,7 +501,7 @@ pub async fn find_settlement_title_id(
 /// category) and their settlements, removed ones included, for the assistant (#111, AC-8c). For
 /// a payroll title paid with another company's account (ADR 0025), also the payment and the
 /// company's own rows of it: its title, that title's settlements and its transaction. A payment
-/// whose paid title was purged is included too, whatever that title was.
+/// whose paid title, or whose expense company, was purged is included too, whatever that title was.
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,

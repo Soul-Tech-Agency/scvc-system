@@ -12,7 +12,7 @@ macro_rules! payroll_record_titles {
            LEFT JOIN finance.payroll_titles p
              ON p.title_id = s.title_id AND p.company_id = s.company_id
            WHERE (i.expense_company_id = $1 OR i.account_company_id = $1)
-             AND (p.title_id IS NOT NULL OR (i.settlement_id IS NOT NULL AND s.id IS NULL))
+             AND (p.title_id IS NOT NULL OR s.id IS NULL)
          ), payroll_record_titles AS (
            SELECT title_id FROM finance.payroll_titles WHERE company_id = $1
            UNION

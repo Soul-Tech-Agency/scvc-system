@@ -270,7 +270,7 @@ impl ListAttachTargetsUseCase {
         let title_ids: Vec<Uuid> = infos.iter().map(|info| info.title_id).collect();
         let restricted: HashMap<Uuid, bool> = if !payroll_ok {
             documents
-                .title_documents(company_id, &title_ids, &hidden_partners)
+                .title_documents(company_id, &title_ids, &hidden_partners, payroll_ok)
                 .await?
                 .into_iter()
                 .map(|(id, found)| (id, found.restricted))

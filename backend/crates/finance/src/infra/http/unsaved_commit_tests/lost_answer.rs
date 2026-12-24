@@ -281,9 +281,10 @@ impl DocumentRepository for LostDocumentAnswer {
         company_id: Uuid,
         title_ids: &[Uuid],
         hidden_partners: &[Uuid],
+        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         self.0
-            .title_documents(company_id, title_ids, hidden_partners)
+            .title_documents(company_id, title_ids, hidden_partners, sees_restricted)
             .await
     }
 

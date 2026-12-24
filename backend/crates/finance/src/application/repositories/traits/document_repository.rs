@@ -68,7 +68,7 @@ pub struct DocumentView {
     /// Every link row ever made, unlinked ones included.
     pub links: Vec<LinkView>,
     pub previous_versions: i64,
-    /// Sticky hidden_partners (M7).
+    /// Sticky restriction (M7).
     pub restricted: bool,
     /// For a comprovante/recibo with an amount: the effective total of its active payments.
     pub linked_net: Option<LinkedNet>,
@@ -257,7 +257,6 @@ pub struct TitleDocuments {
 pub struct SettlementDocuments {
     pub documents: i64,
     pub receipt_missing: bool,
-    pub restricted: bool,
 }
 
 /// A settlement as the documents views show it, reversed ones included.
@@ -451,11 +450,13 @@ pub trait DocumentRepository: Send + Sync {
         document_id: Uuid,
     ) -> Result<Vec<DocumentVersion>, RepositoryError>;
 
+    /// `restricted` is read only without `sees_restricted`; with it, it is always false.
     async fn title_documents(
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
         hidden_partners: &[Uuid],
+        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError>;
 
     async fn settlement_documents(

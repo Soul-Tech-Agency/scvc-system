@@ -187,6 +187,7 @@ impl DocumentRepository for NoDocuments {
         _: Uuid,
         title_ids: &[Uuid],
         _: &[Uuid],
+        _: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         Ok(title_ids
             .iter()

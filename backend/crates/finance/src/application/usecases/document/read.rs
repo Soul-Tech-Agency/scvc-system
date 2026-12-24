@@ -262,7 +262,12 @@ impl TitleDocumentsUseCase {
             .documents
             .repositories
             .documents
-            .title_documents(company_id, &[title_id], &hidden_partners)
+            .title_documents(
+                company_id,
+                &[title_id],
+                &hidden_partners,
+                visibility.payroll,
+            )
             .await?
             .remove(&title_id)
             .unwrap_or_default();
