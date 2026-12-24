@@ -61,20 +61,22 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 **Slice 1**
 
-- **AC-1** Given José taps "Registrar ponto" and no answer comes in 15 seconds, then the request is canceled and the screen reads the day's punches again (at most 10 seconds). If a punch that wasn't in the list before is there, the screen shows "Ponto registrado às {HH:mm}.".
+- **AC-1** Given José taps "Registrar ponto" and no answer comes in 15 seconds, then the request is canceled and the screen reads the day's punches again (at most 10 seconds). If his latest punch wasn't in the lists read before the tap and is at most 1 minute away from it, by the server's clock, the screen shows "Ponto registrado às {HH:mm}.".
 - **AC-2** Given that reading brings no new punch, or fails, then the screen shows the uncertain text (T-1). "O ponto não foi registrado." is shown only when the punch can't arrive any more: the phone was offline at the tap, or the API refused it (a 4xx other than the 409 of AC-3). A timeout, a connection lost halfway, and a 5xx are uncertain and follow AC-1.
 - **AC-3** (no duplicate) Given a punch whose answer was lost, when José taps again, then:
-  1. the screen first reads the list again; a punch less than 5 minutes old asks "Você já registrou o ponto às {HH:mm}. Registrar outro?", as in time-clock AC-13;
+  1. the screen first reads the list again (when no list was ever read and it fails again, nothing is sent and T-1 shows again); a punch less than 5 minutes old asks "Você já registrou o ponto às {HH:mm}. Registrar outro?", as in time-clock AC-13;
   2. the server guards the rest. The own sheet's answer carries `meta.last_punch_id`: the person's latest punch that isn't disregarded, whatever its day, read together with `server_time`; `null` means none. The screen only echoes it in the request and never works it out from the list. With the employee's record locked, in the same transaction, the server runs the same query and answers 409 `punches_changed` when the value differs, writing nothing;
   3. after a 409 the screen reads the list again and shows it. It never punches by itself: the person taps again if he still needs to.
 
+  The punch and the readings after it belong to the company on the screen at the tap, and the result shows even when the active company changes before the answer.
+
   So of two requests sent from the same reading, only one is saved, even when the first arrives after the second. A request without the field isn't checked, so a page opened before the release still punches. No table changes.
-- **AC-3a** The guard never refuses a good punch, and is tested with: the first punch of the month; a Saída after midnight; the last punch disregarded by the manager before the reading; a manager's adjustment between the reading and the tap (409, then the new list, and the next tap works); two requests at the same time (one saved, one 409).
+- **AC-3a** The guard never refuses a good punch, and is tested with: the first punch of the month; a Saída after midnight; the last punch disregarded by the manager before the reading; a manager's adjustment that changes which punch is the last, between the reading and the tap (409, then the new list, and the next tap works); two requests at the same time (one saved, one 409).
 - **AC-4** Given Maria has just signed up and has no company, then the picker tells her to let her manager know (T-2) and still offers "Criar companhia" below. While it is open and visible it checks again every 15 seconds and on focus, and opens the company by itself when the access arrives.
 - **AC-5** Given the access is given, then the WhatsApp and the e-mail of `MemberAdded` end with the system's address (T-3). Without `APP_URL` configured, today's text is sent.
-- **AC-6** Given a member linked to an employee admitted on 05/01/2027, when he opens the system on 28/12/2026, then he lands on "Início" with T-4 and no punch button. `GET /employees/me` answers him `not_admitted_yet` with his own admission date.
+- **AC-6** Given a member linked to an employee admitted on 05/01/2027, when he opens the system on 28/12/2026, then he lands on "Início" with T-4 and no punch button. "Meu ponto" shows T-4 too. `GET /employees/me` answers him `not_admitted_yet` with his own admission date.
 - **AC-7** Given a member without any permission and without a linked employee, then he lands on "Início" with T-5 and a way to "Minhas tarefas". It checks again on focus and every 15 seconds, so the few seconds between adding the member and linking the account solve themselves.
-- **AC-8** Given an employee without any permission, then his menu has only Início, Meu ponto, and Minhas tarefas, and "Abrir o Claude" doesn't show for him. With one permission or more, the menu is today's. This is about a simpler screen: the API's permissions don't change. It narrows item 9 of the round, approved with the button for every member where the assistant is enabled.
+- **AC-8** Given a member without any permission, then his menu has only Início, Minhas tarefas, and, once his account is linked to a current employee, Meu ponto, and "Abrir o Claude" doesn't show for him. With one permission or more, the menu is today's. This is about a simpler screen: the API's permissions don't change. It narrows item 9 of the round, approved with the button for every member where the assistant is enabled.
 
 **Slice 2**
 
