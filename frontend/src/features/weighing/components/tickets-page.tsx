@@ -23,6 +23,7 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -586,6 +587,28 @@ function TicketsList() {
       onRemove: () => setFilters({ participante: null }),
     });
   }
+  filterChips.push(
+    ...phoneChips([
+      {
+        key: "periodo",
+        label: "Período",
+        value: periodChanged ? periodChipValue(period.value) : null,
+        onRemove: () => period.setValue({ preset: DEFAULT_PERIOD, from: null, to: null }),
+      },
+      {
+        key: "situacao",
+        label: "Situação",
+        value: filters.situacao ? STOCK_STATUS_LABELS[filters.situacao] : null,
+        onRemove: () => setFilters({ situacao: null }),
+      },
+      {
+        key: "sentido",
+        label: "Sentido",
+        value: filters.sentido ? DIRECTION_LABELS[filters.sentido] : null,
+        onRemove: () => setFilters({ sentido: null }),
+      },
+    ]),
+  );
   if (filters.balanca_status) {
     const text = SCALE_STATUS_OPTIONS.find((option) => option.value === filters.balanca_status)?.label ?? "";
     filterChips.push(chipOf("balanca_status", "Na balança", text, { balanca_status: null }));

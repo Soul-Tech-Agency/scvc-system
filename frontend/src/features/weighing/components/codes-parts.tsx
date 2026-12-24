@@ -27,7 +27,7 @@ import { isLinked, type LinkCode } from "./link-alias-dialog";
 export const LINK_FILTER_VALUES = ["false", "true", "todos"] as const;
 export type LinkFilter = (typeof LINK_FILTER_VALUES)[number];
 
-const LINK_OPTIONS = [
+export const LINK_OPTIONS = [
   { value: "false", label: "Sem vínculo" },
   { value: "true", label: "Só vinculados" },
   { value: "todos", label: "Todos" },
@@ -75,6 +75,7 @@ export function useScaleOptions() {
   const scales = useScales(1, { enabled: canRead });
   const list = scales.data?.data ?? [];
   return {
+    pending: canRead && scales.isPending,
     show: canRead && (scales.data?.meta.total ?? 0) >= 2,
     options: list.map((scale) => ({ value: scale.id, label: scale.name })),
   };
@@ -153,7 +154,7 @@ export function NameOnScale({ name, code, extra }: { name: string | null; code: 
 export const PRODUCT_LINK_FILTER_VALUES = ["false", "true", "sem-estoque", "todos"] as const;
 export type ProductLinkFilter = (typeof PRODUCT_LINK_FILTER_VALUES)[number];
 
-const PRODUCT_LINK_OPTIONS = [
+export const PRODUCT_LINK_OPTIONS = [
   { value: "false", label: "Sem vínculo" },
   { value: "true", label: "Vinculados a produto" },
   { value: "sem-estoque", label: "Não vão ao estoque" },

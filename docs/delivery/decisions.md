@@ -1530,3 +1530,11 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Three fixes merge after the full verification:** stored files kept when their record was saved, member names in the company export, and unstable tests.
 - **Public branches** may be created in this repository for fixes and for items already approved.
 - **Fixes approved to start:** a small adjustment to `POST /auth/codes`; invoice import copies left without a record when an upload is cut; the salary launcher goes on when one company fails; the company shown stays the one written to when another tab changes it, in the whole site; the shared combobox that may close when opened right after another one closes.
+
+## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
+
+- **Text approved (user):** "Filtros da sua última visita.", shown when a list opens with restored filters.
+- **Design approved by the Maestro:** after "Limpar filtros" the next visit starts with the screen's default, the Safra padrão included; "Sair" clears the saved filters of everyone in the browser; the search, numbers, documents, a link's scope, and the month or day of a consultation screen are not remembered; the screens that leave in item 2 are out.
+- **Phone:** eleven lists gained the removable chips of the filters that were only in the sheet (Saldos, Movimentos, Tickets, Observações, Aplicações, Colheitas, Dívidas de grão, Solicitações de compra, the codes of participants and of products, Rubricas).
+- **"Solicitado por" is not remembered,** because its value is the person's name and only ids and options may be stored.
+- Rules in `frontend/docs/design/system/patterns-filters.md`, "Remembered filters".

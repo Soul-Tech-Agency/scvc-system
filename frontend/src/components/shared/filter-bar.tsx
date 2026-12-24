@@ -24,6 +24,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { useRememberedFilters } from "@/lib/remembered-filters";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 export const CLEAR_FILTERS_LABEL = "Limpar filtros";
@@ -37,6 +38,7 @@ export const BAR_LABEL = "Filtros da lista";
 export const CLOSE_LABEL = "Fechar";
 export const APPLY_LABEL = "Aplicar";
 export const CLEAR_LABEL = "Limpar";
+export const RESTORED_FILTERS_TEXT = "Filtros da sua última visita.";
 export const FILTERS_DESCRIPTION = "Escolha os filtros da lista.";
 
 export const SHEET_FROM = 3;
@@ -120,6 +122,7 @@ export function FilterBar<TValues extends object>({
   errorId,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const { restored } = useRememberedFilters();
   const surfaceKey = isDesktop ? "desktop" : "phone";
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === surfaceKey;
@@ -158,9 +161,14 @@ export function FilterBar<TValues extends object>({
   const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
   const appliedLine = (
-    <div className="flex items-center gap-2 max-md:overflow-x-auto md:items-start empty:hidden">
-      {chipRow}
-      {clearButton}
+    <div className="flex flex-col gap-2 has-[>div:empty]:hidden md:flex-row md:items-start">
+      <div className="flex min-w-0 items-center gap-2 max-md:overflow-x-auto md:items-start">
+        {chipRow}
+        {clearButton}
+      </div>
+      {restored && isFiltered ? (
+        <p className="shrink-0 text-sm text-muted-foreground md:leading-8">{RESTORED_FILTERS_TEXT}</p>
+      ) : null}
     </div>
   );
 
