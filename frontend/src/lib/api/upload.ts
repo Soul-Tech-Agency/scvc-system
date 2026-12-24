@@ -13,7 +13,10 @@ import {
   networkError,
   sessionEndedError,
 } from "./api-error";
+import { sendInParts, type UploadSnapshot } from "./chunked-upload";
 import { COMPANY_HEADER, apiUrl } from "./client";
+import type { StagedTarget } from "./upload-paths";
+import { isReleased } from "./upload-release";
 
 export const UPLOAD_FIELD = "file";
 
@@ -29,6 +32,8 @@ export type UploadOptions = {
   fileName?: string;
   parts?: readonly (readonly [string, string])[];
   headers?: Readonly<Record<string, string>>;
+  staged?: StagedTarget;
+  onUpload?: (snapshot: UploadSnapshot) => void;
 };
 
 function abortError(): DOMException {
@@ -48,10 +53,38 @@ function parseBody(text: string): unknown {
   }
 }
 
-export function uploadWithProgress<T = unknown>(
+export function uploadWithProgress<T = unknown>(path: string, file: Blob, options: UploadOptions = {}): Promise<T> {
+  const { staged, onUpload, onProgress, signal, companyId, field = UPLOAD_FIELD, fileName, ...request } = options;
+  const name = fileName ?? neutralFileName(file.type);
+  if (!staged || !isReleased(staged.purpose)) {
+    return postMultipart<T>(path, (body) => body.append(field, file, name), file.size, {
+      ...request,
+      onProgress,
+      signal,
+      companyId,
+    });
+  }
+  const company = companyId ?? getActiveCompanyId() ?? undefined;
+  return sendInParts(file, staged, { onUpload, onProgress, signal, companyId: company }, (uploadId) =>
+    postMultipart<T>(
+      path,
+      (body) => {
+        body.append("upload_id", uploadId);
+        body.append("file_name", name);
+      },
+      file.size,
+      { ...request, signal, companyId: company },
+    ),
+  );
+}
+
+type MultipartOptions = Pick<UploadOptions, "onProgress" | "signal" | "companyId" | "parts" | "headers">;
+
+function postMultipart<T>(
   path: string,
-  file: Blob,
-  { onProgress, signal, companyId, field = UPLOAD_FIELD, fileName, parts = [], headers = {} }: UploadOptions = {},
+  appendFile: (body: FormData) => void,
+  size: number,
+  { onProgress, signal, companyId, parts = [], headers = {} }: MultipartOptions,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
@@ -82,7 +115,7 @@ export function uploadWithProgress<T = unknown>(
 
     request.upload.onprogress = (event) => {
       if (!onProgress) return;
-      const total = event.lengthComputable ? event.total : file.size;
+      const total = event.lengthComputable ? event.total : size;
       onProgress({ loaded: Math.min(event.loaded, total), total });
     };
 
@@ -120,7 +153,7 @@ export function uploadWithProgress<T = unknown>(
 
     const body = new FormData();
     for (const [name, value] of parts) body.append(name, value);
-    body.append(field, file, fileName ?? neutralFileName(file.type));
+    appendFile(body);
     request.send(body);
   });
 }

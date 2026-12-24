@@ -29,7 +29,7 @@ import {
 import { useKeyRing, type KeyRing } from "../lib/idempotency";
 import { ACCEPT_NO_XML, FILE_MESSAGES, FILE_MESSAGES_NO_XML, MAX_BYTES, SETTLEMENT_DOCUMENT_TYPES, TYPE_LABELS } from "../lib/labels";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
-import { sha256Hex } from "../lib/sha256";
+import { sha256Hex } from "@/lib/sha256";
 import { DocumentFields } from "./document-fields";
 import { DuplicateNotice, mergeHits } from "./duplicate-notice";
 import { FieldBox } from "./field-box";

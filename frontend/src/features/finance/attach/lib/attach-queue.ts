@@ -9,7 +9,7 @@ import { classifyAttachError } from "../../documents/lib/attach-errors";
 import { derivedNames, specsOf, toApiFields, validateFields, valuesFromDocument, emptyValues, type FieldErrors, type FieldValueMap } from "../../documents/lib/field-specs";
 import { createKeyRing } from "../../documents/lib/idempotency";
 import { DocumentPhotoError, prepareUpload } from "../../documents/lib/photo";
-import { sha256Hex } from "../../documents/lib/sha256";
+import { sha256Hex } from "@/lib/sha256";
 import { FILE_MESSAGES } from "../../documents/lib/labels";
 import { ATTACH_TEXTS } from "./texts";
 

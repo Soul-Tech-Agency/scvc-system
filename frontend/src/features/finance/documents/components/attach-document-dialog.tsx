@@ -51,7 +51,7 @@ import {
 import { useKeyRing } from "../lib/idempotency";
 import { HEIC_LICENSE_LINK_LABEL } from "../lib/third-party-licenses";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
-import { sha256Hex } from "../lib/sha256";
+import { sha256Hex } from "@/lib/sha256";
 import { DocumentFields } from "./document-fields";
 import { displayName } from "./document-viewer";
 import { DuplicateNotice, DUPLICATE_TEXTS, mergeHits } from "./duplicate-notice";
