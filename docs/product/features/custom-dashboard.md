@@ -71,7 +71,8 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 
 | Measure (pt-BR) | Unit | Filters | Source (existing rule) | Permission | Kinds |
 |---|---|---|---|---|---|
-| Saldo das contas | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
+| Saldo das contas (bank and cash; a card account without bills is still subtracted, #146) | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
+| Total devido nos cartões (#146, with its slice C2) | R$ | — (company-wide) | [credit-and-debit-cards](credit-and-debit-cards.md), AC-41 | `account:read` | every kind with `finance` |
 | A receber em aberto | R$ | due until (optional; counts as the titles list: a title with an installment due in the period enters whole, user 2026-12-24) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
 | A pagar em aberto | R$ | due until (optional; same rule) | same | `title:read` | same |
 | Vencidos a receber / a pagar | R$ | — | same | `title:read` | same |
@@ -99,7 +100,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
   3. "A pagar em aberto" (R$);
-  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one); skipped if any of its three measures is unreadable;
+  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one); skipped if any of its three measures is unreadable. A credit card's debt enters once, through its bills in "A pagar em aberto", never through the balance too (user, 2026-12-24; [credit-and-debit-cards](credit-and-debit-cards.md), AC-41);
   5. "Estoque · {produto}": one per grain product with a positive balance of the company's own in a harvest in progress of its crop; current harvest, sc, one line per harvest in progress (AC-8a);
   6. "Contratos: a entregar · {produto}" then "Contratos: a receber · {produto}": per grain product, each side only when it has an open quantity in a harvest in progress of the product's crop; current harvest, sc, one line per harvest in progress — grain merchant;
   7. "Capacidade de recebimento · {produto}": one per grain product with a lousa in effect now (sc, the module's `per_product`; a product with no lousa would be an empty card) — grain merchant;

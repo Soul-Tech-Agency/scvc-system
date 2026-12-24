@@ -1,12 +1,12 @@
 # Credit and debit cards, with bills (cartões e faturas)
 
-**Status:** specified, waiting for the user's answers (Open questions) · **Backlog:** split from #47 (number: the Maestro) · **Track:** Full (money, period lock, two companies, migration) · **Modules:** `finance` (accounts, settlements, titles list, transactions, period close, inter-company payments, export); reads in `dashboard`; the assistant (`mcp`); frontend · **Company kinds:** `Farm`, `GrainMerchant` · **Next:** the Architect's ADR (data model, OpenAPI fragment, migration, additive only), then the DBA and security reviews, before any code
+**Status:** specified; the user answered Q-1 to Q-8 on 2026-12-24 (Answers) · **Backlog:** #146, split from #47 · **Track:** Full (money, period lock, two companies, migration) · **Modules:** `finance` (accounts, settlements, titles list, transactions, period close, inter-company payments, export); reads in `dashboard`; the assistant (`mcp`); frontend · **Company kinds:** `Farm`, `GrainMerchant` · **Design:** [ADR 0053](../../adr/0053-credit-and-debit-cards.md) · **Next:** the DBA and security reviews, before any code
 
 **Request:** item 4 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md). Related: [purchase-requests-and-quotes, Expenses](purchase-requests-and-quotes.md#expenses-a-new-backlog-row) (#47), [shared-company-accounts](shared-company-accounts.md) (#78, ADR 0025), [period-close](period-close.md) (#129, ADR 0045), [finance-entry-correction](finance-entry-correction.md) (ADR 0022).
 
 **Rules today:** [accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [inter-company payments](../../../backend/crates/finance/docs/intercompany-payments.md), [period close](../../../backend/crates/finance/docs/period-close.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [production data](../../../backend/docs/production-data.md). They change with the code of each slice, not with this spec.
 
-Labels: **[D]** user decision · **[P]** proposal of this spec, following an existing rule; it stands unless someone objects · **[Q-n]** written on the recommended answer of an open question. Every name, date and amount in the examples is fictitious.
+Labels: **[D]** user decision · **[P]** proposal of this spec, following an existing rule; it stands unless someone objects · **[Q-n]** the user's answer to that question. Every name, date and amount in the examples is fictitious.
 
 ## Problem
 
@@ -40,10 +40,10 @@ A card today is an ordinary account with a negative balance (ADR 0025 S2). It do
 |---|---|
 | #47 (2026-11): a card purchase becomes a payable to the **card's bank, registered as a partner** | The original account keeps its store as payee and is paid. The debt is the **bill**, which names the card. No partner is needed for the bank (D-1, D-3, D-6) |
 | #47 (2026-11): "the bill is paid at once" | Partial payment exists (D-6) |
-| #47 (2026-11, assumption): someone else's card is a label only | Confirmed (D-10); what the label does to the account is Q-4 |
+| #47 (2026-11, assumption): someone else's card is a label only | Confirmed (D-10), and only for money the company won't pay back (Q-4) |
 | ADR 0025 S2: a card has no bank, bill, closing or due day, and its bill is paid by a transfer (#78 AC-15 to AC-17) | Replaced for new cards. Existing card accounts work as today until converted (D-12) |
-| ADR 0025 U-2: cards count in "Caixa" | Kept [Q-6] |
-| #129 Q-3 and decision 4: a card closes its month by a counted balance; "a card bill is never a statement" | A card still has no statement file or reconciliation. What the owner types to close it is Q-5 |
+| ADR 0025 U-2: cards count in "Caixa" | Changed [Q-6]. A card with bills leaves the total of Contas e caixa and "Saldo das contas", since its bills are in Contas a pagar. Only the receiving capacity still subtracts it, under another label. A card account not converted stays subtracted everywhere, as today (AC-41) |
+| #129 Q-3 and decision 4: a card closes its month by a counted balance; "a card bill is never a statement" | A card still has no statement file or reconciliation. The owner types the total of the bill that closed in the month (Q-5) |
 | ADR 0022: settlements and lançamentos are corrected in place | Not on a credit card: reversal plus a new entry (D-11). Bank and cash accounts keep the correction in place |
 
 ## Words
@@ -51,7 +51,8 @@ A card today is an ordinary account with a negative balance (ADR 0025 S2). It do
 | pt-BR | Meaning |
 |---|---|
 | Cartão de crédito / de débito | a registered card of the company |
-| Cartão de outra pessoa | a label only (D-10) |
+| Cartão de outra pessoa | a label only (D-10), for money the company won't pay back |
+| A reembolsar | an account someone else paid and the company will pay back: it stays open, now owed to that person |
 | Compra no cartão | what a payment with a credit card creates: date, amount, installments, and the expense it pays |
 | Fatura | one card's purchases, charges and credits between two closing dates, named by its due date: "Fatura {cartão}, vence 05/02/2026" |
 | Encargo | interest, annual fee or IOF on a bill |
@@ -67,6 +68,7 @@ A card today is an ordinary account with a negative balance (ADR 0025 S2). It do
 3. A day the month doesn't have becomes its last day [P]. Closes 30: 28/02 in 2026.
 4. The due date is the one printed on the bill, weekends included, as in any account to pay [P].
 5. Installment 1 goes to that bill and each following one to the next bill.
+6. A card closes exactly one bill per calendar month, also when its closing day changes [P]. Changed from 10 to 25 with the 10/01 bill current, the next one closes 25/02, not 25/01.
 
 | Purchase | Installments | Bills due |
 |---|---|---|
@@ -97,10 +99,10 @@ Each is usable alone and goes out in this order. C2 is split into branches of up
 | Slice | Delivers | Criteria |
 |---|---|---|
 | C1 | the registry; paying with a debit card | AC-1 to AC-9 |
-| C2 | paying with a credit card, installments, bills in Contas a pagar, paying and reversing, with the period lock and the month close | AC-10 to AC-19, AC-29 to AC-33, AC-39 to AC-43 |
-| C3 | moving a purchase, the rest of a bill, charges, refunds | AC-20 to AC-25 |
-| C4 | cards wherever the system asks "paid from which account"; receiving on a card; someone else's card | AC-26 to AC-28 |
-| C5 | a card shared between two companies | AC-34 to AC-36 |
+| C2 | paying with a credit card, installments, bills in Contas a pagar, paying and reversing, with the period lock and the month close | AC-10 to AC-19, AC-29 to AC-33 (with AC-32b), AC-39 to AC-43, with the totals of AC-41 |
+| C3 | moving a purchase, the rest of a bill, charges, refunds | AC-20 to AC-25 (with AC-20b) |
+| C4 | cards wherever the system asks "paid from which account"; receiving on a card; someone else's card, paid back or not | AC-26 to AC-28b |
+| C5 | a card shared between two companies, refunds included | AC-34 to AC-36b |
 | C6 | the preview for today's card accounts, then the conversion after "pode aplicar" | AC-37, AC-38 |
 
 The form offers "Cartão de crédito" only once C2 ships, since a credit card without bills would do nothing. Until C5, a new credit card can't be offered to another company; a card account not converted keeps its offers. The assistant gets each slice's operations with that slice (AC-42).
@@ -124,7 +126,7 @@ The form offers "Cartão de crédito" only once C2 ships, since a credit card wi
 - **AC-2 Register a debit card.** Given the same member, when they save name, brand, last 4 digits and its bank account, then it is saved with no days, limit or balance; the list shows "Débito em {conta}" in place of a balance.
 - **AC-3 What is never stored.** The form and the API have no field for the full number, the CVV or the expiry date. The last digits take exactly 4 digits. A card name holding a full card number (13 to 19 digits in a row, spaces and dashes ignored, passing the card check digit) is refused, and the refused text goes to no log or audit record: "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.".
 - **AC-4 Starting date and starting debt [P].** A credit card has the date it starts to be controlled, and no purchase is dated before it. What was already owed on that date is typed by bill ("Já devido nesta fatura"), and is not an expense, as an account's opening balance isn't. Given "Cartão Exemplo" starting on 01/01/2026 with R$ 150,00 already owed on the bill due 05/02, then that bill starts at R$ 150,00 and no category changes.
-- **AC-5 Changing a card.** With `account:update`: name, brand, last 4 digits, limit and bank account at any time. A new closing or due day applies from the next bill on; the current bill, the earlier ones and the purchases already placed stay as they are. Credit and debit don't swap after the first purchase (as an account's kind). A debit card's new bank account applies to new payments only.
+- **AC-5 Changing a card.** With `account:update`: name, brand, last 4 digits, limit and bank account at any time. A new closing or due day applies from the next bill on; the current bill and the earlier ones keep their dates. Installments already placed stay in their bills, and the bills after the current one take the new days. Credit and debit don't swap after the first purchase (as an account's kind). A debit card's new bank account applies to new payments only.
 - **AC-6 Removing a card.** With `account:delete`, a credit card is removed only when nothing is owed and no credit is left on it: "O cartão ainda tem valor em fatura. Quite as faturas antes de remover.". Its past bills stay readable. A bank account linked to a card not removed can't be removed: "Esta conta está ligada ao cartão {nome}. Troque a conta do cartão antes." [P].
 - **AC-7 Paying with a debit card.** Given R$ 200,00 to pay and the debit card of "Banco Exemplo", when it is paid with the card on 10/01, then R$ 200,00 leaves "Banco Exemplo" on 10/01, the account is Paga with "No cartão {nome}", and everything else (correction, reversal, reconciliation, period lock, comprovante) is that of a payment from "Banco Exemplo". The bank's statement line shows the card too.
 - **AC-8 The list.** Contas e caixa shows each credit card with "Fatura atual", its due date, "Total devido", and, with a limit, "Limite disponível" (limit minus everything owed). Passing the limit warns and never blocks [P].
@@ -145,32 +147,59 @@ The form offers "Cartão de crédito" only once C2 ships, since a credit card wi
 
 ### Adjusting a bill (C3)
 
-- **AC-20 The rest of a bill [Q-2].** Given R$ 600,00 still open on the bill due 05/02, when the clerk chooses "Levar para a próxima fatura", then the bill due 05/03 gains "Saldo da fatura de 05/02/2026", R$ 600,00, which is not an expense; the earlier bill owes nothing more and says "R$ 600,00 levados para a fatura de 05/03/2026". The total owed on the card doesn't change, nor does the earlier bill's total. It happens only by the clerk's choice, and is undone while the next bill has no payment.
+- **AC-20 The rest of a bill [Q-2].** Given R$ 600,00 still open on the bill due 05/02, when the clerk chooses "Levar para a próxima fatura" in 1 part (the default), then the bill due 05/03 gains "Saldo da fatura de 05/02/2026", R$ 600,00, which is not an expense; the earlier bill owes nothing more and says "R$ 600,00 levados para a fatura de 05/03/2026". The total owed on the card doesn't change, nor does the earlier bill's total. It happens only by the clerk's choice, and is undone while no bill that received a part has a payment or is checked in a closed month (AC-31).
+- **AC-20b A bill the bank splits (parcelamento da fatura) [Q-2].** The rest may be taken in N equal parts to the next N bills, leftover cents on the first, N up to the limit of AC-11. A down payment is recorded first, as a partial payment. Given those R$ 600,00 split by the bank in 3 installments printed as R$ 215,00 each, when the clerk takes the rest in 3 parts, then the bills due 05/03, 05/04 and 05/05 gain "Saldo da fatura de 05/02/2026 (1 de 3)", "(2 de 3)" and "(3 de 3)", R$ 200,00 each, and no category changes. The bank's interest is an encargo on each bill (AC-22): the printed installment less the part, here R$ 15,00, added when that bill arrives, so it is an expense of its own month and each total matches the printed one. Undoing takes back all the parts together.
 - **AC-21 Moving a purchase.** Given a purchase of 24/01 in the bill due 05/02, when it is moved to the next bill, then it is in the one due 05/03; in 3 installments, all three move one bill (05/03, 05/04, 05/05). Its date, amount and expense don't change. A purchase can be at most one bill before or after the one the rule gives, so a move can be undone, and a bank that includes the closing day is followed too [P]. It is refused when a bill it leaves has a payment (AC-18's message). Every move is audited.
 - **AC-22 Charges.** Given the bill due 05/03, when an encargo (Juros, Anuidade, IOF or Outro) of R$ 45,00 is added, dated 10/02, with an expense category, then that bill's total grows by R$ 45,00 and the expense counts in that category on 10/02. Its bill is found by its date, it can be moved, and it is undone by a reversal, all as a purchase.
 - **AC-23 Refund [Q-3].** Given a purchase of R$ 300,00 in "Manutenção" on 10/01, when the store refunds R$ 100,00 on 28/01, then the bill of 28/01 (due 05/03) has a credit of R$ 100,00; "Manutenção" shows R$ 300,00 less R$ 100,00 in January; the account stays Paga. The refunds of a purchase never pass its amount. A credit with no purchase in the system takes an expense category chosen by the clerk.
 - **AC-24 Refund after the bill is paid.** Given that purchase, its bill due 05/02 paid on 05/02, and a refund of R$ 100,00 on 10/02, then the paid bill doesn't change; the credit goes to the bill due 05/03, and "Manutenção" shows minus R$ 100,00 in February.
-- **AC-25 A bill in credit.** Given the bill due 05/03 closes with only that credit, then it is Paga, nothing leaves the bank, and the bill due 05/04 starts with "Crédito da fatura de 05/03/2026", R$ 100,00, by itself. The same when an early payment and a later credit pass the bill's total. This credit is never income.
+- **AC-25 A bill in credit.** Given the bill due 05/03 closes with only that credit, then it is Paga, nothing leaves the bank, and the bill due 05/04 starts with "Crédito da fatura de 05/03/2026", R$ 100,00, by itself; if a purchase later enters the bill due 05/03, that credit shrinks by itself too. The same when an early payment and a later credit pass the bill's total. This credit is never income.
 
 ### The other places money is paid or received (C4)
 
 - **AC-26 Purchases already paid.** Where the system asks which account paid (a lançamento, an input purchase or an employee payment "já pago"), the company's cards are offered beside the accounts, with the installments when it is a credit card. A lançamento on a credit card has its own category and enters the bill; it needs no account to pay. A manual entry of money or a transfer never uses a credit card: refund, credit and "Pagar fatura" replace them.
 - **AC-27 Contas a receber [Q-8].** Given a store owes the company R$ 300,00, recorded in Contas a receber, when it is received on a debit card, then the money enters its bank account; on a credit card, it is a credit on the bill of that date. The account is "Quitada", with "No cartão {nome}", and the income counts once, in its category. The payment dialog and the receipt dialog show the same cards. A customer's card is out (D-9).
-- **AC-28 Someone else's card [Q-4].** Given the label "Cartão de {nome}", when an account of R$ 90,00 is paid with it on 10/01, then the account is Paga with "Pago com cartão de outra pessoa: {rótulo}"; no account moves, no bill exists, the company owes nobody; the expense counts in its category, and the report by category says how much of the period was paid this way. The label has only a name, never digits, and it is personal data (audit, export, purge). It doesn't enter the sócio's position (#128). It is undone by a reversal.
+- **AC-28 Someone else's card, not paid back [Q-4].** The label is only for money the company won't return, and the screen asks before saving: "A companhia vai devolver este dinheiro?". Given the label "Cartão de {nome}" and the answer "Não", when an account of R$ 90,00 is paid with it on 10/01, then the account is Paga with "Pago com cartão de outra pessoa: {rótulo}"; no account moves, no bill exists, the company owes nobody; the expense counts once in its category, on 10/01, and the report by category says how much of the period was paid this way. It has no interest or discount: the amount is what was open. The label has only a name, never digits, and it is personal data (audit, export, purge). It doesn't enter the sócio's position (#128). It is undone by a reversal.
+- **AC-28b Someone else paid and will be paid back [Q-4].** The debt doesn't end, it changes hands: the **same** account stays open, now owed to the person. No second account is created, so nothing can count twice. Given an account of R$ 90,00 to "Loja Exemplo", in "Manutenção", due 15/01, when the person "Pessoa Exemplo" paid it on 10/01 and the answer is "Sim, reembolsar", then:
+
+  | Moment | Contas a pagar | "Manutenção" paid | Bank |
+  |---|---|---|---|
+  | before | R$ 90,00 to Loja Exemplo | 0 | 0 |
+  | after 10/01 | **one** account, R$ 90,00, "A reembolsar: Pessoa Exemplo", with "Pago à Loja Exemplo em 10/01/2026" | 0 | 0 |
+  | the company pays the person on 20/01 | nothing open | R$ 90,00, **once**, on 20/01 | −R$ 90,00 |
+
+  The person is a registered partner. The store stays on the account, so the expense is still from Loja Exemplo in the supplier report. It is marked per installment, for all that is open on it; when the person paid only a part, the clerk splits the account first. The due date stays and may be changed as today. The filter by payee finds the account by the store and by the person. Paying the person is an ordinary payment, by any account or card. The mark can be undone while the company hasn't paid; afterwards, the payment is reversed first. It works for whatever the person used (card, cash or PIX), since the company only owes the amount.
 
 ### Period close (C2)
 
 - **AC-29 A purchase in a closed month.** Given "Cartão Exemplo" closed for 01/2026, when a purchase dated 20/01 is recorded or reversed, then `period_closed` and nothing is written: "O cartão {nome} está fechado em {mm/aaaa}. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão.". As with accounts, every earlier date is locked too (#129 Q-31). An encargo and a refund follow their own dates: a refund dated 10/02 of a purchase of 20/01 is accepted. The category of an account paid by card in a closed month doesn't change (as today).
 - **AC-30 Paying a bill** follows only the bank account and the payment date. The bill due 05/02 is paid in February even with the card's January closed.
 - **AC-31 A bill checked in a closed month doesn't change.** What makes a bill's total (purchases, charges, credits, amounts brought from the bill before) can't enter, leave or move when the bill's closing date is in a month closed on the card. Paying it, undoing the payment and taking its rest to the next bill stay free, since none changes its total: with January closed, the rest of the bill due 05/02 can still go to the one due 05/03.
-- **AC-32 Closing the card's month [Q-5].** Given the bill that closed on 25/01 holds R$ 400,00, when the owner closes the card for 01/2026, then they type the total printed on that bill; if it equals R$ 400,00 the month closes, otherwise "O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar.". Payments don't count in that total. With no bill closed in the month, it is R$ 0,00. Order, first month, reopening with a reason and the notice to the owners are those of #129.
+- **AC-32 Closing the card's month [Q-5].** Given the bill that closed on 25/01 holds R$ 400,00, when the owner closes the card for 01/2026, then they type the total printed on that bill; if it equals R$ 400,00 the month closes, otherwise "O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar.". Payments don't count in that total. With no bill closed in the month, it is R$ 0,00. Every line a bank prints has an entry here (purchase, encargo, "Outro" included, credit, amount brought from another bill, a purchase for the other company and its refund), so the totals can always be made equal. Order, first month, reopening with a reason and the notice to the owners are those of #129.
+- **AC-32b What the printed bill doesn't show.** The month locks up to its last day, but the bill closed before it. Given the card closes on day 25 and holds, dated from 25/01 [Q-1] to 31/01, two purchases of R$ 50,00 and R$ 80,00, when the owner opens the closing of 01/2026, then before confirming they read "Estes lançamentos de 25/01 a 31/01 não estão na fatura impressa. Eles vão para a fatura que vence em 05/03/2026. Confira se falta algum: depois de fechar, incluir outro exige reabrir o mês.", with each purchase, encargo and refund of those days and their total, R$ 130,00. With none: "Nenhum lançamento de 25/01 a 31/01. Se houve compra nesses dias, lance antes de fechar.". It informs and never blocks. One found later needs 01/2026 reopened. A purchase moved to the bill being closed (AC-21) is on it, so it isn't in this list.
 - **AC-33 What the month requires.** A credit card counts among the accounts that must be closed for the company's month to close, as a card account does today. A debit card and a label don't: their money is in the bank account, or isn't the company's.
 
 ### A card shared between two companies (C5)
 
 - **AC-34 Paying with the other company's credit card.** Given company A offers "Cartão Exemplo" to B under #78, when B pays an account of R$ 1.200,00 on 20/01 in 3 installments, then in one operation: B's account is Paga with "Paga com a conta Cartão Exemplo da {A}"; A's bills due 05/02, 05/03 and 05/04 gain R$ 400,00 each as "Pagamento da {B}: {descrição}"; A gets R$ 1.200,00 to receive from B, and B the same to pay A, one installment due on the payment date, as today [Q-7]. The expense counts only in B; A pays the bills with no expense. Permissions, the live check of a common owner, the audit in both companies and the write consent of the assistant on both stay as in #78.
 - **AC-35 What B sees.** Only the card's name: never the last 4 digits, the days, the limit, the bills or the total. B chooses the number of installments but isn't told the bills' dates. A debit card isn't offered apart: B may use it only by its bank account being offered.
-- **AC-36 Undoing and refunds.** The reversal follows #78 (B, or an owner of A) plus AC-18. When A's bill already has a payment, B reads only "Este pagamento não pode ser estornado agora. Fale com um dono da {A}.". A payment is refused when A's card is closed for its date or B's month is closed (#129). A refund of such a purchase isn't in this delivery: "O reembolso de uma compra de outra companhia ainda não pode ser lançado." [P].
+- **AC-36 Undoing and refunds.** The reversal follows #78 (B, or an owner of A) plus AC-18. When A's bill already has a payment, B reads only "Este pagamento não pode ser estornado agora. Fale com um dono da {A}.". A payment is refused when A's card is closed for its date or B's month is closed (#129).
+
+- **AC-36b A refund of the other company's purchase [P].** The bank prints that credit on A's bill, so it must be recordable. Given AC-34's purchase, when the store refunds R$ 100,00 on 10/02, then one operation writes:
+
+  | Where | What |
+  |---|---|
+  | A's card | a credit of R$ 100,00 on the bill of 10/02 (due 05/03), "Reembolso da {B}: {descrição}"; no expense or income in A |
+  | A and B, the debt still open | it falls by R$ 100,00 on both sides, with no bank account moving: R$ 1.100,00 left |
+  | A and B, the debt already settled | the reverse debt is born: B has R$ 100,00 to receive from A and A the same to pay B, due on the refund date |
+  | A and B, less than R$ 100,00 open | the open part falls to zero and only the remainder becomes the reverse debt. Given R$ 30,00 open: R$ 30,00 falls, R$ 70,00 is owed by A |
+  | B's expense | falls by R$ 100,00 in the purchase's own category, on 10/02 [Q-3]; the paid account stays Paga |
+
+  - **Who:** B, with the permissions of the payment and the live common owner of #78, or an owner of A, as in the reversal. It is allowed after the offer is withdrawn or the link removed, since it corrects a past use. A sees no category of B; B sees no bill, date or total of A.
+  - **Limits:** the refunds of a purchase never pass its amount. While a refund stands, the purchase can't be reversed: "Esta compra tem reembolso. Estorne o reembolso antes.". (The same for a purchase of the company itself.)
+  - **Period:** refused when A's card is closed for the refund date or B's month is closed. When the reason is in A, B reads only "Este reembolso não pode ser lançado agora. Fale com um dono da {A}.".
+  - **Undoing:** one reversal takes back every part, refused when the reverse debt already has a payment, as a payment's reversal is in #78.
+  - **B's company deleted:** A records a credit with no purchase (AC-23), so A's card can still close.
 
 ### Today's card accounts (C6)
 
@@ -178,45 +207,59 @@ The form offers "Cartão de crédito" only once C2 ships, since a credit card wi
 
   | Today | Would become |
   |---|---|
-  | opening balance | starting debt on the first bill (AC-4) |
+  | opening balance and every entry up to the last month closed on the card | starting debt (AC-4), by bill as the owner says; those entries stay as they are |
   | payment of an account, manual outflow, payment for the other company | a purchase in 1 installment on its own date: the system never recorded installments, so none is invented |
   | transfer from a bank or cash account | payment of a bill, the oldest one owed first |
-  | manual income, transfer out of the card, positive balance, an entry in a closed month | listed as "a decidir", never guessed |
+  | manual income, transfer out of the card, positive balance | listed as "a decidir", never guessed |
 
-  The total owed must equal today's balance to the cent, otherwise the block says the difference and can't be applied. Nothing is written, and the report is never committed to this repository.
-- **AC-38 Applying.** Only card by card, after the user's "pode aplicar" on that card's preview, redone on the data of that moment. No balance, date, amount, category or paid account changes, and no closed month. A card account not converted works as today, with no deadline. The release itself converts nothing.
+  It also shows the two figures that move, side by side: "Saldo das contas" and "A pagar em aberto", before and after (AC-41). The total owed must equal today's balance to the cent, otherwise the block says the difference and can't be applied. Nothing is written, and the report is never committed to this repository.
+- **AC-38 Applying.** Only card by card, after the user's "pode aplicar" on that card's preview, redone on the data of that moment. No account's balance, date, amount, category or paid account changes, and no closed month. "Saldo das contas" and "A pagar em aberto" rise by the same amount, the total owed on that card, so "Caixa projetado" stays equal to the cent. A card account not converted works as today, with no deadline. The release itself converts nothing.
 
 ### In every slice
 
 - **AC-39 Company isolation.** Cards, bills and purchases of another company answer as nonexistent (404), except the name of an offered card (AC-35).
 - **AC-40 Figures that must agree.** For every credit card and at any moment: starting debt + purchases + charges − credits − payments (interest typed in them apart) = total owed = the sum of its bills' open amounts less any credit left. Two people paying, moving or reversing at once never break it: one succeeds, the other gets the usual 409.
-- **AC-41 "Caixa" and "Saldo total" [Q-6].** The receiving capacity's "Caixa", the total in Contas e caixa and the dashboard's "Saldo das contas" subtract everything owed on the credit cards, future installments included, as a card account does today. Debit cards and labels never count.
+- **AC-41 The debt counts once [Q-6].** Bills are in Contas a pagar, so a card with bills can't also lower the cash.
+  - **(a)** The total of Contas e caixa and the dashboard's "Saldo das contas" count bank and cash accounts. "Total devido nos cartões" appears beside them, apart: in the header of Contas e caixa and as a figure of the dashboard's catalog.
+  - **(b)** The receiving capacity keeps subtracting everything owed on the cards, future installments included, as today. It subtracts no bill besides. When the company has a card, that line is no longer called "Caixa": "Caixa depois de pagar os cartões", with "{contas} nas contas menos {cartões} nos cartões" under it. A company with no card keeps "Caixa".
+  - **(c)** A card account not converted has no bill in Contas a pagar: it stays subtracted in all of them, as today, and switches at its own conversion.
+  - **(d)** Given R$ 10.000,00 in the bank, R$ 1.200,00 owed on one card and nothing else open:
+
+  | | Saldo das contas | A pagar em aberto | Caixa projetado | Receiving capacity's line |
+  |---|---|---|---|---|
+  | card with bills | R$ 10.000,00 | R$ 1.200,00 | **R$ 8.800,00** | R$ 8.800,00 |
+  | card account not converted | R$ 8.800,00 | R$ 0,00 | **R$ 8.800,00** | R$ 8.800,00 |
+  | the same, after its conversion | R$ 10.000,00 | R$ 1.200,00 | **R$ 8.800,00** | R$ 8.800,00 |
+
+  A credit left on a card (AC-25) is in "Total devido nos cartões" as a negative amount and in no cash figure: it isn't money the company can use elsewhere. Debit cards and labels never count.
 - **AC-42 The assistant.** It reads cards and bills with the member's permissions, and writes with a preview that names the card, the installments and the bills. It never sees or asks for a full card number, never closes a month and never converts a card.
 - **AC-43 Audit, export, purge.** Every write is audited. The company's export gains cards, bills, purchases with their installments, and bill payments. The company's purge deletes them.
 
-## Open questions for the user
+## Answers
 
-One list, each with the recommendation (★) this spec is written on. None stops the ADR from starting. Q-2, Q-4 and Q-5 change the data model the most.
+Given by the user to the Maestro on 2026-12-24, who records them in `docs/delivery/decisions.md`.
 
-1. **Q-1 Purchase on the closing day.** Card closes on 25 and you buy on 25: ★ (a) next bill; (b) the bill closing that day. Banks differ, and either way a purchase can be moved.
-2. **Q-2 Bill not paid in full.** R$ 600,00 left of R$ 1.000,00: ★ (a) a button takes the rest to the next bill, as the bank does, so both totals match; (b) the rest stays in the old bill, overdue, until paid there.
-3. **Q-3 Refund.** The store returns R$ 100,00 of a R$ 300,00 maintenance purchase: ★ (a) the maintenance expense falls by R$ 100,00 in the month of the refund; (b) the R$ 100,00 counts as income.
-4. **Q-4 Card of a sócio or someone else.** An account paid with it: ★ (a) becomes Paga, the expense counts in its category, shown as paid with someone else's money, and no account moves; (b) becomes Paga but doesn't count as an expense of the company.
-5. **Q-5 Closing the card's month.** ★ (a) the owner types the total of the bill that closed in that month, the number the bank prints; (b) the owner types everything owed on the last day, future installments included (today's rule, a number the bank doesn't print).
-6. **Q-6 Caixa and the total balance.** They subtract: ★ (a) everything owed on the cards, future installments included, as today; (b) only bills already closed; (c) nothing, cards are shown apart.
-7. **Q-7 Farm's card paying a cerealista expense in 3 installments.** The debt between the companies: ★ (a) one amount, due on the payment date, as today; (b) 3 monthly installments. Following the bill's own dates would show the card's days to the other company, which you decided sees only the name.
-8. **Q-8 Card in Contas a receber.** Without the card machine, it serves for: ★ (a) money a store gives back: on debit it enters the bank account, on credit it lowers the bill; (b) nothing for now, cards appear only in Contas a pagar.
+| # | Question | Answer |
+|---|---|---|
+| Q-1 | purchase on the closing day | the next bill; it can be moved |
+| Q-2 | bill not paid in full | a button takes the rest to the next bill, in 1 or N parts (AC-20, AC-20b) |
+| Q-3 | refund | lowers the original expense, in the month of the refund |
+| Q-4 | card of a sócio or someone else | Paga, and the expense counts, **only when the company won't pay the person back**, and the screen says so. If it will, the expense stays as an account payable to the person, never counted twice (AC-28, AC-28b) |
+| Q-5 | closing the card's month | the owner types the total of the bill that closed in the month |
+| Q-6 | cash and the total balance | **not** the recommendation: cards with bills leave the cash totals; the receiving capacity keeps subtracting them, under another label (AC-41) |
+| Q-7 | farm's card paying a cerealista expense in installments | the debt between the companies is one amount, due on the payment date |
+| Q-8 | card in Contas a receber | for money a store gives back |
 
-The card accounts' own data (days, bank account, whose card) is asked with the preview (C6), not now.
+Converting today's card accounts still waits for the preview and the user's "pode aplicar". The accounts' own data (days, bank account, whose card) is asked with the preview (C6).
 
 ## Out of scope
 
 - Receiving through a card machine, with fees and days to receive (D-9).
 - Importing the bank's bill (PDF, OFX) or matching it line by line.
 - Automatic payment of a bill: an automatic debit is recorded by the clerk.
-- Installment plans the bank makes of a bill (parcelamento da fatura), foreign currency, points and cashback programs, additional cards with separate totals.
+- Foreign currency, points and cashback programs, additional cards with separate totals.
 - Paying a bill from another company's account.
-- The refund of a purchase made for another company (AC-36).
+- An account that someone else paid only in part and will be paid back for: the clerk splits the account first (AC-28b).
 - The rest of #47: the list of payment means, boleto and fiado, the month's summary by payment means and person.
 
 ## New screen texts, for approval
@@ -225,17 +268,20 @@ One list; the designer may propose changes. Texts in quotes above that aren't he
 
 | Where | Text |
 |---|---|
-| Contas e caixa | "Novo cartão" · "Cartão de crédito" · "Cartão de débito" · "Cartão de outra pessoa" · "Débito em {conta}" · "Fatura atual" · "Próximas faturas" · "Total devido" · "Limite disponível" |
+| Contas e caixa | "Novo cartão" · "Cartão de crédito" · "Cartão de débito" · "Cartão de outra pessoa" · "Débito em {conta}" · "Fatura atual" · "Próximas faturas" · "Total devido" · "Total devido nos cartões" · "Limite disponível" |
 | Card form | "Bandeira" · "4 últimos dígitos" · "Conta que paga a fatura" · "Conta do débito" · "Dia de fechamento" · "Dia de vencimento" · "Limite (opcional)" · "Controlar a partir de" · "Já devido nesta fatura" |
-| Card form, help | "Nunca digite o número inteiro, o código de segurança nem a validade." · "Só um rótulo: não gera fatura nem dívida da companhia." |
+| Card form, help | "Nunca digite o número inteiro, o código de segurança nem a validade." · "Só um rótulo, para gastos que a companhia não vai devolver: não gera fatura nem dívida." |
 | Paying a bill | "Juros e multa" · "Categoria dos juros" |
 | Payment | "Pagar com" · "Parcelas no cartão" · "Entra na fatura que vence em {dd/mm/aaaa}." · "Esta fatura já foi paga. A compra vai deixar R$ {valor} em aberto nela." · "Esta compra passa do limite do cartão." |
 | Title | "No cartão {nome}" · "No cartão {nome}, em {n} parcelas" · "R$ {valor} no cartão {nome}" · "Pago com cartão de outra pessoa: {rótulo}" |
 | Bill | "Fatura {cartão}, vence {dd/mm/aaaa}" · "Aberta" · "Fechada" · "Paga" · "Parcialmente paga" · "Vencida" · "Pago R$ {valor} de R$ {total}" · "{n} de {total}" · "Estornada" |
-| Bill, actions | "Pagar fatura" · "Mover para a próxima fatura" · "Mover para a fatura anterior" · "Levar para a próxima fatura" · "Adicionar encargo" · "Juros" · "Anuidade" · "IOF" · "Outro" · "Lançar reembolso" |
-| Bill, lines | "Pagamento da fatura {cartão}, vence {dd/mm/aaaa}" · "Saldo da fatura de {dd/mm/aaaa}" · "R$ {valor} levados para a fatura de {dd/mm/aaaa}" · "Crédito da fatura de {dd/mm/aaaa}" |
+| Bill, actions | "Pagar fatura" · "Mover para a próxima fatura" · "Mover para a fatura anterior" · "Levar para a próxima fatura" · "Em quantas partes" · "Se o banco parcelou a fatura, use o mesmo número de parcelas. Os juros entram como encargo em cada fatura." · "Adicionar encargo" · "Juros" · "Anuidade" · "IOF" · "Outro" · "Lançar reembolso" |
+| Bill, lines | "Pagamento da fatura {cartão}, vence {dd/mm/aaaa}" · "Saldo da fatura de {dd/mm/aaaa}" · "Saldo da fatura de {dd/mm/aaaa} ({n} de {total})" · "Reembolso da {companhia}: {descrição}" · "R$ {valor} levados para a fatura de {dd/mm/aaaa}" · "Crédito da fatura de {dd/mm/aaaa}" |
+| Someone else's card | "A companhia vai devolver este dinheiro?" · "Não. A conta fica paga e a companhia não deve a ninguém." · "Sim, reembolsar. A conta continua em aberto, agora para essa pessoa." · "Quem pagou" · "A reembolsar: {pessoa}" · "Pago à {loja} em {dd/mm/aaaa}" · "Desfazer reembolso a pagar" |
+| Receiving capacity, **label for the user to approve** | "Caixa depois de pagar os cartões" · "{valor} nas contas menos {valor} nos cartões" |
+| Dashboard | "Total devido nos cartões" · "Já está em A pagar em aberto. Não some nem desconte os dois." |
 | Report by category | "Pago com cartão de outra pessoa" |
-| Closing the month | "Total da fatura que fechou em {mm/aaaa}" |
+| Closing the month | "Total da fatura que fechou em {mm/aaaa}" · "Estes lançamentos de {dd/mm} a {dd/mm} não estão na fatura impressa. Eles vão para a fatura que vence em {dd/mm/aaaa}. Confira se falta algum: depois de fechar, incluir outro exige reabrir o mês." · "Nenhum lançamento de {dd/mm} a {dd/mm}. Se houve compra nesses dias, lance antes de fechar." |
 | Refusals | "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos." |
 | | "O cartão ainda tem valor em fatura. Quite as faturas antes de remover." |
 | | "Esta conta está ligada ao cartão {nome}. Troque a conta do cartão antes." |
@@ -246,7 +292,10 @@ One list; the designer may propose changes. Texts in quotes above that aren't he
 | | "O cartão {nome} está fechado em {mm/aaaa}. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão." |
 | | "O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar." |
 | | "Este pagamento não pode ser estornado agora. Fale com um dono da {companhia}." |
-| | "O reembolso de uma compra de outra companhia ainda não pode ser lançado." |
+| | "Este reembolso não pode ser lançado agora. Fale com um dono da {companhia}." |
+| | "Esta compra tem reembolso. Estorne o reembolso antes." |
+| | "Cadastre o cartão em Contas e caixa, no botão Novo cartão." (an account of kind Cartão created the old way, once C2 ships) |
+| | "Este cartão debita de outra conta agora. Escolha o cartão de novo." (the card's bank account changed while the payment was open) |
 
 ## For the Architect
 
@@ -254,4 +303,5 @@ One list; the designer may propose changes. Texts in quotes above that aren't he
 - **Decide:** whether a credit card stays an account behind the scenes; how a bill reaches Contas a pagar and its totals without becoming an expense in any report; how the expense counts on the purchase date when no bank account moves; how AC-25 happens without a job.
 - **Every place that reads settlements, transactions or titles** must be listed with what it does with a card purchase, a bill payment and a label: category report, expense report (its screen is being removed, its route is read by the assistant), receiving capacity, dashboard measures, comprovante indicators, reconciliation, writer catalog of the period lock, sócio's position ("Pago em nome do sócio" needs a paid account), plantio costs, purchase requests ("Pago"), inter-company payments, export, purge.
 - **Period lock:** the card's writes join `docs/period-close.md`'s writer catalog, with the database guard behind them.
-- **Security review:** AC-3 (nothing beyond the last 4 digits, refusals and logs included), AC-28 (a third person's name), AC-35 and AC-36 (what crosses to the other company), AC-42.
+- **Answered by the ADR:** all of the above, in ADR 0053.
+- **Security review:** AC-3 (nothing beyond the last 4 digits, refusals and logs included), AC-28 and AC-28b (a third person's name), AC-35 to AC-36b (what crosses to the other company), AC-42.

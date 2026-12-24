@@ -1,0 +1,339 @@
+# OpenAPI 3.1 fragment for ADR 0053 (credit and debit cards, #146): C1, C2 and the reads of D11. C3 to C6 join before each slice starts.
+# Synthetic ids and figures. Money in cents. Nullable fields are required (sent as null). Every body refuses unknown fields (400).
+# Assistant classes: reads follow finance_account_list; card writes follow finance_account_register; payments follow finance_settlement_register.
+openapi: 3.1.0
+info: { title: ADR 0053 cards (fragment), version: 0.1.0 }
+paths:
+  /cards:
+    get:
+      operationId: finance_card_list
+      description: C1. The company's cards not removed, by name. account:read. Card accounts not converted stay in GET /accounts only.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        "200": { description: A page of cards, content: { application/json: { schema: { $ref: '#/components/schemas/CardList' } } } }
+        "403": { description: forbidden }
+    post:
+      operationId: finance_card_register
+      description: C1 accepts kind debit; C2 adds credit. account:create.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterCard' } } }
+      responses:
+        "201": { description: Registered, content: { application/json: { schema: { $ref: '#/components/schemas/CardBody' } } } }
+        "400": { description: "bad_request (unknown field, a full number, CVV or expiry included; the value is never echoed)" }
+        "403": { description: forbidden }
+        "404": { description: "not_found (bank account)" }
+        "409": { description: "account_name_in_use (an account or a card has the name)" }
+        "422": { description: "invalid, with field; for name, a full card number is refused with a fixed message" }
+  /cards/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      operationId: finance_card_get
+      description: C1. account:read.
+      responses:
+        "200": { description: The card, content: { application/json: { schema: { $ref: '#/components/schemas/CardBody' } } } }
+        "404": { description: not_found }
+    patch:
+      operationId: finance_card_update
+      description: C1. account:update. The kind never changes. New days (C2) apply from the bill after the current one.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateCard' } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/CardBody' } } } }
+        "404": { description: "not_found (card or bank account)" }
+        "409": { description: "conflict (version) or account_name_in_use" }
+        "422": { description: "invalid, with field" }
+    delete:
+      operationId: finance_card_remove
+      description: C1. account:delete. Soft. A credit card only with nothing owed and no credit left.
+      responses:
+        "204": { description: Removed }
+        "404": { description: not_found }
+        "422": { description: "card_has_balance (C2)" }
+  /accounts/{id}:
+    delete:
+      operationId: finance_account_remove
+      description: Changed in C1, one more refusal.
+      responses:
+        "422": { description: "account_has_balance, or account_has_card (a card not removed uses this account)" }
+  /settlements:
+    post:
+      operationId: finance_settlement_register
+      description: Changed in C1. The body gains card_id (optional). account_id stays required and must be the debit card's current bank account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { card_id: { type: [string, 'null'], format: uuid } }, description: "today's body plus card_id" }
+      responses:
+        "201": { description: "today's response; the settlement gains card (SettlementCard or null)" }
+        "404": { description: "not_found (title, account or card)" }
+        "409": { description: "conflict (version) or card_account_changed (the card now debits another account)" }
+  /settlements/{id}:
+    patch:
+      operationId: finance_settlement_update
+      description: Changed in C1. card_id absent keeps the card, null clears it. A new account_id without card_id clears it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { card_id: { type: [string, 'null'], format: uuid } }, description: "today's body plus card_id" }
+      responses:
+        "200": { description: "today's response, with card" }
+        "409": { description: "conflict or card_account_changed" }
+        "422": { description: "today's refusals; settlement_on_card for a credit card with bills (C2)" }
+  /accounts:
+    get:
+      operationId: finance_account_list
+      description: >-
+        Changed in C2. meta gains totals { balance, cards_owed }: balance leaves out the credit cards with bills; cards_owed is what is owed on them.
+        Each account gains has_bills.
+      responses:
+        "200": { description: "today's response, with the additions" }
+  /finance/reports/receiving-capacity:
+    get:
+      operationId: finance_receiving_capacity
+      description: Changed in C2. cash keeps its meaning (every account, credit cards subtracted); cards_owed is added.
+      responses:
+        "200": { description: "today's response, with cards_owed" }
+  /payables:
+    get:
+      operationId: finance_payable_list
+      description: >-
+        C2. Contas a pagar: the payable titles and the credit cards' bills that hold something, in one page, by next open due date (settled last).
+        title:read. partner_id, category_id, origin, planting_id and the document filters leave bills out. GET /titles doesn't change.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+        - { name: status, in: query, schema: { type: string, enum: [open, overdue, settled, not_charged] }, description: "not_charged leaves bills out" }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: partner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: category_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: A page, content: { application/json: { schema: { $ref: '#/components/schemas/PayableList' } } } }
+        "403": { description: forbidden }
+        "422": { description: "invalid, with field" }
+  /cards/{id}/bills:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      operationId: finance_card_bill_list
+      description: C2. A credit card's bills, latest first. title:read.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        "200": { description: A page, content: { application/json: { schema: { $ref: '#/components/schemas/BillList' } } } }
+        "404": { description: not_found }
+  /card-bills/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      operationId: finance_card_bill_get
+      description: C2. The bill with its lines and payments, reversed ones included. title:read.
+      responses:
+        "200": { description: The bill, content: { application/json: { schema: { $ref: '#/components/schemas/BillDetailBody' } } } }
+        "404": { description: not_found }
+  /card-bills/{id}/payments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_card_bill_pay
+      description: C2. Pays all or part of a bill from a bank or cash account of the company. Never an expense, except interest. settlement:create.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PayBill' } } }
+      responses:
+        "201": { description: The bill after the payment, content: { application/json: { schema: { $ref: '#/components/schemas/BillDetailBody' } } } }
+        "404": { description: "not_found (bill, account or category)" }
+        "409": { description: conflict }
+        "422": { description: "card_bill_overpaid; period_closed; invalid, with field (account_id of a card; interest without interest_category_id)" }
+  /card-bill-payments/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    delete:
+      operationId: finance_card_bill_payment_remove
+      description: C2. Reverses the payment and its interest. settlement:delete.
+      responses:
+        "204": { description: Reversed }
+        "404": { description: "not_found, or already reversed" }
+        "422": { description: period_closed }
+components:
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
+    PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+  schemas:
+    Money: { type: integer, format: int64, description: cents }
+    Day: { type: integer, minimum: 1, maximum: 31 }
+    LastDigits: { type: string, pattern: '^[0-9]{4}$', example: "0000" }
+    Meta:
+      type: object
+      required: [page, per_page, total]
+      properties: { page: { type: integer }, per_page: { type: integer }, total: { type: integer, format: int64 } }
+    RegisterCard:
+      type: object
+      additionalProperties: false
+      required: [kind, name, brand, last_digits, bank_account_id]
+      properties:
+        kind: { type: string, enum: [debit, credit] }
+        name: { type: string, example: Cartão Exemplo }
+        brand: { type: string, example: Bandeira Exemplo }
+        last_digits: { $ref: '#/components/schemas/LastDigits' }
+        bank_account_id: { type: string, format: uuid }
+        credit: { $ref: '#/components/schemas/RegisterCredit', description: "required for credit, refused for debit" }
+    RegisterCredit:
+      type: object
+      additionalProperties: false
+      required: [closing_day, due_day, controlled_from]
+      properties:
+        closing_day: { $ref: '#/components/schemas/Day' }
+        due_day: { $ref: '#/components/schemas/Day' }
+        controlled_from: { type: string, format: date }
+        limit: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
+        opening:
+          type: array
+          description: what was already owed, by bill; not an expense
+          items:
+            type: object
+            additionalProperties: false
+            required: [month, amount]
+            properties:
+              month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', description: calendar month of the bill's closing }
+              amount: { $ref: '#/components/schemas/Money' }
+    UpdateCard:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: integer, format: int64 }
+        name: { type: string }
+        brand: { type: string }
+        last_digits: { $ref: '#/components/schemas/LastDigits' }
+        bank_account_id: { type: string, format: uuid }
+        closing_day: { $ref: '#/components/schemas/Day' }
+        due_day: { $ref: '#/components/schemas/Day' }
+        limit: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
+    Card:
+      type: object
+      required: [id, kind, name, brand, last_digits, bank_account_id, bank_account_name, credit, version]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [debit, credit] }
+        name: { type: string }
+        brand: { type: string }
+        last_digits: { $ref: '#/components/schemas/LastDigits' }
+        bank_account_id: { type: string, format: uuid }
+        bank_account_name: { type: string }
+        credit: { oneOf: [ { $ref: '#/components/schemas/Credit' }, { type: 'null' } ] }
+        version: { type: integer, format: int64 }
+    Credit:
+      type: object
+      required: [account_id, closing_day, due_day, owed, limit, available, current_bill]
+      properties:
+        account_id: { type: string, format: uuid }
+        closing_day: { $ref: '#/components/schemas/Day' }
+        due_day: { $ref: '#/components/schemas/Day' }
+        owed: { $ref: '#/components/schemas/Money', description: minus the account's balance }
+        limit: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
+        available: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
+        current_bill: { oneOf: [ { $ref: '#/components/schemas/Bill' }, { type: 'null' } ] }
+    CardBody: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/Card' } } }
+    CardList:
+      type: object
+      required: [data, meta]
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/Card' } }, meta: { $ref: '#/components/schemas/Meta' } }
+    SettlementCard:
+      type: object
+      description: On settlements and statement lines. Never the last digits.
+      required: [id, name, kind]
+      properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [debit, credit] } }
+    BillState: { type: string, enum: [open, closed, paid, partially_paid, overdue] }
+    Bill:
+      type: object
+      required: [id, card_id, card_name, closes_on, due_on, state, total, paid, taken, credit_in, open_amount]
+      properties:
+        id: { type: string, format: uuid }
+        card_id: { type: string, format: uuid }
+        card_name: { type: string }
+        closes_on: { type: string, format: date }
+        due_on: { type: string, format: date }
+        state: { $ref: '#/components/schemas/BillState' }
+        total: { $ref: '#/components/schemas/Money' }
+        paid: { $ref: '#/components/schemas/Money' }
+        taken: { $ref: '#/components/schemas/Money', description: taken to the next bills (C3) }
+        credit_in: { $ref: '#/components/schemas/Money', description: credit received from the bill before }
+        open_amount: { $ref: '#/components/schemas/Money' }
+    BillLine:
+      type: object
+      description: For an assistant that may not see payroll, a payroll line keeps its amount with description, title_id and settlement_id null.
+      required: [entry_id, kind, description, occurred_on, installment, installments, amount, title_id, settlement_id, reversed]
+      properties:
+        entry_id: { type: string, format: uuid }
+        kind: { type: string, enum: [opening, purchase, charge, credit, carry] }
+        description: { type: [string, 'null'] }
+        occurred_on: { type: [string, 'null'], format: date }
+        installment: { type: integer }
+        installments: { type: integer }
+        amount: { $ref: '#/components/schemas/Money' }
+        title_id: { type: [string, 'null'], format: uuid }
+        settlement_id: { type: [string, 'null'], format: uuid }
+        reversed: { type: boolean }
+    BillPayment:
+      type: object
+      required: [id, amount, interest, paid_on, account_id, account_name, reversed]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        interest: { $ref: '#/components/schemas/Money' }
+        paid_on: { type: string, format: date }
+        account_id: { type: string, format: uuid }
+        account_name: { type: string }
+        reversed: { type: boolean }
+    BillDetailBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [bill, lines, payments]
+          properties:
+            bill: { $ref: '#/components/schemas/Bill' }
+            lines: { type: array, items: { $ref: '#/components/schemas/BillLine' } }
+            payments: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }
+    BillList:
+      type: object
+      required: [data, meta]
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/Bill' } }, meta: { $ref: '#/components/schemas/Meta' } }
+    PayBill:
+      type: object
+      additionalProperties: false
+      required: [account_id, amount, paid_on]
+      properties:
+        account_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money', description: without the interest }
+        paid_on: { type: string, format: date }
+        interest: { $ref: '#/components/schemas/Money' }
+        interest_category_id: { type: string, format: uuid }
+    Payable:
+      type: object
+      required: [type, title, bill]
+      description: Exactly one of title and bill is not null, as type says.
+      properties:
+        type: { type: string, enum: [title, card_bill] }
+        title: { description: "the item of GET /titles, or null" }
+        bill: { oneOf: [ { $ref: '#/components/schemas/Bill' }, { type: 'null' } ] }
+    PayableList:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Payable' } }
+        meta:
+          allOf:
+            - { $ref: '#/components/schemas/Meta' }
+            - type: object
+              required: [totals]
+              properties:
+                totals:
+                  type: object
+                  required: [open_amount, overdue_amount]
+                  properties: { open_amount: { $ref: '#/components/schemas/Money' }, overdue_amount: { $ref: '#/components/schemas/Money' } }
