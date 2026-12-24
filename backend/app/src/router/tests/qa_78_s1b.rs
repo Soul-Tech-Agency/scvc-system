@@ -387,4 +387,23 @@ async fn the_records_of_a_payment_follow_the_title_it_paid_in_both_companies(poo
             .unwrap();
         assert_eq!(found.len(), count);
     }
+
+    let (status, body) = send(
+        api,
+        "POST",
+        &format!("/titles/{title}/purge"),
+        &w.ana.token,
+        &w.c,
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    for (company, expected) in [
+        (expense, vec![own_payable, paid]),
+        (holder, vec![receivable, transaction, paid]),
+    ] {
+        let found = finance::find_payroll_record_ids(&pool, company)
+            .await
+            .unwrap();
+        assert_eq!(BTreeSet::from_iter(found), BTreeSet::from_iter(expected));
+    }
 }
