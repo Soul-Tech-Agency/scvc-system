@@ -526,7 +526,7 @@ impl CreateDocumentUseCase {
         };
 
         let upload = VersionUpload::new(company_id, media);
-        let unsaved = Unsaved::new(
+        let mut unsaved = Unsaved::new(
             self.documents.file_storage.clone(),
             self.documents.repositories.documents.clone(),
             &upload,
@@ -539,33 +539,36 @@ impl CreateDocumentUseCase {
             }
         };
         match self
-            .save(actor, &permit, &upload, stored, &mut satellite)
+            .save(
+                actor,
+                &permit,
+                stored,
+                &mut satellite,
+                (&upload, &mut unsaved),
+            )
             .await
         {
-            Ok((outcome, true)) => {
-                unsaved.saved();
-                Ok(outcome)
-            }
-            Ok((outcome, false)) => {
+            Ok(outcome) => {
                 unsaved.discard().await;
                 Ok(outcome)
             }
             Err(error) => {
-                unsaved.discard().await;
+                unsaved.discard_unless_saved().await;
                 Err(error)
             }
         }
     }
 
-    /// Everything after the file is stored; `true` when the stored objects are kept.
+    /// Everything after the file is stored. `unsaved` is marked as soon as the file's version is
+    /// saved, so nothing that fails later deletes its objects.
     async fn save(
         &self,
         actor: &Actor,
         permit: &CreatePermit,
-        upload: &VersionUpload,
         stored: super::upload::Stored,
         satellite: &mut Option<Satellite>,
-    ) -> Result<(CreateOutcome, bool), UseCaseError> {
+        (upload, unsaved): (&VersionUpload, &mut Unsaved),
+    ) -> Result<CreateOutcome, UseCaseError> {
         let company_id = actor.company_id();
         let form = &permit.form;
         let hash = permit.request_hash(&stored.sha256);
@@ -576,7 +579,7 @@ impl CreateDocumentUseCase {
             .idempotency(company_id, permit.caller, form.idempotency_key)
             .await?
         {
-            return Ok((self.replayed(actor, found, &hash).await?, false));
+            return self.replayed(actor, found, &hash).await;
         }
         if let Some(existing) = self
             .documents
@@ -590,7 +593,7 @@ impl CreateDocumentUseCase {
             )
             .await?
         {
-            return Ok((self.answer(actor, existing, false, false).await?, false));
+            return self.answer(actor, existing, false, false).await;
         }
 
         for _ in 0..2 {
@@ -599,9 +602,9 @@ impl CreateDocumentUseCase {
                     .key_path(actor, form, satellite, &stored.sha256)
                     .await?
                 {
-                    Err(outcome) => return Ok((outcome, false)),
+                    Err(outcome) => return Ok(outcome),
                     Ok(KeyPath::Link(document_id)) => {
-                        return Ok((self.link_existing(actor, permit, document_id).await?, false));
+                        return self.link_existing(actor, permit, document_id).await;
                     }
                     Ok(KeyPath::Upgrade(view)) => {
                         let document_id = view.document.id();
@@ -627,7 +630,8 @@ impl CreateDocumentUseCase {
                             },
                         )
                         .await?;
-                        return Ok((self.link_existing(actor, permit, document_id).await?, true));
+                        unsaved.mark_saved();
+                        return self.link_existing(actor, permit, document_id).await;
                     }
                     Ok(KeyPath::New) => {}
                 }
@@ -655,13 +659,10 @@ impl CreateDocumentUseCase {
                     duplicate_report(&self.documents, company_id, visibility(actor), &matches)
                         .await?;
                 if !duplicates.is_empty() || restricted_count > 0 {
-                    return Ok((
-                        CreateOutcome::PossibleDuplicate {
-                            duplicates,
-                            restricted_count,
-                        },
-                        false,
-                    ));
+                    return Ok(CreateOutcome::PossibleDuplicate {
+                        duplicates,
+                        restricted_count,
+                    });
                 }
             }
 
@@ -725,16 +726,14 @@ impl CreateDocumentUseCase {
                 .await?
             {
                 Saved::Created => {
-                    return Ok((
-                        self.answer(actor, new.document.id(), true, false).await?,
-                        true,
-                    ));
+                    unsaved.mark_saved();
+                    return self.answer(actor, new.document.id(), true, false).await;
                 }
                 Saved::Replayed(found) => {
-                    return Ok((self.replayed(actor, found, &hash).await?, false));
+                    return self.replayed(actor, found, &hash).await;
                 }
                 Saved::SameBytes(existing) => {
-                    return Ok((self.answer(actor, existing, false, false).await?, false));
+                    return self.answer(actor, existing, false, false).await;
                 }
                 Saved::KeyTaken => continue,
                 other => return Err(saved_error(&other)),

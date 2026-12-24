@@ -221,7 +221,7 @@ impl ReplaceDocumentUseCase {
             (Content::Stream(incoming), view.satellite.clone())
         };
         let upload = VersionUpload::new(company_id, media);
-        let unsaved = Unsaved::new(
+        let mut unsaved = Unsaved::new(
             self.documents.file_storage.clone(),
             self.documents.repositories.documents.clone(),
             &upload,
@@ -289,7 +289,7 @@ impl ReplaceDocumentUseCase {
         .await;
         let document_id = match result {
             Ok((document_id, true)) => {
-                unsaved.saved();
+                unsaved.mark_saved();
                 document_id
             }
             Ok((document_id, false)) => {
@@ -297,7 +297,7 @@ impl ReplaceDocumentUseCase {
                 document_id
             }
             Err(error) => {
-                unsaved.discard().await;
+                unsaved.discard_unless_saved().await;
                 return Err(error);
             }
         };
