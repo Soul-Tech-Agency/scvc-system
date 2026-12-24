@@ -5,7 +5,7 @@
 - **Delta 2 (2026-11-26, review round 2: Code Review approved, Security and DBA changes requested; all three approved at d78fb16f, with the wording of round 3 folded: the events built by the usecases, one clock):** `MemberRemoved` is recorded by the `Company` aggregate on an **active → ended** membership only (DBA and security, high: the soft removals were missed and a purge after a soft removal published a second event): Context, D8, S1-P; each source query is one statement, so the evaluation's deadline holds inside a port call (security D-L-1, D7, S1-Q); aligned with the spec at `origin/agent/w198` @ e4c20bec.
 - **Delta 3 (2026-11-26 night, after acceptance; additive, no user decision changed):** the designer's API questions on #80 (`origin/agent/ux80`, `frontend/docs/design/screens/dashboard/`). Q-H3: `POST /dashboard/preview` also takes a stored card by `card_id` (D6). Q-H5: the API applies the card's `format`; the client only localizes (D5 condition 4). Q-H6: `CardValue.reason` for `unavailable` and `failed` (D6). Q-H2: the editor is a page (D11). Q-H1: `/painel` always renders the page, `/` alone redirects (D11). **Re-check:** Code Review on D5 condition 4 and D6 (approved at 41b0f042; its four low notes folded: the `values` shape with `reason` in D6, the formats in D2, S1-FE's files in D12, and `/` in D11).
 - **Delta 4 (2026-12-24, drift check on main @ 566c6b52; additive, no user decision changed):** the facts were checked again on `main`, and each change is marked "Delta 4" where it lands. **Formula depth:** the board's open item "formula depth (Architect)" is resolved: the design allows 5 levels of groups, and the tree depth goes to 12 counting the leaf (D2, fragment). The spec's AC-13 leaves this limit to the Architect. Also: the base and the facts (Context); D3's source queries take the evaluation's connection, which removes D3's clash with D7; grain is `category = grain`, own units convert exactly, and existing queries are reused (D3); the kernel's `contention` and the `upload_limit` gate pattern are named (D7); a fifth path that cannot end a membership is listed, and S1-P's party docs task changes (D8); the export is paged (D8); D9's feature flags and gate; the order in `migrate()` (D10); S1-D adds its own workspace lines, S1-K also edits `events/mod.rs` (D12); the redirect's catalog gate (D11). Nothing of #80, #88 or ADR 0029 is built on main: no `dashboard` crate, no `MemberRemoved`, no `num-rational`.
-- **Delta 5 (2026-12-24, charts, S2; proposed; the text changes asked by the Database Architect and by the screens' review of 2026-12-24 are folded in; Code Review pending):** the design of the whole S2 is the new section D13, which answers the spec's 13 points for the Architect. It takes C-1 to C-7 as decided. It corrects the S2 row of D12, and marks in D2, D6, D7 and D8 what D13 changes. S1's cards, routes and values do not change. Nothing of S2 is built.
+- **Delta 5 (2026-12-24, charts, S2; proposed; accepted in review on 2026-12-24 by the Database Architect, the screens and, for the figures, Code Review, whose text changes are folded in):** the design of the whole S2 is the new section D13, which answers the spec's 13 points for the Architect. It takes C-1 to C-7 as decided. It corrects the S2 row of D12, and marks in D2, D6, D7 and D8 what D13 changes. S1's cards, routes and values do not change. Nothing of S2 is built.
 **Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ e4c20bec (U-1, U-2, AC-2's expansion, AC-8b) and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0030-custom-dashboard.openapi.yaml](0030-custom-dashboard.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`); since Delta 4, `main` @ 566c6b52, which holds that lineage. **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0004 (assistant classes), `backend/docs/events-and-queries.md` (ports), `backend/docs/gateways-and-audit.md`, `backend/docs/production-data.md` (stored JSON).
@@ -342,7 +342,7 @@ PostgreSQL 16.16, default settings, invented data, 12-month window, JIT off, sec
 - **Size of a layout,** 24 cards, longest names: ready-made charts, 9 KB; own charts of two figures, 10 KB; own charts of 12 figures, 69 KB; number cards of 12 figures, 62 KB. So S1's 32 KB can already refuse 24 number cards, and binds for charts only in S2c.
 
 **Conclusions.** No index and no stored value is needed. The generic plans are up to four times slower, so the statements marked **custom** in D13.4 run with `persistent(false)`, as the expense report does (ADR 0020 D3-2). The numbers hold for these volumes; each slice repeats the `EXPLAIN` for the DBA on the SQL it ships.
-- **JIT is off for every evaluation** (DBA H1): `SET LOCAL jit = off` when the evaluation's transaction opens (D7), for numbers and charts. It ends with the transaction, and a test proves that the connection goes back to the pool with its own setting.
+- **JIT is off for every evaluation** (DBA H1): `SET LOCAL jit = off` when the evaluation's transaction opens (D7), for numbers and charts. It ends with the transaction, and a test proves that the connection goes back to the pool with its own setting. S2a measures one number card before and after.
 - **S2b measures own stock again with 1,000,000 movements on disk,** right after a restart of the database (DBA H3). Above 4 s it comes back to the DBA before merging.
 
 ### D13.2 How a chart is stored (point 2)
@@ -404,7 +404,7 @@ A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `wid
 - **Rounding:** D5's, once per number, from the exact value. `rest` and `total` are summed exactly, then rounded; the client never adds, compares or parses strings to show them. To size the drawing it may turn them into numbers.
 - **`empty`** is decided by the API: every point missing or zero, except for a balance when there is an account (AC-36).
 - **The card's `state`** follows D6 and D4, over every figure of the chart: `no_permission`, `unavailable` or `failed` hides the whole chart (`chart: null`): no value, month, category or name goes out (AC-42, AC-57). Division by zero and a value too large belong to the point, never to the card.
-- **`notes`** are codes for the lines under the chart (transfers, one account, the sócios' list of today, only priced, payroll left out, which stock is counted, money dated ahead). Those about payroll depend on the chart and on the permission, never on whether there was an amount.
+- **`notes`** are codes for the lines under the chart (transfers, one account, the sócios' list of today, only priced, payroll left out, compensations included, which stock is counted, money dated ahead). Those about payroll depend on the chart and on the permission, never on whether there was an amount.
 
 **A partial permission.** Without `payroll_summary:read` and `payroll:read`, charts 4 and 10 answer `ok`, with no `personnel` bar, `total.kind: "without_personnel"` and the note `payroll_hidden`, always, even with no payroll in the period. `dashboard` drops the payroll rows before any sum, and nothing says how much was left out. The two permissions are read in `dashboard`, as D4's.
 
@@ -427,14 +427,15 @@ A port call answers the chart's **whole window** in one statement, never one per
 Rules these statements must keep, each one a test:
 
 - **A transfer is internal only when both sides are in the set of accounts.** `account_months` looks for the other side (`origin = 'transfer'`, same `origin_id`) among the accounts counted. So one chosen account sees its transfers as money in or out, and a transfer to a card that left the set is money out, with no special case.
-- **Accounts removed since are in the set** of the monthly statement. Their opening balance enters on `opening_on`. A month that ends before the first opening has no balance (`no_account`), not zero.
+- **Accounts removed since are in the set** of the monthly statement. Their opening balance enters on `opening_on`. S1's card leaves them out, so: **last balance + later entries and openings − what is left on removed accounts = S1's card.** The test seeds, in SQL, a removed account with a balance other than zero. A month that ends before the first opening has no balance (`no_account`), not zero.
+- **Balance = previous + in − out + openings** holds from the second month with a balance on. The first one is the sum of the openings and of every entry up to its end, earlier ones included.
 - **A reversal is dated by the movement it reverses** (point 5): `COALESCE(undone.occurred_at, m.occurred_at)`, joining `undone` by `m.origin_id` when `m.kind = 'reversal'`.
 - **The movement is joined by its id only, and the company is filtered on the line.** A transfer between companies has a line in each, and the movement carries only one company: filtering `m.company_id` would lose stock.
 - **Third parties: the balance first, then "above zero", then the sum.** The filter applies to each owner and harvest at each month's end. The sócios of today are left out in the same statement.
 - **The current month's own stock equals the sum of `stock_balances`,** which S1's card reads.
 - **Money** is compared by date (`occurred_on`, `settled_on`, `due_on`); stock and lousa by instant, less than the start of the next month in Brasília.
 
-- **Money dated ahead** (DBA H2). The balance stays at the end of the current month. S1's card counts every entry, so it may differ. `account_months` also answers, in the same statement, whether the counted accounts have an entry dated after the window; charts 1, 2 and 5 then carry the note `money_dated_ahead`, and so does a formula with one of their figures. The equality test has such an entry: last balance + entries dated later = S1's card. "Caixa previsto" starts from S1's balance and is not affected.
+- **Money dated ahead** (DBA H2). The balance stays at the end of the current month. S1's card counts every entry, so it may differ. `account_months` also answers, in the same statement, whether, after the window, the counted accounts have an entry or one of them opens; charts 1, 2 and 5 then carry the note `money_dated_ahead`, and so does a formula with one of their figures. The equality test, by the formula above, has such an entry and such an opening. "Caixa previsto" starts from S1's balance and is not affected.
 - **What ships** (DBA H4). `own_stock_by_month` is the version that groups by `width_bucket` over the months' ends, with one plan of its own in the review material, not the first one tried. The statements were measured without the names (accounts, categories, products, harvests) and without the "outside" flag of `categories_by_month`; the slice adds them and measures that final text.
 
 Reading the stock back from today's balance would read fewer lines, but it cannot find by index a transfer registered by another company. It was left out because the full read is fast enough. The SQL measured is in the review material with its plans; the slice's developer owns the final text.
@@ -478,11 +479,14 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 
 | Rule | One definition for | Changed by #146 (ADR 0053) |
 |---|---|---|
-| **Accounts that count** in "Saldo das contas" | S1's `ACCOUNT_BALANCE_TOTAL`, `account_months`, `account_balances` | leaves out the cards with bills (D11) |
+| **Which kinds of account count** in "Saldo das contas". Removed accounts are each reader's own rule: only `account_months` keeps them | S1's `ACCOUNT_BALANCE_TOTAL`, `account_months`, `account_balances` | leaves out the cards with bills (D11) |
 | **What is open and when it falls due** | S1's title totals, `open_by_due` | adds the bills by due date |
 | **What is an expense or an income, and in which month** | the expense report, the category report's `done`, `categories_by_month` | subtracts refunds; the bill's payment is in none |
+| **Which purchases and sales count** (S2b) | S1's `HARVEST_TRADE_TOTALS`, `trades_by_month`: a purchase by its item line 1, a sale by its items, without `canceled` and `reverted` | nothing |
 
-- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report.
+- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
+- **Settled without money moving:** charts 4, 9, 10 and 11 count compensations, as "Pago" does: barter today, and what was paid by someone else's card with ADR 0053. Their note is `offsets_included`, always.
+- An inter-company category in `category_id`, which the catalog never offers, answers `unavailable` with `not_found`.
 - **The order of the two works does not matter.** Whichever comes second changes or uses the fragment. S2a extracts the first two and the third with no change of behaviour; #146 then edits one place. Until #146, every card account is in the set, as today.
 - With one account chosen that is a card with bills, the chart answers what ADR 0053 D11 decides for the number card, `unavailable` with `card_has_bills`, already in the contract's enum.
 - The receiving capacity keeps its own cash rule (ADR 0053 D11).
@@ -502,7 +506,8 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 
 | Metric | Reads | Permission |
 |---|---|---|
-| `finance.account_balance`, `inventory.stock`, `finance.board_price` | `now` and `month_end`: **the same metric as S1** | S1's |
+| `inventory.stock`, `finance.board_price` | `now` and `month_end`: **the same metric as S1** | S1's |
+| `finance.account_balance` | the same | `now`: S1's, `account:read`. `month_end` (chart 2 and a formula by month): **also `transaction:read`**, because the difference of two months gives what was left in the month (chart 5) |
 | `finance.money_in`, `finance.money_out` | `month` | `transaction:read` |
 | `finance.expenses_without_personnel` | `month` | `finance_report:read` |
 | `finance.expenses_with_personnel` | `month` | the same, and `payroll_summary:read` or `payroll:read` |
@@ -565,7 +570,8 @@ Texts that wait for the user's approval, in the product owner's list:
 3. a hidden name of a product and of a harvest;
 4. the payroll note above, in chart 11;
 5. the sentences for the screen reader of the bars, due and delay charts;
-6. the note for money dated after the current month.
+6. the note for money dated after the current month, an account's opening included;
+7. the note for what was settled without money moving, in charts 4, 9, 10 and 11.
 
 ## Validation expectations
 
