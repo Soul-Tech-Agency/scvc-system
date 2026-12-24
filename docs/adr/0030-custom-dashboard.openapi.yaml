@@ -48,7 +48,7 @@ paths:
           description: Saved; the new version.
           content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
         '409':
-          description: Stale version.
+          description: Stale version, or a card sent or removed as unsupported that this build reads (D13.2).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
@@ -379,7 +379,7 @@ components:
       required: [id, kind]
       description: >-
         A stored card this build cannot read. Answered with title and width; sent back with the id, it keeps the stored card
-        unchanged (title and width sent are ignored). For an id not stored that way, 400.
+        unchanged (title and width sent are ignored). For an id stored as a card this build reads, 409 conflict; for one not stored, 400.
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [unsupported] }
@@ -396,7 +396,8 @@ components:
           type: array
           items: { type: string, format: uuid }
           description: >-
-            S2-0 (D13.2). The stored unsupported cards to remove; an id not stored that way is 400. One neither here nor in
+            S2-0 (D13.2). The stored unsupported cards to remove; an id stored as a card this
+            build reads is 409, one not stored is 400. One neither here nor in
             cards is put back after the card it followed and counts in the 24; when it does not fit, 422 on cards.
     DashboardData:
       type: object

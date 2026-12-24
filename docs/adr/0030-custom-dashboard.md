@@ -370,18 +370,18 @@ A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `wid
 
 **Older builds and open tabs.** Today one unknown card makes the member's whole dashboard answer 500, the number cards included. **S2-0** fixes the reader before any chart exists:
 - A **stored** card that this build does not fully know (an unknown `kind`; a known one with an unknown chart id, form, metric or field; no `formula` where one is due) is kept as it is and answered as `{ id, kind: "unsupported", title, width }`. It is not evaluated, and the other cards work.
-- A `PUT` may carry `{ id, kind: "unsupported" }` for an id stored that way. The server puts the stored card back, unchanged, in the position sent. For any other id it is 400. So an older build can reorder the card, never damage it.
+- A `PUT` may carry `{ id, kind: "unsupported" }` for an id stored that way. The server puts the stored card back, unchanged, in the position sent. For an id stored as a card this build reads, it is 409 `conflict` with the text of a stale `version`: the tab stayed open across a rollback and a return, and reloading shows the card. For an id that is not stored it is 400. So an older build can reorder the card, never damage it.
 - One that a `PUT` **leaves out is put back**, unchanged, after the card it followed (or first, when none of the cards before it stays). A client that does not know the card never deletes it by accident.
-- **Only `remove_unsupported` takes it out:** an optional list of ids in the `PUT`, sent when the member removes the card on the screen. An id in it that is not stored that way is 400, and so is an ordinary card with the id of an unsupported one that stays. The reset empties the whole layout, these cards included.
+- **Only `remove_unsupported` takes it out:** an optional list of ids in the `PUT`, sent when the member removes the card on the screen. An id in it that is not stored is 400, one of a card this build reads is the same 409, and 400 also answers an ordinary card with the id of an unsupported one that stays. The reset empties the whole layout, these cards included.
 - A card put back **counts in the 24**. When it does not fit, the save is 422 on `cards` and nothing is lost.
 - **The screen does the same** with what it does not know in a card or an answer (kind, chart id, form, shape, note, reason, a card without `formula`): that one card shows the state, and the page never falls. At a save it sends the card back as received.
 - What a member **sends** is read as strictly as today, that exception apart.
-- **Release rule: the first chart goes out only in a publish later than S2-0's,** never in the same one, so the version before any chart already reads one. After that a rollback from S2a or S2c to S2-0 loses nothing. **A rollback to S1's own reader is not allowed once a chart was saved.** S2a's delivery record says "só para a frente" (DBA H6).
+- **Release rule: the first chart goes out only in a publish later than S2-0's,** never in the same one, so the version before any chart already reads one. After that a rollback from S2a, which has no migration, to S2-0 loses nothing. S2c has one (D13.6), and a binary does not start on a database with a migration it does not have: there is no rollback from S2c to S2-0. **A rollback to S1's own reader is not allowed once a chart was saved.** The delivery records of S2a and S2c say "só para a frente" (DBA H6).
 - **An open tab** of an older frontend sends the `version` it read, so it gets 409 when a newer tab added a chart. If it reads the layout again, it receives a card it does not know: S2-0's frontend draws the unsupported card. How a tab loaded before S2-0 draws an unknown card was not tested; S2-0 tests it and, if it breaks, reloading fixes it.
 
 **Rejected:** storing only `series` and expanding the ready-made charts into formulas (9 of the 21 charts of S2a and S2b have no formula, and a correction to a ready-made chart would not reach the saved ones); a table per chart.
 
-**D8 for charts.** The title and each `/cards/{i}/series/{j}/label` are in `personal_fields`. Chart ids, options and formulas are not personal. The export carries the stored card as it is, never a value; an unsupported card goes as stored too, with its title and labels treated as personal in the audit. Purges, `MemberRemoved` and the assistant's exclusion do not change.
+**D8 for charts.** The title and each `/cards/{i}/series/{j}/label` are in `personal_fields`. Chart ids, options and formulas are not personal. The export carries the stored card as it is, never a value; an unsupported card goes as stored too, and the audit treats it as personal whole (`/cards/{i}`), since this build cannot tell what in it a member wrote. Purges, `MemberRemoved` and the assistant's exclusion do not change.
 
 ### D13.3 The answer (points 3 and 6)
 
@@ -474,7 +474,7 @@ A chart takes its own three slots first and then one of the server's, so at leas
 | 20 s per evaluation, 8 s per call, the caps of the numbers | unchanged; charts have their own caps (D13.5) |
 
 - **What the member sees at a save:** with these numbers, 24 cards within the limits of D2 and D13.2 always fit, so size never stops a save made on the screen. Today it answers 400 without a useful text; between now and S2c, that remains possible only for number cards with very long formulas, as in S1.
-- **S2c's migration** (DBA): `SET LOCAL lock_timeout = '5s'`, then one `ALTER TABLE` that drops `dashboards_layout_size` and adds it wider. It narrows nothing. Its down is refused while a larger layout exists.
+- **S2c's migration** (DBA): `SET LOCAL lock_timeout = '5s'`, then one `ALTER TABLE` that drops `dashboards_layout_size` and adds it wider. It narrows nothing. Its down is refused while a larger layout exists. S2-0's, S2a's and S2b's binaries do not start after it (D13.2).
 
 ### D13.7 Definitions shared, not copied (point 7)
 
@@ -553,7 +553,7 @@ Each slice goes through the whole track, with its `EXPLAIN` for the DBA and QA [
 
 ### D13.12 Validation of S2
 
-- **Reader:** a layout with an unknown kind, chart, metric and field: the others answer, the unknown one survives a reorder with the same content, a forged `unsupported` id is 400. One left out of the save is put back, only `remove_unsupported` takes it out, and with no room for it the save is 422 and the stored layout stays. A layout saved by S2a reads the same in S2c. A dashboard saved in S1 is not rewritten (AC-45).
+- **Reader:** a layout with an unknown kind, chart, metric and field: the others answer, the unknown one survives a reorder with the same content, a forged `unsupported` id is 400, and that of a card this build reads is 409. One left out of the save is put back, only `remove_unsupported` takes it out, and with no room for it the save is 422 and the stored layout stays. A layout saved by S2a reads the same in S2c. A dashboard saved in S1 is not rewritten (AC-45).
 - **Statements:** each one alone in its call (D7's counting executor); every rule of D13.4; the equalities of D13.7; another company's product, account and category.
 - **Month's edges:** 23:30 on the last day in Brasília, the turn of the year, February.
 - **Answer:** AC-30 to AC-37 and AC-46 to AC-50 with the spec's numbers; no value, month or name in `no_permission`; no trace of payroll without the permission, with and without payroll in the period.
