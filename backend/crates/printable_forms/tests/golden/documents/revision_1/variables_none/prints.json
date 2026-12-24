@@ -1,0 +1,14 @@
+[
+  {
+    "name": "full",
+    "company": "full",
+    "record": "none",
+    "free_values": {}
+  },
+  {
+    "name": "without_profile",
+    "company": "without_profile",
+    "record": "none",
+    "free_values": {}
+  }
+]
