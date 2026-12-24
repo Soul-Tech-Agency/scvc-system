@@ -289,10 +289,12 @@ const TICKET_UPDATE: &str = "weighing_ticket_update";
 const WEIGHT_FLAG: &str = "weight_confirmed";
 const GROSS_CONFIRM_FROM_KG: i64 = 60_000;
 const GROSS_MAX_KG: i64 = 100_000;
+const GROSS_ABOVE_MAX: &str = "O peso bruto não pode passar de 100.000 kg.";
 
 /// P-085: a changed gross weight from 60.000 kg shows the screen's
 /// confirmation, and only then carries `weight_confirmed`; the model's flag
-/// is always dropped. Above 100.000 kg the API refuses it.
+/// is always dropped. Above 100.000 kg the preview is blocked with the API's
+/// text.
 fn ticket_gross(body: &Value, before: Option<&Value>) -> Enriched {
     let Value::Object(fields) = body else {
         return Enriched::default();
@@ -300,10 +302,18 @@ fn ticket_gross(body: &Value, before: Option<&Value>) -> Enriched {
     let mut sent = fields.clone();
     sent.remove(WEIGHT_FLAG);
     let current = before.and_then(|before| before["gross_weight_kg"].as_i64());
-    let heavy = body["gross_weight_kg"]
+    let changed = body["gross_weight_kg"]
         .as_i64()
-        .filter(|gross| Some(*gross) != current)
-        .filter(|gross| (GROSS_CONFIRM_FROM_KG..=GROSS_MAX_KG).contains(gross));
+        .filter(|gross| Some(*gross) != current);
+    if changed.is_some_and(|gross| gross > GROSS_MAX_KG) {
+        return Enriched {
+            lines: vec![GROSS_ABOVE_MAX.to_owned()],
+            body: Some(Value::Object(sent)),
+            blocked: Some(json!({ "code": "invalid", "message": GROSS_ABOVE_MAX, "hint": null })),
+            ..Enriched::default()
+        };
+    }
+    let heavy = changed.filter(|gross| *gross >= GROSS_CONFIRM_FROM_KG);
     let lines = heavy.map(|gross| {
         sent.insert(WEIGHT_FLAG.to_owned(), Value::Bool(true));
         format!(
@@ -552,10 +562,12 @@ fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
 
 /// The body and record fields a preview never shows, in its lines, `before`
 /// or `after`: a shortfall charge's reason is free personal text (ADR 0034
-/// D15.10, LGPD). The body still carries it to the API.
+/// D15.10, LGPD), and a ticket's weight confirmation is the line itself.
+/// The body still carries it to the API.
 pub fn hidden_fields(operation_id: &str) -> &'static [&'static str] {
     match operation_id {
         SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => &["reason"],
+        TICKET_UPDATE => &[WEIGHT_FLAG],
         _ => &[],
     }
 }

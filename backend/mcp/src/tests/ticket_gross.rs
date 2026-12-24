@@ -14,6 +14,7 @@ use super::{COMPANY, FULL, server_with};
 
 const TICKET: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d1";
 const ABOVE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d2";
+const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d3";
 const LINE: &str = "Confirmar o peso bruto de 62.300 kg? O peso bruto é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg.";
 
 type Sent = Arc<Mutex<Vec<Value>>>;
@@ -27,7 +28,7 @@ async fn server() -> (super::Server, Sent) {
             get(|Path(id): Path<String>| async move {
                 let gross = if id == ABOVE { 132_500 } else { 32_500 };
                 Json(json!({ "data": {
-                    "id": id, "gross_weight_kg": gross, "tare_weight_kg": 14_500, "tractor_plate": "ABC1D23",
+                    "id": id, "origin": if id == MANUAL { "manual" } else { "scale" }, "gross_weight_kg": gross, "tare_weight_kg": 14_500, "tractor_plate": "ABC1D23",
                 } }))
             })
             .patch(
@@ -89,12 +90,7 @@ async fn a_heavy_gross_weight_shows_the_confirmation_and_its_write_carries_it() 
 #[tokio::test]
 async fn the_limits_are_inclusive_and_the_models_flag_is_dropped_outside_them() {
     let (server, _) = server().await;
-    for (gross, confirmed) in [
-        (59_999, false),
-        (60_000, true),
-        (100_000, true),
-        (100_001, false),
-    ] {
+    for (gross, confirmed) in [(59_999, false), (60_000, true), (100_000, true)] {
         let answer = preview(
             &server,
             TICKET,
@@ -119,5 +115,44 @@ async fn a_correction_that_keeps_the_gross_weight_never_asks() {
         assert!(!shows_the_weight(&answer), "{answer}");
         let body = &answer["apply"]["items"][0]["body"];
         assert!(body.get("weight_confirmed").is_none(), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn a_changed_gross_weight_above_the_limit_blocks_the_preview() {
+    let (server, sent) = server().await;
+    let answer = preview(
+        &server,
+        TICKET,
+        json!({ "gross_weight_kg": 100_001, "weight_confirmed": true }),
+    )
+    .await;
+    assert_eq!(answer["items"][0]["ready"], false, "{answer}");
+    assert!(answer["apply"].is_null(), "{answer}");
+    let item = &answer["items"][0];
+    assert_eq!(item["check"]["code"], "invalid");
+    assert_eq!(
+        item["check"]["message"],
+        "O peso bruto não pode passar de 100.000 kg."
+    );
+    assert!(!shows_the_weight(&answer), "{answer}");
+    assert!(sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_manual_ticket_asks_too_and_before_and_after_never_show_the_flag() {
+    let (server, _) = server().await;
+    for id in [TICKET, MANUAL] {
+        let answer = preview(&server, id, json!({ "gross_weight_kg": 62_300 })).await;
+        assert!(shows_the_weight(&answer), "{answer}");
+        let item = &answer["items"][0];
+        assert_eq!(item["before"]["gross_weight_kg"], 32_500);
+        assert_eq!(item["after"]["gross_weight_kg"], 62_300);
+        assert!(item["before"].get("weight_confirmed").is_none(), "{item}");
+        assert!(item["after"].get("weight_confirmed").is_none(), "{item}");
+        assert_eq!(
+            answer["apply"]["items"][0]["body"]["weight_confirmed"],
+            true
+        );
     }
 }

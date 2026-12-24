@@ -160,9 +160,13 @@ impl Bench {
     }
 
     async fn weight_change_held(&self) -> Ticket {
+        self.weight_change_held_to(33_100).await
+    }
+
+    async fn weight_change_held_to(&self, gross_weight_kg: i32) -> Ticket {
         let ticket = self.posted().await;
         let refused = self
-            .send(self.version("e-2", |request| request.gross_weight_kg = 33_100))
+            .send(self.version("e-2", |request| request.gross_weight_kg = gross_weight_kg))
             .await;
         assert_eq!(conflict(refused), "ticket_in_stock");
         self.world.store.forget_writes();
@@ -873,6 +877,29 @@ async fn applying_on_a_ticket_out_of_the_stock_applies_at_once_and_reposts() {
             .actions()
             .contains(&"weighing.ticket.scale_change_applied".to_string())
     );
+}
+
+#[tokio::test]
+async fn applying_the_scale_s_weight_above_100_t_is_never_refused() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held_to(100_001).await;
+    bench.resolve().await;
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+
+    let applied = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(applied.gross_weight_kg(), 100_001);
+    assert_eq!(applied.stock().status(), StockStatus::Requested);
 }
 
 #[tokio::test]

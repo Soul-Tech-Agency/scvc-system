@@ -1137,6 +1137,22 @@ mod tests {
         assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
+    #[tokio::test]
+    async fn an_import_above_100_t_is_never_refused_for_its_weight() {
+        let world = World::new().linked();
+        let mut request = world.request();
+        request.gross_weight_kg = 100_001;
+
+        let ticket = usecase(&world)
+            .handle(&scale_key(&world), request)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(ticket.gross_weight_kg(), 100_001);
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+    }
+
     fn ticket_250(world: &World) -> RegisterTicketRequest {
         let mut request = world.request();
         request.external_id = "250".to_string();

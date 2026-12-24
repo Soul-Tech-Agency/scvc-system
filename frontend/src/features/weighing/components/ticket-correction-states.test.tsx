@@ -102,6 +102,29 @@ describe("TicketCorrectionPage gross weight of a scale ticket", () => {
     expect(bodies).toEqual([{ gross_weight_kg: 60000, weight_confirmed: true, reason: "Peso digitado errado" }]);
   });
 
+  it("confirms the weight before 'Salvar e relançar' sends the ticket to the stock", async () => {
+    const bodies = capturePatch();
+    const reposts: unknown[] = [];
+    server.use(
+      http.post("/tickets/{id}/repost", async ({ request, response }) => {
+        reposts.push(await request.json());
+        return response(200).json({ data: aTicket({ stock_status: "requested" }) });
+      }),
+    );
+    open(aTicket({ stock_status: "reverted", stock_movement_id: null }));
+    await ready();
+    await replaceText("Peso bruto", "60000");
+    await typeReason("Peso digitado errado");
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e relançar" })[1]);
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirmar o peso bruto de 60\.000\skg\?/ });
+    expect(bodies).toEqual([]);
+    expect(reposts).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Confirmar/ }));
+    await waitFor(() => expect(reposts).toEqual([{}]));
+    expect(bodies).toEqual([{ gross_weight_kg: 60000, weight_confirmed: true, reason: "Peso digitado errado" }]);
+  });
+
   it("saves 59.999 kg without asking", async () => {
     const bodies = capturePatch();
     open(free());

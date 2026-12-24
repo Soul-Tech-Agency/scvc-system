@@ -106,9 +106,12 @@ impl UpdateTicketUseCase {
             ticket.correct_manual(user_id, reason, changes, source_document)?
         } else {
             refuse_manual_fields(&request)?;
-            check_changed_gross(&ticket, &request)?;
+            let gross = request.gross_weight_kg;
+            let confirmed = request.weight_confirmed;
             let changes = self.changes(&ticket, request).await?;
-            ticket.correct(user_id, reason, changes)?
+            let moves_stock = ticket.correct(user_id, reason, changes)?;
+            check_changed_gross(previous.gross_weight_kg(), gross, confirmed)?;
+            moves_stock
         };
 
         let aliases = TicketAliasMap::load(
@@ -167,7 +170,11 @@ impl UpdateTicketUseCase {
             .map(|document| SourceDocument::parse(document.as_deref()))
             .transpose()?;
         let now = Utc::now();
-        check_changed_gross(ticket, &request)?;
+        check_changed_gross(
+            ticket.gross_weight_kg(),
+            request.gross_weight_kg,
+            request.weight_confirmed,
+        )?;
         if let Some(at) = request.second_weighing_at {
             check_not_future("second_weighing_at", at, now)?;
         }
@@ -506,15 +513,16 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
     Ok(())
 }
 
-fn check_changed_gross(ticket: &Ticket, request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
-    let Some(gross) = request
-        .gross_weight_kg
-        .filter(|gross| *gross != ticket.gross_weight_kg())
-    else {
+fn check_changed_gross(
+    current: i32,
+    sent: Option<i32>,
+    confirmed: Option<bool>,
+) -> Result<(), UseCaseError> {
+    let Some(gross) = sent.filter(|gross| *gross != current) else {
         return Ok(());
     };
     check_manual_gross(gross)?;
-    if needs_weight_confirmation(gross, request.weight_confirmed.unwrap_or(false)) {
+    if needs_weight_confirmation(gross, confirmed.unwrap_or(false)) {
         return Err(UseCaseError::FieldRule {
             code: WEIGHT_CONFIRMATION_REQUIRED,
             field: "gross_weight_kg",
@@ -788,6 +796,22 @@ mod tests {
                     assert_eq!(message, "O peso bruto não pode passar de 100.000 kg.");
                 }
                 other => panic!("expected invalid, got {:?}", other.err()),
+            }
+        }
+        assert_unchanged(&world, &ticket);
+    }
+
+    #[tokio::test]
+    async fn a_heavy_weight_on_a_posted_ticket_answers_the_stock_before_the_limits() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        for gross in [60_000, 100_001] {
+            match correct(&world, heavier(&ticket, gross, None)).await {
+                Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
+                    assert_eq!(code, "ticket_in_stock");
+                }
+                other => panic!("expected ticket_in_stock, got {:?}", other.err()),
             }
         }
         assert_unchanged(&world, &ticket);
