@@ -1520,3 +1520,13 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **#80 bound, accepted by the Maestro:** a layout with 5 crops, four season types each and both stock owners passes 48 source calls and is refused at save, with the message of ADR 0030 D7. Revisit if a company needs it.
 - **#87 released to `build/first-round` (user):** moved to 203508ea on 2026-12-24, after the user confirmed the server's memory. The redeploy is the user's.
 - **Follow-up, `party`, low, found by reading and not reproduced (QA [Security]):** a user who removes their own account while a manager adds them to a company can leave an active membership for a removed user. Fix: check in the member-add transaction, with a row lock, that the user is still active.
+
+## 2026-12-24, afternoon: texts, merges and fixes (user, "OK para tudo")
+
+- **#80 texts approved:** the eight new ones, in `frontend/docs/design/screens/dashboard/texts.md` with the source "user, 2026-12-24". The PR may merge.
+- **#88 texts approved,** as written in the feature's AC-17 to AC-19 and in the screen specs, with three lines: a past date says "O acesso de {nome} à companhia termina assim que você desligar."; someone added back later, "O acesso de {nome} à companhia continua, porque ele foi adicionado como membro depois dessa data. Para tirar o acesso, remova-o em Membros."; someone rehired, "Ele foi admitido de novo e continua com o acesso.".
+- **#88, rehired under another registration:** a person who left as an employee and came back as a company (PJ), with the same account and an active record, keeps the access.
+- **Payroll, the same report attached again:** "Este relatório já estava anexado, com data de {dd/mm/aaaa}.", with the date of the first one, which stays.
+- **Three fixes merge after the full verification:** stored files kept when their record was saved, member names in the company export, and unstable tests.
+- **Public branches** may be created in this repository for fixes and for items already approved.
+- **Fixes approved to start:** a small adjustment to `POST /auth/codes`; invoice import copies left without a record when an upload is cut; the salary launcher goes on when one company fails; the company shown stays the one written to when another tab changes it, in the whole site; the shared combobox that may close when opened right after another one closes.
