@@ -13,6 +13,7 @@ import { takeCardFocus } from "../lib/focus-card";
 import {
   aCard,
   aCatalog,
+  anUnsupportedCard,
   BALANCE,
   cardId,
   IDS,
@@ -404,6 +405,38 @@ describe("editing a card", () => {
     open(cardId(9));
     expect(await screen.findByText("Card não encontrado")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao painel" })).toHaveAttribute("href", "/painel");
+  });
+
+  it("does not open a card of a newer version", async () => {
+    fakeDashboard([...cards(), anUnsupportedCard(9)]);
+    open(cardId(9));
+    expect(await screen.findByText("Vendas por mês")).toBeInTheDocument();
+    expect(screen.getByText(/Este card foi criado em uma versão mais nova do sistema/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar ao painel" })).toHaveAttribute("href", "/painel");
+  });
+
+  it("saves beside a card of a newer version without changing it", async () => {
+    const unsupported = anUnsupportedCard(9);
+    const fake = fakeDashboard([unsupported, ...cards()]);
+    const { user } = open(cardId(1));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(savedCards(fake)).toEqual([unsupported, { ...cards()[0], title: "Caixa novo" }, cards()[1]]);
+  });
+
+  it("never saves over a card that a newer version changed elsewhere", async () => {
+    const fake = fakeDashboard(cards());
+    const { user } = open(cardId(1));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
+    fake.dashboard = { version: 9, cards: [anUnsupportedCard(1), cards()[1]] };
+    await user.click(button("Salvar card"));
+    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    expect(await screen.findByText(/Este card foi criado em uma versão mais nova do sistema/)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
+    expect(fake.callsTo("save")).toHaveLength(1);
   });
 
   it("keeps a measure the member lost, and points at a product that is gone", async () => {

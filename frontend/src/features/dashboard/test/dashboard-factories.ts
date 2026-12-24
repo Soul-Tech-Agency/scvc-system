@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog, Dashboard, Formula } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, Formula, LayoutCard } from "../api/types";
 
 export const IDS = {
   account: "01960000-0000-7000-8000-000000000101",
@@ -30,6 +30,10 @@ export function aCard(position: number, change: Partial<Card> = {}): Card {
     formula: BALANCE,
     ...change,
   };
+}
+
+export function anUnsupportedCard(position: number): LayoutCard {
+  return { id: cardId(position), kind: "unsupported", title: "Vendas por mês", width: 2 };
 }
 
 export function aValue(change: Partial<CardValue> = {}): CardValue {

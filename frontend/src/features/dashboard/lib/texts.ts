@@ -3,6 +3,7 @@ import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from 
 export const RETRY = "Tentar de novo";
 export const ADD_CARD = "Adicionar card";
 export const BACK_TO_PANEL = "Voltar ao painel";
+export const UNTITLED_CARD = "Card sem título";
 export const FULL_PANEL = `O painel tem o máximo de ${MAX_CARDS} cards. Remova um para adicionar outro.`;
 export const BUSY = "O painel está ocupado. Tente de novo em instantes.";
 export const CATALOG_FAILED = "Não foi possível carregar os dados do painel.";
@@ -100,6 +101,7 @@ export const CONFLICT = {
 
 export const CARD = {
   loading: "Calculando…",
+  unsupported: "Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.",
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",

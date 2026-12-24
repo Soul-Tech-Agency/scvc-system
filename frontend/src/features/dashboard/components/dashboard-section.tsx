@@ -24,9 +24,10 @@ import {
   useSaveDashboard,
   useSuggestCards,
 } from "../api/dashboard";
-import type { Card, Dashboard } from "../api/types";
+import type { Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
+import { cardTitle, isKnownCard } from "../lib/known-card";
 import {
   BUSY,
   CLEAR,
@@ -61,8 +62,9 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const cards = layout.data?.cards ?? [];
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
-  const wantsNames = cards.some((card) =>
-    needsCatalog(card, values.data?.cards.find((value) => value.id === card.id)),
+  const wantsNames = cards.some(
+    (card) =>
+      isKnownCard(card) && needsCatalog(card, values.data?.cards.find((value) => value.id === card.id)),
   );
   const catalog = useCatalog(wantsNames);
   const save = useSaveDashboard();
@@ -71,7 +73,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const [organizing, setOrganizing] = useState<Dashboard | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<{ card: Card; open: boolean } | null>(null);
+  const [removing, setRemoving] = useState<{ card: LayoutCard; open: boolean } | null>(null);
   const [clearing, setClearing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [keepsOld, setKeepsOld] = useState(false);
@@ -137,12 +139,13 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const stayPut: FindTarget = () => null;
 
-  const removeCard = async (card: Card) => {
+  const removeCard = async (card: LayoutCard) => {
     if (!layout.data) return;
     const index = cards.findIndex((item) => item.id === card.id);
     const rest = cards.filter((item) => item.id !== card.id);
+    const removal = card.kind === "unsupported" ? { remove_unsupported: [card.id] } : {};
     try {
-      await save.mutateAsync({ version: layout.data.version, cards: rest });
+      await save.mutateAsync({ version: layout.data.version, cards: rest, ...removal });
     } catch (error) {
       if (!settleWrite(error)) throw error;
       afterDialog.current = stayPut;
@@ -176,7 +179,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     focusNext(findMenu);
   };
 
-  const saveOrder = async (ordered: Card[]) => {
+  const saveOrder = async (ordered: LayoutCard[]) => {
     if (!organizing) return;
     setOrderError(null);
     try {
@@ -328,7 +331,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       <ConfirmDialog
         open={removing?.open ?? false}
         onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
-        title={REMOVE.title(cutText(removing?.card.title ?? "", DIALOG_TITLE_LIMIT))}
+        title={REMOVE.title(cutText(removing ? cardTitle(removing.card) : "", DIALOG_TITLE_LIMIT))}
         description={REMOVE.description}
         confirmLabel={REMOVE.confirm}
         pendingLabel={REMOVE.pending}

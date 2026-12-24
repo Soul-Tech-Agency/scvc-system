@@ -15,7 +15,8 @@ This file is the module's index: the rules every task here needs are below, and 
 - An id that is unknown, removed or of another company gives `unavailable`, never 0 and never a 422 that tells the two apart.
 - Values are exact `Ratio<i128>`, with checked operations only, and are rounded once, at the answer. No float and no `rust_decimal`.
 - Nothing is cached and no value is stored. Logs never carry a title or a value.
-- Card titles are personal data: every one goes in the audit's `personal_fields`.
+- Card titles, and the labels of a card's series, are personal data: every one goes in the audit's `personal_fields`.
+- A stored card this build cannot read never stops the others and is never changed or dropped by a save.
 - Each port method is one SQL statement on the evaluation's connection.
 
 ## Topics
@@ -32,6 +33,7 @@ This file is the module's index: the rules every task here needs are below, and 
 |---|---|
 | Meu painel | `Dashboard` |
 | Card | `Card` |
+| Card de uma versão mais nova | `UnsupportedCard` |
 | Conta (do card) | `Formula` |
 | Número do catálogo | `Metric` |
 | Safra atual | `HarvestChoice::Current` |

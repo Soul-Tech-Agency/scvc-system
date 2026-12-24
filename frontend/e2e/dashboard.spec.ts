@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Formula } from "@/features/dashboard/api/types";
+import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
 import {
   aCard,
   aCatalog,
   aValue,
+  anUnsupportedCard,
   BALANCE,
   cardId,
   IDS,
@@ -71,7 +72,7 @@ const restricted = aCompany({
   },
 });
 
-async function open(page: Page, path: string, cards = CARDS, company = owner) {
+async function open(page: Page, path: string, cards: LayoutCard[] = CARDS, company = owner) {
   await mockApi(page, {
     ...signedIn({ companies: [company] }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
@@ -107,6 +108,20 @@ test.describe("#80 the custom dashboard", () => {
     await expectClean(page);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
+  });
+
+  test("shows a card of a newer version among the others", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/painel", [CARDS[0], anUnsupportedCard(9), CARDS[1]]);
+    const card = page.getByRole("region", { name: "Vendas por mês" });
+    await expect(card).toContainText("Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.");
+    await expect(page.getByText("R$ 182.340,55", { exact: true })).toBeVisible();
+    await expectClean(page);
+
+    await page.goto(`/painel/${cardId(9)}`);
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { name: "Vendas por mês" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Voltar ao painel" })).toBeVisible();
+    await expectClean(page);
   });
 
   test("lands a member with a card and no notice on the same page", async ({ page }) => {

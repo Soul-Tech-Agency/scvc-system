@@ -68,6 +68,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `failed` button · pending | Tentar de novo · Tentando… | system |
 | `division_by_zero` | — and "Divisão por zero." | spec (AC-12) |
 | `too_large` | Valor grande demais para mostrar. | adr |
+| A card this version does not know | Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver. | adr (D13.13) / approve |
+| The same card without a title | Card sem título | approve |
 | Value too large for the browser | Valor muito grande | system (7.12) |
 | Units warning | Atenção: este card combina unidades diferentes (R$ e sc). | spec (AC-11) |
 | Current harvest (one) | Safra atual: Soja 2026/27 | spec (AC-8) |

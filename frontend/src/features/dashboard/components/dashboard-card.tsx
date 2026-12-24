@@ -4,19 +4,17 @@ import type { ReactNode } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
-import { Card as CardBox, CardAction, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 
 import type { Card, CardValue, Catalog } from "../api/types";
 import { mixedUnitsText } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
-import { cardTitleId } from "../lib/focus-card";
 import { isMetric } from "../lib/leaves";
 import { editCardPath } from "../lib/paths";
 import { CURRENT_HARVEST } from "../lib/rows";
 import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
+import { CardFrame } from "./card-frame";
 import { CardFigure } from "./card-value";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
@@ -131,7 +129,6 @@ export function DashboardCard({
   canEdit = false,
   className,
 }: DashboardCardProps) {
-  const titleId = cardTitleId(card.id);
   const shown: CardValue | null = loading
     ? null
     : (value ?? {
@@ -174,38 +171,30 @@ export function DashboardCard({
   };
 
   return (
-    <section aria-labelledby={titleId} aria-busy={retrying || undefined} className={cn("min-w-0", className)}>
-      <CardBox size="sm" className="h-full border shadow-none ring-0">
-        <CardHeader>
-          <h3
-            id={titleId}
-            tabIndex={-1}
-            title={card.title}
-            className="line-clamp-2 rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {card.title}
-          </h3>
-          {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
-        </CardHeader>
-        <CardContent className={cn(dimmed && "opacity-60")}>
-          {shown === null ? (
-            <LoadingBody card={card} />
-          ) : shown.state === "ok" ? (
-            <CardFigure card={card} value={shown} catalog={catalog} />
-          ) : (
-            <StateBody card={card} value={shown} catalog={catalog} action={actionFor(shown.state)} />
-          )}
-          {shown === null || shown.state === "ok" || shown.state === "division_by_zero" ? (
-            <Words card={card} value={value} catalog={catalog} />
-          ) : null}
-          {units ? (
-            <p className="flex items-start gap-2 text-sm text-warning">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>{CARD.mixedUnits(units)}</span>
-            </p>
-          ) : null}
-        </CardContent>
-      </CardBox>
-    </section>
+    <CardFrame
+      id={card.id}
+      title={card.title}
+      menu={menu}
+      busy={retrying}
+      dimmed={dimmed}
+      className={className}
+    >
+      {shown === null ? (
+        <LoadingBody card={card} />
+      ) : shown.state === "ok" ? (
+        <CardFigure card={card} value={shown} catalog={catalog} />
+      ) : (
+        <StateBody card={card} value={shown} catalog={catalog} action={actionFor(shown.state)} />
+      )}
+      {shown === null || shown.state === "ok" || shown.state === "division_by_zero" ? (
+        <Words card={card} value={value} catalog={catalog} />
+      ) : null}
+      {units ? (
+        <p className="flex items-start gap-2 text-sm text-warning">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{CARD.mixedUnits(units)}</span>
+        </p>
+      ) : null}
+    </CardFrame>
   );
 }

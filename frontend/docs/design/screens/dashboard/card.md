@@ -94,6 +94,15 @@ Every state keeps the title and the ⋯ menu (Editar, Remover), so a card that c
 
 The state's text is the **card's own** text; a formula's state is decided by the API in the order of D6 (permission, unavailable, failed, no harvest in progress, arithmetic), so the card never shows a partial value.
 
+## A card this version does not know (ADR 0030 D13.2)
+
+A card is drawn as unsupported when the API answers `kind: "unsupported"`, and also when the screen itself does not fully know it: another `kind`, no `formula`, or a field, format, width, operation, filter or shape out of the ones above. One such card never stops the page or the other cards.
+
+- The title, or "Card sem título" (approve) without one, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver."** (approve). No value and no loading.
+- Its ⋯ menu has only "Remover". It moves in "Organizar cards" like the others.
+- `/painel/{id}` of such a card shows its title, the same text and "Voltar ao painel", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept.
+- Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back.
+
 ## The units warning (AC-11)
 
 When `warnings` has `mixed_units`, the card shows, under the value and the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-builder.md`). It is a warning, not an error: the card still saves and still shows its value.
@@ -104,7 +113,7 @@ When `warnings` has `mixed_units`, the card shows, under the value and the filte
 
 | Item | Does |
 |---|---|
-| Editar | goes to `/painel/{id}` |
+| Editar | goes to `/painel/{id}`; not on a card this version does not know |
 | Remover | the `ConfirmDialog` of `home.md` |
 
 No "duplicar" in S1 (not asked); if the user wants it, it is one more item that opens the editor with a copy.

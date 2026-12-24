@@ -6,13 +6,15 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { notify } from "@/lib/notify";
 
 import { useRetryCard } from "../api/dashboard";
-import type { Card, CardValue, CardWidth, Catalog, DashboardValues } from "../api/types";
+import type { Card, CardValue, CardWidth, Catalog, DashboardValues, LayoutCard } from "../api/types";
+import { cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
 import { DashboardCard } from "./dashboard-card";
+import { UnsupportedCard } from "./unsupported-card";
 
 const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3";
-const SPANS: Record<CardWidth, string> = {
+const SPANS: Record<CardWidth, string | undefined> = {
   1: "",
   2: "sm:col-span-2",
   3: "sm:col-span-2 lg:col-span-3",
@@ -92,17 +94,32 @@ export function DashboardGrid({
   onGone,
   onRemove,
 }: {
-  cards: readonly Card[];
+  cards: readonly LayoutCard[];
   values: DashboardValues | undefined;
   catalog: Catalog | undefined;
   fetching: boolean;
   failed: boolean;
   onGone: () => void;
-  onRemove: (card: Card) => void;
+  onRemove: (card: LayoutCard) => void;
 }) {
   return (
     <div className={GRID} aria-busy={fetching || undefined}>
       {cards.map((card) => {
+        if (!isKnownCard(card)) {
+          return (
+            <UnsupportedCard
+              key={card.id}
+              card={card}
+              className={SPANS[card.width ?? 1]}
+              menu={
+                <ActionsMenu
+                  label={CARD_MENU.name(cardTitle(card))}
+                  entries={[{ kind: "destructive", label: CARD_MENU.remove, onSelect: () => onRemove(card) }]}
+                />
+              }
+            />
+          );
+        }
         const value = values?.cards.find((item) => item.id === card.id);
         return (
           <GridCard

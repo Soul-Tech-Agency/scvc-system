@@ -1,10 +1,37 @@
 use serde_json::{Map, Value, json};
 
-use crate::enterprise::entities::card::{Card, NUMBER};
+use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot};
 use crate::enterprise::value_objects::formula::{Formula, HarvestChoice, MetricLeaf};
 
-pub fn cards_state(cards: &[Card]) -> Value {
-    json!({ "cards": cards.iter().map(card_state).collect::<Vec<_>>() })
+pub fn layout_state(layout: &Layout) -> Value {
+    let cards: Vec<Value> = layout
+        .slots()
+        .iter()
+        .map(|slot| match slot {
+            Slot::Readable(card) => card_state(card),
+            Slot::Unsupported(card) => card.stored().clone(),
+        })
+        .collect();
+    json!({ "cards": cards })
+}
+
+/// The JSON pointers of what a member wrote in a layout: each title, and each label of the
+/// series of a card this build may not read.
+pub fn personal_fields(state: &Value) -> Vec<String> {
+    let mut fields = Vec::new();
+    for (index, card) in items(state, "cards").iter().enumerate() {
+        fields.push(format!("/cards/{index}/title"));
+        let series = items(card, "series").len();
+        fields.extend((0..series).map(|at| format!("/cards/{index}/series/{at}/label")));
+    }
+    fields
+}
+
+fn items<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+    value
+        .get(name)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 fn card_state(card: &Card) -> Value {

@@ -53,11 +53,11 @@ Accepted case: when a save already authorized finishes after `MemberRemoved` was
 
 | Action | When |
 |---|---|
-| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` in `personal_fields`, and the dashboard and the member as subjects |
-| `dashboard.dashboard.delete` | `MemberRemoved` deleted a dashboard, by `System`: the cards in `before`, `/cards/{i}/title` in `personal_fields`, and the dashboard and the member as subjects |
+| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` and `/cards/{i}/series/{j}/label` in `personal_fields`, and the dashboard and the member as subjects |
+| `dashboard.dashboard.delete` | `MemberRemoved` deleted a dashboard, by `System`: the cards in `before`, the same `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.user_purged`, `dashboard.company_purged` | a purge that deleted something, with the count only |
 
-Reads are not audited.
+An unsupported card is recorded as it is stored. Reads are not audited.
 
 ## Tables
 
@@ -68,4 +68,4 @@ Reads are not audited.
 
 A new layout shape gets a new `layout_schema` that reads the old one; nothing stored is rewritten.
 
-A stored `layout_schema` must stay readable. A stored layout is read with the same rules as a save, and one that breaks them makes the member's routes answer 500. So a change that makes a rule stricter, or takes a metric out of the catalog, applies only to new saves and keeps reading what is already stored.
+A stored `layout_schema` must stay readable. A stored card is read with the same rules as a save, and one that breaks them is an unsupported card (`layout-and-formula.md`), without its value. So a change that makes a rule stricter, or takes a metric out of the catalog, applies only to new saves and keeps reading what is already stored. The export carries every card as it is stored.

@@ -5,7 +5,7 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { paths } from "@/lib/api/schema";
-import type { Card, CardValue, Catalog, Dashboard } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, LayoutCard } from "../api/types";
 import { aCatalog, aValue } from "./dashboard-factories";
 
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
@@ -32,7 +32,7 @@ export type FakeDashboard = {
 };
 
 export function fakeDashboard(
-  cards: Card[] = [],
+  cards: LayoutCard[] = [],
   values: Record<string, Partial<CardValue>> = {},
 ): FakeDashboard {
   const failures = new Map<Route, Failure>();
@@ -76,7 +76,7 @@ export function fakeDashboard(
 
   const isStale = (version: number) => version !== fake.dashboard.version;
   const conflict = () => refuse({ status: 409, code: "conflict", message: CONFLICT_TEXT });
-  const store = (next: Card[]) => {
+  const store = (next: LayoutCard[]) => {
     fake.dashboard = { version: fake.dashboard.version + 1, cards: next };
   };
 
@@ -114,7 +114,9 @@ export function fakeDashboard(
       const refused = await enter("save", body);
       if (refused) return refused;
       if (isStale(body.version)) return conflict();
-      store(body.cards);
+      const answered = [...body.cards.map(({ id }) => id), ...(body.remove_unsupported ?? [])];
+      const kept = fake.dashboard.cards.filter((card) => card.kind === "unsupported" && !answered.includes(card.id));
+      store([...kept, ...body.cards]);
       return response(200).json({ data: fake.dashboard });
     }),
     http.delete("/dashboard", async ({ request, response }) => {

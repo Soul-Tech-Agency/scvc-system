@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::INBOX;
-use crate::application::layout_state::cards_state;
+use crate::application::layout_state::layout_state;
 use crate::application::repositories::traits::dashboard_repository::{
     DashboardRepository, EndedDashboard, PurgeScope,
 };
@@ -72,7 +72,7 @@ impl DashboardRepository for PgDashboardRepository {
         .bind(dashboard.user_id())
         .bind(dashboard.version())
         .bind(LAYOUT_SCHEMA)
-        .bind(cards_state(dashboard.layout().cards()))
+        .bind(layout_state(dashboard.layout()))
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() == 0 {
@@ -100,7 +100,7 @@ impl DashboardRepository for PgDashboardRepository {
         .bind(read_version)
         .bind(dashboard.version())
         .bind(LAYOUT_SCHEMA)
-        .bind(cards_state(dashboard.layout().cards()))
+        .bind(layout_state(dashboard.layout()))
         .bind(dashboard.id())
         .execute(&mut *tx)
         .await?;

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::application::evaluation::card_value::Failure;
 use crate::application::evaluation::reader::SourceReader;
-use crate::application::layout_state::cards_state;
+use crate::application::layout_state::{layout_state, personal_fields};
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
 use crate::enterprise::entities::card::Layout;
@@ -107,14 +107,21 @@ async fn write(
         Some(stored) => stored.replaced(layout),
         None => Dashboard::new(actor.company_id(), user_id, layout),
     };
-    let before = stored.map_or(&[][..], |stored| stored.layout().cards());
-    let after = dashboard.layout().cards();
+    let before = stored.map_or_else(
+        || layout_state(&Layout::default()),
+        |stored| layout_state(stored.layout()),
+    );
+    let after = layout_state(dashboard.layout());
+    let mut personal = personal_fields(&before);
+    for field in personal_fields(&after) {
+        if !personal.contains(&field) {
+            personal.push(field);
+        }
+    }
     let action = ActionPerformed::new(actor, action, "dashboard", dashboard.id())
-        .before(cards_state(before))
-        .after(cards_state(after))
-        .personal_fields(
-            (0..before.len().max(after.len())).map(|index| format!("/cards/{index}/title")),
-        )
+        .before(before)
+        .after(after)
+        .personal_fields(personal)
         .subject_ids([dashboard.id(), user_id]);
     let written = match stored {
         Some(stored) => {

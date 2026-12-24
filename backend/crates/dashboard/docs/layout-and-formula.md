@@ -26,6 +26,18 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 | format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
 | formula | below |
 
+### Unsupported card
+
+A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, field or shape, a limit it breaks. Only a card without a valid `id` still makes the whole layout unreadable.
+
+- It is kept exactly as it is stored and is never evaluated. The other cards work.
+- It is answered as `{ id, kind: "unsupported", title, width }`; `title` and `width` only when they can be read.
+- A save carries it as `{ id, kind: "unsupported" }` (a `title` and a `width` sent are ignored) and the stored card stays, unchanged, in the position sent.
+- One stored that a save leaves out **goes back** after the card it followed, so a client that does not know it cannot erase it. It counts for the 24 cards: with no room for it the save is refused, and nothing is lost.
+- It leaves only when its id is in the save's `remove_unsupported`, or with the reset.
+- 400: an `unsupported` card or a `remove_unsupported` id that is not stored that way, and a readable card with the id of an unsupported one that stays.
+- What a member sends is read as strictly as ever.
+
 ## Formula
 
 A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
@@ -71,7 +83,7 @@ All need a person (`require_user`) and no permission.
 | Usecase | Rules |
 |---|---|
 | `get` | version 0 and no cards without a row |
-| `update` | replaces the layout; a stale `version` is 409 `conflict`. A row that disappears after it was read is also 409 |
+| `update` | replaces the layout, except the unsupported cards (above). The `field` of an error is the position sent; a stale `version` is 409 `conflict`. A row that disappears after it was read is also 409 |
 | `reset` | empties the layout; version 0 without a row answers version 0 and writes nothing |
 | `suggest` | see `catalog-and-evaluation.md` |
 | `purge_of_user`, `purge_of_company` | `System` only, from the events |
