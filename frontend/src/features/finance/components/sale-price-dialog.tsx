@@ -76,6 +76,10 @@ export function noContractText(buyer: string | null, harvest: string | null): st
   return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a safra ${harvest ?? "Safra removida"}.`;
 }
 
+export function pricedForText(buyer: string | null): string {
+  return `Venda precificada para ${buyer ?? REMOVED_PARTNER_LABEL}.`;
+}
+
 export function saleDialogDescription(sale: Pick<Sale, "quantity" | "product_name" | "harvest_id" | "harvest_name" | "sold_on">): string {
   return `${sacksText(sale.quantity)} de ${productAndHarvest(sale)} · ${formatCalendarDate(sale.sold_on)}`;
 }
@@ -235,7 +239,8 @@ function SalePriceForm({
       }
       throw error;
     }
-    notify.success(updated.status === "priced" ? SALE_PRICE_TEXTS.priced : SALE_PRICE_TEXTS.saved);
+    const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);
+    notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
     onDone();
   };
 

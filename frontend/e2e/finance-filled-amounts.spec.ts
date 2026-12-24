@@ -573,6 +573,124 @@ test.describe("A saved amount of a contract, after Atualizar", () => {
   }
 });
 
+const SAVES = [
+  { how: "the button", save: (field: Locator, button: Locator) => button.click() },
+  { how: "Enter", save: (field: Locator) => field.press("Enter") },
+];
+
+test.describe("An amount filled again after a save", () => {
+  for (const { how, save } of SAVES) {
+    test(`is replaced in a saved baixa, refused with ${how}`, async ({ page }) => {
+      const sent: Sent = { body: null };
+      let refused = false;
+      const reread = { ...settled, amount: 4_700_000, version: 1 };
+      const after = { ...partial, settled_amount: 4_700_000, open_amount: 300_000, settlements: [reread] };
+      await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, SHORT, {
+        "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+        "GET /titles/*": () => ({ status: 200, body: { data: refused ? after : partial } }),
+        "PATCH /settlements/*": (request) => {
+          if (!refused) {
+            refused = true;
+            return { status: 409, body: errorBody("conflict", "A baixa mudou ao mesmo tempo. Atualize e tente de novo.") };
+          }
+          sent.body = request.postDataJSON();
+          return { status: 200, body: { data: reread } };
+        },
+      });
+      await page.getByRole("button", { name: "Editar a baixa de 25/09/2026" }).click();
+      const dialog = page.getByRole("dialog");
+      const value = dialog.getByRole("textbox", { name: "Valor pago" });
+      await value.click();
+      await page.keyboard.type("900,00");
+      await save(value, dialog.getByRole("button", { name: /^Salvar/ }));
+      await dialog.getByRole("button", { name: "Atualizar" }).click();
+      await expect(value).toHaveValue("47.000,00");
+      await value.click();
+      await page.keyboard.type("20,00");
+      await expect(value).toHaveValue("20,00");
+      await dialog.getByRole("button", { name: /^Salvar/ }).click();
+      await expect.poll(() => sent.body).toMatchObject({ amount: 2_000 });
+    });
+
+    test(`is replaced in a lançamento, refused with ${how}`, async ({ page }) => {
+      const sent: Sent = { body: null };
+      let refused = false;
+      const reread = { ...transaction, amount: 4_700_000, version: 1 };
+      await open(page, `/financeiro/lancamentos/${TRANSACTION_ID}/editar`, SHORT, {
+        "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+        "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
+        "GET /categories": () => ({ status: 200, body: pageOf([aCategory({ name: "Energia" })]) }),
+        "GET /categories/*": () => ({ status: 200, body: { data: aCategory({ name: "Energia" }) } }),
+        "GET /transactions": () => ({ status: 200, body: pageOf([refused ? reread : transaction], 20) }),
+        "GET /transactions/*": () => ({ status: 200, body: { data: refused ? reread : transaction } }),
+        "PATCH /transactions/*": (request) => {
+          if (!refused) {
+            refused = true;
+            return { status: 409, body: errorBody("conflict", "O lançamento mudou ao mesmo tempo. Atualize e tente de novo.") };
+          }
+          sent.body = request.postDataJSON();
+          return { status: 200, body: { data: { ...reread, version: 2 } } };
+        },
+      });
+      const value = page.getByRole("textbox", { name: "Valor", exact: true });
+      await value.click();
+      await page.keyboard.type("900,00");
+      await save(value, page.getByRole("button", { name: "Salvar" }));
+      await page.getByRole("button", { name: "Atualizar" }).click();
+      await expect(value).toHaveValue("47.000,00");
+      await value.click();
+      await page.keyboard.type("20,00");
+      await expect(value).toHaveValue("20,00");
+      await page.getByRole("button", { name: "Salvar" }).click();
+      await expect.poll(() => sent.body).toMatchObject({ amount: 2_000 });
+    });
+
+    test(`is replaced in a contract, refused with ${how}`, async ({ page }) => {
+      const sent = await openContractEdit(page, "purchase", { refuseFirst: true });
+      const price = page.getByRole("textbox", { name: "Preço por saca" });
+      await price.click();
+      await page.keyboard.type("90,00");
+      await save(price, page.getByRole("button", { name: "Salvar" }));
+      await page.getByRole("button", { name: "Atualizar" }).click();
+      await expect(price).toHaveValue("60,00");
+      await price.click();
+      await page.keyboard.type("75,50");
+      await expect(price).toHaveValue("75,50");
+      await page.getByRole("button", { name: "Salvar" }).click();
+      await expect.poll(() => sent.body).toEqual({ price_per_sack: 7_550 });
+    });
+
+    test(`is replaced in the settings' fee saved twice with ${how}`, async ({ page }) => {
+      const bodies: Record<string, unknown>[] = [];
+      let fee = 80;
+      await open(page, "/financeiro/configuracoes", SHORT, {
+        "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ drying_cleaning_fee_per_sack: fee }) } }),
+        "PATCH /finance/settings": (request) => {
+          const body = request.postDataJSON() as { drying_cleaning_fee_per_sack: number };
+          bodies.push(body);
+          fee = body.drying_cleaning_fee_per_sack;
+          return { status: 200, body: { data: someSettings({ drying_cleaning_fee_per_sack: fee }) } };
+        },
+      });
+      const field = page.getByRole("textbox", { name: /^Taxa de secagem e limpeza/ });
+      const button = page.locator("form").filter({ has: field }).getByRole("button", { name: "Salvar" });
+      await expect(field).toHaveValue("0,80");
+      await field.click();
+      await page.keyboard.type("200");
+      await save(field, button);
+      await expect.poll(() => bodies.length).toBe(1);
+      await expect(button).toBeEnabled();
+      await expect(field).toHaveValue("2,00");
+      await field.click();
+      await page.keyboard.type("300");
+      await expect(field).toHaveValue("3,00");
+      await save(field, button);
+      await expect.poll(() => bodies.length).toBe(2);
+      expect(Object.values(bodies[1])).toContain(300);
+    });
+  }
+});
+
 test.describe("A filled amount left as it is", () => {
   test("keeps the value of a lançamento and sends only what changed", async ({ page }) => {
     const sent = await openTransactionEdit(page);

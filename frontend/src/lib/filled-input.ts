@@ -33,6 +33,7 @@ export function useFilledInput(
   const input = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
   const awaitingClick = useRef(false);
+  const windowLeft = useRef(false);
   useImperativeHandle(ref, () => input.current as HTMLInputElement);
 
   const offer = (field: HTMLInputElement) => {
@@ -56,11 +57,14 @@ export function useFilledInput(
   const handlers: Required<InputHandlers> = {
     ref: input,
     onFocus: (event) => {
+      if (!windowLeft.current) typing.current = false;
+      windowLeft.current = false;
       if (!typing.current) offer(event.currentTarget);
       onFocus?.(event);
     },
     onBlur: (event) => {
-      if (document.activeElement !== event.currentTarget) {
+      windowLeft.current = document.activeElement === event.currentTarget;
+      if (!windowLeft.current) {
         typing.current = false;
         awaitingClick.current = false;
       }

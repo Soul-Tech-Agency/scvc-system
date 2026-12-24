@@ -79,10 +79,8 @@ export function rereadSaleValues(values: SalePriceInput, seen: SeenSale, fresh: 
   const buyerChanged = values.buyer !== opened.buyer;
   const pricingChanged =
     values.mode !== opened.mode || values.price !== opened.price || values.contract !== opened.contract;
-  return {
-    buyer: buyerChanged ? values.buyer : next.buyer,
-    ...(buyerChanged || pricingChanged
-      ? { mode: values.mode, price: values.price, contract: values.contract }
-      : { mode: next.mode, price: next.price, contract: next.contract }),
-  };
+  const buyer = buyerChanged ? values.buyer : next.buyer;
+  if (!buyerChanged && !pricingChanged) return { ...next, buyer };
+  const contractFits = buyer === values.buyer || values.contract === next.contract;
+  return { buyer, mode: values.mode, price: values.price, contract: contractFits ? values.contract : null };
 }

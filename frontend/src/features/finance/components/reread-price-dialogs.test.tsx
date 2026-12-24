@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -131,7 +132,7 @@ describe("a pending sale changed by someone else", () => {
     contract_number: "003/2026",
   });
 
-  function serve(answers: ("conflict" | "ok")[]) {
+  function serve(answers: ("conflict" | "ok")[], answered = aSale()) {
     servePartners([aPartner({ id: BUYER_ID, name: "Empresa B" }), aPartner({ id: OTHER_BUYER, name: "Empresa C" })]);
     serveContracts(() => [aSaleContract()]);
     serveContract(() => aSaleContract());
@@ -141,7 +142,7 @@ describe("a pending sale changed by someone else", () => {
         bodies.push(await request.json());
         return answers.shift() === "conflict"
           ? response(409).json(errorBody("conflict", CONFLICT))
-          : response(200).json({ data: aSale() });
+          : response(200).json({ data: answered });
       }),
     );
     return bodies;
@@ -157,12 +158,25 @@ describe("a pending sale changed by someone else", () => {
   }
 
   it("sends only the price when the buyer was not changed", async () => {
+    const success = vi.spyOn(notify, "success");
     const bodies = serve(["ok"]);
     const onOpenChange = show();
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5000");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
+    expect(success).toHaveBeenLastCalledWith("Venda precificada.");
+  });
+
+  it("names the buyer when the sale was priced for another one", async () => {
+    const success = vi.spyOn(notify, "success");
+    const bodies = serve(["ok"], aSale({ buyer_id: OTHER_BUYER, buyer_name: "Empresa C" }));
+    show();
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    await waitFor(() => expect(success).toHaveBeenLastCalledWith("Venda precificada para Empresa C."));
     expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
   });
 

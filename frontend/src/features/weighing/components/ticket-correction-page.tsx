@@ -583,7 +583,7 @@ function DiscountRows({
                       grouped
                       {...controlProps}
                       {...field}
-                    sanitize={keepText}
+                      sanitize={keepText}
                       inputMode="decimal"
                       className="tabular-nums max-md:text-base"
                     />

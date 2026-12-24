@@ -202,6 +202,15 @@ describe("salePriceSchema", () => {
       contract: null,
     });
   });
+
+  it("empties the chosen contract when the reread brings another buyer, and keeps it when it is still of the buyer", () => {
+    const opened = { buyer_id: "b1", price_per_sack: null, contract_id: null };
+    const chosen = { buyer: "b1", mode: "contract", price: null, contract: "c1" } as const;
+    expect(rereadSaleValues(chosen, opened, { ...opened, buyer_id: "b2" })).toEqual({ ...chosen, buyer: "b2", contract: null });
+    expect(rereadSaleValues(chosen, opened, { ...opened, buyer_id: "b2", contract_id: "c1" })).toEqual({ ...chosen, buyer: "b2" });
+    expect(rereadSaleValues(chosen, opened, { ...opened, price_per_sack: 5_800 })).toEqual(chosen);
+    expect(rereadSaleValues({ ...chosen, buyer: "b3" }, opened, { ...opened, buyer_id: "b2" })).toEqual({ ...chosen, buyer: "b3" });
+  });
 });
 
 describe("withdrawalFeeSchema", () => {
