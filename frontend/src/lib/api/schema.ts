@@ -16851,7 +16851,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: int64 */
-            issued_count: number;
+            issued_count: number | null;
             kind: components["schemas"]["KindData"];
             name: string;
             published: components["schemas"]["VersionData"] | null;
@@ -16871,7 +16871,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: int64 */
-            issued_count: number;
+            issued_count: number | null;
             kind: components["schemas"]["KindData"];
             name: string;
             /** Format: int32 */

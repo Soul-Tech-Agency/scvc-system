@@ -97959,7 +97959,10 @@
             "format": "uuid"
           },
           "issued_count": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "kind": {
@@ -98050,7 +98053,10 @@
             "format": "uuid"
           },
           "issued_count": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "kind": {

@@ -755,7 +755,7 @@ components:
         published_version: { type: [integer, "null"] }
         has_draft: { type: boolean }
         archived: { type: boolean }
-        issued_count: { type: integer }
+        issued_count: { type: [integer, "null"], description: "company-wide; null for a member without printable_form_template:manage and printable_form:read" }
     Template:
       allOf:
         - { $ref: '#/components/schemas/TemplateSummary' }

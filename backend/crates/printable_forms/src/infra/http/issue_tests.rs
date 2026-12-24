@@ -514,6 +514,37 @@ async fn m25_refuses_with_the_partner_text_before_any_record_is_read(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_company_wide_issued_count_is_null_for_who_only_issues(pool: PgPool) {
+    let world = world(pool).await;
+    let template = world.template("So o nome", name_only_definition()).await;
+    let issued = world
+        .issue(As::Owner, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{:?}", issued.json());
+    for (who, expected) in [
+        (As::Manager, json!(1)),
+        (As::Reader, json!(1)),
+        (As::IssuerAll, Value::Null),
+    ] {
+        let listed = world
+            .call(who, Method::GET, "/printable-forms/templates", None)
+            .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert_eq!(listed.data()[0].get("issued_count"), Some(&expected));
+        let got = world
+            .call(
+                who,
+                Method::GET,
+                &format!("/printable-forms/templates/{template}"),
+                None,
+            )
+            .await;
+        assert_eq!(got.status, StatusCode::OK);
+        assert_eq!(got.data().get("issued_count"), Some(&expected));
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_partner_template_needs_partner_read_and_issue_refuses_assistants_keys_and_readers(
     pool: PgPool,
 ) {
