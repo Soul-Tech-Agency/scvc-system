@@ -86,6 +86,7 @@ const REMOVED_SCREENS = [
   { source: "/comercial/posicao-da-safra", destination: "/estoque/safras" },
   { source: "/comercial/padroes-de-classificacao/:path*", destination: "/comercial/contratos" },
   { source: "/financeiro/resumo-por-categoria", destination: "/financeiro/categorias" },
+  { source: "/financeiro/relatorio-de-gastos/:path*", destination: "/financeiro/lancamentos" },
 ];
 
 const nextConfig: NextConfig = {

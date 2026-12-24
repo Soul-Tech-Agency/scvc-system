@@ -50,7 +50,7 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     );
     expect(resourceHint("purchase_approval")).toBe("Criar aprova ou não aprova a compra.");
     expect(resourceHint("finance_report")).toBe(
-      "Inclui o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
+      "Inclui o fechamento de safra e, no Resumo, os cartões que usam os relatórios. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
     );
     expect(Object.keys(RESOURCE_HINTS)).toEqual(["purchase_request", "quote", "purchase_approval", "camera", "printable_form", "finance_report"]);
   });

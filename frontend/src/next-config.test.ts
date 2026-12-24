@@ -186,6 +186,7 @@ describe("addresses of the removed screens in next.config", () => {
       ["/comercial/posicao-da-safra", "/estoque/safras"],
       ["/comercial/padroes-de-classificacao/:path*", "/comercial/contratos"],
       ["/financeiro/resumo-por-categoria", "/financeiro/categorias"],
+      ["/financeiro/relatorio-de-gastos/:path*", "/financeiro/lancamentos"],
     ]);
     expect(redirects.every((redirect) => "permanent" in redirect && redirect.permanent === false)).toBe(true);
   });

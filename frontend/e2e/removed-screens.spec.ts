@@ -23,6 +23,8 @@ const REMOVED: ReadonlyArray<readonly [string, string]> = [
   ["/comercial/padroes-de-classificacao/novo", "/comercial/contratos"],
   [`/comercial/padroes-de-classificacao/${HARVEST_ID}`, "/comercial/contratos"],
   ["/financeiro/resumo-por-categoria", "/financeiro/categorias"],
+  ["/financeiro/relatorio-de-gastos?periodo=mes&mes=2026-10", "/financeiro/lancamentos"],
+  ["/financeiro/relatorio-de-gastos/imprimir", "/financeiro/lancamentos"],
 ];
 
 test.describe("Addresses of the removed screens", () => {

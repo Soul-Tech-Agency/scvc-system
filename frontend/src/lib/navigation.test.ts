@@ -54,7 +54,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Relatório de gastos",
     ],
   ];
   const FINANCE = [
@@ -71,7 +70,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Relatório de gastos",
       "Posição dos sócios",
       "Configurações",
     ],
@@ -142,7 +140,6 @@ describe("visibleNavigation", () => {
       ["/financeiro/comissoes", "commission:read"],
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
-      ["/financeiro/relatorio-de-gastos", "finance_report:read"],
       ["/financeiro/posicao-de-socios", "shareholder_account:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
       ["/fiscal/notas", "invoice:read"],

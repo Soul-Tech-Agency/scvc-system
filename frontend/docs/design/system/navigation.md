@@ -75,7 +75,6 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Financeiro | Compras de insumos | `/financeiro/compras-de-insumos` | `PackagePlus` | `input_purchase:read` | both |
 | Financeiro | Fretes | `/financeiro/fretes` | `Truck` | `freight:read` | both |
 | Financeiro | Categorias | `/financeiro/categorias` | `Tags` | `category:read` | both |
-| Financeiro | Relatório de gastos | `/financeiro/relatorio-de-gastos` | `Presentation` | `finance_report:read` (#76, Q-7 of `partner-expense-report.md` pending) | both (`screens/finance/expense-report.md`) |
 | Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` | `grain_merchant` only |
 
 Entries added by the batch-1 specs (taxes withheld from purchases, brokers on contracts, quality standard of sale contracts); both groups serve both company kinds, and **Impostos retidos** is `grain_merchant` only. **Impostos retidos** and **Comissões** sit in Financeiro after "Fretes", the order of the money that is owed:
@@ -85,7 +84,7 @@ Entries added by the batch-1 specs (taxes withheld from purchases, brokers on co
 | Financeiro | Impostos retidos | `/financeiro/impostos-retidos` (opens the first of "Retenções" and "Impostos cadastrados" the member may read, as Códigos da balança does) | `Percent` | any of `purchase:read`, `withholding_tax:read` | `grain_merchant` only |
 | Financeiro | Comissões | `/financeiro/comissoes` | `BadgePercent` | `commission:read` | both |
 
-**Removed screens** (user, 2026-12-24, improvement round item 2): the group Secagem ("Turnos", "Custo da secagem", "Secadores e silos"), "Capacidade de recebimento", "Posição da safra", "Padrões de classificação" and "Resumo por categoria" are out of the menu and have no page. `REMOVED_SCREENS` in `next.config.ts` redirects each old address to the closest living screen; the data, the API reads, the exports and the assistants' operations stay.
+**Removed screens** (user, 2026-12-24, improvement round item 2): the group Secagem ("Turnos", "Custo da secagem", "Secadores e silos"), "Capacidade de recebimento", "Posição da safra", "Padrões de classificação", "Resumo por categoria" and "Relatório de gastos" are out of the menu and have no page. `REMOVED_SCREENS` in `next.config.ts` redirects each old address to the closest living screen; the data, the API reads, the exports and the assistants' operations stay.
 
 The closing pages (`/comercial/fechamentos-de-safra/novo?safra=` and `/comercial/fechamentos-de-safra/{id}`) are `grain_merchant` only (on a farm they show "not available", 6.7, without calling the API) and are not in the sidebar: they are reached from "Safras" (group Estoque; the row's actions and the harvest's page), which stays the active item on them (`alsoActiveFor`, 3.2).
 
@@ -95,13 +94,13 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 |---|---|---|---|---|
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
-Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Relatório de gastos" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
+Entry defined by the sócio position spec (#128 S0, `screens/finance/shareholder-position.md`); **`grain_merchant` only**, after "Categorias" and before "Configurações". The detail `/financeiro/posicao-de-socios/{partner_id}` keeps it active (`alsoActiveFor`):
 
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|
 | Financeiro | Posição dos sócios | `/financeiro/posicao-de-socios` | `Handshake` | `shareholder_account:read` (owner-granted; the owner always) | `grain_merchant` only |
 
-**The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Compras, Vendas, Retiradas. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Relatório de gastos, Posição dos sócios (cerealista only), Configurações.
+**The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Compras, Vendas, Retiradas. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Posição dos sócios (cerealista only), Configurações.
 
 **The entry Contratos has two tabs on a cerealista** (backlog #84, `screens/finance/service-contracts.md`; designed 2026-11-24, **provisional until the user approves**, Q157). The Comercial entry "Contratos" holds two lists as two tabs, with no new group, drawn with `SectionNav` under the `PageHeader` of each page (the same pattern as Compras, below; `Tabs` is for panels of one page, 5.1):
 

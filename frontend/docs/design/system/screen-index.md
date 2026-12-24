@@ -135,9 +135,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Fretes | `/financeiro/fretes` | `screens/finance/freights.md` |
 | Registrar ou editar frete | `/financeiro/fretes/novo`, `/financeiro/fretes/{id}` | `screens/finance/freight-form.md` |
 | Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
-| Relatório de gastos (for the sócios: total, comparisons, top 5, categories, suppliers; #76) | `/financeiro/relatorio-de-gastos` | `screens/finance/expense-report.md` |
 | Posição dos sócios e Posição do sócio (read-only: what the Cerealista owes the sócio, what he owes, grain at a reference price, the net; mark and unmark of "Pago em nome do sócio"; reference price; CSV and print; #128 S0; cerealista only) | `/financeiro/posicao-de-socios`, `/financeiro/posicao-de-socios/{partner_id}` | `screens/finance/shareholder-position.md` |
-| Relatório de gastos para impressão (A4, page 1 the summary; saved as PDF by the browser) | `/financeiro/relatorio-de-gastos/imprimir` | `screens/finance/expense-report-print.md` |
 | Configurações do financeiro (with the sections Sócios and Prazos de pagamento, reached by `#socios` and `#prazos`) | `/financeiro/configuracoes` | `screens/finance/settings.md` |
 
 There is no list of baixas of its own: a baixa is read in its conta (`title.md`) and in the account's extrato (`transactions.md`), which are the two places people look for it.
@@ -263,7 +261,7 @@ Tasks, routines, and daily inspections (backlog #35), both company kinds. The ro
 | Execuções das rotinas | `/tarefas/execucoes` | `screens/tasks/routine-runs.md` |
 | Uma execução da rotina | `/tarefas/execucoes/{id}` | `screens/tasks/routine-run.md` |
 
-Removed screens (user, 2026-12-24, improvement round item 2): their specs stay as history, marked **Removed** at the top (`screens/drying/`, and in `screens/finance/` `receiving-capacity.md`, `harvest-position.md`, `harvest-position-farm.md`, `quality-standards.md`, `quality-standard-form.md` and `category-report.md`). The old addresses redirect (`REMOVED_SCREENS` in `next.config.ts`).
+Removed screens (user, 2026-12-24, improvement round item 2): their specs stay as history, marked **Removed** at the top (`screens/drying/`, and in `screens/finance/` `receiving-capacity.md`, `harvest-position.md`, `harvest-position-farm.md`, `quality-standards.md`, `quality-standard-form.md`, `category-report.md`, `expense-report.md` and `expense-report-print.md`). The old addresses redirect (`REMOVED_SCREENS` in `next.config.ts`).
 
 Farming (backlog #39), **farms only**. The routes and bodies are the modules' docs (`backend/crates/farming/docs/`, `backend/crates/drying/docs/`); the modules are not in `openapi.json` yet, so each spec's operation names follow the pattern `farming_<entity>_<usecase>` and `drying_<entity>_<usecase>` and are confirmed when the backends are built.
 

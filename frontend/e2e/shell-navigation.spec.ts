@@ -98,7 +98,6 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Relatório de gastos",
       "Posição dos sócios",
       "Configurações",
     ]);

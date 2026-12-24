@@ -31,7 +31,7 @@ flowchart TD
 
 ## Menu entry
 
-Group **Financeiro**, label **"Posição dos sócios"**, route `/financeiro/posicao-de-socios`, icon `Handshake`, visible to the owner or with `shareholder_account:read`, `grain_merchant` only. Place: after "Relatório de gastos", before "Configurações" (`system/navigation.md`). On the detail the entry stays active (`alsoActiveFor`).
+Group **Financeiro**, label **"Posição dos sócios"**, route `/financeiro/posicao-de-socios`, icon `Handshake`, visible to the owner or with `shareholder_account:read`, `grain_merchant` only. Place: after "Categorias", before "Configurações" (`system/navigation.md`). On the detail the entry stays active (`alsoActiveFor`).
 
 ## 1. The list: `/financeiro/posicao-de-socios`
 

@@ -6,7 +6,7 @@ import { renderWithProviders } from "@/test/render";
 import { PermissionsField } from "./permissions-field";
 
 const FINANCE_REPORT_HINT =
-  "Inclui o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.";
+  "Inclui o fechamento de safra e, no Resumo, os cartões que usam os relatórios. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.";
 
 describe("PermissionsField labels from the catalogue", () => {
   it("says under Relatórios financeiros what it reveals of the payroll", () => {

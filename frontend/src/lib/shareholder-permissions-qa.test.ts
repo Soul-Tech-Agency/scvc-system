@@ -23,10 +23,10 @@ function financeLabels(kind: "farm" | "grain_merchant", membership: ReturnType<t
 }
 
 describe("menu entry Posição dos sócios (AC-22, AC-23)", () => {
-  it("is shown to the owner of a cerealista, between Relatório de gastos and Configurações", () => {
+  it("is shown to the owner of a cerealista, between Categorias and Configurações", () => {
     const labels = financeLabels("grain_merchant", owner);
     expect(labels).toContain("Posição dos sócios");
-    expect(labels.indexOf("Posição dos sócios")).toBe(labels.indexOf("Relatório de gastos") + 1);
+    expect(labels.indexOf("Posição dos sócios")).toBe(labels.indexOf("Categorias") + 1);
     expect(labels.indexOf("Configurações")).toBe(labels.indexOf("Posição dos sócios") + 1);
   });
 
@@ -48,7 +48,7 @@ describe("menu entry Posição dos sócios (AC-22, AC-23)", () => {
   });
 
   it("does not change what the other finance permissions see", () => {
-    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual(["Relatório de gastos"]);
+    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual([]);
   });
 });
 

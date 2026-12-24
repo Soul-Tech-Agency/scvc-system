@@ -37,7 +37,6 @@ import {
   PackagePlus,
   PenLine,
   Percent,
-  Presentation,
   ReceiptText,
   Scale,
   ScanBarcode,
@@ -395,14 +394,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Tags,
     kinds: EVERY_KIND,
     requires: "category:read",
-  },
-  {
-    group: "finance",
-    label: "Relatório de gastos",
-    href: "/financeiro/relatorio-de-gastos",
-    icon: Presentation,
-    kinds: EVERY_KIND,
-    requires: "finance_report:read",
   },
   {
     group: "finance",

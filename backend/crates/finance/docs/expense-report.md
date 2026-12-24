@@ -1,5 +1,7 @@
 # The expense report
 
+**No screen since 2026-12-24** (user, improvement round item 2): the route stays for the assistants and the integration keys. It is the only place with the total of "Perdoado pelo credor".
+
 The company's expenses for the sócios (ADR 0020, spec `docs/product/features/partner-expense-report.md`, #76; the user's answers Q-1 to Q-11 are all (a)). One company per read: the `Actor`'s, and no parameter names another one.
 
 ## Usecase
