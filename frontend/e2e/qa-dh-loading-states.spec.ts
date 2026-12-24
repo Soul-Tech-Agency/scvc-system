@@ -95,6 +95,7 @@ test("failure, retry, failure again, then success: Todas disabled throughout, re
   // retry by keyboard: loading shows (status), then failure again with focus back on the retry item
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Carregando…" })).toHaveCount(1);
   await expect(retry).toBeFocused({ timeout: 12_000 });
   expect(harvestCalls).toBeGreaterThan(callsBefore);
   await expect(all).toHaveAttribute("aria-disabled", "true");
