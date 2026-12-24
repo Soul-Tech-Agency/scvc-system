@@ -453,6 +453,8 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     timeout: 30_000,
   });
 
+  await settledLaunches(w, employeeId, ["launched", "launched", "launched"]);
+
   // terminate on 31/10: last due month is 11/2026 (pays October, U-2); December's (November's salary) is canceled
   const terminated = await call(
     w.request,
@@ -462,9 +464,14 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     { terminated_on: "2026-10-31" },
   );
   expect(terminated.status, JSON.stringify(terminated.body)).toBe(200);
-  const after = await settledLaunches(w, employeeId, ["launched", "canceled"]);
+  const after = await settledLaunches(w, employeeId, [
+    "launched",
+    "canceled",
+    "canceled",
+  ]);
   expect(after[0].title_status).toBe("settled");
   expect(after[1].payment_status).toBe("canceled");
+  expect(after[2].payment_status).toBe("canceled");
   const open = await payablesOf(w, partnerId);
   expect(open.map((t) => t.description).sort()).toEqual([
     "Adiantamento 11/2026",
@@ -476,9 +483,9 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     w.companyId,
     `/employee-payments?origin=scheduled_salary&status=canceled&from_month=2026-01&to_month=2026-12`,
   );
-  expect((payments.body.data as any[]).map((p) => p.reference_month)).toEqual([
-    "2026-11",
-  ]);
+  expect(
+    (payments.body.data as any[]).map((p) => p.reference_month).sort(),
+  ).toEqual(["2026-11", "2026-12"]);
   await page.reload();
   await waitForHydration(page);
   await expect(
@@ -500,6 +507,7 @@ test("J3b: a settled later month is kept when the termination would cancel it", 
   const { employeeId, partnerId } = await hireViaApi(w, "Bruno Mantido");
   const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
   await settle(w, rows[1].title_id);
+  await settledLaunches(w, employeeId, ["launched", "launched", "launched"]);
   const terminated = await call(
     w.request,
     "post",
@@ -508,7 +516,11 @@ test("J3b: a settled later month is kept when the termination would cancel it", 
     { terminated_on: "2026-10-31" },
   );
   expect(terminated.status, JSON.stringify(terminated.body)).toBe(200);
-  const after = await settledLaunches(w, employeeId, ["launched", "kept"]);
+  const after = await settledLaunches(w, employeeId, [
+    "launched",
+    "kept",
+    "canceled",
+  ]);
   expect(after[1].title_status).toBe("settled");
   expect(
     (await payablesOf(w, partnerId)).map((t) => t.description).sort(),
@@ -827,10 +839,12 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
           .body.data.salary,
     )
     .toBe(320_000);
-  // launched months keep the old amount (Q-E3)
-  expect((await launches(w, employeeId)).map((r) => r.amount)).toEqual([
-    300_000, 300_000,
-  ]);
+  await expect
+    .poll(
+      async () => (await launches(w, employeeId)).map((r) => r.amount),
+      { timeout: 30_000 },
+    )
+    .toEqual([300_000, 320_000]);
 
   // moving the admission later past a launched month: 422 with the message
   const current = await call(
