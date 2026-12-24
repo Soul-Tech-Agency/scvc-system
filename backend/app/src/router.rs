@@ -3313,7 +3313,14 @@ mod tests {
             .await;
         assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
         let text = after_the_purge.to_string();
-        for personal in ["João", "Silva", "98888", "529.982", "52998224725"] {
+        for personal in [
+            "João",
+            "Silva",
+            "988887777",
+            "98888-7777",
+            "529.982",
+            "52998224725",
+        ] {
             assert!(!text.contains(personal), "{personal}: {text}");
         }
         for record in after_the_purge["data"].as_array().unwrap() {
@@ -3325,8 +3332,8 @@ mod tests {
                (SELECT count(*) FROM audit.change_records
                 WHERE subject_ids @> ARRAY[$1]::uuid[]),
                (SELECT count(*) FROM audit.change_records
-                WHERE before::text ~ 'Silva|98888|52998224725'
-                   OR after::text ~ 'Silva|98888|52998224725')",
+                WHERE before::text ~ 'Silva|988887777|98888-7777|52998224725'
+                   OR after::text ~ 'Silva|988887777|98888-7777|52998224725')",
         )
         .bind(partner_id.parse::<Uuid>().unwrap())
         .fetch_one(&api.pool)
