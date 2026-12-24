@@ -425,6 +425,44 @@ async fn a_confirmation_that_fails_keeps_the_file(pool: PgPool) {
     }
 }
 
+/// Every COMMIT that saves a file fails, so nothing is saved.
+async fn refuse_commits(pool: &PgPool) {
+    let mut sql = "CREATE FUNCTION public.refuse_commit() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'refused'; END $$;"
+        .to_string();
+    for table in TABLES {
+        sql.push_str(&format!(
+            "CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT ON finance.{table}
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse_commit();"
+        ));
+    }
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_save_that_did_not_happen_leaves_no_file(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let targets = http.targets().await;
+    refuse_commits(&pool).await;
+    let mut admin = pool.acquire().await.unwrap();
+    let before = (rows(&mut admin).await, http.docs.kit.storage.keys());
+    for target in targets {
+        let (status, body) = http.send_file(&target, &pdf(&target.uri)).await;
+
+        assert_eq!(
+            status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{}: {body}",
+            target.uri
+        );
+        let after = (rows(&mut admin).await, http.docs.kit.storage.keys());
+        assert_eq!(after, before, "{}", target.uri);
+    }
+}
+
 struct NoNames;
 
 #[async_trait]
