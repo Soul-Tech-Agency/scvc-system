@@ -149,12 +149,3 @@ export function useRegisterMember() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: memberKeys.all }),
   });
 }
-
-export function useRemoveMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (memberId: string) =>
-      dataOf(await api.DELETE("/members/{id}", { params: { path: { id: memberId } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffKeys.all }),
-  });
-}
