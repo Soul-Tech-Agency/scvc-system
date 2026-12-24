@@ -1,6 +1,6 @@
 # Inviting an employee to the time clock
 
-**Status:** draft; no code before the user approves the texts (slice 1 included); slice 2 also waits for the approval of its table and for the review of its design · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 ready; slice 2 waits for the review's conditions in this design. T-3 to T-5 and T-7 to T-10 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
 
 Item 6 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md). Builds on [time-clock](time-clock.md) (#36), [employees](employees.md) (#34), [add-member](add-member.md), and [accounts-without-email](accounts-without-email.md).
 
