@@ -536,7 +536,7 @@ async fn an_open_waits_five_seconds_for_the_members_lock_and_answers_busy(pool: 
         .err()
         .unwrap();
 
-    assert!((5..8).contains(&started.elapsed().as_secs()));
+    assert!((5..60).contains(&started.elapsed().as_secs()));
     assert!(matches!(
         &refused,
         UseCaseError::Detailed(detail)

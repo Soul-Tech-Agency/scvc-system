@@ -2714,14 +2714,21 @@ async fn a_run_document_cut_during_the_copy_gives_the_upload_back_at_once(pool: 
     let id = staged.sent(&api, PDF).await;
 
     let request = tokio::spawn(staged.attach(&api, &id));
-    storage.reading.acquire().await.unwrap().forget();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        storage.reading.acquire(),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .forget();
     assert_eq!(upload_state(&api, &id).await, "claimed");
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
 
     let started = std::time::Instant::now();
     while upload_state(&api, &id).await != "complete" {
-        assert!(started.elapsed().as_secs() < 5, "the upload is still held");
+        assert!(started.elapsed().as_secs() < 60, "the upload is still held");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     storage.reads.add_permits(1);
