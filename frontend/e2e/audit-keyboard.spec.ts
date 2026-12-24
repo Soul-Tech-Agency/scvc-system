@@ -112,7 +112,7 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/quem=u-ana/);
     await expect(page.getByRole("combobox", { name: "Quem fez: Ana Souza" })).toBeFocused();
-    expect(queries.at(-1)).toContain("actor_id=u-ana");
+    await expect.poll(() => queries.at(-1) ?? "").toContain("actor_id=u-ana");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Mais filtros" })).toHaveCount(0);
 
@@ -155,8 +155,8 @@ test.describe("Registro de alterações with the keyboard only", () => {
       ? page.getByRole("button", { name: /^Registro: .* \(remover filtro\)$/ })
       : page.getByRole("button", { name: /^Mais filtros/ });
     await expect(target).toBeFocused();
-    await expect.poll(() => queries.at(-1) ?? "").not.toContain("entity_id");
-    expect(queries.at(-1)).toContain("from=");
+    await expect.poll(() => queries.at(-1) ?? "").toContain("from=");
+    expect(queries.at(-1)).not.toContain("entity_id");
   });
 
   test("opens the support data and copies an id with the keyboard", { tag: "@visual" }, async ({ page }) => {
@@ -251,7 +251,7 @@ test.describe("Registro de requisições with the keyboard only", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("option", { name: "Alteração (PATCH)" }).press("Enter");
     await expect(page).toHaveURL(/metodo=PATCH/);
-    expect(queries.at(-1)).toContain("method=PATCH");
+    await expect.poll(() => queries.at(-1) ?? "").toContain("method=PATCH");
 
     await tabTo(page, page.getByRole("combobox", { name: "Resultado: Todos" }));
     await page.keyboard.press("Enter");
@@ -260,7 +260,7 @@ test.describe("Registro de requisições with the keyboard only", () => {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/resultado=409/);
-    expect(queries.at(-1)).toContain("status=409");
+    await expect.poll(() => queries.at(-1) ?? "").toContain("status=409");
     expect(await wcagViolations(page)).toEqual([]);
   });
 
