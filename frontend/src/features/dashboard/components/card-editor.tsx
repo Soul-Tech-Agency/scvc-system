@@ -1,8 +1,8 @@
 "use client";
 
-import { Lock, SearchX } from "lucide-react";
+import { CircleHelp, Lock, SearchX } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -18,8 +18,9 @@ import { useCatalog, useDashboard } from "../api/dashboard";
 import type { Catalog, Dashboard } from "../api/types";
 import { cardDraft } from "../lib/card-draft";
 import { cardToForm, newCardForm } from "../lib/form-values";
+import { cardTitle, isKnownCard } from "../lib/known-card";
 import { DASHBOARD_PATH } from "../lib/paths";
-import { BACK_TO_PANEL, CATALOG_FAILED, EDITOR, LAYOUT_FAILED, NOTHING_TO_READ, PANEL } from "../lib/texts";
+import { BACK_TO_PANEL, CARD, CATALOG_FAILED, EDITOR, LAYOUT_FAILED, NOTHING_TO_READ, PANEL } from "../lib/texts";
 import type { Readable } from "../lib/validation";
 import { CardEditorForm, type CardFormStart } from "./card-form";
 
@@ -40,6 +41,21 @@ function EditorSkeleton() {
           <Skeleton className={`w-full motion-reduce:animate-none ${height}`} />
         </div>
       ))}
+    </div>
+  );
+}
+
+function UnsupportedEditor({ title, wasOpen }: { title: string; wasOpen: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wasOpen) return;
+    const heading = box.current?.querySelector<HTMLElement>("h2");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus();
+  }, [wasOpen]);
+  return (
+    <div ref={box}>
+      <EmptyState icon={CircleHelp} title={title} description={CARD.unsupported} action={<BackToPanel />} />
     </div>
   );
 }
@@ -72,9 +88,15 @@ function OpenedEditor({
     }
     const stored = layout.cards.find((card) => card.id === cardId);
     const typed = draft.read();
-    if (stored) return { cardId, isNew: false, saved: cardToForm(stored), draft: typed };
+    if (stored && isKnownCard(stored)) {
+      return { cardId, isNew: false, saved: cardToForm(stored), draft: typed };
+    }
     return null;
   });
+  const current = layout.cards.find((card) => card.id === cardId);
+  if (current && !isKnownCard(current)) {
+    return <UnsupportedEditor title={cardTitle(current, layout.cards)} wasOpen={start !== null} />;
+  }
 
   if (!start) {
     return (

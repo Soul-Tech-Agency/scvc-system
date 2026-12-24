@@ -100,7 +100,7 @@ async function open(page: Page, path: string): Promise<void> {
 }
 
 async function titles(session: Session): Promise<string[]> {
-  return (await stored(session)).cards.map((one) => one.title);
+  return (await stored(session)).cards.map((one) => one.title ?? "");
 }
 
 test.describe("#80 the custom dashboard against the real API", () => {

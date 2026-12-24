@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CARDS, CardField, MAX_CARDS};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
@@ -72,29 +73,68 @@ impl Card {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Slot {
+    Readable(Card),
+    Unsupported(UnsupportedCard),
+}
+
+impl Slot {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::Readable(card) => card.id(),
+            Self::Unsupported(card) => card.id(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Layout(Vec<Card>);
+pub struct Layout(Vec<Slot>);
 
 impl Layout {
     pub fn new(cards: Vec<Card>) -> Result<Self, DomainError> {
-        if cards.len() > MAX_CARDS {
-            return Err(too_many_cards());
-        }
-        let mut ids = HashSet::new();
-        for (index, card) in cards.iter().enumerate() {
-            if !ids.insert(card.id) {
-                return Err(invalid(
-                    CardField::at(index).id,
-                    "Dois cards têm o mesmo identificador.",
-                ));
-            }
-        }
-        Ok(Self(cards))
+        Self::restore(cards.into_iter().map(Slot::Readable).collect())
     }
 
-    pub fn cards(&self) -> &[Card] {
+    pub fn restore(slots: Vec<Slot>) -> Result<Self, DomainError> {
+        if slots.len() > MAX_CARDS {
+            return Err(too_many_cards());
+        }
+        check_ids(slots.iter().map(Slot::id))?;
+        Ok(Self(slots))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn slots(&self) -> &[Slot] {
         &self.0
     }
+
+    /// The cards this build can read, without the unsupported ones.
+    pub fn cards(&self) -> Vec<Card> {
+        self.0
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::Readable(card) => Some(card.clone()),
+                Slot::Unsupported(_) => None,
+            })
+            .collect()
+    }
+}
+
+pub fn check_ids(ids: impl Iterator<Item = Uuid>) -> Result<(), DomainError> {
+    let mut seen = HashSet::new();
+    for (index, id) in ids.enumerate() {
+        if !seen.insert(id) {
+            return Err(invalid(
+                CardField::at(index).id,
+                "Dois cards têm o mesmo identificador.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn too_many_cards() -> DomainError {

@@ -97,9 +97,8 @@ impl PreviewCardUseCase {
                 dashboard
                     .layout()
                     .cards()
-                    .iter()
+                    .into_iter()
                     .find(|card| card.id() == id)
-                    .cloned()
             })
             .ok_or(UseCaseError::NotFound("dashboard_card"))
     }

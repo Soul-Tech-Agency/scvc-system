@@ -8876,7 +8876,7 @@ export interface components {
             const: string;
         };
         DashboardData: {
-            cards: components["schemas"]["DashboardCardData"][];
+            cards: components["schemas"]["DashboardLayoutCardData"][];
             /** Format: int32 */
             version: number;
         };
@@ -8915,13 +8915,17 @@ export interface components {
             name: string;
         };
         DashboardInput: {
-            cards: components["schemas"]["DashboardCardInput"][];
+            cards: components["schemas"]["DashboardLayoutCardInput"][];
+            /** @description The stored `unsupported` cards to remove. One neither here nor in `cards` is kept. */
+            remove_unsupported?: string[];
             /**
              * Format: int32
              * @description The version read; 0 for the first save.
              */
             version: number;
         };
+        DashboardLayoutCardData: components["schemas"]["DashboardCardData"] | components["schemas"]["DashboardUnsupportedCardData"];
+        DashboardLayoutCardInput: components["schemas"]["DashboardCardInput"] | components["schemas"]["DashboardUnsupportedCardInput"];
         DashboardLineData: {
             harvest: components["schemas"]["DashboardHarvestRefData"];
             unit: components["schemas"]["DashboardUnitData"];
@@ -9022,6 +9026,26 @@ export interface components {
         };
         /** @enum {string} */
         DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "none";
+        /** @description A stored card this version cannot read: kept as it is and never evaluated. */
+        DashboardUnsupportedCardData: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardUnsupportedKindData"];
+            title?: string;
+            /** Format: int32 */
+            width?: number;
+        };
+        /** @description A stored card this version cannot read. `title` and `width` are ignored. */
+        DashboardUnsupportedCardInput: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardUnsupportedKindData"];
+            title?: string;
+            /** Format: int32 */
+            width?: number;
+        };
+        /** @enum {string} */
+        DashboardUnsupportedKindData: "unsupported";
         DashboardValuesBody: {
             data: components["schemas"]["DashboardValuesData"];
         };
@@ -27273,7 +27297,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The member's own layout and version in the active company; `version` 0 and no cards without a stored one */
+            /** @description The member's own layout and version in the active company; `version` 0 and no cards without a stored one. A stored card this version cannot read is `unsupported` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27337,7 +27361,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted */
+            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27346,7 +27370,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27373,7 +27397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A stale `version` (`conflict`) */
+            /** @description A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -27596,7 +27620,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A `card_id` not in the member's layout (`not_found`) */
+            /** @description A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -27727,7 +27751,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed` */
+            /** @description Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed` */
             200: {
                 headers: {
                     [name: string]: unknown;

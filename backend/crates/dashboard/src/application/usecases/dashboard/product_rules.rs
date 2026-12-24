@@ -11,9 +11,9 @@ use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::formula::{MetricLeaf, invalid};
 use crate::enterprise::value_objects::unit::Unit;
 
-pub fn product_ids(cards: &[Card]) -> Vec<Uuid> {
+pub fn product_ids<'a>(cards: impl IntoIterator<Item = &'a Card>) -> Vec<Uuid> {
     let mut ids: Vec<Uuid> = cards
-        .iter()
+        .into_iter()
         .flat_map(|card| card.formula().metrics())
         .filter_map(|leaf| leaf.params().product_id)
         .collect();
