@@ -420,6 +420,49 @@ test.describe("Uma conta: baixa and estorno", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("fills the value of the parcela chosen until it is typed, and then keeps what was typed", async ({ page }) => {
+    const uneven = aTitle({
+      ...threeOpen,
+      installments: [
+        anInstallment({ number: 1, due_on: "2026-11-10", amount: 300_000, open: 300_000 }),
+        anInstallment({ number: 2, due_on: "2026-12-10", amount: 600_000, open: 600_000 }),
+      ],
+    });
+    let body: unknown = null;
+    await open(
+      page,
+      `/financeiro/contas-a-pagar/${uneven.id}`,
+      money({
+        "GET /titles/*": () => ({ status: 200, body: { data: uneven } }),
+        "POST /settlements": (request) => {
+          body = request.postDataJSON();
+          return { status: 201, body: { data: aSettlement() } };
+        },
+      }),
+    );
+
+    await page.getByRole("button", { name: "Dar baixa", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Dar baixa em Adubo em três vezes" });
+    const parcela = dialog.getByRole("combobox", { name: "Parcela" });
+    const value = dialog.getByRole("textbox", { name: "Valor pago" });
+    await expect(value).toHaveValue("3.000,00");
+    await parcela.click();
+    await page.getByRole("option", { name: /^2 ·/ }).click();
+    await expect(value).toHaveValue("6.000,00");
+
+    await value.click();
+    await page.keyboard.type("500,00");
+    await expect(value).toHaveValue("500,00");
+    await parcela.click();
+    await page.getByRole("option", { name: /^1 ·/ }).click();
+    await expect(parcela).toContainText("1 · vence 10/11/2026");
+    await expect(value).toHaveValue("500,00");
+
+    await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
+    await expect(page.getByText("Baixa registrada.")).toBeVisible();
+    expect(body).toMatchObject({ installment_number: 1, amount: 50_000 });
+  });
+
   test("refuses a value above what is owed and a baixa that takes nothing out of the account", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/financeiro/contas-a-pagar/${SOY_ID}`);
 
