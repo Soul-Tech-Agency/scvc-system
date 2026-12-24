@@ -75,7 +75,7 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 | A receber em aberto | R$ | due until (optional) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
 | A pagar em aberto | R$ | due until (optional) | same | `title:read` | same |
 | Vencidos a receber / a pagar | R$ | — | same | `title:read` | same |
-| Estoque | sc (grain), or the product's unit | product; harvest (default: the current one, Q-6); the company's own or third parties' | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) | the balances' read permission | every kind with `inventory` |
+| Estoque | sc (grain), or the product's unit | product; harvest (default: the current one, Q-6); the company's own or third parties' (only the balances above zero, user 2026-12-23) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) | the balances' read permission | every kind with `inventory` |
 | Saldos negativos (quantidade), informational (Q-A) | count | — (company-wide) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) (`negative=true`) | same | same |
 | Contratos: a entregar / a receber | sc | product, harvest | [contracts-totals](contracts-totals.md) | `contract:read` | as contracts-totals AC-14 (a farm: sale side only) |
 | Contratos sem via assinada | count | — | [finance, contract attachments](../../../backend/crates/finance/docs/contract-attachments.md) | `contract:read` | every kind with contracts |
