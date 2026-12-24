@@ -89,7 +89,8 @@ describe("AccountShell", () => {
 
     await screen.findByRole("heading", { name: "Página de Fazenda Santa Luzia" });
     expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Dados da companhia" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dados da companhia" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Minhas tarefas" })).toBeInTheDocument();
   });
 
   it("sends a company page without an active company to the picker, keeping the path", async () => {

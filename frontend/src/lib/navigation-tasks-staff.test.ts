@@ -30,11 +30,10 @@ describe("tasks and staff entries", () => {
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
   });
 
-  it("gives a member without permissions only Minhas tarefas in Tarefas and no Equipe", () => {
+  it("gives a member without permissions only Início and Minhas tarefas before his account is linked", () => {
     const sections = visibleNavigation("farm", restricted());
-    expect(section(sections, "tasks")).toEqual(["Minhas tarefas"]);
-    expect(section(sections, "team")).toBeUndefined();
-    expect(section(sections, "my_work")).toBeUndefined();
+    expect(sections.flatMap((each) => each.items).map((item) => item.label)).toEqual(["Início", "Minhas tarefas"]);
+    expect(section(visibleNavigation("farm", restricted("product:read")), "my_work")).toBeUndefined();
   });
 
   it("draws Meu trabalho only for a linked employee", () => {

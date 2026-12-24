@@ -685,7 +685,10 @@ export function isNavItemVisible(
   { isEmployee = false, catalog = null }: NavOptions = {},
 ): boolean {
   if (!navItemKinds(item).includes(kind)) return false;
-  if (isEmployee && !hasAnyPermission(membership) && !isInTheShortMenu(item)) return false;
+  if (!hasAnyPermission(membership)) {
+    if (!isInTheShortMenu(item)) return false;
+    if (item.href === EMPLOYEE_HOME_HREF) return true;
+  }
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
   if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
   if (!item.requires) return true;

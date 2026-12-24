@@ -1,13 +1,12 @@
 "use client";
 
-import { onlineManager } from "@tanstack/react-query";
 import { CalendarClock, ChevronRight, CircleAlert, CircleCheck, Link2Off, UserX } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
-import { EmptyState, type EmptyStateProps } from "@/components/shared/empty-state";
+import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { DateTime, Duration } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
@@ -17,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany } from "@/lib/account/active-company-context";
-import { NETWORK_ERROR_CODE, errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { errorMessage, isApiError, type ApiError } from "@/lib/api/api-error";
 import { minutesBetween } from "@/lib/api/server-time";
 import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
@@ -25,27 +24,17 @@ import { MY_TASKS_HREF } from "@/lib/navigation";
 import { hasAnyPermission } from "@/lib/permissions";
 import { COMPANY_SETTINGS_PATH } from "@/lib/routes";
 
-import { NOT_ADMITTED_YET, useOwnEmployee, useWaitForTheLink, type Employee } from "../api/employees";
-import { useOwnTimeSheet, useRegisterPunch, type Pair, type RegisteredPunch, type OwnTimeSheetBody } from "../api/time-clock";
+import { NOT_ADMITTED_YET, useOwnEmployee, type Employee } from "../api/employees";
+import { useOwnTimeSheet, type Pair } from "../api/time-clock";
 import { KIND_LABELS, MY_TIME_PATH, nameOf, startLabel } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { addDays, instantDate, longDate, todayIn } from "../lib/time";
+import { instantDate, longDate, todayIn } from "../lib/time";
+import { todayView, type TodayView } from "../lib/today";
 import { MarkBadge } from "./staff-badges";
+import { usePunch, type Outcome, type Punching } from "./use-punch";
 
 export const NOT_EMPLOYEE_TITLE = "Você não está cadastrado como funcionário";
-const NOT_REGISTERED = "O ponto não foi registrado.";
-const NETWORK_PUNCH =
-  "Sem conexão com o servidor. Confira a internet e toque em Registrar ponto de novo. Se continuar, avise seu gestor.";
-const UNCERTAIN = "Não deu para confirmar o ponto.";
-const CHECK_THE_LIST = "Confira a lista antes de tentar de novo.";
-const PUNCHES_CHANGED = "punches_changed";
-const READ_TIMEOUT = 10_000;
-const FIVE_MINUTES = 5;
 const TWELVE_HOURS = 12 * 60;
-
-type Outcome =
-  | { kind: "registered"; punch: Pick<RegisteredPunch, "punched_at" | "role"> }
-  | { kind: "failed"; title: string; text: string };
 
 export function NotEmployee() {
   return (
@@ -66,21 +55,10 @@ export function isNotEmployee(error: unknown): boolean {
   return isNotFound(error) || (isApiError(error) && error.code === "not_an_employee");
 }
 
-function Waiting({ icon, title, description, action }: Pick<EmptyStateProps, "icon" | "title" | "description" | "action">) {
-  return (
-    <div className="mx-auto w-full max-w-md">
-      <DocumentTitle title="Início" />
-      <PageHeader title="Início" />
-      <EmptyState icon={icon} title={title} description={description} action={action} />
-    </div>
-  );
-}
-
 function NotLinkedYet() {
   const company = useActiveCompany()?.company.name ?? "";
-  useWaitForTheLink(isNotEmployee);
   return (
-    <Waiting
+    <EmptyState
       icon={Link2Off}
       title="Falta ligar sua conta ao ponto"
       description={`Você já está na companhia ${company}. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário.`}
@@ -93,27 +71,18 @@ function NotLinkedYet() {
   );
 }
 
-type TodayView = {
-  pairs: Pair[];
-  carried: Pair | null;
-  minutes: number;
-  serverTime: string;
-};
-
-function todayView(sheets: (OwnTimeSheetBody | undefined)[], serverTime: string): TodayView {
-  const today = todayIn(serverTime);
-  const yesterday = addDays(today, -1);
-  const days = sheets.flatMap((sheet) => sheet?.data.days ?? []);
-  const day = days.find((item) => item.date === today);
-  const carried = days.find((item) => item.date === yesterday)?.pairs.find((pair) => pair.in_progress) ?? null;
-  return { pairs: day?.pairs ?? [], carried, minutes: day?.minutes ?? 0, serverTime };
+export function isNotAdmittedYet(error: unknown): error is ApiError {
+  return isApiError(error) && error.code === NOT_ADMITTED_YET;
 }
 
-function lastPunchAt(view: TodayView): string | null {
-  const times = [...(view.carried ? [view.carried] : []), ...view.pairs].flatMap((pair) =>
-    pair.saida ? [pair.entrada.at, pair.saida.at] : [pair.entrada.at],
+export function NotAdmittedYet({ error }: { error: ApiError }) {
+  return (
+    <EmptyState
+      icon={CalendarClock}
+      title={error.message.replace(/\.$/, "")}
+      description="É a data da sua admissão. Se estiver errada, fale com seu gestor."
+    />
   );
-  return times.sort().at(-1) ?? null;
 }
 
 function PunchRow({ role, at, adjusted }: { role: "Entrada" | "Saída"; at: string; adjusted: boolean }) {
@@ -184,12 +153,16 @@ function bringIntoView(element: HTMLElement | null) {
 }
 
 function OutcomeAlert({ outcome }: { outcome: Outcome }) {
+  const active = useActiveCompany()?.company.id;
+  const elsewhere = outcome.company.id === active ? null : outcome.company.name;
   if (outcome.kind === "registered") {
     return (
       <Alert ref={bringIntoView} variant="success" role="status">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>{`Ponto registrado às ${formatTime(outcome.punch.punched_at)}.`}</AlertTitle>
-        <AlertDescription>{outcome.punch.role === "entrada" ? "Entrada" : "Saída"}</AlertDescription>
+        <AlertDescription>
+          {[outcome.punch.role === "entrada" ? "Entrada" : "Saída", elsewhere].filter(Boolean).join(" · ")}
+        </AlertDescription>
       </Alert>
     );
   }
@@ -197,121 +170,32 @@ function OutcomeAlert({ outcome }: { outcome: Outcome }) {
     <Alert ref={bringIntoView} variant="destructive" role="alert">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{outcome.title}</AlertTitle>
-      <AlertDescription>{outcome.text}</AlertDescription>
+      <AlertDescription>{[outcome.text, elsewhere].filter(Boolean).join(" · ")}</AlertDescription>
     </Alert>
   );
 }
 
-function isOffline(): boolean {
-  return !onlineManager.isOnline() || !navigator.onLine;
+function DaySkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-2">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-6" />
+      <Skeleton className="h-6" />
+    </div>
+  );
 }
 
-function isUncertain(error: unknown, offline: boolean): boolean {
-  if (!isApiError(error)) return true;
-  if (error.code === NETWORK_ERROR_CODE) return !offline;
-  return error.status >= 500;
-}
-
-function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
-    void reading
-      .catch(() => null)
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      });
-  });
-}
-
-function arrivedPunch(
-  sheets: (OwnTimeSheetBody | undefined)[],
-  sent: string | null | undefined,
-): Pick<RegisteredPunch, "punched_at" | "role"> | null {
-  const last = sheets.at(-1)?.meta.last_punch_id;
-  if (sent === undefined || !last || last === sent) return null;
-  const pairs = sheets.flatMap((sheet) => sheet?.data.days ?? []).flatMap((day) => day.pairs);
-  for (const { entrada, saida } of pairs) {
-    if (entrada.punch_id === last && !entrada.adjusted) return { punched_at: entrada.at, role: "entrada" };
-    if (saida?.punch_id === last && !saida.adjusted) return { punched_at: saida.at, role: "saida" };
-  }
-  return null;
-}
-
-function failureOf(error: unknown): Outcome {
-  if (isApiError(error) && error.code === PUNCHES_CHANGED) return { kind: "failed", title: error.message, text: "" };
-  if (isApiError(error) && error.code === NETWORK_ERROR_CODE) return { kind: "failed", title: NOT_REGISTERED, text: NETWORK_PUNCH };
-  if (isApiError(error) && error.code === "not_an_employee") return { kind: "failed", title: error.message, text: "" };
-  return { kind: "failed", title: NOT_REGISTERED, text: errorMessage(error) };
-}
-
-function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeRefetch: () => void }) {
-  const company = useActiveCompany()?.company.name ?? "";
+function Home({ employee, punching }: { employee: Employee; punching: Punching }) {
+  const active = useActiveCompany()?.company;
+  const company = { id: active?.id ?? "", name: active?.name ?? "" };
+  const { outcome, confirming, tapping } = punching;
   const [now, setNow] = useState(() => todayIn());
   const month = now.slice(0, 7);
   const current = useOwnTimeSheet(month);
   const previous = useOwnTimeSheet(addMonths(month, -1), { enabled: now.endsWith("-01") });
-  const register = useRegisterPunch();
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [confirming, setConfirming] = useState<{ at: string; lastPunchId: string | null | undefined } | null>(null);
-  const [unread, setUnread] = useState(false);
-  const [tapping, setTapping] = useState(false);
-  const busy = useRef(false);
   const serverTime = current.data?.meta.server_time ?? null;
   if (serverTime && todayIn(serverTime) !== now) setNow(todayIn(serverTime));
   const view = serverTime ? todayView([previous.data, current.data], serverTime) : null;
-
-  const readAgain = async () => {
-    const reading = Promise.all([now.endsWith("-01") ? previous.refetch() : null, current.refetch()]);
-    const [before, latest] = (await withinReadTimeout(reading)) ?? [null, null];
-    const read = latest?.isSuccess && (before === null || before.isSuccess);
-    setUnread(!read);
-    return read ? [before?.data, latest.data] : null;
-  };
-
-  const punch = async (lastPunchId: string | null | undefined) => {
-    setOutcome(null);
-    const offline = isOffline();
-    try {
-      setOutcome({ kind: "registered", punch: await register.mutateAsync(lastPunchId) });
-      await readAgain();
-    } catch (error) {
-      if (isApiError(error) && isHandledByTheShell(error)) return;
-      if (isUncertain(error, offline)) {
-        const arrived = arrivedPunch((await readAgain()) ?? [], lastPunchId);
-        setOutcome(arrived ? { kind: "registered", punch: arrived } : { kind: "failed", title: UNCERTAIN, text: CHECK_THE_LIST });
-        return;
-      }
-      setOutcome(failureOf(error));
-      if (isApiError(error) && error.code === PUNCHES_CHANGED) await readAgain();
-      else if (isApiError(error) && error.code === "not_an_employee") onEmployeeRefetch();
-      else setUnread(true);
-    }
-  };
-
-  const once = async (action: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
-    setTapping(true);
-    try {
-      await action();
-    } finally {
-      busy.current = false;
-      setTapping(false);
-    }
-  };
-
-  const check = async () => {
-    const sheets = (unread ? await readAgain() : null) ?? [previous.data, current.data];
-    const latest = sheets.at(-1);
-    const time = latest?.meta.server_time;
-    const last = time ? lastPunchAt(todayView(sheets, time)) : null;
-    if (time && last && minutesBetween(last, time) < FIVE_MINUTES) {
-      setConfirming({ at: formatTime(last), lastPunchId: latest.meta.last_punch_id });
-      return;
-    }
-    await punch(latest?.meta.last_punch_id);
-  };
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6 pb-28 md:pb-0">
@@ -323,7 +207,7 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
           <LabeledValue label="Tipo" value={KIND_LABELS[employee.kind]} />
           <LabeledValue label="Função" value={employee.job_title} />
           <LabeledValue label={startLabel(employee.kind)} value={<DateTime value={employee.admitted_on} format="date" />} />
-          <LabeledValue label="Companhia" value={company} />
+          <LabeledValue label="Companhia" value={company.name} />
         </LabeledValueList>
       </section>
       <section aria-labelledby="today" className="flex flex-col gap-3">
@@ -333,14 +217,10 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
         <p className="text-muted-foreground">{longDate(now)}</p>
         {outcome ? <OutcomeAlert outcome={outcome} /> : null}
         {current.isPending ? (
-          <div role="status" aria-busy="true" className="flex flex-col gap-2">
-            <span className="sr-only">Carregando…</span>
-            <Skeleton className="h-6" />
-            <Skeleton className="h-6" />
-          </div>
+          <DaySkeleton />
         ) : view ? (
           <>
-            {outcome?.kind === "registered" && current.isError ? (
+            {current.isError ? (
               <div className="flex flex-col items-start gap-2">
                 <p>Toque em Atualizar para ver o dia completo.</p>
                 <Button type="button" variant="outline" onClick={() => void current.refetch()}>
@@ -369,24 +249,22 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
           pendingLabel="Registrando…"
           aria-describedby={view ? "next-punch" : undefined}
           className="h-14 w-full text-lg font-semibold"
-          onClick={() => void once(check)}
+          onClick={() => punching.tap({ company, today: now })}
         >
           Registrar ponto
         </PendingButton>
       </div>
       <ConfirmDialog
-        open={confirming !== null}
+        open={confirming?.target.company.id === company.id}
         onOpenChange={(open) => {
-          if (!open) setConfirming(null);
+          if (!open) punching.dismiss();
         }}
         title={`Você já registrou o ponto às ${confirming?.at ?? ""}. Registrar outro?`}
         description={null}
         cancelLabel="Voltar"
         confirmLabel="Registrar outro"
         variant="default"
-        onConfirm={() => {
-          void once(() => punch(confirming?.lastPunchId));
-        }}
+        onConfirm={punching.confirm}
       />
     </div>
   );
@@ -411,36 +289,30 @@ function HomeSkeleton() {
 }
 
 export function EmployeeHome() {
-  const employee = useOwnEmployee();
-  const membership = useActiveCompany()?.membership;
-  if (employee.isPending) return <HomeSkeleton />;
-  if (isApiError(employee.error) && employee.error.code === NOT_ADMITTED_YET) {
-    return (
-      <Waiting
-        icon={CalendarClock}
-        title={employee.error.message.replace(/\.$/, "")}
-        description="É a data da sua admissão. Se estiver errada, fale com seu gestor."
-      />
-    );
-  }
-  if (isNotEmployee(employee.error) && !hasAnyPermission(membership)) return <NotLinkedYet />;
-  if (isNotEmployee(employee.error)) {
-    return (
-      <div className="mx-auto w-full max-w-md">
-        <DocumentTitle title="Início" />
-        <PageHeader title="Início" />
-        <NotEmployee />
-      </div>
-    );
-  }
-  if (!employee.data) {
-    return (
-      <div className="mx-auto w-full max-w-md">
-        <DocumentTitle title="Início" />
-        <PageHeader title="Início" />
+  const withoutPermission = !hasAnyPermission(useActiveCompany()?.membership);
+  const employee = useOwnEmployee({ untilLinked: withoutPermission });
+  const punching = usePunch(() => void employee.refetch());
+  const refused = isNotAdmittedYet(employee.error) || isNotEmployee(employee.error);
+  if (employee.data && !refused) return <Home employee={employee.data} punching={punching} />;
+  if (employee.isPending && !punching.outcome) return <HomeSkeleton />;
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+      <DocumentTitle title="Início" />
+      <PageHeader title="Início" />
+      {punching.outcome ? <OutcomeAlert outcome={punching.outcome} /> : null}
+      {employee.isPending ? (
+        <DaySkeleton />
+      ) : isNotAdmittedYet(employee.error) ? (
+        <NotAdmittedYet error={employee.error} />
+      ) : isNotEmployee(employee.error) ? (
+        withoutPermission ? (
+          <NotLinkedYet />
+        ) : (
+          <NotEmployee />
+        )
+      ) : (
         <ErrorAlert message={errorMessage(employee.error)} onRetry={() => void employee.refetch()} />
-      </div>
-    );
-  }
-  return <Home employee={employee.data} onEmployeeRefetch={() => void employee.refetch()} />;
+      )}
+    </div>
+  );
 }

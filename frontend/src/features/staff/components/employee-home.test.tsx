@@ -1,18 +1,22 @@
-import { onlineManager } from "@tanstack/react-query";
-import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider, focusManager, onlineManager } from "@tanstack/react-query";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
+import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
 import { createQueryClient } from "@/lib/query-client";
 import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
+import { createTestQueryClient } from "@/test/render";
 
 import { aDay, aPair, aSheet, anEmployee } from "../test/factories";
-import { renderPage, serveOwnEmployee, serveSheet } from "../test/helpers";
+import { activeCompany, renderPage, serveOwnEmployee, serveSheet } from "../test/helpers";
 import { EmployeeHome } from "./employee-home";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -34,6 +38,24 @@ function servePunch(reply: () => Response) {
   return () => calls;
 }
 
+function companyOf(request: Request): string | null {
+  return request.headers.get("X-Company-Id");
+}
+
+const queryClient = createTestQueryClient();
+
+function InCompany({ company }: { company: ActiveCompany["company"] }) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <ActiveCompanyProvider value={{ company, membership: { member_id: "m1", role: "restricted", permissions: [] } }}>
+          <EmployeeHome />
+        </ActiveCompanyProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
 describe("EmployeeHome", () => {
   beforeEach(() => {
     resetNavigation();
@@ -43,6 +65,8 @@ describe("EmployeeHome", () => {
   afterEach(() => {
     vi.useRealTimers();
     onlineManager.setOnline(true);
+    focusManager.setFocused(undefined);
+    clearActiveCompanyId();
   });
 
   it("shows who he is, today's punches, and what the next punch will be", async () => {
@@ -169,6 +193,124 @@ describe("EmployeeHome", () => {
     expect(screen.queryByText("O ponto não foi registrado.")).not.toBeInTheDocument();
   });
 
+  it("never sends a second punch while an unconfirmed one can't be checked because the list never loaded", async () => {
+    serveOwnEmployee(anEmployee());
+    server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+    const calls = servePunch(() => HttpResponse.error());
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Não foi possível carregar o ponto de hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+
+    expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+    expect(calls()).toBe(1);
+  });
+
+  it("keeps a punch in the company of the tap when the company changes before the answer", async () => {
+    const other = { ...activeCompany, id: "01960000-0000-7000-8000-0000000000c2", name: "Fazenda Santa Rita" };
+    const taken = aPair("2026-10-16T19:00:01Z", null, { in_progress: true });
+    let arrived = false;
+    const readings: (string | null)[] = [];
+    const punches: (string | null)[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      rawHttp.get(`${API_URL}/employees/me`, ({ request }) =>
+        HttpResponse.json({ data: { ...anEmployee(), job_title: companyOf(request) === other.id ? "Tratorista" : "Operador de secador" } }),
+      ),
+      rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, ({ request }) => {
+        readings.push(companyOf(request));
+        const mine = companyOf(request) === other.id ? morning : arrived ? taken : null;
+        return HttpResponse.json({
+          data: aSheet({ days: mine ? [aDay("2026-10-16", [mine])] : [] }),
+          meta: { server_time: "2026-10-16T19:00:05Z", last_punch_id: mine ? (mine.saida ?? mine.entrada).punch_id : null },
+        });
+      }),
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        punches.push(companyOf(request));
+        arrived = true;
+        await held;
+        return HttpResponse.error();
+      }),
+    );
+    setActiveCompanyId(activeCompany.id);
+    const { rerender } = render(<InCompany company={activeCompany} />);
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await waitFor(() => expect(punches).toHaveLength(1));
+    act(() => setActiveCompanyId(other.id));
+    rerender(<InCompany company={other} />);
+    await screen.findByText("Tratorista");
+    await screen.findByLabelText("Saída às 11:30");
+    readings.length = 0;
+    release();
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Entrada · Cerealista Boa Safra");
+    expect(punches).toEqual([activeCompany.id]);
+    expect(readings).toEqual([activeCompany.id]);
+  });
+
+  it.each([
+    ["the manager disregards the latest one", [morning, openPair], [morning]],
+    ["one made an hour before on another phone shows up", [morning], [morning, aPair("2026-10-16T18:00:00Z", null, { in_progress: true })]],
+  ])("never announces an older punch as the one just made when %s", async (_, before, after) => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", before)] }), "2026-10-16T19:00:00Z");
+    servePunch(() => {
+      serveSheet(aSheet({ days: [aDay("2026-10-16", after)] }), "2026-10-16T19:00:05Z");
+      return HttpResponse.error();
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Saída às 11:30");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não deu para confirmar o ponto.Confira a lista antes de tentar de novo.");
+    expect(screen.queryByText(/^Ponto registrado às/)).not.toBeInTheDocument();
+  });
+
+  it("reads the day again before the tap that follows an unconfirmed punch, and asks when it had arrived late", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    const calls = servePunch(() => HttpResponse.error());
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [aPair("2026-10-16T19:00:00Z", null, { in_progress: true })])] }), "2026-10-16T19:01:00Z");
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Você já registrou o ponto às 16:00. Registrar outro?" })).toBeInTheDocument();
+    expect(calls()).toBe(1);
+  });
+
+  it("offers to load the list again when it could not be read after an unconfirmed punch", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    servePunch(() => {
+      server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+      return HttpResponse.error();
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:05Z");
+    await user.click(await screen.findByRole("button", { name: "Atualizar" }));
+
+    expect(await screen.findByLabelText("Saída às 11:30")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+  });
+
   it("gives up a punch with no answer after 15 seconds, and the reading after 10 more", async () => {
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
@@ -226,7 +368,9 @@ describe("EmployeeHome", () => {
     await screen.findByText("Você ainda não registrou o ponto hoje.");
     act(() => onlineManager.setOnline(false));
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("O ponto não foi registrado.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "O ponto não foi registrado.Sem conexão com o servidor. Confira a internet e toque em Registrar ponto de novo. Se continuar, avise seu gestor.",
+    );
     server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
     await waitFor(() => expect(calls()).toBe(2));
@@ -377,6 +521,42 @@ describe("EmployeeHome", () => {
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
     await act(() => vi.advanceTimersByTimeAsync(16_000));
     expect(await screen.findByText("José da Silva")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Falta ligar sua conta ao ponto", () => HttpResponse.json(errorBody("not_found", "Registro não encontrado."), { status: 404 })],
+    ["Seu ponto começa em 05/01/2027", () => HttpResponse.json(errorBody("not_admitted_yet", "Seu ponto começa em 05/01/2027."), { status: 422 })],
+  ])("keeps the screen and the focus of \"%s\" while it asks again, once per focus", async (title, reply) => {
+    let asked = 0;
+    let held: Promise<void> | null = null;
+    let release = () => {};
+    server.use(
+      rawHttp.get(`${API_URL}/employees/me`, async () => {
+        asked += 1;
+        await held;
+        return reply();
+      }),
+    );
+    renderPage(<EmployeeHome />, { membership: { member_id: "m1", role: "restricted", permissions: [] } });
+    const heading = await screen.findByRole("heading", { name: title });
+    const link = screen.queryByRole("link", { name: "Ver minhas tarefas" });
+    link?.focus();
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(asked).toBe(2));
+    expect(heading).toBeInTheDocument();
+    expect(screen.queryByText("Carregando…")).not.toBeInTheDocument();
+    release();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(heading).toBeInTheDocument();
+    if (link) expect(link).toHaveFocus();
+    expect(asked).toBe(2);
   });
 
   it("explains the page to a member who is not an employee", async () => {

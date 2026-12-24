@@ -28,6 +28,7 @@ flowchart TD
     J -->|"o ponto está lá"| F
     J -->|"não está, ou não deu para ler"| K["Aviso: não deu para confirmar o ponto"]
     K -->|"toca de novo"| H
+    H -->|"nenhuma lista foi lida até hoje"| K
     D -->|"409 punches_changed"| L["Aviso da API; lê o dia de novo, sem bater o ponto"]
     G -->|"toca de novo"| H["Lê o dia de novo antes de enviar"]
     H --> B
@@ -103,9 +104,15 @@ None. There is no form: the one control is the button.
 
 **The 5-minute rule.** If the last punch the screen knows (not disregarded) is less than 5 minutes before the server's now, the screen opens a `simple` `ConfirmDialog` before sending: title "Você já registrou o ponto às 07:58. Registrar outro?"; no body text; buttons "Voltar" and "Registrar outro" (the confirm on top on a phone). It is a screen rule only: the API accepts both. The comparison uses the server's now, not the phone's (a phone whose clock says 07:30 still records 07:58): it is `meta.server_time` of the sheet and list responses (decided), read with the data of the page and again with every read after a tap.
 
-**No answer** (15 seconds, the connection lost halfway, or a 5xx): the screen reads the day again, for at most 10 seconds. When the reading's `meta.last_punch_id` is new and that punch is in the sheet and not `adjusted`, the result is "Ponto registrado às {HH:mm}." with its time and role. Otherwise the result is uncertain (the states below).
+**No answer** (15 seconds, the connection lost halfway, or a 5xx): the screen reads the day again, for at most 10 seconds. When the reading's `meta.last_punch_id` is a punch that was in none of the lists the screen had before the tap, is in the sheet, is not `adjusted`, and is at most 1 minute away from the tap (by the server's clock), the result is "Ponto registrado às {HH:mm}." with its time and role. Otherwise the result is uncertain (the states below).
 
-**After a punch that wasn't confirmed**, the next tap first reads the day again when the last reading failed; the 5-minute rule above catches the repetition, and the API's `punches_changed` catches the rest. The screen never punches by itself.
+**After a punch that wasn't confirmed**, the next tap always reads the day again first; the 5-minute rule above catches the repetition, and the API's `punches_changed` catches the rest. When no list was ever read and the reading fails again, nothing is sent and the uncertain result shows again; only the first tap may go without `last_punch_id`.
+
+**The company of the punch** is the one on the screen at the tap: the punch and every reading after it carry its `X-Company-Id`, and only its list is compared. When the active company changes before the answer, the result still shows, with the name of the punch's company after it ("Entrada · Cerealista Boa Safra").
+
+**The list is old** (its last reading failed): the line "Toque em Atualizar para ver o dia completo." and the button "Atualizar" show above it, whatever the result of the tap.
+
+**Waiting for the access** (the two states before the admission and not linked): the page asks again without leaving the screen, so nothing blinks and the focus stays. The screen never punches by itself.
 
 ## States and texts
 

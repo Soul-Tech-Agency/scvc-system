@@ -1,8 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { TIMEOUT_CODE, TIMEOUT_MESSAGE, ApiError } from "@/lib/api/api-error";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { addDays } from "../lib/time";
@@ -39,14 +39,29 @@ export function useTimeSheet(employeeId: string, month: string, { enabled = true
   });
 }
 
-export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
-  return useQuery({
-    queryKey: timeKeys.ownSheet(useCompanyId(), month),
+export function ownTimeSheetOptions(companyId: string, month: string) {
+  return queryOptions({
+    queryKey: timeKeys.ownSheet(companyId, month),
     queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/employees/me/time-sheets/{month}", { params: { path: { month } }, signal })),
-    placeholderData: keepPreviousData,
+      dataOf(
+        await api.GET("/employees/me/time-sheets/{month}", {
+          params: { path: { month } },
+          headers: companyHeaders(companyId),
+          signal,
+        }),
+      ),
     retry: false,
     networkMode: "always",
+  });
+}
+
+export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
+  const companyId = useCompanyId();
+  const ofTheCompany = timeKeys.ownSheets(companyId);
+  return useQuery({
+    ...ownTimeSheetOptions(companyId, month),
+    placeholderData: (previous, query) =>
+      ofTheCompany.every((part, index) => query?.queryKey[index] === part) ? previous : undefined,
     enabled,
   });
 }
@@ -94,12 +109,14 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
 
 const PUNCH_TIMEOUT = 15_000;
 
-async function registerPunch(lastPunchId: string | null | undefined): Promise<RegisteredPunch> {
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined };
+
+async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap): Promise<RegisteredPunch> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
   try {
     const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
-    return dataOf(await api.POST("/time-punches", { body, signal: controller.signal })).data;
+    return dataOf(await api.POST("/time-punches", { body, headers: companyHeaders(companyId), signal: controller.signal })).data;
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
     throw error;
@@ -110,10 +127,9 @@ async function registerPunch(lastPunchId: string | null | undefined): Promise<Re
 
 export function useRegisterPunch() {
   const queryClient = useQueryClient();
-  const companyId = useCompanyId();
   return useMutation({
     mutationFn: registerPunch,
-    onSuccess: (saved) => {
+    onSuccess: (saved, { companyId }) => {
       queryClient.setQueriesData<OwnTimeSheetBody>({ queryKey: timeKeys.ownSheets(companyId) }, (sheet) =>
         sheet ? { ...sheet, meta: { ...sheet.meta, last_punch_id: saved.id } } : sheet,
       );
