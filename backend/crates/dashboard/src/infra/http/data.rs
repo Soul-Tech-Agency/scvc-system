@@ -4,11 +4,15 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::chart_data::{
+    DashboardCatalogChartData, DashboardChartCardData, DashboardChartCardInput,
+};
 use crate::application::catalog::CatalogUnit;
 use crate::application::evaluation::card_value::{
     CardState, CardValue, Failure, Shown, Unavailable,
 };
 use crate::application::layout_state::formula_state;
+use crate::application::ports::finance_figures::CategoryKind;
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::usecases::dashboard::StoredLayout;
 use crate::application::usecases::dashboard::catalog::DashboardCatalog;
@@ -205,6 +209,7 @@ pub struct DashboardUnsupportedCardInput {
 #[allow(dead_code)]
 pub enum DashboardLayoutCardInput {
     Card(DashboardCardInput),
+    Chart(DashboardChartCardInput),
     Unsupported(DashboardUnsupportedCardInput),
 }
 
@@ -237,6 +242,7 @@ impl From<&UnsupportedCard> for DashboardUnsupportedCardData {
 #[serde(untagged)]
 pub enum DashboardLayoutCardData {
     Card(DashboardCardData),
+    Chart(DashboardChartCardData),
     Unsupported(DashboardUnsupportedCardData),
 }
 
@@ -244,6 +250,7 @@ impl From<&Slot> for DashboardLayoutCardData {
     fn from(slot: &Slot) -> Self {
         match slot {
             Slot::Readable(card) => Self::Card(card.into()),
+            Slot::Chart(card) => Self::Chart(card.into()),
             Slot::Unsupported(card) => Self::Unsupported(card.into()),
         }
     }
@@ -422,6 +429,21 @@ pub struct DashboardCardValueData {
     lines: Option<Vec<DashboardLineData>>,
 }
 
+impl DashboardCardValueData {
+    pub fn of_chart(id: Uuid) -> Self {
+        Self {
+            id,
+            state: DashboardCardStateData::Ok,
+            value: None,
+            reason: None,
+            unit: Some(DashboardUnitData::Brl),
+            warnings: Vec::new(),
+            harvests: Vec::new(),
+            lines: None,
+        }
+    }
+}
+
 impl From<&CardValue> for DashboardCardValueData {
     fn from(card: &CardValue) -> Self {
         let mut data = Self {
@@ -591,6 +613,21 @@ pub struct DashboardAccountOptionData {
     name: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DashboardCategoryKindData {
+    Income,
+    Expense,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardCategoryOptionData {
+    id: Uuid,
+    #[schema(example = "Combustível")]
+    name: String,
+    kind: DashboardCategoryKindData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardProductOptionData {
     id: Uuid,
@@ -623,6 +660,8 @@ pub struct DashboardHarvestOptionData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardCatalogData {
     metrics: Vec<DashboardMetricData>,
+    charts: Vec<DashboardCatalogChartData>,
+    categories: Vec<DashboardCategoryOptionData>,
     accounts: Vec<DashboardAccountOptionData>,
     products: Vec<DashboardProductOptionData>,
     harvests: Vec<DashboardHarvestOptionData>,
@@ -649,6 +688,19 @@ impl From<DashboardCatalog> for DashboardCatalogBody {
                             unit: definition.unit.into(),
                             params: metric.params().iter().map(|param| param.as_str()).collect(),
                         }
+                    })
+                    .collect(),
+                charts: catalog.charts.into_iter().map(Into::into).collect(),
+                categories: catalog
+                    .categories
+                    .into_iter()
+                    .map(|category| DashboardCategoryOptionData {
+                        id: category.id,
+                        name: category.name,
+                        kind: match category.kind {
+                            CategoryKind::Income => DashboardCategoryKindData::Income,
+                            CategoryKind::Expense => DashboardCategoryKindData::Expense,
+                        },
                     })
                     .collect(),
                 accounts: catalog

@@ -17,10 +17,12 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 
 ### Card
 
+A number card. A ready-made chart is a `ChartCard` (`charts.md`).
+
 | Field | Rules |
 |---|---|
 | id | made by the client; by the server for a suggestion |
-| kind | `number`, the only one |
+| kind | `number`. A stored number never turns into a chart, nor a chart into a number: 422 on `cards/3/kind` |
 | title | 1 to 60 characters, trimmed, no control or bidi characters. Personal data |
 | width | 1 to 3 columns |
 | format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
@@ -28,7 +30,7 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 
 ### Unsupported card
 
-A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, field or shape, a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**
+A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, option, field or shape (a chart with `series` included), a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**
 
 - It is kept exactly as it is stored and is never evaluated. The other cards work.
 - It is answered as `{ id, kind: "unsupported", title, width }`; `title` and `width` only when they can be read.
@@ -50,7 +52,7 @@ A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
 
 ## Errors of a save
 
-Unknown fields, an unknown `kind` or `format`, and a body over 32 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `card/format` in a preview, or `cards` for the whole layout.
+Unknown fields, an unknown `kind`, `format`, chart or chart option, and a body over 32 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `cards/3/ready/options/months`, `card/format` in a preview, or `cards` for the whole layout.
 
 These need the product, read from the company:
 

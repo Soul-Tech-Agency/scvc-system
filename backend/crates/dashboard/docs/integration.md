@@ -6,11 +6,11 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices` | `finance` |
+| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month` | `finance` |
 | `StockFigures` | `stock`, `negative_balances`, `third_party_grain` | `inventory` |
 | `HarvestCalendar` | `harvests`, `harvests_in_progress` | `inventory` |
 | `ProductCatalog` | `products`, `grain_products` | `inventory` |
-| `CatalogOptions` | `accounts`, `products`, `harvests` | `finance` and `inventory`, on the pool |
+| `CatalogOptions` | `accounts`, `categories`, `products`, `harvests` | `finance` and `inventory`, on the pool |
 
 What an implementation must keep:
 
@@ -21,6 +21,8 @@ What an implementation must keep:
 - `receiving_capacity` receives the answer of `third_party_grain`, because `finance` does not read `inventory`'s tables; that answer has one line per product and owner, adding only the balances above zero of every harvest and of no harvest. The filter comes before the sum, so a negative balance never reduces a positive one. It includes every owner: `finance` is the one that leaves out the sócios and the service clients.
 - `open_contracts` and `positions` take every harvest of the evaluation at once and answer by harvest, then by product. A harvest missing from the answer has no figure.
 - `shareholder_ids` answers the company's sócios. `stock` with `ThirdParties` receives them as the owners to leave out, in the same statement as the sum; with `Company` it receives none.
+- A chart's method answers its whole window (`MonthWindow`, from the first day of a month up to the first day of another, not included) in one statement. A month missing from the answer is zero, or has no balance. `account_months` answers `None` for a chosen account that is removed or not in the company, and `category_by_month` for a category removed, inter-company or not in the company.
+- `CategoryAmount::payroll` marks what is payroll, whatever the category, and `outside` a category the expense report leaves out. `finance` checks no permission: this module drops the payroll.
 - `Traded::priced_value` and `priced_quantity` cover only what has a price, without rounding.
 
 ## Public queries
@@ -57,7 +59,7 @@ Accepted case: when a save already authorized finishes after `MemberRemoved` was
 | `dashboard.dashboard.delete` | `MemberRemoved` deleted a dashboard, by `System`: the cards in `before`, the same `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.user_purged`, `dashboard.company_purged` | a purge that deleted something, with the count only |
 
-An unsupported card is recorded as it is stored and is personal whole (`/cards/{i}`), since this build cannot tell what in it the member wrote; so is every field of a layout that cannot be read. Reads are not audited.
+A chart's only personal field is its title; its chart id and options are not. An unsupported card is recorded as it is stored and is personal whole (`/cards/{i}`), since this build cannot tell what in it the member wrote (a chart with `series` is one of them, so its labels are covered; the build that reads `series` replaces that by `/cards/{i}/title` and each `/cards/{i}/series/{j}/label`); so is every field of a layout that cannot be read. Reads are not audited.
 
 ## Tables
 

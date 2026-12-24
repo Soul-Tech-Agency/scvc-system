@@ -11,12 +11,14 @@ use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
 use crate::application::ports::finance_figures::{
-    ByHarvest, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, OpenByDue,
+    OpenContracts, Position, ReceivingCapacity, TitlesTotals,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
 use crate::application::ports::stock_figures::ThirdPartyGrain;
 use crate::enterprise::value_objects::formula::StockOwner;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 pub const EVALUATION_LIMIT: Duration = Duration::from_secs(20);
 pub const CALL_LIMIT: Duration = Duration::from_secs(8);
@@ -105,6 +107,10 @@ impl SourceReader {
             stock: HashMap::new(),
             negative_balances: HashMap::new(),
         }
+    }
+
+    pub fn today(&self) -> NaiveDate {
+        self.today
     }
 
     pub fn calls_left(&self) -> usize {
@@ -317,6 +323,46 @@ impl SourceReader {
         remembered!(
             self.negative_balances[()],
             read!(self, "negative balances", negative_balances())
+        )
+    }
+
+    pub async fn account_months(
+        &mut self,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, Failure> {
+        read!(self, "account months", account_months(account_id, window))
+    }
+
+    pub async fn account_balances(&mut self) -> Result<Vec<AccountBalance>, Failure> {
+        read!(self, "account balances", account_balances())
+    }
+
+    pub async fn open_by_due(&mut self, until: NaiveDate) -> Result<OpenByDue, Failure> {
+        read!(self, "open by due", open_by_due(self.today, until))
+    }
+
+    pub async fn categories_by_month(
+        &mut self,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, Failure> {
+        read!(
+            self,
+            "categories by month",
+            categories_by_month(kind, window)
+        )
+    }
+
+    pub async fn category_by_month(
+        &mut self,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, Failure> {
+        read!(
+            self,
+            "category by month",
+            category_by_month(category_id, window)
         )
     }
 

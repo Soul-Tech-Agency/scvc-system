@@ -23,7 +23,7 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 - **Stock of `third_parties`** adds only the balances above zero, and leaves the sócios out. If the sócios cannot be read, the card is `failed`; it never shows a figure with them in.
 - **Uncovered** = to deliver − (own stock + to receive), of the same product and harvest.
 - **Average price** = priced value ÷ priced quantity, exact. With nothing priced the card is `unavailable`, with `no_priced_purchase` or `no_priced_sale`, never `division_by_zero`.
-- The catalog route offers only what the member reads and the kind has. `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`.
+- The catalog route offers only what the member reads and the kind has. `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`. `charts` has the ready-made charts the member may read, and `categories` is empty without `category:read`, leaves the payroll ones out without a payroll permission, and never has an inter-company one.
 
 ## Harvest
 
@@ -50,6 +50,7 @@ The first that applies to any leaf, in this order:
 - At most 48 calls. `needs.rs` counts the worst case at a save, a preview and in the suggestions; a current leaf without `season` counts four harvests, each with its own stock call. The contracts and the positions of every harvest are one call each, and so are the sócios, only when a card reads the stock of `third_parties`.
 - 20 s for the whole evaluation. Each call gets the smaller of 8 s and the time left, in `SourceCall::time_limit`; the adapter applies it to the statement. Past the deadline no other call is made.
 - One `INFO` line per evaluation with the number of cards, of distinct leaves and the duration, and p50, p95 and p99 in the first evaluation after each window of 15 minutes.
+- `GET /dashboard/values`, the suggestions and the count of calls look at the number cards only. A chart is an evaluation of its own (`charts.md`), counted as one card in the log.
 - The caps on evaluations at once, the 503 `busy` and the read-only transaction are `app`'s.
 
 ## Suggestions

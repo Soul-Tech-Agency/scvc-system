@@ -7,14 +7,14 @@ use uuid::Uuid;
 
 use super::product_rules::{self, product_ids};
 use super::values::distinct_leaves;
-use super::{member, open_reader};
+use super::{member, open_reader, wrong_kind};
 use crate::application::evaluation::card_value::CardValue;
 use crate::application::evaluation::evaluator::{evaluate, without_permission};
 use crate::application::evaluation::needs::check_source_calls;
 use crate::application::evaluation::timings::EvaluationTimings;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
-use crate::enterprise::entities::card::Card;
+use crate::enterprise::entities::card::{Card, Slot};
 use crate::enterprise::value_objects::card_field::PREVIEW;
 
 pub enum PreviewedCard {
@@ -90,16 +90,14 @@ impl PreviewCardUseCase {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<Card, UseCaseError> {
-        self.dashboard_repository
+        let stored = self
+            .dashboard_repository
             .find(actor.company_id(), user_id)
-            .await?
-            .and_then(|dashboard| {
-                dashboard
-                    .layout()
-                    .cards()
-                    .into_iter()
-                    .find(|card| card.id() == id)
-            })
-            .ok_or(UseCaseError::NotFound("dashboard_card"))
+            .await?;
+        match stored.as_ref().and_then(|stored| stored.layout().slot(id)) {
+            Some(Slot::Readable(card)) => Ok(card.clone()),
+            Some(Slot::Chart(_)) => Err(wrong_kind("card_id").into()),
+            Some(Slot::Unsupported(_)) | None => Err(UseCaseError::NotFound("dashboard_card")),
+        }
     }
 }

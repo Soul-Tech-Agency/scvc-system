@@ -72,6 +72,8 @@ export const UNKNOWN_VALUES: readonly [string, object][] = [
 
 export function aCatalog(change: Partial<Catalog> = {}): Catalog {
   return {
+    charts: [],
+    categories: [],
     metrics: [
       { id: "finance.account_balance", name: "Saldo das contas", unit: "brl", params: ["account_id"] },
       { id: "finance.receivable_open", name: "A receber em aberto", unit: "brl", params: ["due_until"] },

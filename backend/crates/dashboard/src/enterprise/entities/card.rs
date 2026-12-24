@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use super::chart_card::ChartCard;
 use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CARDS, CardField, MAX_CARDS};
 use crate::enterprise::value_objects::card_format::CardFormat;
@@ -76,6 +77,7 @@ impl Card {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slot {
     Readable(Card),
+    Chart(ChartCard),
     Unsupported(UnsupportedCard),
 }
 
@@ -83,6 +85,7 @@ impl Slot {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Readable(card) => card.id(),
+            Self::Chart(card) => card.id(),
             Self::Unsupported(card) => card.id(),
         }
     }
@@ -112,13 +115,17 @@ impl Layout {
         &self.0
     }
 
-    /// The cards this build can read, without the unsupported ones.
+    pub fn slot(&self, id: Uuid) -> Option<&Slot> {
+        self.0.iter().find(|slot| slot.id() == id)
+    }
+
+    /// The number cards, without the charts and the unsupported ones.
     pub fn cards(&self) -> Vec<Card> {
         self.0
             .iter()
             .filter_map(|slot| match slot {
                 Slot::Readable(card) => Some(card.clone()),
-                Slot::Unsupported(_) => None,
+                Slot::Chart(_) | Slot::Unsupported(_) => None,
             })
             .collect()
     }

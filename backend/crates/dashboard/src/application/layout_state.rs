@@ -1,7 +1,9 @@
 use serde_json::{Map, Value, json};
 
 use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot};
+use crate::enterprise::entities::chart_card::{CHART, ChartCard};
 use crate::enterprise::value_objects::formula::{Formula, HarvestChoice, MetricLeaf};
+use crate::enterprise::value_objects::ready_chart::ReadyChart;
 
 pub fn layout_state(layout: &Layout) -> Value {
     let cards: Vec<Value> = layout
@@ -9,6 +11,7 @@ pub fn layout_state(layout: &Layout) -> Value {
         .iter()
         .map(|slot| match slot {
             Slot::Readable(card) => card_state(card),
+            Slot::Chart(card) => chart_state(card),
             Slot::Unsupported(card) => card.stored().clone(),
         })
         .collect();
@@ -23,7 +26,7 @@ pub fn personal_fields(layout: &Layout) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(index, slot)| match slot {
-            Slot::Readable(_) => format!("/cards/{index}/title"),
+            Slot::Readable(_) | Slot::Chart(_) => format!("/cards/{index}/title"),
             Slot::Unsupported(_) => format!("/cards/{index}"),
         })
         .collect()
@@ -48,6 +51,33 @@ fn card_state(card: &Card) -> Value {
         "format": card.format().as_str(),
         "formula": formula_state(card.formula()),
     })
+}
+
+fn chart_state(card: &ChartCard) -> Value {
+    json!({
+        "id": card.id(),
+        "kind": CHART,
+        "title": card.title(),
+        "width": card.width(),
+        "ready": {
+            "chart": card.ready().id().as_str(),
+            "options": options_state(card.ready()),
+        },
+    })
+}
+
+pub fn options_state(ready: &ReadyChart) -> Value {
+    let given = ready.options();
+    let options: Map<String, Value> = [
+        ("months", given.months.map(|months| json!(months.count()))),
+        ("period", given.period.map(|period| json!(period.as_str()))),
+        ("account_id", given.account_id.map(|id| json!(id))),
+        ("category_id", given.category_id.map(|id| json!(id))),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name.to_string(), value?)))
+    .collect();
+    Value::Object(options)
 }
 
 pub fn formula_state(formula: &Formula) -> Value {

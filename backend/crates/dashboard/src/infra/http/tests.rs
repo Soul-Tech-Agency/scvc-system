@@ -10,10 +10,13 @@ use tower::ServiceExt;
 use utoipa::PartialSchema;
 
 use super::*;
+use crate::application::ports::catalog_options::CategoryOption;
+use crate::application::ports::finance_figures::{CategoryAmount, CategoryKind, CategoryMonths};
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::usecases::fixtures::{
-    World, card, formatted, harvest, metric, op, product,
+    World, card, formatted, harvest, metric, op, product, today,
 };
+use crate::enterprise::value_objects::month_window::month_of;
 use crate::infra::database::testing::{actions, migrate};
 use crate::infra::events::subscribers;
 
@@ -1221,8 +1224,266 @@ async fn the_audit_keeps_an_unsupported_card_as_stored_and_personal_whole(pool: 
     assert_eq!(action["after"]["cards"][1], chart);
 }
 
+fn ready(chart: &str, options: Value) -> Value {
+    json!({
+        "id": Uuid::now_v7(), "kind": "chart", "title": "Contas da Maria", "width": 2,
+        "ready": { "chart": chart, "options": options },
+    })
+}
+
+impl Api {
+    async fn chart(&self, body: Value) -> (StatusCode, Value) {
+        self.owner(Method::POST, "/dashboard/charts/preview", Some(body))
+            .await
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_chart_is_saved_among_the_numbers_and_only_its_title_is_personal(pool: PgPool) {
+    let api = api(&pool).await;
+    let ready = ready(
+        "money_in_and_out",
+        json!({ "months": 6, "account_id": Uuid::now_v7() }),
+    );
+    let (series, number) = (chart(), known());
+    api.store(std::slice::from_ref(&series)).await;
+
+    let sent = [number.clone(), ready.clone(), unsupported(&series)];
+    let (status, saved) = api.put(1, &sent).await;
+    let (_, values) = api.owner(Method::GET, "/dashboard/values", None).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"][1], ready);
+    assert_eq!(api.stored().await[1], ready);
+    assert_eq!(ids(&values), [number["id"].clone()]);
+    let written = actions(&pool).await;
+    assert_eq!(
+        written[0].personal_fields,
+        ["/cards/0", "/cards/0/title", "/cards/1/title", "/cards/2"]
+    );
+    let action = serde_json::to_value(&written[0]).unwrap();
+    assert_eq!(action["after"]["cards"][1], ready);
+    assert_eq!(action["after"]["cards"][2]["series"][0]["label"], "Soja");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_dashboard_of_charts_only_opens_no_source_for_its_values(pool: PgPool) {
+    let api = api(&pool).await;
+    api.put(0, &[ready("expected_cash", json!({}))]).await;
+    let opened = api.world.sources.read(|figures| figures.opened);
+
+    let (status, values) = api.owner(Method::GET, "/dashboard/values", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(values["data"]["cards"], json!([]));
+    assert_eq!(api.world.sources.read(|figures| figures.opened), opened);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_chart_has_the_contracts_shape(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = ready("expected_cash", json!({}));
+    let category_id = Uuid::now_v7();
+    api.world.sources.change(|figures| {
+        figures.categories.push((
+            CategoryKind::Expense,
+            CategoryMonths {
+                id: category_id,
+                name: "Frete".to_string(),
+                is_payroll: false,
+                outside: false,
+                amounts: vec![CategoryAmount {
+                    month: month_of(today()),
+                    payroll: false,
+                    amount: 12_345,
+                }],
+            },
+        ));
+    });
+
+    let (status, unsaved) = api.chart(json!({ "card": cash })).await;
+    api.put(0, std::slice::from_ref(&cash)).await;
+    let (_, stored) = api.chart(json!({ "card_id": cash["id"] })).await;
+    let expenses = ready("expenses_by_category", json!({ "period": "this_month" }));
+    let (_, bars) = api.chart(json!({ "card": expenses })).await;
+
+    assert_eq!(status, StatusCode::OK, "{unsaved}");
+    assert_eq!(unsaved["meta"]["version"], 0);
+    assert_eq!(stored["meta"]["version"], 1);
+    assert!(stored["meta"]["evaluated_at"].is_string());
+    assert_eq!(stored["data"], unsaved["data"]);
+    let mut data = stored["data"].clone();
+    let chart = data.as_object_mut().unwrap().remove("chart").unwrap();
+    assert_eq!(
+        data,
+        json!({
+            "id": cash["id"], "state": "ok", "value": null, "reason": null, "unit": "brl",
+            "warnings": [], "harvests": [], "lines": null,
+        })
+    );
+    assert_eq!(chart["shape"], "columns");
+    assert_eq!(chart["notes"], json!(["expected_cash"]));
+    assert_eq!(chart["chosen"], json!({ "product": null, "harvest": null }));
+    let columns = chart["columns"].as_array().unwrap();
+    assert_eq!(
+        columns[0],
+        json!({ "kind": "month", "month": today().format("%Y-%m").to_string(),
+                "in_progress": false })
+    );
+    assert_eq!(columns[6], json!({ "kind": "later" }));
+    assert_eq!(chart["series"][0]["key"], "expected");
+    assert_eq!(chart["series"][0]["label"], Value::Null);
+    assert_eq!(
+        chart["series"][0]["points"][0],
+        json!({ "value": "1000.00" })
+    );
+
+    let mut bars = bars["data"]["chart"].clone();
+    let period = bars.as_object_mut().unwrap().remove("period").unwrap();
+    assert_eq!(period["from"], json!(month_of(today())));
+    assert_eq!(
+        bars,
+        json!({
+            "shape": "bars", "empty": false,
+            "notes": ["grain_and_withheld_left_out", "offsets_included"],
+            "chosen": { "product": null, "harvest": null },
+            "bars": [{ "key": category_id, "name": { "text": "Frete" }, "value": "123.45" }],
+            "rest": null, "total": { "kind": "all", "value": "123.45" },
+            "left_out": 0, "without_price": [],
+        })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_chart_without_the_permission_opens_no_source_and_tells_nothing(pool: PgPool) {
+    let api = api(&pool).await;
+    let member = api.world.member(&["account:read"]);
+    let body = json!({ "card": ready("open_by_due_month", json!({})) });
+
+    let (status, answer) = api
+        .send(
+            member,
+            CompanyKind::Farm,
+            Method::POST,
+            "/dashboard/charts/preview",
+            Some(body),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["data"]["state"], "no_permission");
+    assert_eq!(answer["data"]["chart"], Value::Null);
+    assert_eq!(answer["data"]["unit"], Value::Null);
+    assert_eq!(api.world.sources.read(|figures| figures.opened), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_preview_refuses_the_other_kind_of_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let (number, ready, series) = (known(), ready("expected_cash", json!({})), chart());
+    api.store(&[number.clone(), ready.clone(), series.clone()])
+        .await;
+
+    for (answer, field) in [
+        (api.chart(json!({ "card": number })).await, "card/kind"),
+        (
+            api.chart(json!({ "card_id": number["id"] })).await,
+            "card_id",
+        ),
+        (api.preview(json!({ "card": ready })).await, "card/kind"),
+        (
+            api.preview(json!({ "card_id": ready["id"] })).await,
+            "card_id",
+        ),
+        (api.chart(json!({})).await, "card"),
+        (
+            api.chart(json!({ "card": ready, "card_id": ready["id"] }))
+                .await,
+            "card",
+        ),
+    ] {
+        assert_eq!(answer.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.1);
+        assert_eq!(error(&answer.1, "field"), field);
+    }
+    for id in [json!(Uuid::now_v7()), series["id"].clone()] {
+        let (status, _) = api.chart(json!({ "card_id": id })).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, _) = api.chart(json!({ "card": series })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_saved_card_never_turns_into_the_other_kind(pool: PgPool) {
+    let api = api(&pool).await;
+    let number = known();
+    let mut turned = ready("expected_cash", json!({}));
+    turned["id"] = number["id"].clone();
+    api.put(0, std::slice::from_ref(&number)).await;
+
+    let (status, answer) = api.put(1, &[turned]).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&answer, "field"), "cards/0/kind");
+    assert_eq!(api.stored().await[0], number);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: PgPool) {
+    let api = api(&pool).await;
+    api.world.sources.change(|figures| {
+        figures.category_options = [("Frete", false), ("Salários", true)]
+            .map(|(name, is_payroll)| CategoryOption {
+                id: Uuid::now_v7(),
+                name: name.to_string(),
+                kind: CategoryKind::Expense,
+                is_payroll,
+            })
+            .into();
+    });
+    let read = |actor: Actor| {
+        api.send(
+            actor,
+            CompanyKind::Farm,
+            Method::GET,
+            "/dashboard/catalog",
+            None,
+        )
+    };
+    let names = |body: &Value, list: &str, field: &str| -> Vec<String> {
+        body["data"][list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item[field].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let (_, all) = read(api.world.owner()).await;
+    assert_eq!(names(&all, "charts", "id").len(), 11);
+    assert_eq!(
+        all["data"]["charts"][10],
+        json!({
+            "id": "category_by_month", "shape": "columns", "customizable": false,
+            "options": [
+                { "name": "category_id", "required": true },
+                { "name": "months", "required": true },
+            ],
+        })
+    );
+    assert_eq!(names(&all, "categories", "name"), ["Frete", "Salários"]);
+    assert_eq!(all["data"]["categories"][0]["kind"], "expense");
+
+    let (_, some) = read(api.world.member(&["category:read", "account:read"])).await;
+    assert_eq!(names(&some, "charts", "id"), ["balance_by_account"]);
+    assert_eq!(names(&some, "categories", "name"), ["Frete"]);
+    let (_, none) = read(api.world.member(&["payroll:read"])).await;
+    assert_eq!(none["data"]["charts"], json!([]));
+    assert_eq!(none["data"]["categories"], json!([]));
+}
+
 #[test]
-fn the_document_has_the_seven_operations() {
+fn the_document_has_the_eight_operations() {
     let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
     let mut ids: Vec<&str> = document["paths"]
         .as_object()
@@ -1237,6 +1498,7 @@ fn the_document_has_the_seven_operations() {
         ids,
         [
             "dashboard_catalog",
+            "dashboard_chart_preview",
             "dashboard_get",
             "dashboard_preview",
             "dashboard_put",

@@ -6,9 +6,10 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use super::figure_rules::{account_balance, counted_accounts};
+use super::figure_rules::{account_balance, counted_accounts, is_own_category};
 use super::title_repository::filtered_sql;
 use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -19,6 +20,14 @@ type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 pub struct AccountName {
     pub id: Uuid,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryName {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: CategoryKind,
+    pub is_payroll: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -74,6 +83,13 @@ const ACCOUNT_BALANCE_TOTAL: &str = concat!(
     counted_accounts!(),
     ") a
      WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)"
+);
+
+const CATEGORY_NAMES: &str = concat!(
+    "SELECT c.id, c.name, c.kind, c.is_payroll FROM finance.categories c
+     WHERE c.company_id = $1 AND c.deleted_at IS NULL AND ",
+    is_own_category!(),
+    " ORDER BY c.name, c.id"
 );
 
 const TITLE_TOTALS_TAIL: &str =
@@ -215,6 +231,26 @@ pub async fn find_account_names(
         .into_iter()
         .map(|(id, name)| AccountName { id, name })
         .collect())
+}
+
+pub async fn find_category_names(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<CategoryName>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(CATEGORY_NAMES)
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?;
+    rows.into_iter()
+        .map(|(id, name, kind, is_payroll)| {
+            Ok(CategoryName {
+                id,
+                name,
+                kind: kind.parse().map_err(corrupt)?,
+                is_payroll,
+            })
+        })
+        .collect()
 }
 
 pub async fn find_account_balance_total(

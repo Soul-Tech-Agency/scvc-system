@@ -10810,7 +10810,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty",
+            "description": "The metrics the member may read and the company's kind has, the ready-made charts the member may read, and the categories (`category:read`; payroll ones only with a payroll permission), accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -10861,6 +10861,116 @@
           },
           "503": {
             "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/charts/preview": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_chart_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardChartPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardChartValueBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, an unknown field or chart id, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of `card` and `card_id`, a number card, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many charts at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10943,7 +11053,7 @@
             }
           },
           "422": {
-            "description": "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)",
+            "description": "Both or neither of `card` and `card_id`, a chart, or an invalid card (`invalid`, with `field`, such as `card/formula`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11093,7 +11203,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
+            "description": "Every stored number card evaluated live. Charts have their own route, and `unsupported` cards no value. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -73642,6 +73752,94 @@
           }
         }
       },
+      "DashboardBarsChartData": {
+        "type": "object",
+        "required": [
+          "shape",
+          "empty",
+          "notes",
+          "chosen",
+          "period",
+          "bars",
+          "rest",
+          "total",
+          "left_out",
+          "without_price"
+        ],
+        "properties": {
+          "bars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartBarData"
+            },
+            "description": "In drawing order.",
+            "maxItems": 8
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/DashboardChartChosenData"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "left_out": {
+            "type": "integer",
+            "description": "Bars not drawn where they do not add up.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNoteData"
+            }
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartDatesData",
+                "description": "The dates read; `null` where the chart is about now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartRestData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardBarsShapeData"
+          },
+          "total": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartTotalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "without_price": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNameData"
+            }
+          }
+        }
+      },
+      "DashboardBarsShapeData": {
+        "type": "string",
+        "enum": [
+          "bars"
+        ]
+      },
       "DashboardBody": {
         "type": "object",
         "required": [
@@ -73840,10 +74038,38 @@
           }
         }
       },
+      "DashboardCatalogChartData": {
+        "type": "object",
+        "required": [
+          "id",
+          "shape",
+          "options",
+          "customizable"
+        ],
+        "properties": {
+          "customizable": {
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartOptionData"
+            }
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardChartShapeData"
+          }
+        }
+      },
       "DashboardCatalogData": {
         "type": "object",
         "required": [
           "metrics",
+          "charts",
+          "categories",
           "accounts",
           "products",
           "harvests"
@@ -73853,6 +74079,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DashboardAccountOptionData"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCategoryOptionData"
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCatalogChartData"
             }
           },
           "harvests": {
@@ -73883,6 +74121,597 @@
           "count",
           "brl_per_sc",
           "brl_or_quantity"
+        ]
+      },
+      "DashboardCategoryKindData": {
+        "type": "string",
+        "enum": [
+          "income",
+          "expense"
+        ]
+      },
+      "DashboardCategoryOptionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardCategoryKindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Combustível"
+          }
+        }
+      },
+      "DashboardChartBarData": {
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The id, or `personnel`."
+          },
+          "name": {
+            "$ref": "#/components/schemas/DashboardChartNameData"
+          },
+          "value": {
+            "type": "string",
+            "example": "45000.00"
+          }
+        }
+      },
+      "DashboardChartCardData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "ready"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartKindData"
+          },
+          "ready": {
+            "$ref": "#/components/schemas/DashboardReadyChartData"
+          },
+          "title": {
+            "type": "string",
+            "example": "Entradas e saídas por mês"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 2
+          }
+        }
+      },
+      "DashboardChartCardInput": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "ready"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartKindData"
+          },
+          "ready": {
+            "$ref": "#/components/schemas/DashboardReadyChartInput"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 2
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartChosenData": {
+        "type": "object",
+        "description": "What the chart was saved with; `null` when not chosen.",
+        "required": [
+          "product",
+          "harvest"
+        ],
+        "properties": {
+          "harvest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartNameData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartNameData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DashboardChartColumnData": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "days": {
+            "$ref": "#/components/schemas/DashboardChartDelayData",
+            "description": "Only with `late`."
+          },
+          "in_progress": {
+            "type": "boolean",
+            "description": "Only with `month`; `false` in `open_by_due_month` and `expected_cash`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartColumnKindData"
+          },
+          "month": {
+            "type": "string",
+            "description": "Only with `month`.",
+            "example": "2026-11",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          }
+        }
+      },
+      "DashboardChartColumnKindData": {
+        "type": "string",
+        "enum": [
+          "month",
+          "overdue",
+          "later",
+          "late"
+        ]
+      },
+      "DashboardChartData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardColumnsChartData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardBarsChartData"
+          }
+        ]
+      },
+      "DashboardChartDatesData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DashboardChartDelayData": {
+        "type": "string",
+        "enum": [
+          "30",
+          "60",
+          "90",
+          "over_90"
+        ]
+      },
+      "DashboardChartIdData": {
+        "type": "string",
+        "description": "Permanent ids.",
+        "enum": [
+          "money_in_and_out",
+          "account_balance_by_month",
+          "open_by_due_month",
+          "expenses_by_category",
+          "money_left_by_month",
+          "expected_cash",
+          "balance_by_account",
+          "overdue_by_delay",
+          "income_by_category",
+          "expenses_by_month",
+          "category_by_month"
+        ]
+      },
+      "DashboardChartKindData": {
+        "type": "string",
+        "enum": [
+          "chart"
+        ]
+      },
+      "DashboardChartMeta": {
+        "type": "object",
+        "required": [
+          "version",
+          "evaluated_at"
+        ],
+        "properties": {
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The layout's version when the chart was read.",
+            "minimum": 0
+          }
+        }
+      },
+      "DashboardChartMissingData": {
+        "type": "string",
+        "enum": [
+          "no_account",
+          "too_large"
+        ]
+      },
+      "DashboardChartNameByCodeData": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/DashboardChartNameCodeData"
+          }
+        }
+      },
+      "DashboardChartNameCodeData": {
+        "type": "string",
+        "enum": [
+          "personnel"
+        ]
+      },
+      "DashboardChartNameData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardChartNameTextData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardChartNameByCodeData"
+          }
+        ]
+      },
+      "DashboardChartNameTextData": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartNoteData": {
+        "type": "string",
+        "enum": [
+          "transfers_left_out",
+          "one_account",
+          "not_profit",
+          "expected_cash",
+          "payroll_hidden",
+          "payroll_left_out",
+          "grain_and_withheld_left_out",
+          "money_dated_ahead",
+          "offsets_included"
+        ]
+      },
+      "DashboardChartOptionData": {
+        "type": "object",
+        "required": [
+          "name",
+          "required"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DashboardChartOptionNameData"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DashboardChartOptionNameData": {
+        "type": "string",
+        "enum": [
+          "months",
+          "period",
+          "account_id",
+          "category_id"
+        ]
+      },
+      "DashboardChartOptionsData": {
+        "type": "object",
+        "description": "Only what the chart takes. `months` and `period` are required where they apply; without\n`account_id` the chart is of every account.",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "6 or 12.",
+            "multipleOf": 6,
+            "maximum": 12,
+            "minimum": 6
+          },
+          "period": {
+            "$ref": "#/components/schemas/DashboardChartPeriodData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartPeriodData": {
+        "type": "string",
+        "enum": [
+          "this_month",
+          "last_month",
+          "this_year"
+        ]
+      },
+      "DashboardChartPointData": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/DashboardChartMissingData"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string, rounded once. Zero is a value; `null` comes with `reason`.",
+            "example": "120000.00"
+          }
+        }
+      },
+      "DashboardChartPreviewInput": {
+        "type": "object",
+        "description": "Exactly one of the two.",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/DashboardChartCardInput",
+            "description": "An unsaved chart."
+          },
+          "card_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A stored chart of the member's layout."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartRestData": {
+        "type": "object",
+        "required": [
+          "count",
+          "value"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartSeriesData": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "points"
+        ],
+        "properties": {
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartSeriesKeyData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's own name; `null` in a ready-made chart."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartPointData"
+            },
+            "description": "One per column, in order."
+          }
+        }
+      },
+      "DashboardChartSeriesKeyData": {
+        "type": "string",
+        "enum": [
+          "money_in",
+          "money_out",
+          "balance",
+          "to_receive",
+          "to_pay",
+          "left",
+          "expected",
+          "expenses",
+          "category"
+        ]
+      },
+      "DashboardChartShapeData": {
+        "type": "string",
+        "enum": [
+          "columns",
+          "bars"
+        ]
+      },
+      "DashboardChartTotalData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartTotalKindData"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartTotalKindData": {
+        "type": "string",
+        "enum": [
+          "all",
+          "without_personnel"
+        ]
+      },
+      "DashboardChartValueBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardChartValueData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/DashboardChartMeta"
+          }
+        }
+      },
+      "DashboardChartValueData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DashboardCardValueData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "chart"
+            ],
+            "properties": {
+              "chart": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardChartData",
+                    "description": "`null` in any state but `ok`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "DashboardColumnsChartData": {
+        "type": "object",
+        "required": [
+          "shape",
+          "empty",
+          "notes",
+          "chosen",
+          "columns",
+          "series"
+        ],
+        "properties": {
+          "chosen": {
+            "$ref": "#/components/schemas/DashboardChartChosenData"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartColumnData"
+            }
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNoteData"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartSeriesData"
+            },
+            "maxItems": 3,
+            "minItems": 1
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardColumnsShapeData"
+          }
+        }
+      },
+      "DashboardColumnsShapeData": {
+        "type": "string",
+        "enum": [
+          "columns"
         ]
       },
       "DashboardConstantFormulaData": {
@@ -74047,6 +74876,9 @@
             "$ref": "#/components/schemas/DashboardCardData"
           },
           {
+            "$ref": "#/components/schemas/DashboardChartCardData"
+          },
+          {
             "$ref": "#/components/schemas/DashboardUnsupportedCardData"
           }
         ]
@@ -74055,6 +74887,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/DashboardCardInput"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardChartCardInput"
           },
           {
             "$ref": "#/components/schemas/DashboardUnsupportedCardInput"
@@ -74261,6 +75096,37 @@
           "sc",
           "t"
         ]
+      },
+      "DashboardReadyChartData": {
+        "type": "object",
+        "required": [
+          "chart",
+          "options"
+        ],
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DashboardChartOptionsData"
+          }
+        }
+      },
+      "DashboardReadyChartInput": {
+        "type": "object",
+        "required": [
+          "chart",
+          "options"
+        ],
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DashboardChartOptionsData"
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardReasonCodeData": {
         "type": "string",
