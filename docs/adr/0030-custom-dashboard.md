@@ -370,7 +370,10 @@ A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `wid
 
 **Older builds and open tabs.** Today one unknown card makes the member's whole dashboard answer 500, the number cards included. **S2-0** fixes the reader before any chart exists:
 - A **stored** card that this build does not fully know (an unknown `kind`; a known one with an unknown chart id, form, metric or field; no `formula` where one is due) is kept as it is and answered as `{ id, kind: "unsupported", title, width }`. It is not evaluated, and the other cards work.
-- A `PUT` may carry `{ id, kind: "unsupported" }` for an id stored that way. The server puts the stored card back, unchanged, in the position sent. For any other id it is 400. So an older build can reorder or remove the card, never damage it.
+- A `PUT` may carry `{ id, kind: "unsupported" }` for an id stored that way. The server puts the stored card back, unchanged, in the position sent. For any other id it is 400. So an older build can reorder the card, never damage it.
+- One that a `PUT` **leaves out is put back**, unchanged, after the card it followed (or first, when none of the cards before it stays). A client that does not know the card never deletes it by accident.
+- **Only `remove_unsupported` takes it out:** an optional list of ids in the `PUT`, sent when the member removes the card on the screen. An id in it that is not stored that way is 400, and so is an ordinary card with the id of an unsupported one that stays. The reset empties the whole layout, these cards included.
+- A card put back **counts in the 24**. When it does not fit, the save is 422 on `cards` and nothing is lost.
 - **The screen does the same** with what it does not know in a card or an answer (kind, chart id, form, shape, note, reason, a card without `formula`): that one card shows the state, and the page never falls. At a save it sends the card back as received.
 - What a member **sends** is read as strictly as today, that exception apart.
 - **Release rule: the first chart goes out only in a publish later than S2-0's,** never in the same one, so the version before any chart already reads one. After that a rollback from S2a or S2c to S2-0 loses nothing. **A rollback to S1's own reader is not allowed once a chart was saved.** S2a's delivery record says "só para a frente" (DBA H6).
@@ -550,7 +553,7 @@ Each slice goes through the whole track, with its `EXPLAIN` for the DBA and QA [
 
 ### D13.12 Validation of S2
 
-- **Reader:** a layout with an unknown kind, chart, metric and field: the others answer, the unknown one survives a reorder with the same content, a forged `unsupported` id is 400. A layout saved by S2a reads the same in S2c. A dashboard saved in S1 is not rewritten (AC-45).
+- **Reader:** a layout with an unknown kind, chart, metric and field: the others answer, the unknown one survives a reorder with the same content, a forged `unsupported` id is 400. One left out of the save is put back, only `remove_unsupported` takes it out, and with no room for it the save is 422 and the stored layout stays. A layout saved by S2a reads the same in S2c. A dashboard saved in S1 is not rewritten (AC-45).
 - **Statements:** each one alone in its call (D7's counting executor); every rule of D13.4; the equalities of D13.7; another company's product, account and category.
 - **Month's edges:** 23:30 on the last day in Brasília, the turn of the year, February.
 - **Answer:** AC-30 to AC-37 and AC-46 to AC-50 with the spec's numbers; no value, month or name in `no_permission`; no trace of payroll without the permission, with and without payroll in the period.

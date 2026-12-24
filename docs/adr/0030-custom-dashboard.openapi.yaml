@@ -392,6 +392,12 @@ components:
       properties:
         version: { type: integer, minimum: 0 }
         cards: { type: array, maxItems: 24, items: { $ref: '#/components/schemas/Card' } }
+        remove_unsupported:
+          type: array
+          items: { type: string, format: uuid }
+          description: >-
+            S2-0 (D13.2). The stored unsupported cards to remove; an id not stored that way is 400. One neither here nor in
+            cards is put back after the card it followed and counts in the 24; when it does not fit, 422 on cards.
     DashboardData:
       type: object
       required: [data]
