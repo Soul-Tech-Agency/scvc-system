@@ -27,7 +27,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 ## Stored objects
 
-The upload and the zip job store an object before its row. When the save answers an error, the object is deleted only after a check under the batch's lock (waits up to 5 s) finds neither a row, a note file nor a pending deletion for its key: a COMMIT can succeed and lose its answer. If the check fails, the object is kept with the `import_object_unconfirmed` warning, which carries only ids: the file's (the zip's, for its entries) and those of the kept objects. An upload that stops before its save (an earlier error, or the request was interrupted) gets the same check in the background. The upload still answers the error; sending the same bytes again answers the saved row.
+The upload and the zip job store an object before its row. When the save answers an error, the object is deleted only after a check under the batch's lock (waits up to 5 s) finds neither a row, a note file nor a pending deletion for its key: a COMMIT can succeed and lose its answer. If the check fails, the object is kept with the `import_object_unconfirmed` warning, which carries only ids: the file's (the zip's, for its entries) and those of the kept objects. An upload that stops before its save (an earlier error, or the request was interrupted) gets the same check in the background. When the server itself goes down mid-upload, the object stays until the company's purge. The upload still answers the error; sending the same bytes again answers the saved row.
 
 ## Confirm
 
