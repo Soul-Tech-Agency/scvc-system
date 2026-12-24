@@ -12,6 +12,7 @@ import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { DefaultHarvestMenu } from "@/components/shared/default-harvest-menu";
 import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
+import { OpenClaudeButton } from "@/components/shared/open-claude-button";
 import {
   CompanyGoneDialog,
   PurgeBanner,
@@ -152,7 +153,12 @@ function ActiveFrame({
             <DefaultHarvestMenu />
           </div>
         }
-        userMenu={userMenu}
+        userMenu={
+          <>
+            <OpenClaudeButton key={company.id} company={company} isOwner={isOwner} />
+            {userMenu}
+          </>
+        }
         banner={
           <>
             <PurgeBanner company={company} canCancel={isOwner} />

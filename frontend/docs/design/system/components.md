@@ -51,7 +51,7 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 
 | Component | Does |
 |---|---|
-| `AppShell`, `AppSidebar`, `AppHeader`, `CompanySwitcher`, `CompanyPickerDialog`, `UserMenu`, `AppBanner` | the shell (section 3) |
+| `AppShell`, `AppSidebar`, `AppHeader`, `CompanySwitcher`, `CompanyPickerDialog`, `OpenClaudeButton`, `UserMenu`, `AppBanner` | the shell (section 3) |
 | `PageHeader` | title, description, count, actions, breadcrumb (3.5) |
 | `SectionNav` | links styled as underlined tabs for sibling routes (Perfil, Sessões; the two lists of Compras). A `nav` with `aria-label`, the current link has `aria-current="page"`. Created because `Tabs` is not for routes. An item may carry a 16 px icon; one item may be marked **highlighted** (semibold even when it is not the current one: the grain tab of Compras, `screens/procurement/purchase-requests.md`); it is not drawn when only one item is visible; below 640 px the items share the width equally at 44 px and a label that does not fit wraps to two lines |
 | `DataTable` | TanStack Table in manual mode with `meta.total`, the loading, empty, and error states, the mobile list renderer, and the pagination footer (6.1) |
