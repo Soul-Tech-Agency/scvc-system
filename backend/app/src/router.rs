@@ -694,6 +694,7 @@ mod tests {
     mod cameras_wiring;
     mod dashboard_wiring;
     mod documents_app_integration;
+    mod documents_in_parts;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
     mod int84_flags;
