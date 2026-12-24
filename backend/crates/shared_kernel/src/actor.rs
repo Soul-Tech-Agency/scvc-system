@@ -77,11 +77,18 @@ impl Caller {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssistantReach {
+    Member,
+    Only(BTreeSet<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
     caller: Caller,
     company_id: Uuid,
     owner: bool,
     permissions: BTreeSet<String>,
+    reach: Option<AssistantReach>,
 }
 
 impl Actor {
@@ -97,6 +104,7 @@ impl Actor {
             company_id,
             owner,
             permissions: derived(&permissions),
+            reach: None,
         }
     }
 
@@ -106,6 +114,7 @@ impl Actor {
         company_id: Uuid,
         owner: bool,
         effective_permissions: BTreeSet<String>,
+        reach: AssistantReach,
         connection_id: Uuid,
     ) -> Self {
         Self {
@@ -114,6 +123,7 @@ impl Actor {
             company_id,
             owner,
             permissions: effective_permissions,
+            reach: Some(reach),
         }
     }
 
@@ -128,6 +138,7 @@ impl Actor {
             company_id,
             owner: false,
             permissions: derived(&permissions),
+            reach: None,
         }
     }
 
@@ -137,6 +148,7 @@ impl Actor {
             company_id,
             owner: true,
             permissions: BTreeSet::new(),
+            reach: None,
         }
     }
 
@@ -165,6 +177,15 @@ impl Actor {
 
     pub fn has(&self, permission: &str) -> bool {
         self.owner || self.permissions.contains(permission)
+    }
+
+    pub fn scope_allows(&self, permission: &str) -> bool {
+        match (&self.reach, self.caller.assistant_connection_id()) {
+            _ if self.user_id().is_none() => false,
+            (Some(AssistantReach::Member), _) | (None, None) => true,
+            (Some(AssistantReach::Only(codes)), _) => codes.contains(permission),
+            (None, Some(_)) => false,
+        }
     }
 
     pub fn require(&self, permission: &'static str) -> Result<(), UseCaseError> {
@@ -220,6 +241,18 @@ mod tests {
 
     fn permissions(values: &[&str]) -> BTreeSet<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn assistant(effective: &[&str], reach: AssistantReach) -> Actor {
+        Actor::assistant(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(effective),
+            reach,
+            Uuid::now_v7(),
+        )
     }
 
     #[test]
@@ -545,6 +578,7 @@ mod tests {
             Uuid::now_v7(),
             false,
             permissions(&["camera:watch"]),
+            AssistantReach::Member,
             connection_id,
         );
 
@@ -554,6 +588,59 @@ mod tests {
             actor.caller().assistant_connection_id(),
             Some(connection_id)
         );
+    }
+
+    #[test]
+    fn a_user_in_person_has_no_scope_to_stop_him() {
+        let actor = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), false, BTreeSet::new());
+
+        assert!(actor.scope_allows("quote:read"));
+        assert!(!actor.has("quote:read"));
+    }
+
+    #[test]
+    fn a_connection_that_follows_the_member_lets_everything_through_and_grants_nothing() {
+        let actor = assistant(&[], AssistantReach::Member);
+
+        assert!(actor.scope_allows("quote:read"));
+        assert!(!actor.has("quote:read"));
+    }
+
+    #[test]
+    fn a_narrowed_connection_lets_only_its_scope_through() {
+        let actor = assistant(&[], AssistantReach::Only(permissions(&["quote:read"])));
+
+        assert!(actor.scope_allows("quote:read"));
+        assert!(!actor.has("quote:read"));
+        assert!(!actor.scope_allows("quote:create"));
+    }
+
+    #[test]
+    fn an_empty_scope_lets_nothing_through() {
+        let actor = assistant(&["quote:read"], AssistantReach::Only(BTreeSet::new()));
+
+        assert!(!actor.scope_allows("quote:read"));
+    }
+
+    #[test]
+    fn a_connection_with_no_known_reach_lets_nothing_through() {
+        let actor = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new())
+            .with_assistant_connection(Uuid::now_v7());
+
+        assert!(!actor.scope_allows("quote:read"));
+    }
+
+    #[test]
+    fn a_key_and_the_system_are_no_one_the_scope_could_let_through() {
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            permissions(&["quote:read"]),
+        );
+
+        assert!(!key.scope_allows("quote:read"));
+        assert!(!Actor::system(None, Uuid::now_v7()).scope_allows("quote:read"));
     }
 
     #[test]

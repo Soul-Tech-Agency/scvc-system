@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use shared_kernel::events::{CompanyPurged, EventEnvelope};
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
-use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, UseCaseError};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -272,6 +272,7 @@ impl World {
                         c0,
                         true,
                         granted(&[ISSUE, READ, CONTRACT_READ, PARTNER_READ]),
+                        AssistantReach::Member,
                         connection,
                     ),
                 )

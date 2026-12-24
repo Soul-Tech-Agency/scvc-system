@@ -459,8 +459,11 @@ fn resolve(doc: &Value, schema: &Value) -> Value {
 }
 
 fn permission(description: &Value) -> Option<String> {
+    let description = description.as_str()?;
+    if description.starts_with("Without `") {
+        return None;
+    }
     description
-        .as_str()?
         .split('`')
         .skip(1)
         .step_by(2)
@@ -470,6 +473,8 @@ fn permission(description: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn catalog() -> Catalog {
@@ -730,6 +735,56 @@ mod tests {
         assert_eq!(partners.path, "/partners");
         assert!(catalog.get("finance_title_list").is_some());
         assert!(catalog.get("inventory_stock_balance_list").is_some());
+    }
+
+    #[test]
+    fn an_operation_open_to_a_responsible_is_offered_without_a_permission() {
+        let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+        let conditional: BTreeSet<&str> = spec["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|path| path.as_object().unwrap().values())
+            .filter(|operation| {
+                operation["responses"]["403"]["description"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("Without `"))
+            })
+            .filter_map(|operation| operation["operationId"].as_str())
+            .collect();
+
+        assert_eq!(
+            conditional,
+            BTreeSet::from([
+                "tasks_attachment_file",
+                "tasks_attachment_preview",
+                "tasks_observation_get",
+                "tasks_task_change_status",
+                "tasks_task_get",
+            ])
+        );
+        for operation in catalog().operations() {
+            if conditional.contains(operation.id.as_str()) {
+                assert_eq!(operation.permission, None, "{}", operation.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_that_only_names_a_permission_still_requires_it() {
+        for (text, code) in [
+            ("Missing `quote:create` (`forbidden`)", "quote:create"),
+            (
+                "Missing `payroll:create` or `payroll:read` (`forbidden`)",
+                "payroll:create",
+            ),
+        ] {
+            assert_eq!(permission(&json!(text)).as_deref(), Some(code), "{text}");
+        }
+        assert_eq!(
+            permission(&json!("Without `quote:create`: a request (`forbidden`)")),
+            None
+        );
     }
 
     #[test]
