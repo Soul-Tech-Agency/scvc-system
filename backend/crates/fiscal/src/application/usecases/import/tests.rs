@@ -1,3 +1,6 @@
+mod lost_answers;
+mod unrecorded;
+
 use std::io::Write as _;
 use std::sync::Arc;
 

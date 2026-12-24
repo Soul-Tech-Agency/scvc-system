@@ -15,6 +15,10 @@ pub trait ImportRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// Whether the file's document is there: an `add` whose commit is still in progress is waited
+    /// for, up to a limit that answers an error.
+    async fn is_saved(&self, company_id: Uuid, document_id: Uuid) -> Result<bool, RepositoryError>;
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Import>, RepositoryError>;
 
     async fn find_mapping(
