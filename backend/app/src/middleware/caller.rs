@@ -355,7 +355,10 @@ impl Assistant {
         {
             record(RecordedCompany::None);
             if !state.company_lists.allow(self.connection_id) {
-                return with_caller(assistant_rate_limit::too_many(), &caller);
+                return with_caller(
+                    assistant_rate_limit::too_many(assistant_rate_limit::WINDOW),
+                    &caller,
+                );
             }
             request.extensions_mut().insert(caller.clone());
             request.extensions_mut().insert(ConnectionCompanies {
@@ -380,7 +383,10 @@ impl Assistant {
             Err(refusal) => {
                 record(RecordedCompany::None);
                 if !state.refusals.allow(self.user_id) {
-                    return with_caller(assistant_rate_limit::too_many(), &caller);
+                    return with_caller(
+                        assistant_rate_limit::too_many(assistant_rate_limit::WINDOW),
+                        &caller,
+                    );
                 }
                 return with_caller(refusal.into_response(), &caller);
             }

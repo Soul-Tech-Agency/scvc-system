@@ -28,6 +28,8 @@ const BIDI: &str = "0190a8a8-7b1c-7c3e-8f00-000000000083";
 const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-000000000092";
 const TITLE_LINE: &str = "  Id da conta a pagar/receber: 0190a8a8-7b1c-7c3e-8f00-000000000012";
 const EXCEEDS: &str = "O valor passa do que falta pagar desta parcela.";
+const EXPIRED_DAY: &str = "2026-01-03";
+const EXPIRED: &str = "A confirmação expirou. Gere uma nova prévia.";
 const DUE: &str = "Atenção: a data do pagamento é igual ao vencimento da parcela (10/11/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.";
 
 type Sent = Arc<Mutex<Vec<(String, Value, String)>>>;
@@ -101,6 +103,13 @@ async fn server() -> (super::Server, Shared, Sent) {
                             }
                             if body["settled_on"] == "2026-01-02" {
                                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            }
+                            if body["settled_on"] == EXPIRED_DAY {
+                                return (
+                                    StatusCode::CONFLICT,
+                                    Json(json!({ "error": { "code": "confirmation_expired", "message": EXPIRED } })),
+                                )
+                                    .into_response();
                             }
                             if body["amount"].as_i64().is_some_and(|amount| amount > 400) {
                                 return (
@@ -475,6 +484,13 @@ async fn two_titles() -> (super::Server, Sent) {
                         let sent = Arc::clone(&patches);
                         async move {
                             sent.lock().unwrap().push((id.clone(), body.clone(), String::new()));
+                            if body["settled_on"] == EXPIRED_DAY {
+                                return (
+                                    StatusCode::CONFLICT,
+                                    Json(json!({ "error": { "code": "confirmation_expired", "message": EXPIRED } })),
+                                )
+                                    .into_response();
+                            }
                             if body["amount"].as_i64().is_some_and(|amount| amount > 400) {
                                 return (
                                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -704,6 +720,55 @@ async fn a_title_whose_first_correction_failed_stops_its_other_items() {
         assert_eq!(sent.len(), 1, "the second item is not sent");
         assert_eq!(sent[0].0, FIRST);
     }
+}
+
+#[tokio::test]
+async fn an_expired_correction_expires_the_later_ones_of_its_title_without_a_call() {
+    let (server, sent) = two_titles().await;
+    let (_, answer) = preview(
+        &server,
+        json!([
+            correct(FIRST, json!({ "settled_on": EXPIRED_DAY })),
+            correct(SECOND, json!({ "amount": 150 })),
+            correct(THIRD, json!({ "amount": 120 })),
+        ]),
+    )
+    .await;
+
+    let (error, applied) = call(&server, "apply_confirmed", answer["apply"].clone()).await;
+
+    assert!(!error, "{applied}");
+    assert_eq!(applied["items"][1]["status"], "done", "{applied}");
+    for index in [0, 2] {
+        assert_eq!(
+            applied["items"][index],
+            json!({
+                "index": index, "status": "failed", "code": "confirmation_expired",
+                "message": EXPIRED,
+            })
+        );
+    }
+    assert_eq!(sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn three_expired_corrections_of_one_title_answer_that_the_confirmation_expired() {
+    let (server, _, sent) = server().await;
+    let (_, answer) = preview(
+        &server,
+        json!([
+            correct(FIRST, json!({ "settled_on": EXPIRED_DAY })),
+            correct(SECOND, json!({ "amount": 150 })),
+            correct(THIRD, json!({ "amount": 120 })),
+        ]),
+    )
+    .await;
+
+    let (error, applied) = call(&server, "apply_confirmed", answer["apply"].clone()).await;
+
+    assert!(error, "{applied}");
+    assert_eq!(applied, EXPIRED);
+    assert_eq!(sent.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
