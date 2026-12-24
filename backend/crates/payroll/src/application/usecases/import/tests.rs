@@ -10,8 +10,9 @@ use super::commit::{
 };
 use super::validate::{ValidateImportRequest, ValidateImportUseCase};
 use crate::application::ports::clock::FixedClock;
+use crate::application::repositories::fakes::store::AttachFailure;
 use crate::application::usecases::fixtures::{
-    World, conflict_code, folha, forbidden, member, rule_code,
+    World, conflict_code, folha, forbidden, interrupted, member, rule_code,
 };
 use crate::application::usecases::run::ReportedTotalsInput;
 use crate::enterprise::entities::rubric::farm_october_2026;
@@ -408,4 +409,62 @@ async fn refuses_xls_oversized_files_and_members_without_folha() {
         ),
         "payroll:read"
     );
+}
+
+#[tokio::test]
+async fn a_save_that_answers_an_error_is_a_success_only_when_its_record_is_there() {
+    for (failure, recorded) in [
+        (AttachFailure::BeforeCommit, false),
+        (AttachFailure::AfterCommit, true),
+        (AttachFailure::Unreachable, true),
+    ] {
+        let setup = setup();
+        let store = setup.world.store.clone();
+        *store.attach_failure.lock().unwrap() = Some(failure);
+
+        let answer = validate(&setup, NOW)
+            .handle(
+                &folha(setup.world.company_id),
+                request(october_csv().into_bytes()),
+            )
+            .await;
+
+        let kept: Vec<String> = store
+            .documents
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|document| document.storage_key())
+            .collect();
+        assert_eq!(kept.len(), usize::from(recorded));
+        assert_eq!(setup.storage.keys(), kept);
+        match answer {
+            Ok(response) => {
+                assert!(failure == AttachFailure::AfterCommit);
+                assert_eq!(store.imports.lock().unwrap()[0].id(), response.data.id());
+            }
+            Err(error) => {
+                assert!(failure != AttachFailure::AfterCommit);
+                assert!(matches!(error, UseCaseError::Repository(_)));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_import_leaves_only_a_file_with_a_record() {
+    for (failure, recorded) in [
+        (AttachFailure::HangsBeforeCommit, 0),
+        (AttachFailure::HangsAfterCommit, 1),
+    ] {
+        let setup = setup();
+        *setup.world.store.attach_failure.lock().unwrap() = Some(failure);
+        let actor = folha(setup.world.company_id);
+        let usecase = validate(&setup, NOW);
+
+        interrupted(usecase.handle(&actor, request(october_csv().into_bytes()))).await;
+
+        assert_eq!(setup.world.store.imports.lock().unwrap().len(), recorded);
+        assert_eq!(setup.storage.keys().len(), recorded);
+    }
 }

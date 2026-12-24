@@ -15,6 +15,7 @@ use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::import_repository::ImportRepository;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
+use crate::application::usecases::document::unsaved::{Record, Unsaved};
 use crate::application::usecases::{
     PAYROLL_CREATE, actor_id, require_write, sha256_hex, single_chunk,
 };
@@ -185,17 +186,32 @@ impl ValidateImportUseCase {
             ActionPerformed::new(actor, "payroll.import.run", "payroll_import", import.id())
                 .after(import_json(&import));
 
-        let key = document.storage_key();
-        self.storage.put(&key, single_chunk(request.bytes)).await?;
+        let unsaved = Unsaved::new(
+            Record::Import(self.import_repository.clone()),
+            self.storage.clone(),
+            &document,
+            None,
+        );
+        let body = single_chunk(request.bytes);
+        if let Err(error) = self.storage.put(&document.storage_key(), body).await {
+            unsaved.discard().await;
+            return Err(error);
+        }
         if let Err(error) = self
             .import_repository
             .add(&document, &import, &action)
             .await
         {
-            if let Err(cleanup) = self.storage.delete(&key).await {
-                tracing::warn!(error = %cleanup, "payroll import file left in storage after a failed save");
+            if !unsaved.confirm().await {
+                return Err(error.into());
             }
-            return Err(error.into());
+            tracing::warn!(
+                document_id = %document.id(),
+                %error,
+                "payroll import saved by a commit that answered an error"
+            );
+        } else {
+            unsaved.saved();
         }
         Ok(ValidateImportResponse {
             employees: outcome.employees.len(),

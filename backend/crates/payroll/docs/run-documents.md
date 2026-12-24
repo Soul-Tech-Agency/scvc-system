@@ -32,9 +32,9 @@ A multipart form with **exactly one** of:
 
 ## A file stored without its record
 
-With `upload_id`, the file is stored before its rows, so it is guarded (`document/unsaved.rs`, `Unsaved`) until the commit is known.
+The file is stored before its rows, so both ways guard it (`document/unsaved.rs`, `Unsaved`) until the commit is known.
 
 - **The attach answered an error:** its commit may still have reached the database, or be in progress. `DocumentRepository::is_saved` locks the run (`FOR UPDATE`, which waits for a staged attach's lock and for the foreign key's lock of a single request's insert, `lock_timeout` 5 s) and then looks for the document. Not found: the file is deleted. Found: it stays. The wait ran out or the read failed: it stays, with a warning.
 - **The request was interrupted** (the client left, or the route's time limit) between storing the file and committing: dropping the guard runs the same confirmation in the background. The upload is released after the file is decided (`document/claimed.rs`, `Claimed`), at once when no file was stored yet, so the client can retry with the same `upload_id`. The 15-minute lease is only for a server that stops: that may also leave a file without a record, which the company purge deletes; no document is lost.
-- **The answer:** a document found is a success. When it can't be confirmed, the error is answered and the upload is released too; this is safe, because the retry recognises the same bytes if the document was saved.
-- The warnings carry the document's id, never the upload's id, a name or a digest.
+- **The answer:** a document found is a success, in both ways. When it can't be confirmed, the error is answered. With `upload_id`, the upload is released too; this is safe, because the retry recognises the same bytes if the document was saved.
+- The warnings carry the document's id (an upload's too, once there is a document), never the upload's id, a name or a digest.

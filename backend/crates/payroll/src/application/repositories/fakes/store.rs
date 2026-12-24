@@ -1030,10 +1030,28 @@ impl ImportRepository for FakeStore {
         import: &Import,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        let failure = *self.attach_failure.lock().unwrap();
+        let down = || RepositoryError::Unexpected("the database is down".into());
+        if failure == Some(AttachFailure::BeforeCommit) {
+            return Err(down());
+        }
+        if failure == Some(AttachFailure::HangsBeforeCommit) {
+            std::future::pending::<()>().await;
+        }
         self.documents.lock().unwrap().push(document.clone());
         self.imports.lock().unwrap().push(import.clone());
         self.record(action);
-        Ok(())
+        if failure == Some(AttachFailure::HangsAfterCommit) {
+            std::future::pending::<()>().await;
+        }
+        match failure {
+            Some(_) => Err(down()),
+            None => Ok(()),
+        }
+    }
+
+    async fn is_saved(&self, company_id: Uuid, document_id: Uuid) -> Result<bool, RepositoryError> {
+        DocumentRepository::is_saved(self, company_id, Uuid::nil(), document_id).await
     }
 
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Import>, RepositoryError> {
