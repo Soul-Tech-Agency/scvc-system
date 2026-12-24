@@ -4990,6 +4990,42 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn every_code_request_has_the_same_status_body_and_headers(pool: PgPool) {
+        let api = Running::start(pool).await;
+        api.sign_up_and_log_in().await;
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let requested = async |contact: &str| {
+            let (status, mut headers, body) = api
+                .call(
+                    "POST",
+                    "/auth/codes",
+                    None,
+                    None,
+                    Some(json!({ "contact": contact })),
+                )
+                .await;
+            assert!(headers.remove("x-request-id").is_some());
+            (status, headers, body)
+        };
+
+        let unknown = requested("ninguem@example.com").await;
+        let sent = requested("dora@example.com").await;
+        let limited = requested("dora@example.com").await;
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+
+        assert_eq!(unknown.0, StatusCode::ACCEPTED);
+        assert_eq!(codes, 2);
+        assert_eq!(unknown, sent);
+        assert_eq!(unknown, limited);
+    }
+
+    #[sqlx::test]
     async fn every_refused_login_has_the_same_status_body_and_headers(pool: PgPool) {
         let api = Running::start(pool).await;
         api.sign_up_and_log_in().await;
