@@ -7,6 +7,7 @@ import { clearAllDrafts } from "@/lib/drafts";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { api } from "@/lib/api/client";
 import { notify } from "@/lib/notify";
+import { clearRememberedFilters } from "@/lib/remembered-filters";
 import { SIGN_IN_PATH } from "@/lib/return-path";
 import { closeSessionGate } from "@/lib/session-gate";
 
@@ -17,6 +18,7 @@ export function useEndSession(): (href?: string) => void {
     (href: string = SIGN_IN_PATH) => {
       closeSessionGate(window.location.pathname);
       clearAllDrafts();
+      clearRememberedFilters();
       clearActiveCompanyId();
       void queryClient.cancelQueries();
       queryClient.clear();

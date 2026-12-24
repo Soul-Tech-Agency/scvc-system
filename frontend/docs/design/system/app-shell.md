@@ -124,7 +124,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Minhas sessões | `/perfil/sessoes` |
 | Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
 | Falar com o suporte | opens the support dialog (`LifeBuoy`; `screens/admin/support-contact.md`); shown only when the platform has a contact set (`GET /support-contact`), in the App and the Bare layouts. A `Separator` follows it |
-| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
+| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache, `active_company_id`, and the remembered filters of everyone in the browser (`patterns-filters.md`, "Remembered filters"), goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
 
 There is no theme item: the colors follow the system (see 2.1).
 

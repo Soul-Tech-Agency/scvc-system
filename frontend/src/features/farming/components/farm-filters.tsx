@@ -6,11 +6,12 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
 import { pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { useCan } from "@/lib/account/active-company-context";
+import { chipNameOf } from "@/lib/chip-name";
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 import { useHarvestFilter } from "@/lib/harvest-filter";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 
-import { usePropertyOptions } from "../api/fields";
+import { useFieldOptions, usePropertyOptions } from "../api/fields";
 
 export const ALL_HARVESTS = ALL_HARVESTS_PARAM;
 
@@ -29,6 +30,24 @@ export function PropertyFilter({ value, onChange }: { value: string | null; onCh
       onChange={onChange}
     />
   );
+}
+
+export function useFieldChipName(id: string | null): string | null {
+  const canRead = useCan("field:read");
+  const fields = useFieldOptions(canRead && id !== null);
+  return chipNameOf(id, canRead, false, {
+    data: fields.data?.data.find((field) => field.id === id),
+    isPending: fields.isPending,
+  });
+}
+
+export function usePropertyChipName(id: string | null): string | null {
+  const canRead = useCan("field:read");
+  const properties = usePropertyOptions(canRead && id !== null);
+  return chipNameOf(id, canRead, false, {
+    data: properties.data?.data.find((property) => property.id === id),
+    isPending: properties.isPending,
+  });
 }
 
 export function useDefaultHarvest(today: string, param: string | null) {
