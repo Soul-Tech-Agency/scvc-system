@@ -138,6 +138,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | No product permission | Você não tem permissão para escolher produtos. | approve |
 | Stored measure, no permission | Você não pode ver este dado agora. | approve |
 | Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approve |
+| Fixed number with a dot | Use vírgula para as casas decimais. | user |
 | Fixed number errors | Digite o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approve |
 | Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
 | Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. O máximo é 5 níveis. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional) |

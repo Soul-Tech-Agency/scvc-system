@@ -1514,3 +1514,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **`rsa` 0.10:** the swap goes on its own branch. It merges only after a note is issued and canceled in SEFAZ homologation.
 - **Salary:** the screen, test and docs corrections on their own branch (`agent/fix-salary-screen`).
 - **Release size:** `strip = "symbols"` in the release profile (183.9 MB to 139.5 MB measured in the cloud). Accepted cost: no function names in backtraces.
+- **Order changed (user, 2026-12-24):** #81 (chunked upload), #89 (constant-time login) and #88 (terminated employee's access) start now, in parallel with #80.
+- **#88 Q-1 (a), Q-2 (a), Q-3 (a) (user, as recommended):** the termination date in force decides and publishes again after a change; a rehire with the same account keeps the access; a removed employee record publishes nothing.
+- **#80, fixed number with a dot (user):** the field refuses it with "Use vírgula para as casas decimais.", instead of dropping the dot, which turned "0.10" into 10.
+- **#80 bound, accepted by the Maestro:** a layout with 5 crops, four season types each and both stock owners passes 48 source calls and is refused at save, with the message of ADR 0030 D7. Revisit if a company needs it.
+- **#87 released to `build/first-round` (user):** moved to 203508ea on 2026-12-24, after the user confirmed the server's memory. The redeploy is the user's.
+- **Follow-up, `party`, low, found by reading and not reproduced (QA [Security]):** a user who removes their own account while a manager adds them to a company can leave an active membership for a removed user. Fix: check in the member-add transaction, with a row lock, that the user is still active.

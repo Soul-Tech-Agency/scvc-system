@@ -1,6 +1,6 @@
 # Remove a terminated employee's access (acesso do funcionário desligado)
 
-**Status:** specified (the rules decided 2026-11-26; Q-1 to Q-3 below are open) · **Backlog:** #88, **high priority** (access control) · **Modules:** `staff` (publishes `EmployeeTerminated` from `terminate` and from the daily job; `termination_published_at`), `party` (the subscriber, `remove_employee_access`, `MemberRemoved`), `shared_kernel` (`EmployeeTerminated`, `MemberRemoved`), `app` (runs the job), `audit`; subscribers of `MemberRemoved`: `dashboard` (#80), the uploads (#81); frontend: the termination dialog and the employee's page · **Company kinds:** `Farm`, `GrainMerchant` (as `staff`)
+**Status:** specified (the rules decided 2026-11-26; Q-1 to Q-3 decided 2026-12-24, all as recommended; no open question) · **Backlog:** #88, **high priority** (access control) · **Modules:** `staff` (publishes `EmployeeTerminated` from `terminate` and from the daily job; `termination_published_at`), `party` (the subscriber, `remove_employee_access`, `MemberRemoved`), `shared_kernel` (`EmployeeTerminated`, `MemberRemoved`), `app` (runs the job), `audit`; subscribers of `MemberRemoved`: `dashboard` (#80), the uploads (#81); frontend: the termination dialog and the employee's page · **Company kinds:** `Farm`, `GrainMerchant` (as `staff`)
 
 Slice 2 of the access in the employees' feature ([employees](employees.md) AC-10), decided with #34 and not built: today a terminated employee keeps the membership and the access (QA [Security] finding; user, 2026-11-26).
 
@@ -34,7 +34,7 @@ The Q-1 (c) decision is the user's approval to end, at the release, the membersh
 
 | Slice | Delivers | Status |
 |---|---|---|
-| S1 | Backend end to end: `termination_published_at`, the publication from `terminate` and from the daily job (the release's first run included), `party`'s subscriber and `remove_employee_access` with `MemberRemoved`, audit (AC-1 to AC-16) | blocked by Q-1 to Q-3; needs `MemberRemoved` in the kernel and in `party` (ADR 0030 S1-K, S1-P) |
+| S1 | Backend end to end: `termination_published_at`, the publication from `terminate` and from the daily job (the release's first run included), `party`'s subscriber and `remove_employee_access` with `MemberRemoved`, audit (AC-1 to AC-16) | ready (Q-1 to Q-3 decided 2026-12-24); on `MemberRemoved` (ADR 0030 S1-K, S1-P) |
 | S2 | Screens: the termination dialog loses slice 1's step 2 and gains the access line and the owner warning; the employee's page loses "Remover o acesso" (AC-17 to AC-19) | after S1; designer first |
 
 S1 alone already closes the security finding (the access ends on the right day); S2 removes the manual step that S1 makes redundant. S1 must not ship without S2 following, or the dialog keeps offering a removal the system now does by itself (harmless: removing an already removed member answers its usual result).
@@ -100,7 +100,9 @@ Example: the cerealista "Cerealista Boa Safra"; owner Carla; manager Ana (`emplo
 - The reference photo's deletion by the same daily job (face check, [staff, face check](../../../backend/crates/staff/docs/face-check.md)), which is another slice.
 - Giving the access back automatically on an undo (decided: never).
 
-## Open questions
+## Decided questions (user, 2026-12-24)
+
+**Q-1 (a), Q-2 (a), Q-3 (a)**, as recommended in each. The rejected options stay below for the record.
 
 - **Q-1. A termination changed or undone after it was published.** The docs say "once per termination" and `termination_published_at`, but not what happens when, after the publication, the manager undoes the termination (the screen's only way to change a date: undo, then terminate again) or `terminate` sets a new date. Example: José terminated 30/09 by mistake (he leaves on 31/10), published on 01/10, membership ended; Ana undoes it and adds him back on 02/10, then terminates him with 31/10. With the mark kept, nothing is published on 01/11 and **José keeps the access after he really left** (the gap #88 closes).
   - (a) **Every change of `terminated_on` (undo or a new date) clears `termination_published_at`**; the new date publishes again when it takes effect (at once if already in effect). The membership added back on 02/10 was created before the new `terminated_on` 31/10, so it is ended on 01/11. Cost: a date moved by one day after the effect (the night shift's Saída) publishes again, which ends a membership added back between the two dates; rare.
@@ -122,4 +124,4 @@ Example: the cerealista "Cerealista Boa Safra"; owner Carla; manager Ana (`emplo
 - **"After `terminated_on`"** (AC-9) compares the member's `created_at`, converted to its Brasília date, with `terminated_on`; this is the PO's reading of a date against a time; the user may correct it.
 - **Production data:** the migration only adds `staff.employees.termination_published_at` (nullable). The release ends memberships softly, as decided in Q-1 (c); state that approval in the backend task.
 - **The owner warning** needs the screen to know the linked account is an owner even for a manager without `member:read` (AC-17); today the employee's answer has `user_is_member` only.
-- Next owners: `ux-ui-designer` (the dialog and the page, S2) once Q-1 to Q-3 are answered; `backend-dev`/`backend-qa` (S1); `security-qa` (access control).
+- Next owners: `ux-ui-designer` (the dialog and the page, S2) now; `backend-dev`/`backend-qa` (S1); `security-qa` (access control).
