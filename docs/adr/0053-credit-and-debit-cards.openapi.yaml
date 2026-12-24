@@ -56,22 +56,48 @@ paths:
   /accounts/{id}:
     delete:
       operationId: finance_account_remove
-      description: Changed in C1, one more refusal. POST and PATCH /accounts also refuse a full card number in the name (422 invalid, field name).
+      description: C1.
       responses:
         "422": { description: "account_has_balance, or account_has_card (a card not removed uses this account)" }
   /settlements:
     post:
       operationId: finance_settlement_register
-      description: Changed in C1. The body gains card_id (optional). account_id stays required and must be the debit card's current bank account.
+      description: >-
+        C1: card_id of a debit card; account_id stays required and must be its current bank account.
+        C2: card_id of a credit card, with account_id its own account, and installments (1 when absent; refused without a credit card).
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { card_id: { type: [string, 'null'], format: uuid } }, description: "today's body plus card_id" }
+            schema:
+              type: object
+              description: "today's body plus these"
+              properties:
+                card_id: { type: [string, 'null'], format: uuid }
+                installments: { type: integer, minimum: 1, maximum: 99, description: C2 }
       responses:
-        "201": { description: "today's response; the settlement gains card (SettlementCard or null)" }
-        "404": { description: "not_found (title, account or card)" }
+        "201":
+          description: "today's response; the settlement gains these"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  card: { oneOf: [ { $ref: '#/components/schemas/SettlementCard' }, { type: 'null' } ] }
+                  bills:
+                    type: array
+                    description: C2. Where each installment fell; empty without a credit card
+                    items:
+                      type: object
+                      required: [bill_id, installment, amount, due_on]
+                      properties:
+                        bill_id: { type: string, format: uuid }
+                        installment: { type: integer }
+                        amount: { $ref: '#/components/schemas/Money' }
+                        due_on: { type: string, format: date }
+        "404": { description: "not_found (title, account or card; a removed card; in C1, a card that isn't debit)" }
         "409": { description: "conflict (version) or card_account_changed (the card now debits another account)" }
+        "422": { description: "C2: card_before_start; card_has_bills (the card's account sent without card_id); period_closed (the card's month, or a bill already checked)" }
   /settlements/{id}:
     patch:
       operationId: finance_settlement_update
@@ -93,10 +119,28 @@ paths:
         Each account gains has_bills.
       responses:
         "200": { description: "today's response, with the additions" }
+  /accounts/{id}/period-closes:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      operationId: finance_account_period_close
+      description: C2, for a credit card with bills. counted_balance_cents is the total printed on the bill that closed in the month and may be negative.
+      responses:
+        "201": { description: "today's response, with compared_source bill" }
+        "422": { description: "today's refusals; counted_balance_differs carries the bill's figure (total - credit_in)" }
+  /accounts/{id}/bill-to-close/{month}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - { name: month, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' } }
+    get:
+      operationId: finance_card_bill_to_close
+      description: C2. What the owner compares before closing a card's month, with the entries of the month that aren't on the printed bill (AC-32b). The permission of closing.
+      responses:
+        "200": { description: The figures, content: { application/json: { schema: { $ref: '#/components/schemas/BillToCloseBody' } } } }
+        "404": { description: "not_found (account, or an account with no bills)" }
   /finance/reports/receiving-capacity:
     get:
       operationId: finance_receiving_capacity
-      description: Changed in C2. cash = cash_in_accounts - cash_on_cards, both added. A card with bills lowers cash by what it owes and never raises it; a card account not converted counts as today.
+      description: Changed in C2. cash = cash_in_accounts - cash_on_cards, both added and null without account:read. A card with bills lowers cash by what it owes and never raises it; a card account not converted counts as today.
       responses:
         "200": { description: "today's response, with cash_in_accounts and cash_on_cards" }
   /payables:
@@ -164,6 +208,7 @@ components:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
   schemas:
+    AccountName: { type: string, description: "an account's name; a full card number is refused (422 invalid, field name)" }
     Money: { type: integer, format: int64, description: cents }
     Day: { type: integer, minimum: 1, maximum: 31 }
     LastDigits: { type: string, pattern: '^[0-9]{4}$', example: "0000" }
@@ -228,12 +273,13 @@ components:
         version: { type: integer, format: int64 }
     Credit:
       type: object
-      required: [account_id, closing_day, due_day, owed, limit, available, current_bill]
+      required: [account_id, closing_day, due_day, owed, credit, limit, available, current_bill]
       properties:
         account_id: { type: string, format: uuid }
         closing_day: { $ref: '#/components/schemas/Day' }
         due_day: { $ref: '#/components/schemas/Day' }
-        owed: { $ref: '#/components/schemas/Money', description: minus the account's balance }
+        owed: { $ref: '#/components/schemas/Money', description: "what is owed, never below zero" }
+        credit: { $ref: '#/components/schemas/Money', description: "what the card has in credit, zero when it owes; owed - credit is minus the account's balance" }
         limit: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
         available: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ] }
         current_bill: { oneOf: [ { $ref: '#/components/schemas/Bill' }, { type: 'null' } ] }
@@ -300,6 +346,28 @@ components:
             lines: { type: [array, 'null'], items: { $ref: '#/components/schemas/BillLine' } }
             lines_restricted: { type: boolean, description: true only for the assistant, on a bill with a payroll line }
             payments: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }
+    BillToCloseBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [month, closes_on, total, credit_in, figure, not_printed, not_printed_total, not_printed_due_on]
+          properties:
+            month: { type: string }
+            closes_on: { type: string, format: date }
+            total: { $ref: '#/components/schemas/Money' }
+            credit_in: { $ref: '#/components/schemas/Money' }
+            figure: { $ref: '#/components/schemas/Money', description: total - credit_in }
+            not_printed: { type: array, items: { $ref: '#/components/schemas/BillLine' } }
+            not_printed_total: { $ref: '#/components/schemas/Money' }
+            not_printed_due_on: { type: [string, 'null'], format: date, description: due date of the bill they are in }
+    DashboardAdditions:
+      type: object
+      description: C2, in the dashboard's catalog (ADR 0030)
+      properties:
+        measure: { type: string, enum: [finance.cards_owed], description: "R$, account:read" }
+        unavailable_reason: { type: string, enum: [card_has_bills], description: finance.account_balance naming a card with bills }
     BillList:
       type: object
       required: [data, meta]
