@@ -570,6 +570,35 @@ impl ImportRepository for PgImportRepository {
         Ok(changes)
     }
 
+    async fn unrecorded_objects(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+        keys: &[String],
+    ) -> Result<Vec<String>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_batch(&mut tx, company_id, import_id, Lock::Update).await?;
+        let unrecorded = sqlx::query_scalar(
+            "SELECT key FROM UNNEST($3::text[]) AS key
+             WHERE NOT EXISTS (SELECT 1 FROM fiscal.invoice_import_files r
+                               WHERE r.import_id = $2 AND r.company_id = $1
+                                 AND 'fiscal/' || r.company_id || '/' || r.id = key)
+               AND NOT EXISTS (SELECT 1 FROM fiscal.invoice_files f WHERE f.storage_key = key)
+               AND NOT EXISTS (SELECT 1 FROM fiscal.pending_object_deletions p
+                               WHERE p.storage_key = key)",
+        )
+        .bind(company_id)
+        .bind(import_id)
+        .bind(keys)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(unrecorded)
+    }
+
     async fn notes_by_keys(
         &self,
         company_id: Uuid,
