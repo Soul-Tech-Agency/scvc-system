@@ -104,6 +104,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await dialog.getByRole("button", { name: "Cancelar" }).click();
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toBeVisible();
+    await expect(confirm).toHaveCSS("pointer-events", "auto");
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(dialog).toBeVisible();
