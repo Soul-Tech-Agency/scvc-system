@@ -383,17 +383,21 @@ impl AssistantConfirmation {
                 response: response.clone(),
             });
         }
-        let running = item.is_some_and(|item| matches!(item.state, ItemState::Running { .. }));
+        let refused = self.approval == Some(Approval::Refused);
+        let item = item.ok_or(if refused {
+            Refusal::Refused
+        } else if self.used() {
+            Refusal::Used
+        } else {
+            Refusal::Changed
+        })?;
+        let running = matches!(item.state, ItemState::Running { .. });
         if now >= self.expires_at && !running {
             return Err(Refusal::Expired);
         }
-        if self.approval == Some(Approval::Refused) {
+        if refused {
             return Err(Refusal::Refused);
         }
-        if self.used() {
-            return Err(Refusal::Used);
-        }
-        let item = item.ok_or(Refusal::Changed)?;
         if self.approval == Some(Approval::Required) {
             return Err(Refusal::AwaitingApproval);
         }
@@ -755,7 +759,15 @@ mod tests {
         };
         assert_eq!(
             confirmation.claim(owner(), &changed, at),
-            Err(Refusal::Expired)
+            Err(Refusal::Changed)
+        );
+        let changed_batch = ItemClaim {
+            batch_sha256: &other,
+            ..claim_of(&confirmation, 0)
+        };
+        assert_eq!(
+            confirmation.claim(owner(), &changed_batch, at),
+            Err(Refusal::Changed)
         );
     }
 
@@ -784,10 +796,12 @@ mod tests {
             item_sha256: &other,
             ..claim_of(&confirmation, 0)
         };
-        assert_eq!(
-            confirmation.claim(owner(), &changed, now()),
-            Err(Refusal::Used)
-        );
+        for at in [now(), now() + LIFETIME] {
+            assert_eq!(
+                confirmation.claim(owner(), &changed, at),
+                Err(Refusal::Used)
+            );
+        }
     }
 
     fn summarized(name: &str, lines: &[&str]) -> ItemInput {

@@ -8,7 +8,9 @@ use uuid::Uuid;
 use shared_kernel::events::ActionPerformed;
 
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
-use crate::enterprise::entities::assistant_confirmation::{AssistantConfirmation, ItemState};
+use crate::enterprise::entities::assistant_confirmation::{
+    AssistantConfirmation, ConfirmationOwner, ItemState,
+};
 use crate::enterprise::value_objects::secret::SecretHash;
 
 #[derive(Default)]
@@ -72,6 +74,21 @@ impl AssistantConfirmationRepository for FakeAssistantConfirmationRepository {
             .iter()
             .find(|confirmation| &confirmation.token_hash == token_hash)
             .cloned())
+    }
+
+    async fn is_held_by(
+        &self,
+        token_hash: &SecretHash,
+        owner: ConfirmationOwner,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self
+            .confirmations
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|confirmation| {
+                confirmation.token_hash == *token_hash && confirmation.owner == owner
+            }))
     }
 
     async fn start_item(

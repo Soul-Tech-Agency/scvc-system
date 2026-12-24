@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode};
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::Actor;
@@ -15,7 +16,7 @@ use crate::middleware::rate_limit::RateLimiter;
 
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
 const LIMIT: usize = 60;
-const WINDOW: Duration = Duration::from_secs(60);
+pub const WINDOW: Duration = Duration::from_secs(60);
 const WRITE_LIMIT: usize = 300;
 const WRITE_WINDOW: Duration = Duration::from_secs(3600);
 pub const EMPLOYEES_PATH: &str = "/assistant/employees";
@@ -58,8 +59,12 @@ impl MinuteBudget {
     }
 }
 
-pub fn too_many() -> Response {
-    error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", TOO_MANY)
+pub fn too_many(window: Duration) -> Response {
+    let mut response = error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", TOO_MANY);
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(window.as_secs()));
+    response
 }
 
 fn assistant_of(request: &Request) -> Option<(Uuid, Uuid)> {
@@ -88,7 +93,7 @@ pub async fn limit(
     request: Request,
     next: Next,
 ) -> Response {
-    let allowed = match assistant_of(&request) {
+    let refused = match assistant_of(&request) {
         Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
             let writes = match request.extensions().get::<AssistantCall>() {
                 Some(call) => crate::assistant_gate::is_write(call.operation.class),
@@ -100,22 +105,33 @@ pub async fn limit(
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_string);
             let actor = request.extensions().get::<Actor>().cloned();
-            let confirmed = writes && is_confirmed(&rate_limit.pool, actor, header).await;
             let now = Instant::now();
-            (confirmed
-                || (rate_limit.members.allow((company_id, user_id), now)
-                    && rate_limit.companies.allow(company_id, now)))
-                && (!writes
-                    || (rate_limit.member_writes.allow((company_id, user_id), now)
-                        && rate_limit.company_writes.allow(company_id, now)))
+            let member = (company_id, user_id);
+            let has_room = !writes
+                || (rate_limit.member_writes.has_room(&member, now)
+                    && rate_limit.company_writes.has_room(&company_id, now));
+            if !has_room {
+                Some(WRITE_WINDOW)
+            } else if !(writes && is_confirmed(&rate_limit.pool, actor, header).await)
+                && !(rate_limit.members.allow(member, now)
+                    && rate_limit.companies.allow(company_id, now))
+            {
+                Some(WINDOW)
+            } else if writes
+                && !(rate_limit.member_writes.allow(member, now)
+                    && rate_limit.company_writes.allow(company_id, now))
+            {
+                Some(WRITE_WINDOW)
+            } else {
+                None
+            }
         }
-        _ => true,
+        _ => None,
     };
 
-    if allowed {
-        next.run(request).await
-    } else {
-        too_many()
+    match refused {
+        Some(window) => too_many(window),
+        None => next.run(request).await,
     }
 }
 
@@ -181,6 +197,16 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+        let refused = router
+            .oneshot(
+                Request::get("/things")
+                    .extension(ana)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refused.headers()[RETRY_AFTER], "60");
     }
 
     #[tokio::test]
@@ -275,6 +301,40 @@ mod tests {
             send("POST", "/things", bruno).await,
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_is_looked_up_only_while_the_hourly_budget_has_room() {
+        let database = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        database.set_nonblocking(true).unwrap();
+        let url = format!("postgres://{}/unused", database.local_addr().unwrap());
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy(&url)
+            .unwrap();
+        let mut rate_limit = AssistantRateLimit::new(pool);
+        rate_limit.member_writes = RateLimiter::shared(1, WRITE_WINDOW);
+        let router = Router::new()
+            .route("/things", post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(rate_limit, limit));
+        let ana = actor(Uuid::now_v7(), Uuid::now_v7(), true);
+        let send = || {
+            router.clone().oneshot(
+                Request::post("/things")
+                    .extension(ana.clone())
+                    .header(auth::CONFIRMATION_HEADER, "scc_token; item=0; batch=00")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+
+        assert_eq!(send().await.unwrap().status(), StatusCode::OK);
+        assert!(database.accept().is_ok());
+        while database.accept().is_ok() {}
+        let refused = send().await.unwrap();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "3600");
+        assert!(database.accept().is_err());
     }
 
     #[tokio::test]

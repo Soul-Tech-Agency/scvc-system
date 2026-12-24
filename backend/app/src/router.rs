@@ -7092,7 +7092,19 @@ mod tests {
         let (done, replayed) = send(0).await;
         let (unconfirmed, running) = send(1).await;
         let (expired, pending) = send(2).await;
+        let changed_batch = format!("{token}; item=0; batch={}", "0".repeat(64));
+        let (changed, refused) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&changed_batch),
+            &partners[0],
+        )
+        .await;
 
+        assert_eq!(changed, StatusCode::CONFLICT);
+        assert_eq!(refused["error"]["code"], "confirmation_changed");
         assert_eq!(done, StatusCode::CREATED);
         assert_eq!(replayed, json!({ "data": { "id": created["data"]["id"] } }));
         assert_eq!(unconfirmed, StatusCode::CONFLICT);

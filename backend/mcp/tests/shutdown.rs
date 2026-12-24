@@ -18,7 +18,7 @@ use tokio::task::JoinHandle;
 const PUBLIC_URL: &str = "http://127.0.0.1/mcp";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000014";
-const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const LIMIT: Duration = Duration::from_secs(10);
 
 struct Mcp {
@@ -230,7 +230,7 @@ async fn a_batch_in_progress_finishes_its_item_and_starts_no_other_after_sigterm
 
     let answer = answer_of(call).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
-    assert_eq!(answer["items"][1]["status"], "pending", "{answer}");
+    assert_eq!(answer["items"][1]["status"], "unconfirmed", "{answer}");
     assert_eq!(answer["items"][1]["message"], RESTARTING);
     assert_eq!(api.writes_begun.load(SeqCst), 1);
     assert_eq!(mcp.ends().await.code(), Some(0));
@@ -257,8 +257,8 @@ async fn a_batch_not_begun_writes_nothing_after_sigterm() {
         api.release.notify_one();
 
         let answer = answer_of(call).await;
-        assert_eq!(answer["items"][0]["status"], "pending", "{answer}");
-        assert_eq!(answer["items"][1]["status"], "pending", "{answer}");
+        assert_eq!(answer["items"][0]["status"], "unconfirmed", "{answer}");
+        assert_eq!(answer["items"][1]["status"], "unconfirmed", "{answer}");
         assert_eq!(api.writes_begun.load(SeqCst), 0);
         assert_eq!(mcp.ends().await.code(), Some(0));
     }

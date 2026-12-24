@@ -14,6 +14,7 @@ use crate::tools::Assistant;
 pub const WRITE_SCOPE: &str = "partners_titles";
 pub const MAX_ITEMS: usize = 100;
 pub const WRITES_PER_HOUR: u32 = 300;
+const HOUR: Option<u64> = Some(3600);
 pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
 pub(crate) const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
 pub(crate) const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
@@ -507,10 +508,7 @@ impl Assistant {
             answer
         };
         if self.state.work.stopping.is_cancelled() {
-            return Ok(answer(crate::stock::every(
-                count,
-                &json!({ "status": "pending", "message": RESTARTING }),
-            )));
+            return Ok(answer(crate::stock::every(count, &restarting())));
         }
         let permits = u32::try_from(count).unwrap_or(u32::MAX);
         if !self
@@ -518,7 +516,7 @@ impl Assistant {
             .writes
             .allow_n(identity.user_id, identity.company_id, permits)
         {
-            return Ok(answer(crate::stock::every(count, &limited())));
+            return Ok(answer(crate::stock::every(count, &limited(HOUR))));
         }
         let unconfirmed = || {
             crate::stock::every(
@@ -572,7 +570,9 @@ impl Assistant {
                     "A conexão do assistente não vale mais. Conecte o assistente de novo.",
                 ));
             }
-            (StatusCode::TOO_MANY_REQUESTS, _) => crate::stock::every(count, &limited()),
+            (StatusCode::TOO_MANY_REQUESTS, _) => {
+                crate::stock::every(count, &limited(response.retry_after))
+            }
             (_, Some(code)) if STOPPING.contains(&code) => {
                 return Err(ToolFailure {
                     status: Some(status),
@@ -693,9 +693,8 @@ impl Assistant {
                 ));
             }
             if self.state.work.stopping.is_cancelled() {
-                let rest = json!({ "status": "pending", "message": RESTARTING });
-                results.push(indexed(index, &rest));
-                stopped = Some(rest);
+                results.push(indexed(index, &restarting()));
+                stopped = Some(restarting());
                 continue;
             }
             if !self
@@ -703,8 +702,8 @@ impl Assistant {
                 .writes
                 .allow(identity.user_id, identity.company_id)
             {
-                results.push(indexed(index, &limited()));
-                stopped = Some(limited());
+                results.push(indexed(index, &limited(HOUR)));
+                stopped = Some(limited(HOUR));
                 continue;
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
@@ -755,8 +754,9 @@ impl Assistant {
                     ));
                 }
                 (StatusCode::TOO_MANY_REQUESTS, _) => {
-                    results.push(indexed(index, &limited()));
-                    stopped = Some(limited());
+                    let rest = limited(response.retry_after);
+                    results.push(indexed(index, &rest));
+                    stopped = Some(rest);
                 }
                 (_, Some("confirmation_used")) if invoice.is_some() => {
                     results.push(unconfirmed());
@@ -841,8 +841,8 @@ impl Assistant {
 }
 
 const ALREADY_WRITTEN: &str = "Já gravado.";
-const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
-const LIMITED: &str = "Muitas solicitações do assistente. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const LIMITED: &str = "Muitas solicitações do assistente. Espere {tempo} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
@@ -857,8 +857,26 @@ fn indexed(index: usize, item: &Value) -> Value {
 }
 
 /// What a limit stopped may have been written by an earlier send.
-fn limited() -> Value {
-    json!({ "status": "unconfirmed", "message": LIMITED })
+fn limited(retry_after: Option<u64>) -> Value {
+    let message = LIMITED.replace("{tempo}", &wait(retry_after));
+    json!({ "status": "unconfirmed", "message": message })
+}
+
+fn wait(seconds: Option<u64>) -> String {
+    match seconds.map(|seconds| seconds.div_ceil(60)) {
+        None | Some(0) => "alguns minutos".to_owned(),
+        Some(1) => "1 minuto".to_owned(),
+        Some(minutes @ 2..=59) => format!("{minutes} minutos"),
+        Some(minutes) => match minutes.div_ceil(60) {
+            1 => "1 hora".to_owned(),
+            hours => format!("{hours} horas"),
+        },
+    }
+}
+
+/// What the stop held back may have been written by an earlier send.
+fn restarting() -> Value {
+    json!({ "status": "unconfirmed", "message": RESTARTING })
 }
 
 /// The body of a 2xx: `Null` when it came empty, `None` when it can't be read.

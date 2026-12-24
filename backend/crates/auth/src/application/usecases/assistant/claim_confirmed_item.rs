@@ -123,11 +123,10 @@ impl ClaimConfirmedItemUseCase {
         let Some(header) = parse(header) else {
             return Ok(false);
         };
-        let confirmation = self
+        Ok(self
             .confirmation_repository
-            .find_by_token(&SecretHash::of(header.token))
-            .await?;
-        Ok(confirmation.is_some_and(|confirmation| confirmation.owner == owner))
+            .is_held_by(&SecretHash::of(header.token), owner)
+            .await?)
     }
 
     pub async fn handle(
@@ -336,7 +335,7 @@ mod tests {
 
         assert_eq!(code(interrupted.err().unwrap()), "confirmation_unconfirmed");
         assert_eq!(code(pending.err().unwrap()), "confirmation_expired");
-        assert_eq!(code(changed.err().unwrap()), "confirmation_expired");
+        assert_eq!(code(changed.err().unwrap()), "confirmation_changed");
     }
 
     #[tokio::test]

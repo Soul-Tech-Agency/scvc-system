@@ -123,12 +123,18 @@ pub(super) async fn write(
                 "Você não tem permissão para isso.",
             );
         }
-        Some("limited") => {
-            return error(
+        Some(limited) if limited.starts_with("limited") => {
+            let mut response = error(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
                 "Muitas solicitações do assistente. Tente novamente em instantes.",
             );
+            if let Some((_, seconds)) = limited.split_once(' ') {
+                response
+                    .headers_mut()
+                    .insert("retry-after", seconds.parse().unwrap());
+            }
+            return response;
         }
         _ if body["description"] == "Com aviso" => (
             StatusCode::OK,
@@ -534,24 +540,36 @@ async fn a_forbidden_item_says_to_check_the_screen_when_it_was_sent_before() {
     );
 }
 
-const LIMITED: &str = "Muitas solicitações do assistente. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+fn limited(wait: &str) -> String {
+    format!(
+        "Muitas solicitações do assistente. Espere {wait} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou."
+    )
+}
 
 #[tokio::test]
 async fn an_item_the_api_s_limit_refuses_leaves_the_rest_of_the_batch_unconfirmed() {
-    let (server, ledger) = writer().await;
-    let batch = previewed_documents(&server, &["1", "limited", "2"]).await;
+    for (document, wait) in [
+        ("limited", "alguns minutos"),
+        ("limited soon", "alguns minutos"),
+        ("limited 60", "1 minuto"),
+        ("limited 600", "10 minutos"),
+        ("limited 3600", "1 hora"),
+    ] {
+        let (server, ledger) = writer().await;
+        let batch = previewed_documents(&server, &["1", document, "2"]).await;
 
-    let (is_error, answer) = apply(&server, &batch).await;
+        let (is_error, answer) = apply(&server, &batch).await;
 
-    assert!(!is_error, "{answer}");
-    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
-    for index in [1, 2] {
-        assert_eq!(
-            answer["items"][index],
-            json!({ "index": index, "status": "unconfirmed", "message": LIMITED })
-        );
+        assert!(!is_error, "{answer}");
+        assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+        for index in [1, 2] {
+            assert_eq!(
+                answer["items"][index],
+                json!({ "index": index, "status": "unconfirmed", "message": limited(wait) })
+            );
+        }
+        assert_eq!(ledger.lock().unwrap().runs, 2);
     }
-    assert_eq!(ledger.lock().unwrap().runs, 2);
 }
 
 #[tokio::test]
@@ -574,7 +592,7 @@ async fn a_full_batch_sent_again_above_the_hourly_limit_leaves_what_it_stopped_u
     for (index, item) in items.iter().enumerate().skip(60) {
         assert_eq!(
             *item,
-            json!({ "index": index, "status": "unconfirmed", "message": LIMITED })
+            json!({ "index": index, "status": "unconfirmed", "message": limited("1 hora") })
         );
     }
     assert_eq!(ledger.lock().unwrap().runs, 80);
