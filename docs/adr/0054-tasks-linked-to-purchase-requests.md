@@ -72,6 +72,7 @@ Rejected: a new status `chosen` (every filter, export and transition of #40 woul
 - **Order of the checks:** the permission; without it, load the request and check the right (403 `forbidden`, also when it does not exist); only then the version (409) and the status (422).
 - `store-names` and `person-names` stay behind their permissions: they would show the company's other purchases.
 - Under the right alone, a task takes at most 20 linked requests and a request at most 30 quotes, so an account without permissions can't fill the module. Who has the permissions has no limit, as today. The 20 are counted, canceled ones included, inside `register`'s transaction, after an advisory lock per company and task, taken after the number's; the 30 are checked by the aggregate, under its `version`. Test: two registers at the same time with 19 already there.
+- **Limit of writes on requests and quotes:** 120 in 10 minutes per user, shared by registering a request, registering and updating a quote, marking and unmarking; integration keys aren't counted. `POST /observations` has a limit of its own, also 120 in 10 minutes per user.
 
 **Who can open the prices.** The user was told that whoever can edit a task can open its prices to someone by naming them a responsible, and accepted it (2026-12-24). The ways, all audited:
 
@@ -198,7 +199,7 @@ No event, job, message or notification center: the counts are always right, even
 | S2 | `shared_kernel/docs/file-storage.md` | the media types; a file's name in the audit |
 | S3, S4 | `tasks/CLAUDE.md` (the only right from being someone; Pending 2), `docs/tasks.md`, `docs/integration.md`, `docs/observations.md` | the requester's right, the notice, area and responsibles no longer required; the new tables; the action on a task without area |
 
-**S1 is larger than its backend.** "Lançar despesa" from a bought request, with the form filled, is specified in #40 (its slice 2) and the API has it, but no screen has it yet: `purchase_request_id` is only in the frontend's generated `schema.ts`. S1 builds it once, for the task and for Pedidos de compra.
+**S1 is larger than its backend.** "Lançar despesa" from a bought request, with the form filled, is specified in #40 (its slice 2), and only `procurement`'s side of it is built: `finance` neither takes `purchase_request_id` nor publishes `PurchaseRequestExpenseChanged`, and no screen has it. S1 builds both: `finance`'s side as [purchase-request-expenses](../../backend/crates/finance/docs/purchase-request-expenses.md) says, with an additive migration of its own, and the screen once, for the task and for Pedidos de compra. The amount that fills the form is the quote's total, with the freight.
 
 ## D10. The state of the expense (approved by the user 2026-12-24)
 
@@ -215,7 +216,8 @@ The rule written today (`choosing-and-buying.md`, The expense) says "Pago R$ …
 - With `recorded: false`, `payment` is `null` and the text stays "Despesa desfeita". With `recorded: true` and no live account found, which lasts until the event arrives, `payment` is `null` and the text is "Despesa lançada". `{valor}` is `expense.amount`, as today.
 - It is seen by who sees the request's `expense`: `quote:read`, or the right of D4, without `title:read`. It is the only thing from `finance` they gain: one of three words, never what was paid, when, or the account itself; the link still needs `title:read`. The user is told so with the screen.
 - Tests: troca, part forgiven, wholly forgiven, a reverted purchase, a removed title, another company.
-- No migration.
+- The title's `settled_amount` here is the one the API answers: `installments.settled` less the live settlements of what was not charged or forgiven, subtracted once. A discount counts as settled, so an account closed with a discount is `paid`; interest does not count.
+- No migration for `payment`.
 
 ## Routes
 
