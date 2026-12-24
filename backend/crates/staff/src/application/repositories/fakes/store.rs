@@ -22,6 +22,7 @@ pub struct FakeStore {
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
     pub(super) events: Mutex<Vec<EventEnvelope>>,
+    pub(super) unreadable_company: Mutex<Option<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
@@ -48,6 +49,11 @@ impl FakeStore {
 
     pub fn add_employee(&self, employee: Employee) {
         self.employees.lock().unwrap().push(employee);
+    }
+
+    /// The list of this company's employees to launch answers an error from now on.
+    pub fn fail_employees_of(&self, company_id: Uuid) {
+        *self.unreadable_company.lock().unwrap() = Some(company_id);
     }
 
     pub fn add_punch(&self, punch: TimePunch) {

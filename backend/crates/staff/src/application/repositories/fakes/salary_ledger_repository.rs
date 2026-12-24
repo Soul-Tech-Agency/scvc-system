@@ -312,6 +312,9 @@ impl SalaryLedgerRepository for FakeStore {
         company_id: Uuid,
         current_month: Month,
     ) -> Result<Vec<Uuid>, RepositoryError> {
+        if *self.unreadable_company.lock().unwrap() == Some(company_id) {
+            return Err(RepositoryError::Unexpected("the read failed".into()));
+        }
         let mut ids: Vec<Uuid> = self
             .employees()
             .iter()
