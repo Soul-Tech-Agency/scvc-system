@@ -18,6 +18,7 @@ import {
   parseMoneyDigits,
   significantDigits,
 } from "@/lib/money";
+import { isZero, selectZeroHandlers } from "@/lib/select-zero";
 
 export type MoneyInputProps = Omit<
   ComponentProps<"input">,
@@ -56,7 +57,7 @@ export function MoneyInput({
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const text = event.target.value;
     const digits = significantDigits(text);
-    if (digits === "" || (digits === "0" && text.length < display.length)) {
+    if (digits === "" || (digits === "0" && text !== "0" && text.length < display.length)) {
       setTooLarge(null);
       onChange(null);
       return;
@@ -84,6 +85,7 @@ export function MoneyInput({
       </InputGroupAddon>
       <InputGroupInput
         {...props}
+        {...selectZeroHandlers(isZero(value), props)}
         type="text"
         inputMode="numeric"
         autoComplete="off"

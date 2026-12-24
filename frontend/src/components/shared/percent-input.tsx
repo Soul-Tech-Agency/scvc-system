@@ -15,6 +15,7 @@ import {
   percentInputText,
   rateFromHundredths,
 } from "@/lib/percent";
+import { isZero, selectZeroHandlers } from "@/lib/select-zero";
 
 export type PercentInputProps = Omit<
   ComponentProps<"input">,
@@ -102,6 +103,7 @@ export function PercentInput({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
+        {...selectZeroHandlers(isZero(value), props)}
         type="text"
         inputMode={whole ? "numeric" : "decimal"}
         autoComplete="off"

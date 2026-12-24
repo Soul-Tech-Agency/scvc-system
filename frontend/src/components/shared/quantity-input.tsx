@@ -23,6 +23,7 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { decimalInputText, parseDecimalText } from "@/lib/number-text";
+import { isZero, selectZeroHandlers } from "@/lib/select-zero";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
   DECIMAL_QUANTITY_DECIMALS,
@@ -196,6 +197,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
+        {...selectZeroHandlers(isZero(value), props)}
         type="text"
         inputMode={places > 0 ? "decimal" : "numeric"}
         autoComplete="off"
@@ -278,6 +280,7 @@ function KgDecimalQuantityInput({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
+        {...selectZeroHandlers(isZero(value), props)}
         type="text"
         inputMode="decimal"
         autoComplete="off"
@@ -362,6 +365,7 @@ function DecimalModeQuantityInput({
     <InputGroup data-disabled={disabled || undefined} className={stacked ? undefined : className}>
       <InputGroupInput
         {...props}
+        {...selectZeroHandlers(isZero(value.quantity), props)}
         type="text"
         inputMode="decimal"
         autoComplete="off"
