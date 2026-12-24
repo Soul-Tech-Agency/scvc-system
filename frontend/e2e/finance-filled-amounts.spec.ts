@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { PARTNER_CONTRACT_ID, SACK, aPartnerContract } from "@/features/finance/partner-contracts/test/factories";
 import { aServiceContract, aShortfallCharge } from "@/features/finance/service-contracts/test/factories";
 import {
   ACCOUNT_ID,
@@ -327,6 +328,31 @@ const PRICES: PriceCase[] = [
           .filter({ has: page.getByRole("textbox", { name: /^Acréscimo na compra para retirada/ }) })
           .getByRole("button", { name: "Salvar" })
           .click(),
+    }),
+  ),
+  ...(["Quantidade", "Preço por saca"] as const).map(
+    (label): PriceCase => ({
+      title: `"${label}" of a contract between sócios`,
+      label,
+      filled: label === "Quantidade" ? "500,00" : "60,00",
+      typed: "75,50",
+      shown: "75,50",
+      sentValue: label === "Quantidade" ? 75.5 * SACK : 7_550,
+      sentPrice: (body) => (body as Record<string, unknown>)[label === "Quantidade" ? "quantity" : "price_per_sack"],
+      start: async (page) => {
+        const sent: Sent = { body: null };
+        const contract = aPartnerContract({ quantity: 500 * SACK, price_per_sack: 6_000 });
+        await open(page, `/comercial/contratos-de-socios/${PARTNER_CONTRACT_ID}/editar`, SHORT, {
+          "GET /partner-contracts/*": () => ({ status: 200, body: { data: contract } }),
+          "GET /partner-contracts/seller-balance": () => ({ status: 200, body: { data: null } }),
+          "PATCH /partner-contracts/*": (request) => {
+            sent.body = request.postDataJSON();
+            return { status: 500, body: {} };
+          },
+        });
+        return sent;
+      },
+      save: (page) => page.getByRole("button", { name: "Salvar" }).click(),
     }),
   ),
 ];
