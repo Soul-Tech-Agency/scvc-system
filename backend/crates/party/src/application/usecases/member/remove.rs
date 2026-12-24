@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::member_json;
+use super::{member_json, member_removed};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::member::Member;
 
@@ -55,7 +55,12 @@ impl RemoveMemberUseCase {
             .before(member_json(&target))
             .after(member_json(&member))
             .subject_ids([member.user_id()]);
-        self.company_repository.save(&company, &action, &[]).await?;
+        let event = member
+            .deleted_at()
+            .map(|removed_at| member_removed(actor, &member, removed_at));
+        self.company_repository
+            .save(&company, &action, event.as_slice())
+            .await?;
 
         Ok(RemoveMemberResponse { data: member })
     }
@@ -66,10 +71,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use shared_kernel::DomainError;
+    use shared_kernel::events::MemberRemoved;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::usecases::fixtures::{company_owned_by, owner_of, restricted_in};
+    use crate::application::usecases::fixtures::{
+        company_owned_by, decode, owner_of, restricted_in,
+    };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::value_objects::member::role::Role;
 
@@ -103,6 +111,19 @@ mod tests {
         RemoveMemberRequest { id }
     }
 
+    fn assert_published(s: &Setup, removed: &Member) {
+        let events = s.companies.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            decode::<MemberRemoved>(&events[0]),
+            MemberRemoved {
+                company_id: s.company.id(),
+                user_id: s.member.user_id(),
+                removed_at: removed.deleted_at().unwrap(),
+            }
+        );
+    }
+
     #[tokio::test]
     async fn a_member_with_member_delete_removes_a_member() {
         let s = setup(Role::Restricted);
@@ -121,6 +142,7 @@ mod tests {
         let action = &s.companies.actions()[0];
         assert_eq!(action.action, "party.member.remove");
         assert_eq!(action.subject_ids, [s.member.user_id()]);
+        assert_published(&s, &removed);
     }
 
     #[tokio::test]
@@ -128,12 +150,14 @@ mod tests {
         let s = setup(Role::Restricted);
         let actor = restricted_in(&s.company, s.member.user_id(), &[]);
 
-        assert!(
-            s.usecase
-                .handle(&actor, request(s.member.id()))
-                .await
-                .is_ok()
-        );
+        let left = s
+            .usecase
+            .handle(&actor, request(s.member.id()))
+            .await
+            .unwrap()
+            .data;
+
+        assert_published(&s, &left);
     }
 
     #[tokio::test]
@@ -151,6 +175,7 @@ mod tests {
             }))
         ));
         assert!(s.companies.actions().is_empty());
+        assert!(s.companies.events().is_empty());
     }
 
     #[tokio::test]
@@ -225,13 +250,14 @@ mod tests {
             .await
             .unwrap();
         let company = s.companies.stored(s.company.id()).unwrap();
-        let usecase =
-            RemoveMemberUseCase::new(Arc::new(FakeCompanyRepository::with(vec![company])));
+        let companies = Arc::new(FakeCompanyRepository::with(vec![company]));
+        let usecase = RemoveMemberUseCase::new(companies.clone());
 
         assert!(matches!(
             usecase.handle(&actor, request(s.member.id())).await,
             Err(UseCaseError::NotFound("member"))
         ));
+        assert!(companies.events().is_empty());
     }
 
     #[tokio::test]
@@ -250,7 +276,6 @@ mod tests {
         assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
         assert!(!action.after.as_ref().unwrap()["deleted_at"].is_null());
         assert_eq!(action.subject_ids, [s.member.user_id()]);
-        assert!(s.companies.events().is_empty());
     }
 
     #[tokio::test]

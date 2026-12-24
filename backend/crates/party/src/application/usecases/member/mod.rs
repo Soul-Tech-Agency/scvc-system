@@ -8,9 +8,11 @@ pub mod update;
 
 use std::collections::BTreeSet;
 
+use chrono::{DateTime, Utc};
 use serde_json::json;
+use shared_kernel::events::{EventEnvelope, MemberRemoved};
 use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, Origin, UseCaseError};
 
 use crate::enterprise::entities::member::Member;
 
@@ -28,6 +30,21 @@ pub fn member_json(member: &Member) -> serde_json::Value {
         "created_at": member.created_at(),
         "deleted_at": member.deleted_at(),
     })
+}
+
+pub fn member_removed(
+    origin: &impl Origin,
+    member: &Member,
+    removed_at: DateTime<Utc>,
+) -> EventEnvelope {
+    EventEnvelope::new(
+        origin,
+        &MemberRemoved {
+            company_id: member.company_id(),
+            user_id: member.user_id(),
+            removed_at,
+        },
+    )
 }
 
 fn parse_permissions(

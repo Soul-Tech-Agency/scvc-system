@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, UserPurged};
 use shared_kernel::{Caller, UseCaseError};
 
 use super::{PERSONAL_FIELDS, user_json};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
+use crate::application::usecases::member::member_removed;
 use crate::enterprise::entities::user::User;
 
 pub struct PurgeUserRequest;
@@ -43,9 +45,21 @@ impl PurgeUserUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
 
+        let purged_at = Utc::now();
         let mut changed = Vec::new();
+        let mut events = vec![EventEnvelope::new(
+            caller,
+            &UserPurged { user_id: user.id() },
+        )];
         for mut company in self.company_repository.list_with_user(user_id).await? {
-            if !company.purge_members_of(user_id)?.is_empty() {
+            let purged = company.purge_members_of(user_id)?;
+            if !purged.is_empty() {
+                events.extend(
+                    purged
+                        .iter()
+                        .filter(|member| member.is_active())
+                        .map(|member| member_removed(caller, member, purged_at)),
+                );
                 changed.push(company);
             }
         }
@@ -54,9 +68,8 @@ impl PurgeUserUseCase {
             .before(user_json(&user))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([user.id()]);
-        let event = EventEnvelope::new(caller, &UserPurged { user_id: user.id() });
         self.user_repository
-            .purge(&user, &changed, &action, &[event])
+            .purge(&user, &changed, &action, &events)
             .await?;
 
         Ok(PurgeUserResponse { data: user })
@@ -68,6 +81,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use shared_kernel::DomainError;
+    use shared_kernel::events::MemberRemoved;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
@@ -75,6 +89,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         ana, anonymous, bruno, company_owned_by, decode, user_caller,
     };
+    use crate::enterprise::entities::company::Company;
     use crate::enterprise::value_objects::member::role::Role;
 
     fn usecase(
@@ -97,7 +112,8 @@ mod tests {
             .add_member(ana.id(), Role::Restricted, BTreeSet::new())
             .unwrap();
         let users = Arc::new(FakeUserRepository::with(vec![ana.clone(), bruno]));
-        let companies = Arc::new(FakeCompanyRepository::with(vec![company]));
+        let companies = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let before = Utc::now();
 
         let purged = usecase(&users, &companies)
             .handle(&user_caller(ana.id()), PurgeUserRequest)
@@ -115,6 +131,40 @@ mod tests {
                 .iter()
                 .all(|member| member.user_id() != ana.id())
         );
+        let events = users.events();
+        assert_eq!(events.len(), 2);
+        let removed = decode::<MemberRemoved>(&events[1]);
+        assert_eq!(removed.company_id, company.id());
+        assert_eq!(removed.user_id, ana.id());
+        assert!(removed.removed_at >= before && removed.removed_at <= Utc::now());
+    }
+
+    #[tokio::test]
+    async fn publishes_one_member_removed_per_active_membership() {
+        let (ana, bruno) = (ana(), bruno());
+        let mut joined = Vec::new();
+        for _ in 0..2 {
+            let mut company = company_owned_by(bruno.id());
+            company
+                .add_member(ana.id(), Role::Restricted, BTreeSet::new())
+                .unwrap();
+            joined.push(company);
+        }
+        let users = Arc::new(FakeUserRepository::with(vec![ana.clone(), bruno]));
+        let companies = Arc::new(FakeCompanyRepository::with(joined.clone()));
+
+        usecase(&users, &companies)
+            .handle(&user_caller(ana.id()), PurgeUserRequest)
+            .await
+            .unwrap();
+
+        let events = users.events();
+        assert_eq!(events.len(), 3);
+        let published: BTreeSet<_> = events[1..]
+            .iter()
+            .map(|event| decode::<MemberRemoved>(event).company_id)
+            .collect();
+        assert_eq!(published, joined.iter().map(Company::id).collect());
     }
 
     #[tokio::test]
@@ -193,6 +243,8 @@ mod tests {
         let written = users.companies();
         assert_eq!(written.len(), 1);
         assert!(written[0].member(membership).is_none());
+        assert_eq!(users.events().len(), 1);
+        decode::<UserPurged>(&users.events()[0]);
     }
 
     #[tokio::test]

@@ -79,8 +79,8 @@ Actions on one's own user don't depend on company permissions.
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
-| remove | the user themselves | blocked if they are the only owner of any company; also removes their memberships; publishes `UserRemoved` |
-| purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged` |
+| remove | the user themselves | blocked if they are the only owner of any company; also removes their memberships; publishes `UserRemoved`, and one `MemberRemoved` per membership ended |
+| purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged`, and one `MemberRemoved` per membership still active |
 | confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` and purges the other unconfirmed users with the same document; a user whose document another user confirmed first is purged instead (see Taking a CPF back from a pending sign-up) |
 | request_contact_change | the user themselves | `RequestContactChangeUseCase`; see Contact change |
 | apply_contact_change | `System` only | `ApplyContactChangeUseCase`, called by the `ContactChangeConfirmed` subscriber; see Contact change |
