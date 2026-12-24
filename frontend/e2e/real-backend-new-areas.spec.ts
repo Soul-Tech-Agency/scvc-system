@@ -48,7 +48,10 @@ async function workspace(page: Page): Promise<Workspace> {
       { timeout: 20_000, intervals: [500, 1_000, 2_000] },
     )
     .toBe(201);
-  await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  await page.addInitScript((id) => {
+    window.localStorage.setItem("active_company_id", id);
+    window.sessionStorage.setItem("active_company_id", id);
+  }, companyId);
   return { owner, companyId, request };
 }
 

@@ -23,7 +23,7 @@ const restrictedB = aCompany({
 });
 
 const activeCompanyId = (page: import("@playwright/test").Page) =>
-  page.evaluate(() => window.localStorage.getItem("active_company_id"));
+  page.evaluate(() => window.sessionStorage.getItem("active_company_id") || null);
 
 test.describe("The session and the active company", () => {
   test("sends a lost session to /entrar and brings the person back to the same page after the code", async ({

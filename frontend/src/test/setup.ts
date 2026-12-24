@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach } from "vitest";
 
+import { endSharedSession } from "@/lib/active-company";
 import { openSessionGate } from "@/lib/session-gate";
 
 import { installMatchMedia, setCoarsePointer, setViewportWidth } from "./match-media";
@@ -35,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  endSharedSession();
   window.localStorage.clear();
   window.sessionStorage.clear();
   openSessionGate();

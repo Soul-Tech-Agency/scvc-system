@@ -2,8 +2,9 @@
 
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { subscribeSessionLeft } from "@/lib/active-company";
 import { requestCompanyChoice } from "@/lib/company-required";
 import { createQueryClient } from "@/lib/query-client";
 import { sessionLostHref } from "@/lib/return-path";
@@ -25,6 +26,11 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     });
     return client;
   });
+
+  useEffect(
+    () => subscribeSessionLeft(() => void queryClient.resetQueries()),
+    [queryClient],
+  );
 
   return (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
