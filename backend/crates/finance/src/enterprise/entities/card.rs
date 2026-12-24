@@ -35,10 +35,23 @@ pub struct CardRecord {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+const BRAND_WITH_DIGITS: &str = "A bandeira não pode ter números.";
+
 fn written(rules: &TextRules, text: &str) -> Result<String, DomainError> {
     let text = rules.required(text)?;
     check_no_card_number(rules.field, &text)?;
     Ok(text)
+}
+
+fn written_brand(text: &str) -> Result<String, DomainError> {
+    let brand = written(&CARD_BRAND, text)?;
+    if brand.chars().any(char::is_numeric) {
+        return Err(DomainError::Invalid {
+            field: CARD_BRAND.field,
+            message: BRAND_WITH_DIGITS.to_string(),
+        });
+    }
+    Ok(brand)
 }
 
 impl Card {
@@ -54,7 +67,7 @@ impl Card {
             company_id,
             kind: CardKind::Debit,
             name: written(&NAME, name)?,
-            brand: written(&CARD_BRAND, brand)?,
+            brand: written_brand(brand)?,
             last_digits: LastDigits::new(last_digits)?,
             bank_account_id,
             version: 0,
@@ -128,7 +141,7 @@ impl Card {
     }
 
     pub fn change_brand(&mut self, brand: &str) -> Result<(), DomainError> {
-        self.brand = written(&CARD_BRAND, brand)?;
+        self.brand = written_brand(brand)?;
         Ok(())
     }
 

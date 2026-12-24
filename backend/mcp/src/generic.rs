@@ -988,9 +988,7 @@ impl Assistant {
                         .into_iter()
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
-                        .map(|(key, _)| {
-                            (key.clone(), record.get(key).cloned().unwrap_or(Value::Null))
-                        })
+                        .map(|(key, _)| (key.clone(), enrichers::saved_value(record, key)))
                         .collect(),
                 )),
                 (Some(record), false) => Some(record.clone()),

@@ -34,6 +34,9 @@ pub fn name_in_use(error: UseCaseError) -> UseCaseError {
     }
 }
 
+const HAS_REMOVED_CARD: &str =
+    "Esta conta tem um cartão removido ligado a ela e não pode ser apagada.";
+
 /// ADR 0053 D2: the refusal of an account a card debits. With `any`, a removed card counts too.
 pub async fn check_without_card(
     repositories: &Repositories,
@@ -41,17 +44,21 @@ pub async fn check_without_card(
     account_id: Uuid,
     any: bool,
 ) -> Result<(), UseCaseError> {
-    match repositories
-        .cards
-        .name_on_account(company_id, account_id, any)
-        .await?
-    {
-        None => Ok(()),
-        Some(name) => Err(rule(
+    let on_account = |any| {
+        repositories
+            .cards
+            .name_on_account(company_id, account_id, any)
+    };
+    if let Some(name) = on_account(false).await? {
+        return Err(rule(
             "account_has_card",
             &format!("Esta conta está ligada ao cartão {name}. Troque a conta do cartão antes."),
-        )),
+        ));
     }
+    if any && on_account(true).await?.is_some() {
+        return Err(rule("account_has_card", HAS_REMOVED_CARD));
+    }
+    Ok(())
 }
 
 /// The same refusal when the card was registered between the check and the commit.

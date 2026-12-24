@@ -88,6 +88,11 @@ fn at(resource: &str, record: &Value) -> String {
     format!("/{resource}/{}", id(record))
 }
 
+const CLOSE_APRIL: &str = "INSERT INTO finance.account_period_closes
+       (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+        compared_balance, compared_source, matched_lines)
+     VALUES (gen_random_uuid(), $1, $2, DATE '2026-04-01', gen_random_uuid(), now(), 0, 0,
+             'counted', 0)";
 const CARDS: &str = "SELECT count(*) FROM finance.cards WHERE company_id = $1";
 const MARKS: &str = "SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1";
 
@@ -159,6 +164,7 @@ async fn a_card_body_with_another_kind_field_or_account_is_refused(pool: PgPool)
         ("kind", json!("credit")),
         ("last_digits", json!("42")),
         ("name", json!(" ")),
+        ("brand", json!("Bandeira 2")),
         ("bank_account_id", cash["id"].clone()),
     ] {
         let (status, body) = api
@@ -366,7 +372,7 @@ async fn an_account_a_card_debits_is_neither_removed_nor_changed_in_kind(pool: P
     let (removed, _) = api
         .owner(Method::DELETE, &at("accounts", &bank), None)
         .await;
-    let (purged, _) = api
+    let (purged, refusal) = api
         .owner(
             Method::POST,
             &format!("{}/purge", at("accounts", &bank)),
@@ -376,6 +382,11 @@ async fn an_account_a_card_debits_is_neither_removed_nor_changed_in_kind(pool: P
 
     assert_eq!(removed, StatusCode::OK);
     assert_eq!(purged, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refusal["error"]["code"], "account_has_card");
+    assert_eq!(
+        refusal["error"]["message"],
+        "Esta conta tem um cartão removido ligado a ela e não pode ser apagada."
+    );
     assert_eq!(api.rows(CARDS).await, 1);
 }
 
@@ -535,6 +546,205 @@ async fn a_correction_keeps_clears_and_changes_the_card(pool: PgPool) {
     );
     assert_eq!(correct(json!({ "card_id": null })).await, Value::Null);
     assert_eq!(api.rows(MARKS).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receipt_on_a_debit_card_enters_its_bank_account_and_is_income_once(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.bank("Banco Exemplo").await;
+    let other = api.bank("Outro banco").await;
+    let card = api.debit_card("Cartão Exemplo", &bank).await;
+    let category = api.category("Outras receitas").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "receivable", "partner_id": api.supplier, "description": "Venda",
+                "category_id": category,
+                "installments": [{ "due_on": "2026-04-10", "amount": 10_000 }]
+            }),
+        )
+        .await;
+    let receipt = |account: &Value| {
+        json!({
+            "title_id": title["id"], "installment_number": 1, "account_id": account["id"],
+            "amount": 10_000, "interest": 300, "discount": 100, "settled_on": "2026-04-10",
+            "card_id": card["id"]
+        })
+    };
+
+    let elsewhere = api
+        .error(Method::POST, "/settlements", Some(receipt(&other)))
+        .await;
+    let settlement = api.created("/settlements", receipt(&bank)).await;
+    let read = api.settlement(&settlement).await;
+    let transactions = api
+        .ok(
+            Method::GET,
+            &format!("/transactions?account_id={}", id(&bank)),
+            None,
+        )
+        .await;
+    let account = api.ok(Method::GET, &at("accounts", &bank), None).await;
+    let report = api
+        .ok(
+            Method::GET,
+            "/finance/reports/categories?from=2026-04-01&to=2026-04-30",
+            None,
+        )
+        .await;
+
+    assert_eq!(
+        elsewhere,
+        (StatusCode::CONFLICT, "card_account_changed".to_string())
+    );
+    assert_eq!(
+        (&read["amount"], &read["net"]),
+        (&json!(10_000), &json!(10_200))
+    );
+    assert_eq!(read["account_id"], bank["id"]);
+    assert_eq!(read["card"]["id"], card["id"]);
+    let listed = transactions["data"].as_array().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["direction"], "in");
+    assert_eq!(listed[0]["amount"], 10_200);
+    assert_eq!(listed[0]["card"]["id"], card["id"]);
+    assert_eq!(account["data"]["balance"], 10_200);
+    let income: Vec<&Value> = report["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|line| line["category_name"] == "Outras receitas")
+        .map(|line| &line["done"])
+        .collect();
+    assert_eq!(income, [&json!(10_200)]);
+
+    let corrected = api
+        .ok(
+            Method::PATCH,
+            &at("settlements", &settlement),
+            Some(json!({ "amount": 5_000 })),
+        )
+        .await;
+    assert_eq!(corrected["data"]["card"]["id"], card["id"]);
+    let account = api.ok(Method::GET, &at("accounts", &bank), None).await;
+    assert_eq!(account["data"]["balance"], 5_200);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_payment_gives_the_money_back_and_leaves_the_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.bank("Banco Exemplo").await;
+    let card = api.debit_card("Cartão Exemplo", &bank).await;
+    let settlement = api.paid_with(&bank, &card).await;
+
+    let (reversed, _) = api
+        .owner(Method::DELETE, &at("settlements", &settlement), None)
+        .await;
+    let account = api.ok(Method::GET, &at("accounts", &bank), None).await;
+    let read = api.ok(Method::GET, &at("cards", &card), None).await;
+    let title = api
+        .ok(
+            Method::GET,
+            &format!("/titles/{}", settlement["title_id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+
+    assert_eq!(reversed, StatusCode::OK);
+    assert_eq!(account["data"]["balance"], 0);
+    assert_eq!(read["data"], card);
+    assert_eq!(title["data"]["installments"][0]["open"], 10_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_moved_without_its_mark_shows_no_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.bank("Banco Exemplo").await;
+    let other = api.bank("Outro banco").await;
+    let card = api.debit_card("Cartão Exemplo", &bank).await;
+    let settlement = api.paid_with(&bank, &card).await;
+    let (settlement_id, other_id) = (
+        id(&settlement).parse::<Uuid>().unwrap(),
+        id(&other).parse::<Uuid>().unwrap(),
+    );
+    for query in [
+        "UPDATE finance.settlements SET account_id = $2 WHERE id = $1",
+        "UPDATE finance.transactions SET account_id = $2 WHERE origin_id = $1",
+    ] {
+        sqlx::query(query)
+            .bind(settlement_id)
+            .bind(other_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let read = api.settlement(&settlement).await;
+    let transactions = api
+        .ok(
+            Method::GET,
+            &format!("/transactions?account_id={}", id(&other)),
+            None,
+        )
+        .await;
+
+    assert_eq!(read["account_id"], other["id"]);
+    assert_eq!(read["card"], Value::Null);
+    assert_eq!(transactions["data"][0]["card"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_refuses_a_change_of_the_card_alone(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.bank("Banco Exemplo").await;
+    let card = api.debit_card("Cartão Exemplo", &bank).await;
+    let second = api.debit_card("Outro cartão", &bank).await;
+    let settlement = api.paid_with(&bank, &card).await;
+    sqlx::query(CLOSE_APRIL)
+        .bind(api.company_id)
+        .bind(id(&bank).parse::<Uuid>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for card_id in [second["id"].clone(), Value::Null] {
+        let refused = api
+            .error(
+                Method::PATCH,
+                &at("settlements", &settlement),
+                Some(json!({ "card_id": card_id })),
+            )
+            .await;
+        assert_eq!(refused.1, "period_closed");
+    }
+    assert_eq!(api.settlement(&settlement).await["card"]["id"], card["id"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payments_audit_names_its_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.bank("Banco Exemplo").await;
+    let card = api.debit_card("Cartão Exemplo", &bank).await;
+    let settlement = api.paid_with(&bank, &card).await;
+    api.ok(
+        Method::PATCH,
+        &at("settlements", &settlement),
+        Some(json!({ "card_id": null })),
+    )
+    .await;
+
+    let audits: Vec<Value> = api
+        .payloads()
+        .await
+        .into_iter()
+        .filter(|payload| payload["entity"] == "settlement")
+        .collect();
+
+    assert_eq!(audits.len(), 2);
+    assert_eq!(audits[0]["after"]["card_id"], card["id"]);
+    assert_eq!(audits[1]["before"]["card_id"], card["id"]);
+    assert_eq!(audits[1]["after"]["card_id"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]

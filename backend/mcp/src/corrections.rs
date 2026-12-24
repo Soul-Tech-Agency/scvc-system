@@ -22,6 +22,7 @@ pub const ACCOUNT_UPDATE: &str = "finance_account_update";
 const NO_PAYEE: &str = "Sem favorecido";
 const CORRECTS: &str = "Corrige a baixa da ";
 const NO_PLANTING: &str = "nenhum";
+const NO_CARD: &str = "nenhum";
 /// Names the title of a correction in its bound summary, so `apply_confirmed`
 /// can stop the later items of a title whose earlier item was not applied.
 const TITLE_KEY: &str = "Id da conta a pagar/receber: ";
@@ -270,6 +271,11 @@ impl Assistant {
             brl(amount),
             date(&body["settled_on"])
         )];
+        let card = match body.get("card_id").filter(|id| !id.is_null()) {
+            Some(id) => Some(self.name_at(identity, employees, "cards", id).await?),
+            None => None,
+        };
+        lines.extend(card.iter().map(|card| format!("Cartão: {card}")));
         lines.extend(salary_line(SETTLEMENT_REGISTER, &title, open, open_after).map(str::to_owned));
         if body["settled_on"] == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));
@@ -296,6 +302,7 @@ impl Assistant {
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account,
+                "card": card,
                 "open_after": open_after,
             }),
             amount: Some(amount),
@@ -353,6 +360,16 @@ impl Assistant {
             Some(id) => self.account_name(identity, employees, batch, id).await?,
             None => saved_account.clone(),
         };
+        let saved_card = saved["card"]["id"]
+            .is_string()
+            .then(|| clean(&saved["card"]["name"]));
+        let card = match body.get("card_id") {
+            Some(Value::Null) => None,
+            Some(id) if key_of(id) == key_of(&saved["card"]["id"]) => saved_card.clone(),
+            Some(id) => Some(self.name_at(identity, employees, "cards", id).await?),
+            None if changed(body, saved, "account_id").is_some() => None,
+            None => saved_card.clone(),
+        };
         let partner = partner_of(&title);
         let mut lines = vec![format!(
             "{CORRECTS}parcela {number} de {partner} ({})",
@@ -367,6 +384,14 @@ impl Assistant {
         }
         if changed(body, saved, "account_id").is_some() {
             lines.push(format!("  Conta: {saved_account} → {account}"));
+        }
+        if card != saved_card {
+            let shown = |card: &Option<String>| card.clone().unwrap_or(NO_CARD.to_owned());
+            lines.push(format!(
+                "  Cartão: {} → {}",
+                shown(&saved_card),
+                shown(&card)
+            ));
         }
         for (key, label) in [
             ("amount", "Valor"),
@@ -425,6 +450,7 @@ impl Assistant {
                 "installment_open": open,
                 "settled_on": { "before": saved["settled_on"], "after": settled_on },
                 "account": { "before": saved_account, "after": account },
+                "card": { "before": saved_card, "after": card },
                 "settled": { "before": saved["amount"], "after": amount },
                 "interest": { "before": saved["interest"], "after": interest },
                 "discount": { "before": saved["discount"], "after": discount },
