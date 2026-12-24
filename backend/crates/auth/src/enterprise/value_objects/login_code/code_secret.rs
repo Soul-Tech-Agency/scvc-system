@@ -8,6 +8,7 @@ use super::code::Code;
 use crate::enterprise::value_objects::secret::same;
 
 const MIN_BYTES: usize = 32;
+const DUMMY_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Clone)]
 pub struct CodeSecret(Hmac<Sha256>);
@@ -35,6 +36,10 @@ impl CodeSecret {
 
     pub fn matches(&self, input: &str, hash: &str) -> bool {
         Code::parse(input).is_some_and(|code| same(&self.hash(&code), hash))
+    }
+
+    pub fn matches_dummy(&self, input: &str) -> bool {
+        self.matches(input, DUMMY_HASH)
     }
 }
 
@@ -103,6 +108,15 @@ mod tests {
         assert!(!secret.matches("012346", &hash));
         assert!(!secret.matches("12345", &hash));
         assert!(!secret.matches("", &hash));
+    }
+
+    #[test]
+    fn the_dummy_has_the_length_of_a_real_hash_and_matches_no_code() {
+        let secret = secret(7);
+
+        assert_eq!(DUMMY_HASH.len(), secret.hash(&code("000000")).len());
+        assert!(!secret.matches_dummy("000000"));
+        assert!(!secret.matches_dummy("123456"));
     }
 
     #[test]
