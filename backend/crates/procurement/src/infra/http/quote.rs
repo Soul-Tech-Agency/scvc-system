@@ -94,6 +94,7 @@ pub struct QuotePath {
         (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long), or `request_quote_limit` when the caller acts only as the task's responsible and the request already has 30 quotes", body = ErrorBody),
+        (status = 429, description = "More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -148,6 +149,7 @@ pub async fn register(
         (status = 404, description = "No such request in the company, or no such quote in it (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: as in `procurement_quote_register`)", body = ErrorBody),
+        (status = 429, description = "More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

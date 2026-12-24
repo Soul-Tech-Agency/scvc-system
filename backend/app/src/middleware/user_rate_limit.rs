@@ -24,11 +24,15 @@ const PREVIEW_LIMIT: usize = 120;
 const PREVIEW_WINDOW: Duration = Duration::from_secs(10 * 60);
 const UPLOAD_OPEN_LIMIT: usize = 120;
 const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
+const QUOTING_LIMIT: usize = 120;
+const QUOTING_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 enum Path {
     Exact(&'static str),
     ScalePresence,
     TemplateAction(&'static str),
+    PurchaseRequestAction(&'static str),
+    PurchaseRequestQuote,
 }
 
 impl Path {
@@ -51,6 +55,21 @@ impl Path {
                         if !id.is_empty() && last == action
                 )
             }
+            Path::PurchaseRequestAction(action) => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "purchase-requests", id, last] if !id.is_empty() && last == action
+                )
+            }
+            Path::PurchaseRequestQuote => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "purchase-requests", id, "quotes", quote]
+                        if !id.is_empty() && !quote.is_empty()
+                )
+            }
         }
     }
 }
@@ -61,6 +80,7 @@ struct RouteLimit {
     limiter: Arc<RateLimiter<Uuid>>,
     retry_after: u64,
     refunds_no_render: bool,
+    counts_keys: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +94,7 @@ pub struct UserRateLimit {
 impl UserRateLimit {
     pub fn new() -> Self {
         let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
+        let quoting = RateLimiter::shared(QUOTING_LIMIT, QUOTING_WINDOW);
         Self {
             routes: Arc::new([
                 RouteLimit {
@@ -82,6 +103,7 @@ impl UserRateLimit {
                     limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
                     retry_after: MEMBERS_WINDOW.as_secs(),
                     refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -89,6 +111,7 @@ impl UserRateLimit {
                     limiter: RateLimiter::shared(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW),
                     retry_after: CERTIFICATE_WINDOW.as_secs(),
                     refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::PUT,
@@ -96,6 +119,7 @@ impl UserRateLimit {
                     limiter: RateLimiter::shared(PRESENCE_LIMIT, PRESENCE_WINDOW),
                     retry_after: PRESENCE_WINDOW.as_secs(),
                     refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -103,6 +127,7 @@ impl UserRateLimit {
                     limiter: RateLimiter::shared(DUPLICATE_CHECK_LIMIT, DUPLICATE_CHECK_WINDOW),
                     retry_after: DUPLICATE_CHECK_WINDOW.as_secs(),
                     refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -110,6 +135,7 @@ impl UserRateLimit {
                     limiter: RateLimiter::shared(UPLOAD_OPEN_LIMIT, UPLOAD_OPEN_WINDOW),
                     retry_after: UPLOAD_OPEN_WINDOW.as_secs(),
                     refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -117,6 +143,7 @@ impl UserRateLimit {
                     limiter: previews.clone(),
                     retry_after: PREVIEW_WINDOW.as_secs(),
                     refunds_no_render: true,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -124,6 +151,7 @@ impl UserRateLimit {
                     limiter: previews.clone(),
                     retry_after: PREVIEW_WINDOW.as_secs(),
                     refunds_no_render: true,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -131,15 +159,57 @@ impl UserRateLimit {
                     limiter: previews,
                     retry_after: PREVIEW_WINDOW.as_secs(),
                     refunds_no_render: true,
+                    counts_keys: true,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/purchase-requests"),
+                    limiter: quoting.clone(),
+                    retry_after: QUOTING_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::PurchaseRequestAction("quotes"),
+                    limiter: quoting.clone(),
+                    retry_after: QUOTING_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
+                },
+                RouteLimit {
+                    method: Method::PATCH,
+                    path: Path::PurchaseRequestQuote,
+                    limiter: quoting.clone(),
+                    retry_after: QUOTING_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::PurchaseRequestAction("mark"),
+                    limiter: quoting.clone(),
+                    retry_after: QUOTING_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::PurchaseRequestAction("unmark"),
+                    limiter: quoting,
+                    retry_after: QUOTING_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
                 },
             ]),
         }
     }
 }
 
-fn caller_id(request: &Request) -> Option<Uuid> {
+fn counted_caller(request: &Request, route: &RouteLimit) -> Option<Uuid> {
     match request.extensions().get::<Caller>().map(Caller::kind) {
-        Some(CallerKind::User(id) | CallerKind::Integration(id)) => Some(*id),
+        Some(CallerKind::User(id)) => Some(*id),
+        Some(CallerKind::Integration(id)) if route.counts_keys => Some(*id),
         _ => None,
     }
 }
@@ -155,10 +225,10 @@ pub async fn limit(
         .find(|route| route.method == request.method() && route.path.matches(request.uri().path()));
 
     let now = Instant::now();
-    let counted = match (route, caller_id(&request)) {
-        (Some(route), Some(id)) => Some((route, id, route.limiter.allow(id, now))),
-        _ => None,
-    };
+    let counted = route.and_then(|route| {
+        let id = counted_caller(&request, route)?;
+        Some((route, id, route.limiter.allow(id, now)))
+    });
 
     if counted.is_none_or(|(_, _, allowed)| allowed) {
         let response = next.run(request).await;
@@ -192,7 +262,7 @@ mod tests {
     use axum::Router;
     use axum::body::Body;
     use axum::response::IntoResponse;
-    use axum::routing::{post, put};
+    use axum::routing::{patch, post, put};
     use tower::ServiceExt;
 
     use super::*;
@@ -222,6 +292,19 @@ mod tests {
             .route(
                 "/scales/{scale_id}/tickets/{external_id}/presence",
                 put(|| async { "ok" }),
+            )
+            .route(
+                "/purchase-requests",
+                post(|| async { "ok" }).get(|| async { "ok" }),
+            )
+            .route(
+                "/purchase-requests/{id}",
+                patch(|| async { "ok" }).get(|| async { "ok" }),
+            )
+            .route("/purchase-requests/{id}/{action}", post(|| async { "ok" }))
+            .route(
+                "/purchase-requests/{id}/quotes/{quote_id}",
+                patch(|| async { "ok" }).delete(|| async { "ok" }),
             )
             .layer(axum::middleware::from_fn_with_state(
                 UserRateLimit::new(),
@@ -674,5 +757,109 @@ mod tests {
         let answers = statuses(&router, Method::POST, "/members", user, 21).await;
 
         assert_eq!(answers[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    fn quoting_writes() -> [(Method, String); 5] {
+        let request = format!("/purchase-requests/{TEMPLATE}");
+        [
+            (Method::POST, "/purchase-requests".to_string()),
+            (Method::POST, format!("{request}/quotes")),
+            (Method::PATCH, format!("{request}/quotes/{TEMPLATE}")),
+            (Method::POST, format!("{request}/mark")),
+            (Method::POST, format!("{request}/unmark")),
+        ]
+    }
+
+    async fn quote_until_the_limit(router: &Router, user: Option<CallerKind>) {
+        for (method, path) in quoting_writes() {
+            let allowed = statuses(router, method, &path, user, 24).await;
+            assert!(
+                allowed.iter().all(|status| *status == StatusCode::OK),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_user_makes_120_quoting_writes_in_ten_minutes_across_the_five_routes() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        quote_until_the_limit(&router, user).await;
+
+        for (method, path) in quoting_writes() {
+            let refused = router
+                .clone()
+                .oneshot(call(method.clone(), &path, user))
+                .await
+                .unwrap();
+            assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+            assert_eq!(refused.headers()[RETRY_AFTER], "600", "{path}");
+            let other = Some(CallerKind::User(Uuid::now_v7()));
+            assert_eq!(
+                statuses(&router, method, &path, other, 1).await,
+                [StatusCode::OK],
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_assistant_spends_the_quoting_budget_of_its_member() {
+        let router = router();
+        let member = CallerKind::User(Uuid::now_v7());
+        quote_until_the_limit(&router, Some(member)).await;
+
+        let mut request = call(Method::POST, "/purchase-requests", None);
+        request
+            .extensions_mut()
+            .insert(Caller::new(None, member).with_assistant_connection(Uuid::now_v7()));
+        let refused = router.clone().oneshot(request).await.unwrap();
+
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_has_no_quoting_budget() {
+        let router = router();
+        let key = Some(CallerKind::Integration(Uuid::now_v7()));
+
+        for (method, path) in quoting_writes() {
+            let answers = statuses(&router, method, &path, key, 121).await;
+            assert!(
+                answers.iter().all(|status| *status == StatusCode::OK),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_other_procurement_routes_neither_spend_nor_need_the_quoting_budget() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let request = format!("/purchase-requests/{TEMPLATE}");
+        let others = [
+            (Method::GET, "/purchase-requests".to_string()),
+            (Method::GET, request.clone()),
+            (Method::PATCH, request.clone()),
+            (Method::POST, format!("{request}/choose")),
+            (Method::POST, format!("{request}/buy")),
+            (Method::DELETE, format!("{request}/quotes/{TEMPLATE}")),
+        ];
+
+        for (method, path) in &others {
+            let answers = statuses(&router, method.clone(), path, user, 30).await;
+            assert!(
+                answers.iter().all(|status| *status == StatusCode::OK),
+                "{path}"
+            );
+        }
+        quote_until_the_limit(&router, user).await;
+        for (method, path) in others {
+            assert_eq!(
+                statuses(&router, method, &path, user, 1).await,
+                [StatusCode::OK],
+                "{path}"
+            );
+        }
     }
 }
