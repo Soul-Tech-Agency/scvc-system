@@ -63,6 +63,14 @@ pub struct FakeStore {
     pub revenue_codes: Mutex<Vec<RevenueCode>>,
     pub guides: Mutex<Vec<Guide>>,
     pub actions: Mutex<Vec<ActionPerformed>>,
+    pub attach_failure: Mutex<Option<AttachFailure>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AttachFailure {
+    BeforeCommit,
+    AfterCommit,
+    Unreachable,
 }
 
 impl FakeStore {
@@ -897,6 +905,9 @@ impl ProvisionOpeningRepository for FakeStore {
 #[async_trait]
 impl DocumentRepository for FakeStore {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
+        if *self.attach_failure.lock().unwrap() == Some(AttachFailure::Unreachable) {
+            return Err(RepositoryError::Unexpected("the database is down".into()));
+        }
         Ok(self
             .documents
             .lock()
@@ -941,6 +952,30 @@ impl DocumentRepository for FakeStore {
         self.run_documents.lock().unwrap().push(link.clone());
         self.record(action);
         Ok(())
+    }
+
+    async fn attach_once(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
+        let failure = *self.attach_failure.lock().unwrap();
+        let down = || RepositoryError::Unexpected("the database is down".into());
+        if failure == Some(AttachFailure::BeforeCommit) {
+            return Err(down());
+        }
+        let attached = self.run_documents(link.company_id(), link.run_id()).await?;
+        if let Some(found) = attached.into_iter().find(|(_, stored)| {
+            stored.sha256() == document.sha256() && stored.purged_at().is_none()
+        }) {
+            return Ok(Some(found));
+        }
+        self.attach(document, link, action).await?;
+        match failure {
+            Some(_) => Err(down()),
+            None => Ok(None),
+        }
     }
 
     async fn detach(

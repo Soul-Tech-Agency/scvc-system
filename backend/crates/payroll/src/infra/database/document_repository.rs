@@ -93,6 +93,40 @@ pub(super) async fn insert_document(
     Ok(())
 }
 
+async fn insert_link(conn: &mut PgConnection, link: &RunDocument) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO payroll.run_documents (id, company_id, run_id, document_id, attached_by, attached_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(link.id())
+    .bind(link.company_id())
+    .bind(link.run_id())
+    .bind(link.document_id())
+    .bind(link.attached_by())
+    .bind(link.attached_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+impl LinkRow {
+    fn into_pair(self, company_id: Uuid) -> Result<(RunDocument, Document), RepositoryError> {
+        let document = self.document.into_document().map_err(corrupt)?;
+        let link = RunDocument::restore(
+            self.link_id,
+            company_id,
+            self.run_id,
+            document.id(),
+            self.attached_by,
+            self.attached_at,
+            self.detached_at
+                .zip(self.detached_by)
+                .map(|(at, by)| Stamp { at, by }),
+        );
+        Ok((link, document))
+    }
+}
+
 #[async_trait]
 impl DocumentRepository for PgDocumentRepository {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
@@ -125,21 +159,7 @@ impl DocumentRepository for PgDocumentRepository {
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(|row| {
-                let document = row.document.into_document().map_err(corrupt)?;
-                let link = RunDocument::restore(
-                    row.link_id,
-                    company_id,
-                    row.run_id,
-                    document.id(),
-                    row.attached_by,
-                    row.attached_at,
-                    row.detached_at
-                        .zip(row.detached_by)
-                        .map(|(at, by)| Stamp { at, by }),
-                );
-                Ok((link, document))
-            })
+            .map(|row| row.into_pair(company_id))
             .collect()
     }
 
@@ -151,21 +171,50 @@ impl DocumentRepository for PgDocumentRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         insert_document(&mut tx, document).await?;
-        sqlx::query(
-            "INSERT INTO payroll.run_documents (id, company_id, run_id, document_id, attached_by, attached_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(link.id())
-        .bind(link.company_id())
-        .bind(link.run_id())
-        .bind(link.document_id())
-        .bind(link.attached_by())
-        .bind(link.attached_at())
-        .execute(&mut *tx)
-        .await?;
+        insert_link(&mut tx, link).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn attach_once(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "SELECT 1 FROM payroll.runs WHERE company_id = $1 AND id = $2 FOR NO KEY UPDATE",
+        )
+        .bind(link.company_id())
+        .bind(link.run_id())
+        .execute(&mut *tx)
+        .await?;
+        let attached: Option<LinkRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT l.id AS link_id, l.run_id, l.attached_by, l.attached_at, l.detached_at,
+                    l.detached_by, {DOCUMENT_COLUMNS}
+             FROM payroll.run_documents l
+             JOIN payroll.documents d ON d.company_id = l.company_id AND d.id = l.document_id
+             WHERE l.company_id = $1 AND l.run_id = $2 AND l.detached_at IS NULL
+               AND d.sha256 = $3 AND d.purged_at IS NULL
+             ORDER BY l.attached_at, l.id
+             LIMIT 1"
+        )))
+        .bind(link.company_id())
+        .bind(link.run_id())
+        .bind(document.sha256())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(attached) = attached {
+            tx.rollback().await?;
+            return attached.into_pair(link.company_id()).map(Some);
+        }
+        insert_document(&mut tx, document).await?;
+        insert_link(&mut tx, link).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(None)
     }
 
     async fn detach(
