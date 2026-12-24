@@ -23,7 +23,7 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { decimalInputText, parseDecimalText } from "@/lib/number-text";
-import { isZero, selectZeroHandlers } from "@/lib/select-zero";
+import { decimalOverZero, isZero, useSelectZero } from "@/lib/zero-input";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
   DECIMAL_QUANTITY_DECIMALS,
@@ -161,6 +161,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
 }: StandardQuantityInputProps<U>) {
   const [text, setText] = useState(() => textOf(value, unit, base) ?? "");
   const [synced, setSynced] = useState<{ value: NumberFieldValue; unit: U }>({ value, unit });
+  const zeroHandlers = useSelectZero(isZero(value), props);
 
   if (synced.value !== value || synced.unit !== unit) {
     setSynced({ value, unit });
@@ -176,7 +177,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
   };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    emit(sanitize(event.target.value), unit);
+    emit(sanitize(isZero(value) ? decimalOverZero(event.target, text) : event.target.value), unit);
   };
 
   const changeUnit = (nextUnit: U) => {
@@ -197,7 +198,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
-        {...selectZeroHandlers(isZero(value), props)}
+        {...zeroHandlers}
         type="text"
         inputMode={places > 0 ? "decimal" : "numeric"}
         autoComplete="off"
@@ -268,9 +269,10 @@ function KgDecimalQuantityInput({
 }: KgDecimalQuantityInputProps) {
   const props = inputAttributes(rest);
   const [text, accept] = useSyncedText(value, decimalText);
+  const zeroHandlers = useSelectZero(isZero(value), props);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextText = sanitize(event.target.value);
+    const nextText = sanitize(isZero(value) ? decimalOverZero(event.target, text) : event.target.value);
     const next = kgDecimalValue(nextText);
     accept(nextText, next);
     onChange(next);
@@ -280,7 +282,7 @@ function KgDecimalQuantityInput({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
-        {...selectZeroHandlers(isZero(value), props)}
+        {...zeroHandlers}
         type="text"
         inputMode="decimal"
         autoComplete="off"
@@ -324,10 +326,11 @@ function DecimalModeQuantityInput({
   const props = inputAttributes(rest);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [text, accept] = useSyncedText(value.quantity, decimalText);
+  const zeroHandlers = useSelectZero(isZero(value.quantity), props);
   const stacked = stackOnPhone && !isDesktop;
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextText = sanitize(event.target.value);
+    const nextText = sanitize(isZero(value.quantity) ? decimalOverZero(event.target, text) : event.target.value);
     const quantity = decimalQuantityOf(nextText);
     accept(nextText, quantity);
     onChange({ quantity, unit: value.unit });
@@ -365,7 +368,7 @@ function DecimalModeQuantityInput({
     <InputGroup data-disabled={disabled || undefined} className={stacked ? undefined : className}>
       <InputGroupInput
         {...props}
-        {...selectZeroHandlers(isZero(value.quantity), props)}
+        {...zeroHandlers}
         type="text"
         inputMode="decimal"
         autoComplete="off"

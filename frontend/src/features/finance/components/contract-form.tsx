@@ -23,6 +23,7 @@ import { PageBreadcrumb, type BreadcrumbStep } from "@/components/shared/page-br
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
@@ -584,12 +585,16 @@ function useContractSteps({
   locks,
   today,
   onAnnounce,
+  priceReplaceable = false,
+  onPriceTyped,
 }: {
   form: ContractForm;
   current: Contract | null;
   locks: Locks;
   today: string;
   onAnnounce: (text: string) => void;
+  priceReplaceable?: boolean;
+  onPriceTyped?: () => void;
 }): StepDefinition<ContractFormInput>[] {
   const queryClient = useQueryClient();
   const editing = current !== null;
@@ -904,12 +909,16 @@ function useContractSteps({
             name="price"
             label={CONTRACT_FORM_TEXTS.pricePerSack}
             render={({ field, controlProps }) => (
-              <MoneyInput
+              <PrefilledMoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={field.onChange}
+                replaceable={priceReplaceable}
+                onChange={(next) => {
+                  onPriceTyped?.();
+                  field.onChange(next);
+                }}
                 onBlur={field.onBlur}
                 suffix={CONTRACT_FORM_TEXTS.per}
                 className="md:max-w-60"
@@ -1269,7 +1278,16 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const canReadCommissions = useCan("commission:read");
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
-  const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
+  const [priceTyped, setPriceTyped] = useState(false);
+  const steps = useContractSteps({
+    form,
+    current,
+    locks,
+    today,
+    onAnnounce: announce,
+    priceReplaceable: !priceTyped,
+    onPriceTyped: () => setPriceTyped(true),
+  });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
@@ -1279,6 +1297,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     const fresh = await onRefresh();
     setCurrent(fresh);
     form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
+    setPriceTyped(false);
   };
 
   const confirmRemoval = () => new Promise<boolean>((resolve) => setRemoval({ resolve }));

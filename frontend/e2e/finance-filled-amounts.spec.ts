@@ -1,8 +1,21 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { aSettlement, aTitle, anAccount, anInstallment } from "@/features/finance/test/factories";
+import { aServiceContract, aShortfallCharge } from "@/features/finance/service-contracts/test/factories";
+import {
+  ACCOUNT_ID,
+  EXPENSE_ID,
+  aCategory,
+  aContract,
+  aSaleContract,
+  aSettlement,
+  aTitle,
+  aTransaction,
+  anAccount,
+  anInstallment,
+} from "@/features/finance/test/factories";
 
-import { SHORT, TITLE_ID, open, pageOf } from "./finance-commerce-world";
+import { SHORT, TITLE_ID, daysFromToday, open, pageOf } from "./finance-commerce-world";
+import { BASE, CONTRACT_ID, serviceHandlers, serviceState } from "./finance-service-contracts-world";
 
 const POINTERS = [
   { name: "click", hasTouch: false, press: (field: Locator) => field.click() },
@@ -33,6 +46,101 @@ async function openSettlement(page: Page): Promise<Sent> {
   return sent;
 }
 
+const settled = aSettlement({
+  amount: 100_000,
+  interest: 5_000,
+  discount: 700,
+  net: 104_300,
+  settled_on: "2026-09-25",
+});
+const partial = aTitle({
+  id: TITLE_ID,
+  amount: 5_000_000,
+  settled_amount: 100_000,
+  open_amount: 4_900_000,
+  status: "partial",
+  has_settlements: true,
+  installments: [anInstallment({ amount: 5_000_000, settled: 100_000, open: 4_900_000, status: "partial" })],
+  settlements: [settled],
+});
+
+async function openSettlementEdit(page: Page): Promise<Sent> {
+  const sent: Sent = { body: null };
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, SHORT, {
+    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /titles/*": () => ({ status: 200, body: { data: partial } }),
+    "PATCH /settlements/*": (request) => {
+      sent.body = request.postDataJSON();
+      return { status: 200, body: { data: settled } };
+    },
+  });
+  await page.getByRole("button", { name: "Editar a baixa de 25/09/2026" }).click();
+  return sent;
+}
+
+const TRANSACTION_ID = "01960000-0000-7000-8000-0000000000d1";
+const transaction = {
+  ...aTransaction({
+    id: TRANSACTION_ID,
+    account_id: ACCOUNT_ID,
+    amount: 85_000,
+    occurred_on: "2026-10-10",
+    description: "Conta de energia",
+    category_id: EXPENSE_ID,
+    category_name: "Energia",
+  }),
+  version: 0,
+};
+
+async function openTransactionEdit(page: Page): Promise<Sent> {
+  const sent: Sent = { body: null };
+  await open(page, `/financeiro/lancamentos/${TRANSACTION_ID}/editar`, SHORT, {
+    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
+    "GET /categories": () => ({ status: 200, body: pageOf([aCategory({ name: "Energia" })]) }),
+    "GET /categories/*": () => ({ status: 200, body: { data: aCategory({ name: "Energia" }) } }),
+    "GET /transactions": () => ({ status: 200, body: pageOf([transaction], 20) }),
+    "GET /transactions/*": () => ({ status: 200, body: { data: transaction } }),
+    "PATCH /transactions/*": (request) => {
+      sent.body = request.postDataJSON();
+      return { status: 200, body: { data: { ...transaction, version: 1 } } };
+    },
+  });
+  return sent;
+}
+
+async function openCharge(page: Page): Promise<Sent> {
+  const sent: Sent = { body: null };
+  const charge = aShortfallCharge({ fee_per_sack: 300, proposed_due_on: daysFromToday(5) });
+  const state = serviceState({ contract: { ...aServiceContract(), pending_shortfall_charges: 1 } });
+  await open(page, `${BASE}/${CONTRACT_ID}`, SHORT, {
+    ...serviceHandlers(state),
+    "GET /waiver-shortfall-charges": () => ({ status: 200, body: pageOf([charge]) }),
+    "POST /waiver-shortfall-charges/*/approve": (request) => {
+      sent.body = request.postDataJSON();
+      return { status: 200, body: { data: { ...charge, status: "approved" } } };
+    },
+  });
+  await page.getByRole("button", { name: "Aprovar", exact: true }).filter({ visible: true }).first().click();
+  return sent;
+}
+
+async function openContractEdit(page: Page, kind: "purchase" | "sale"): Promise<Sent> {
+  const sent: Sent = { body: null };
+  const contract =
+    kind === "purchase"
+      ? aContract({ number: "001/2026" })
+      : aSaleContract({ number: "001/2026", pricing: "fixed", price_per_sack: 6_000, payment_modality: "term", payment_term_days: 30 });
+  await open(page, `/comercial/contratos/${contract.id}/editar`, SHORT, {
+    "GET /contracts/*": () => ({ status: 200, body: { data: contract } }),
+    "PATCH /contracts/*": (request) => {
+      sent.body = request.postDataJSON();
+      return { status: 200, body: { data: contract } };
+    },
+  });
+  return sent;
+}
+
 for (const { name, hasTouch, press } of POINTERS) {
   test.describe(`A filled amount, after a ${name}`, () => {
     test.use({ hasTouch });
@@ -56,5 +164,156 @@ for (const { name, hasTouch, press } of POINTERS) {
       await expect(page.getByText("Baixa registrada.")).toBeVisible();
       expect(sent.body).toMatchObject({ amount: 1_098_000, interest: 2_000, discount: 500 });
     });
+
+    test("the value of a lançamento is replaced by what is typed", async ({ page }) => {
+      const sent = await openTransactionEdit(page);
+      const value = page.getByRole("textbox", { name: "Valor", exact: true });
+      await expect(value).toHaveValue("850,00");
+      await press(value);
+      await page.keyboard.type("580,00");
+      await expect(value).toHaveValue("580,00");
+      await value.press("Enter");
+      await expect(page.getByText("Lançamento corrigido.")).toBeVisible();
+      expect(sent.body).toEqual({ version: 0, amount: 58_000 });
+    });
+
+    test("the value, juros and desconto of a saved baixa are replaced by what is typed", async ({ page }) => {
+      const sent = await openSettlementEdit(page);
+      const dialog = page.getByRole("dialog");
+      for (const [label, filled, typed] of [
+        ["Valor pago", "1.000,00", "1.200,00"],
+        ["Juros e multa", "50,00", "20,00"],
+        ["Desconto", "7,00", "0"],
+      ] as const) {
+        const field = dialog.getByRole("textbox", { name: label });
+        await expect(field).toHaveValue(filled);
+        await press(field);
+        await page.keyboard.type(typed);
+        await expect(field).toHaveValue(typed === "0" ? "0,00" : typed);
+      }
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Baixa corrigida.")).toBeVisible();
+      expect(sent.body).toMatchObject({ amount: 120_000, interest: 2_000, discount: 0 });
+    });
+
+    test("the value of a baixa is replaced by a partial one", async ({ page }) => {
+      const sent = await openSettlement(page);
+      const dialog = page.getByRole("dialog");
+      const value = dialog.getByRole("textbox", { name: "Valor pago" });
+      await expect(value).toHaveValue("10.980,00");
+      await press(value);
+      await page.keyboard.type("500,00");
+      await expect(value).toHaveValue("500,00");
+      await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
+      await expect(page.getByText("Baixa registrada.")).toBeVisible();
+      expect(sent.body).toMatchObject({ amount: 50_000, interest: 0, discount: 0 });
+    });
+
+    test("the fee of a charge to approve is replaced by what is typed", async ({ page }) => {
+      const sent = await openCharge(page);
+      const dialog = page.getByRole("dialog");
+      const fee = dialog.getByRole("textbox", { name: "Taxa por saca" });
+      await expect(fee).toHaveValue("3,00");
+      await press(fee);
+      await page.keyboard.type("2,50");
+      await expect(fee).toHaveValue("2,50");
+      await dialog.getByRole("button", { name: "Aprovar cobrança" }).click();
+      await expect(dialog).toBeHidden();
+      expect(sent.body).toMatchObject({ fee_per_sack: 250 });
+    });
+
+    for (const kind of ["purchase", "sale"] as const) {
+      test(`the price of a ${kind} contract is replaced by what is typed`, async ({ page }) => {
+        const sent = await openContractEdit(page, kind);
+        const price = page.getByRole("textbox", { name: "Preço por saca" });
+        await expect(price).toHaveValue("60,00");
+        await press(price);
+        await page.keyboard.type("75,50");
+        await expect(price).toHaveValue("75,50");
+        await page.getByRole("button", { name: "Salvar" }).click();
+        await expect.poll(() => sent.body).toEqual({ price_per_sack: 7_550 });
+      });
+    }
+
+    test("a second press places the caret, so part of the value can be changed", async ({ page }) => {
+      await openTransactionEdit(page);
+      const value = page.getByRole("textbox", { name: "Valor", exact: true });
+      await press(value);
+      await press(value);
+      await page.keyboard.press("End");
+      await page.keyboard.press("Backspace");
+      await expect(value).toHaveValue("85,00");
+    });
   });
 }
+
+test.describe("A filled amount in focus when the screen opens", () => {
+  test("is replaced in a lançamento", async ({ page }) => {
+    const sent = await openTransactionEdit(page);
+    const value = page.getByRole("textbox", { name: "Valor", exact: true });
+    await expect(value).toBeFocused();
+    await page.keyboard.type("580,00");
+    await value.press("Enter");
+    await expect(page.getByText("Lançamento corrigido.")).toBeVisible();
+    expect(sent.body).toEqual({ version: 0, amount: 58_000 });
+  });
+
+  test("is replaced in a saved baixa", async ({ page }) => {
+    const sent = await openSettlementEdit(page);
+    const value = page.getByRole("dialog").getByRole("textbox", { name: "Valor pago" });
+    await expect(value).toBeFocused();
+    await page.keyboard.type("900,00");
+    await value.press("Enter");
+    await expect(page.getByText("Baixa corrigida.")).toBeVisible();
+    expect(sent.body).toMatchObject({ amount: 90_000 });
+    expect(sent.body).not.toHaveProperty("interest");
+  });
+
+  test("is replaced in a baixa", async ({ page }) => {
+    const sent = await openSettlement(page);
+    const value = page.getByRole("dialog").getByRole("textbox", { name: "Valor pago" });
+    await expect(value).toBeFocused();
+    await page.keyboard.type("500,00");
+    await value.press("Enter");
+    await expect(page.getByText("Baixa registrada.")).toBeVisible();
+    expect(sent.body).toMatchObject({ amount: 50_000 });
+  });
+});
+
+test.describe("A filled amount left as it is", () => {
+  test("keeps the value of a lançamento and sends only what changed", async ({ page }) => {
+    const sent = await openTransactionEdit(page);
+    await page.getByRole("textbox", { name: "Valor", exact: true }).click();
+    await page.getByRole("textbox", { name: "Descrição" }).fill("Energia de outubro");
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Lançamento corrigido.")).toBeVisible();
+    expect(sent.body).toEqual({ version: 0, description: "Energia de outubro" });
+  });
+
+  test("pays the whole parcela", async ({ page }) => {
+    const sent = await openSettlement(page);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Valor pago" }).click();
+    await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
+    await expect(page.getByText("Baixa registrada.")).toBeVisible();
+    expect(sent.body).toMatchObject({ amount: 1_098_000, interest: 0, discount: 0 });
+  });
+
+  test("keeps the price of a contract", async ({ page }) => {
+    const sent = await openContractEdit(page, "purchase");
+    await page.getByRole("textbox", { name: "Preço por saca" }).click();
+    await page.getByRole("textbox", { name: /Observações/ }).fill("Entrega em duas partes");
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect.poll(() => sent.body).toEqual({ notes: "Entrega em duas partes" });
+  });
+
+  test("keeps the fee of a charge to approve", async ({ page }) => {
+    const sent = await openCharge(page);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Taxa por saca" }).click();
+    await dialog.getByRole("button", { name: "Aprovar cobrança" }).click();
+    await expect(dialog).toBeHidden();
+    expect(sent.body).not.toBeNull();
+    expect(sent.body).not.toHaveProperty("fee_per_sack");
+  });
+});

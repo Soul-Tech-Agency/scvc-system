@@ -55,12 +55,20 @@ describe("MoneyInput with zero", () => {
     expect(field()).toHaveValue("20,00");
   });
 
-  it("selects the zero again on a second click", async () => {
+  it("replaces the zero after a second click, wherever the caret is", async () => {
     render(<Money />);
     await userEvent.click(field());
     await userEvent.pointer([{ target: field(), offset: 0, keys: "[MouseLeft]" }]);
-    await userEvent.keyboard("5");
-    expect(field()).toHaveValue("0,05");
+    expect(isSelected(field())).toBe(false);
+    await userEvent.keyboard("2000");
+    expect(field()).toHaveValue("20,00");
+  });
+
+  it.each(["{Home}", "{ArrowLeft}", "{End}", "{End}{ArrowLeft}{ArrowLeft}"])("replaces the zero after Tab and %s", async (keys) => {
+    render(<Money />);
+    await userEvent.tab();
+    await userEvent.keyboard(`${keys}2000`);
+    expect(field()).toHaveValue("20,00");
   });
 
   it("replaces the zero after Tab", async () => {
@@ -134,5 +142,38 @@ describe.each([
     await userEvent.tab();
     await userEvent.keyboard("0,5");
     expect(field()).toHaveValue("0,5");
+  });
+
+  it.each(["{Home}", "{ArrowLeft}"])("replaces the zero after Tab and %s", async (keys) => {
+    render(<Input />);
+    await userEvent.tab();
+    await userEvent.keyboard(`${keys}20`);
+    expect(field()).toHaveValue("20");
+  });
+
+  it("replaces the zero with what is pasted before it", async () => {
+    render(<Input />);
+    await userEvent.tab();
+    await userEvent.keyboard("{Home}");
+    await userEvent.paste("20");
+    expect(field()).toHaveValue("20");
+  });
+
+  it("goes on from 0, after another click", async () => {
+    render(<Input />);
+    await userEvent.tab();
+    await userEvent.keyboard("0,");
+    await userEvent.click(field());
+    await userEvent.keyboard("5");
+    expect(field()).toHaveValue("0,5");
+  });
+
+  it("goes on from 0,0 at the end and after the comma", async () => {
+    render(<Input />);
+    await userEvent.tab();
+    await userEvent.keyboard("0,05");
+    expect(field()).toHaveValue("0,05");
+    await userEvent.keyboard("{Backspace}{ArrowLeft}5");
+    expect(field()).toHaveValue("0,50");
   });
 });
