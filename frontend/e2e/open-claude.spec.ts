@@ -6,6 +6,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany } from "./support/mock-api";
 
+const ADDRESS = "https://mcp.example.com/mcp";
 const NAME = "Cerealista Boa Safra Comércio de Grãos";
 
 function connection(companyId: string) {
@@ -37,7 +38,13 @@ async function enter(
     enabled = true,
     connected = false,
     role = "owner",
-  }: { enabled?: boolean; connected?: boolean; role?: "owner" | "restricted" } = {},
+    address = ADDRESS,
+  }: {
+    enabled?: boolean;
+    connected?: boolean;
+    role?: "owner" | "restricted";
+    address?: string | null;
+  } = {},
 ) {
   const company = aCompany({
     id: "c1",
@@ -50,7 +57,7 @@ async function enter(
     ...signedIn({ companies: [company] }),
     "GET /assistant-connections": () => ({
       status: 200,
-      body: pageOf(connected ? [connection("c1")] : []),
+      body: { ...pageOf(connected ? [connection("c1")] : []), connector_url: address },
     }),
     "GET /harvests": () => ({ status: 200, body: pageOf([]) }),
   });
@@ -96,6 +103,30 @@ test.describe("Abrir o Claude", () => {
     await dialog.getByRole("link", { name: "Ver assistentes conectados" }).click();
     await expect(page).toHaveURL(/\/assistentes$/);
     await expect(dialog).toBeHidden();
+    await expect(page.getByText(ADDRESS)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copiar endereço do conector" })).toBeVisible();
+    expect(await horizontalOverflow(page)).toBe(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("copies the connector's address from the step", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await enter(page, { role: "restricted" });
+    await header(page).getByRole("button", { name: "Abrir o Claude" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Conecte o Claude antes" });
+    await dialog.getByRole("button", { name: "Copiar endereço do conector" }).click();
+    await expect(dialog.getByText("Copiado")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ADDRESS);
+  });
+
+  test("without an address, the step says whom to ask", async ({ page }) => {
+    await enter(page, { role: "restricted", address: null });
+    await header(page).getByRole("button", { name: "Abrir o Claude" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Conecte o Claude antes" });
+    await expect(dialog.getByText(/peça a quem cuida do sistema/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Copiar/ })).toHaveCount(0);
   });
 
   test("with the assistant disabled, the owner sees how to enable it", { tag: "@visual" }, async ({ page }) => {

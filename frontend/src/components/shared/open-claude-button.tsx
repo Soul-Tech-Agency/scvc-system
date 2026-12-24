@@ -5,6 +5,7 @@ import { Bot } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type Ref } from "react";
 
+import { ConnectorAddress } from "@/components/shared/connector-address";
 import { NEW_TAB_TEXT } from "@/components/shared/record-combobox";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,11 +32,11 @@ export const OPEN_CLAUDE_TEXTS = {
   connectTitle: "Conecte o Claude antes",
   connectDescription: (company: string) =>
     `O seu Claude ainda não tem acesso à companhia ${company}. Você conecta uma vez só; depois, este botão abre o Claude direto.`,
-  steps: (company: string) => [
-    "No Claude, abra a página Conectores e adicione um conector personalizado.",
-    `Use o nome ${APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema.`,
+  connectorStep: "No Claude, abra a página Conectores e adicione um conector personalizado.",
+  addressStep: `Use o nome ${APP_NAME} e cole este endereço:`,
+  unknownAddressStep: `Use o nome ${APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema.`,
+  signInStep: (company: string) =>
     `Toque em Conectar, entre com a sua conta do ${APP_NAME} e escolha a companhia ${company}.`,
-  ],
   connections: "Ver assistentes conectados",
   disabledTitle: "O assistente está desativado",
   disabledDescription: (company: string) =>
@@ -84,6 +85,7 @@ export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwn
   const needsConnection =
     enabled && connections.data !== undefined && !isConnectedToCompany(connections.data.data, company.id);
   const opensDialog = !enabled || needsConnection;
+  const address = connections.data?.connector_url;
   const close = () => setOpen(false);
 
   return (
@@ -123,9 +125,18 @@ export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwn
           {enabled ? (
             <>
               <ol className="flex list-decimal flex-col gap-2 pl-5">
-                {OPEN_CLAUDE_TEXTS.steps(company.name).map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
+                <li>{OPEN_CLAUDE_TEXTS.connectorStep}</li>
+                <li>
+                  {address ? (
+                    <div className="flex flex-col gap-2">
+                      <p>{OPEN_CLAUDE_TEXTS.addressStep}</p>
+                      <ConnectorAddress value={address} />
+                    </div>
+                  ) : (
+                    OPEN_CLAUDE_TEXTS.unknownAddressStep
+                  )}
+                </li>
+                <li>{OPEN_CLAUDE_TEXTS.signInStep(company.name)}</li>
               </ol>
               <DialogFooter>
                 <Button asChild variant="outline" className="max-sm:h-11">

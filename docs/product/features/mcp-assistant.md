@@ -247,7 +247,7 @@ Criteria follow the answers to MC-1 to MC-5 (user) and MC-6 to MC-8 (the PO's re
 ### Shortcut to Claude (user decision 2026-12-24)
 
 - **AC-56.** Given a member with a connection that reaches the active company, when he uses "Abrir o Claude" in the header of any screen of the company, then `https://claude.ai` opens in another tab in one click, and the address carries no data of the system. Whether a phone opens the Claude app instead is up to the phone.
-- **AC-57.** Given a company with the assistant enabled and a member without such a connection, when he uses it, then he sees how to connect, with links to "Assistentes conectados" and to open Claude anyway.
+- **AC-57.** Given a company with the assistant enabled and a member without such a connection, when he uses it, then he sees how to connect, with the connector's address and a button to copy it (or whom to ask, when the server gives none), and links to "Assistentes conectados" and to open Claude anyway.
 - **AC-58.** Given a company with the assistant disabled, then the owner sees how to enable it, and the other members do not see the shortcut.
 
 Screen: `frontend/docs/design/system/app-shell.md` 3.3. The assistant's rules do not change.

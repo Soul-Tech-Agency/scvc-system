@@ -125,7 +125,9 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Assistant disabled, owner | a button that opens the dialog "O assistente está desativado": "Para usar o Claude com os dados da companhia {companhia}, ative o assistente de IA em Dados da companhia. Só o dono pode ativar." and `Ativar em Dados da companhia` (`/companhia`) |
 | Assistant disabled, any other member | nothing |
 
-The steps: (1) "No Claude, abra a página Conectores e adicione um conector personalizado."; (2) "Use o nome {APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema."; (3) "Toque em Conectar, entre com a sua conta do {APP_NAME} e escolha a companhia {companhia}.". The dialog does not link to `/conectar-assistente`: that page only answers a request that Claude started, and opened by itself it says "Este pedido não vale mais".
+The steps: (1) "No Claude, abra a página Conectores e adicione um conector personalizado."; (2) "Use o nome {APP_NAME} e cole este endereço:" with `ConnectorAddress` under it, or, when the API gives no address, "Use o nome {APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema."; (3) "Toque em Conectar, entre com a sua conta do {APP_NAME} e escolha a companhia {companhia}.". The dialog does not link to `/conectar-assistente`: that page only answers a request that Claude started, and opened by itself it says "Este pedido não vale mais".
+
+`ConnectorAddress`: the address (`connector_url` of `GET /assistant-connections`) in a `font-mono` line and, under it, the `CopyButton` "Copiar endereço" (accessible name "Copiar endereço do conector").
 
 The connection comes from `GET /assistant-connections?view=own`, asked only when the assistant is enabled. While it loads, and on an error, the shortcut is the direct link. When the member comes back connected, the list is read again, the dialog closes, and focus goes to the link.
 

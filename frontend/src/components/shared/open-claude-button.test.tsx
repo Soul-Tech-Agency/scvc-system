@@ -42,12 +42,12 @@ function aConnection(overrides: Partial<AssistantConnection> = {}): AssistantCon
   };
 }
 
-function connectionsAre(connections: AssistantConnection[]) {
+function connectionsAre(connections: AssistantConnection[], connector_url?: string | null) {
   const views: (string | null)[] = [];
   server.use(
     http.get("/assistant-connections", ({ request, response }) => {
       views.push(new URL(request.url).searchParams.get("view"));
-      return response(200).json(pageOf(connections));
+      return response(200).json({ ...pageOf(connections), connector_url });
     }),
   );
   return views;
@@ -94,6 +94,37 @@ describe("OpenClaudeButton", () => {
     const anyway = within(dialog).getByRole("link", { name: "Abrir o Claude (abre em outra aba)" });
     expect(anyway).toHaveAttribute("href", "https://claude.ai");
     expect(anyway).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows the connector's address with a copy button in the second step", async () => {
+    const user = userEvent.setup();
+    connectionsAre([], "https://mcp.example.com/mcp");
+    renderInCompany(<OpenClaudeButton company={enabled} isOwner={false} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Abrir o Claude" }));
+
+    const step = within(screen.getByRole("dialog")).getAllByRole("listitem")[1];
+    expect(within(step).getByText("Use o nome SCVC Sistemas e cole este endereço:")).toBeInTheDocument();
+    expect(within(step).getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
+    expect(within(step).queryByText(/peça a quem cuida do sistema/)).not.toBeInTheDocument();
+
+    const copy = within(step).getByRole("button", { name: "Copiar endereço do conector" });
+    expect(copy).toHaveTextContent("Copiar endereço");
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe("https://mcp.example.com/mcp");
+    expect(await within(step).findByText("Copiado")).toBeInTheDocument();
+  });
+
+  it.each([null, undefined])("says whom to ask when the address is %s", async (address) => {
+    connectionsAre([], address);
+    renderInCompany(<OpenClaudeButton company={enabled} isOwner={false} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Abrir o Claude" }));
+
+    expect(
+      screen.getByText(
+        "Use o nome SCVC Sistemas e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copiar/ })).not.toBeInTheDocument();
   });
 
   it("gives the focus back to the button when the step is closed", async () => {
