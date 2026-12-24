@@ -58,7 +58,7 @@ No default filter. A change goes back to page 1.
 | Fim | date | right, `tabular-nums` | `ends_on` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-"Em andamento" is only a reading of the dates; the system has no state of closing a harvest.
+"Em andamento" is only a reading of the dates. A closed harvest shows it in its row actions and on its page.
 
 ## Row actions
 
@@ -66,6 +66,8 @@ No default filter. A change goes back to page 1.
 |---|---|---|
 | Editar (or "Ver" without `harvest:update`) | always | goes to `/estoque/safras/{id}` |
 | Ver custos | always (it needs `harvest:read`, which the list already needs) | goes to `/estoque/safras/{id}/custos` |
+| Fechar safra | grain merchant, owner or `harvest_closing:create`, and no closing in force known (without `finance_report:read` the form tells when the harvest is already closed) | goes to `/comercial/fechamentos-de-safra/novo?safra={id}` (`screens/finance/harvest-closing-form.md`) |
+| Ver o fechamento | grain merchant, owner or `finance_report:read`, and the harvest has a closing in force (`GET /harvest-closings?status=closed`) | goes to `/comercial/fechamentos-de-safra/{closing_id}` (`screens/finance/harvest-closing.md`) |
 | Ver talhões da safra | the active company is a farm, and owner or `field_cost:read` | goes to `/lavoura/comparacao?safra={id}` (what each talhão cost and produced in the safra; `screens/farming/harvest-comparison.md`) |
 | Ver saldos | owner or `stock_balance:read` | goes to `/estoque/saldos?safra={id}` |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?safra={id}` |

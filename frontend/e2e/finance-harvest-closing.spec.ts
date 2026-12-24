@@ -156,6 +156,63 @@ test.describe("Posição da safra em 360 px", () => {
   });
 });
 
+test.describe("Fechamento a partir de Estoque > Safras", () => {
+  test("closes a harvest from the list, finds the closing there and in the harvest, and reopens it", async ({ page }) => {
+    let current: ReturnType<typeof aClosing> | null = null;
+    await open(
+      page,
+      "/estoque/safras",
+      finance({
+        "GET /harvest-closings/preview": () => ({ status: 200, body: { data: aPreview() } }),
+        "GET /harvest-closings/*": () => ({ status: 200, body: { data: current ?? aClosing() } }),
+        "GET /harvest-closings": (request) => {
+          const status = new URL(request.url()).searchParams.get("status");
+          const rows = current && (status === null || status === current.status) ? [current] : [];
+          return { status: 200, body: pageOf(rows) };
+        },
+        "POST /harvest-closings/*/reopen": () => {
+          current = reopened;
+          return { status: 200, body: { data: current } };
+        },
+        "POST /harvest-closings": () => {
+          current = aClosing();
+          return { status: 201, body: { data: current } };
+        },
+      }),
+    );
+
+    await page.getByRole("button", { name: "Ações de Soja 2025/26" }).click();
+    await page.getByRole("menuitem", { name: "Fechar safra" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeVisible();
+    await page.getByRole("button", { name: "Fechar safra" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Fechar safra" }).click();
+    await expect(page).toHaveURL(new RegExp(`/comercial/fechamentos-de-safra/${CLOSING_ID}$`));
+
+    await page.getByRole("link", { name: "Soja 2025/26" }).filter({ visible: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/estoque/safras/${POSITION_HARVEST_ID}$`));
+    await expect(page.getByText(/^Safra fechada em /)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Fechar safra" })).toHaveCount(0);
+    await expectAccessible(page);
+
+    await page.goto("/estoque/safras");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Ações de Soja 2025/26" }).click();
+    await page.getByRole("menuitem", { name: "Ver o fechamento" }).click();
+    await page.getByRole("button", { name: "Mais ações do fechamento" }).click();
+    await page.getByRole("menuitem", { name: "Reabrir safra" }).click();
+    const dialog = page.getByRole("dialog", { name: "Reabrir a safra Soja 2025/26?" });
+    await dialog.getByRole("textbox", { name: "Motivo da reabertura" }).fill("Compra registrada depois");
+    await dialog.getByRole("button", { name: "Reabrir safra" }).click();
+    await expect(page.getByText("Este fechamento foi reaberto")).toBeVisible();
+
+    await page.getByRole("link", { name: "Soja 2025/26" }).filter({ visible: true }).click();
+    await expect(page.getByText("Esta safra já foi fechada e reaberta antes.")).toBeVisible();
+    await expectTouchTarget(page, page.getByRole("link", { name: "Ver o histórico de fechamentos" }));
+    await expectTouchTarget(page, page.getByRole("link", { name: "Fechar safra" }));
+    await expectAccessible(page);
+  });
+});
+
 test.describe("Fechar safra", () => {
   test("leaves a load out, confirms, and closes the harvest", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;

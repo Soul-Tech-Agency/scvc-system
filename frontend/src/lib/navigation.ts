@@ -284,6 +284,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Sprout,
     kinds: EVERY_KIND,
     requires: "harvest:read",
+    alsoActiveFor: ["/comercial/fechamentos-de-safra"],
   },
   {
     group: "commercial",
@@ -356,7 +357,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: ChartNoAxesCombined,
     kinds: ["grain_merchant"],
     requires: "finance_report:read",
-    alsoActiveFor: ["/comercial/fechamentos-de-safra"],
   },
   {
     group: "commercial",

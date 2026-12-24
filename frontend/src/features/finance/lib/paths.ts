@@ -1,3 +1,5 @@
+export { harvestClosingPath, newHarvestClosingPath } from "@/lib/records/harvest-closings";
+
 export const FINANCE_PATHS = {
   accounts: "/financeiro/contas",
   newAccount: "/financeiro/contas/nova",
@@ -101,18 +103,9 @@ export const COMMERCIAL_PATHS = {
 } as const;
 
 export const HARVEST_POSITION_PATH = "/comercial/posicao-da-safra";
-export const HARVEST_CLOSINGS_PATH = "/comercial/fechamentos-de-safra";
 
 export function harvestPositionPath(harvestId: string): string {
   return `${HARVEST_POSITION_PATH}?safra=${harvestId}`;
-}
-
-export function harvestClosingPath(id: string): string {
-  return `${HARVEST_CLOSINGS_PATH}/${id}`;
-}
-
-export function newHarvestClosingPath(harvestId: string): string {
-  return `${HARVEST_CLOSINGS_PATH}/novo?safra=${harvestId}`;
 }
 
 export const COMMISSIONS_PATH = "/financeiro/comissoes";
@@ -227,8 +220,10 @@ export function productPurchasesPath(productId: string): string {
   return `${COMMERCIAL_PATHS.purchases}?produto=${productId}`;
 }
 
+export const HARVESTS_PATH = "/estoque/safras";
+
 export function harvestPath(id: string): string {
-  return `/estoque/safras/${id}`;
+  return `${HARVESTS_PATH}/${id}`;
 }
 
 export function operationMovementsPath(origin: string, id: string): string {

@@ -184,7 +184,7 @@ describe("Fechar safra (QA)", () => {
     expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
-  it("hides Ver a posição on a conflict from a member without the reports", async () => {
+  it("hides Ver a safra on a conflict from a member who may not see the harvests", async () => {
     const user = userEvent.setup();
     servePreview(() => aPreview());
     serveClose(() => ({ status: 409, body: { error: { code: "conflict", message: "Outra pessoa fechou a safra agora." } } }));
@@ -194,18 +194,18 @@ describe("Fechar safra (QA)", () => {
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
     expect(await within(dialog).findByText("Outra pessoa fechou a safra agora.")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: "Ver a posição" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: "Ver a safra" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
   });
 
-  it("goes back to the position on Cancelar", async () => {
+  it("goes back to the harvest on Cancelar", async () => {
     const user = userEvent.setup();
     servePreview(() => aPreview());
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     await user.click(await screen.findByRole("button", { name: "Cancelar" }));
-    expect(router.push).toHaveBeenCalledWith(`/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`);
+    expect(router.push).toHaveBeenCalledWith(`/estoque/safras/${POSITION_HARVEST_ID}`);
   });
 });
 
