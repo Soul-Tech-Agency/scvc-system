@@ -93,7 +93,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 ## Database
 
-Slice 1: nothing. Slice 2, waiting for the user's approval: one new table, `staff.time_clock_invitations` (employee, company, phone, invited by, invited at), one row per employee. Additive: no existing column changes, and going back only stops using it.
+Slice 1: nothing. Slice 2, waiting for the user's approval: one new table, `staff.time_clock_invitations` (employee, company, phone, invited by, invited at), one row per employee. Additive: no existing column changes. Going back follows the rule of the guide ([production-data](../../../backend/docs/production-data.md)).
 
 ## Texts to approve
 
