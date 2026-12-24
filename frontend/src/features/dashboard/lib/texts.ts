@@ -222,6 +222,7 @@ export const BUILDER = {
   fixedHelp: "Por exemplo 0,10 para dez por cento, ou 2 para dobrar.",
   fixedRequired: "Digite o valor fixo.",
   fixedInvalid: "Digite um número, por exemplo 0,10.",
+  fixedWithDot: "Use vírgula para as casas decimais.",
   fixedTooLong: "Use até 13 dígitos antes da vírgula e até 6 depois.",
   account: "Conta",
   chooseAccount: "Escolha a conta",

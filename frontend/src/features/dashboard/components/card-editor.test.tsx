@@ -269,6 +269,35 @@ describe("a formula", () => {
     });
   });
 
+  it.each(["0.10", "1.000", "1.234,56"])("refuses the fixed number %s, typed or pasted", async (text) => {
+    const fake = fakeDashboard([aCard(1, { formula: { op: "mul", args: [BALANCE, { const: "2" }] } })]);
+    const { user } = open(cardId(1));
+    const fixed = await screen.findByRole("textbox", { name: "Valor fixo" });
+    for (const enter of [() => user.type(fixed, text), () => user.paste(text)]) {
+      await user.clear(fixed);
+      await enter();
+      expect(fixed).toHaveValue(text);
+      await user.tab();
+      expect(await screen.findByText("Use vírgula para as casas decimais.")).toBeInTheDocument();
+      expect(fixed).toBeInvalid();
+    }
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fixed).toHaveFocus());
+    expect(fake.callsTo("save")).toHaveLength(0);
+  });
+
+  it("opens a stored fixed number without grouping it, and saves the same number", async () => {
+    const formula: Formula = { op: "mul", args: [BALANCE, { const: "-1234567.50" }] };
+    const fake = fakeDashboard([aCard(1, { formula })]);
+    const { user } = open(cardId(1));
+    expect(await screen.findByRole("textbox", { name: "Valor fixo" })).toHaveValue("-1234567,50");
+    expect(builder().getByText("Saldo das contas × −1.234.567,50")).toBeInTheDocument();
+    await user.type(title(), " novo");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(savedCards(fake)[0].formula).toEqual(formula);
+  });
+
   it("stops at twelve numbers", async () => {
     const formula: Formula = {
       op: "add",

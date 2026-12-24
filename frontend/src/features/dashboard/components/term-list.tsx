@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-import { cleanFixedNumber } from "../lib/fixed-number";
 import { catalogMetric } from "../lib/metrics";
 import { changeMetric, type Operation, type Row } from "../lib/rows";
 import { BUILDER, OPERATIONS, ORGANIZE, REMOVE, ROW } from "../lib/texts";
@@ -135,7 +134,7 @@ function TermFields({ row, position }: { row: Row; position: number }) {
             className="text-right tabular-nums"
             aria-required
             value={term.text}
-            onChange={(event) => changeTerm(key, { kind: "const", text: cleanFixedNumber(event.target.value) })}
+            onChange={(event) => changeTerm(key, { kind: "const", text: event.target.value })}
             onBlur={() => touch(key, "fixed")}
           />
         )}

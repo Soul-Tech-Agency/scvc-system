@@ -58,6 +58,9 @@ describe("validateRows", () => {
   it.each([
     ["", "Digite o valor fixo."],
     ["-", "Digite um número, por exemplo 0,10."],
+    ["0.10", "Use vírgula para as casas decimais."],
+    ["1.000", "Use vírgula para as casas decimais."],
+    ["1.234,56", "Use vírgula para as casas decimais."],
     ["1,2,3", "Digite um número, por exemplo 0,10."],
     ["12345678901234", "Use até 13 dígitos antes da vírgula e até 6 depois."],
     ["1,1234567", "Use até 13 dígitos antes da vírgula e até 6 depois."],

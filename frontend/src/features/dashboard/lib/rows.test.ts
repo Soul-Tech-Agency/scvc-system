@@ -59,7 +59,7 @@ describe("rowsToFormula", () => {
       row("mul", text("0,10")),
       row("div", text("2")),
       row("div", text("3")),
-      row("mul", text("1.000")),
+      row("mul", text("1000")),
     ];
     expect(rowsToFormula(rows, catalog)).toEqual({
       op: "add",
