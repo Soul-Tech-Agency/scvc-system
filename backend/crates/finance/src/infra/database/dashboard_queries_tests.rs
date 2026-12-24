@@ -627,7 +627,11 @@ async fn the_harvest_figures_equal_the_harvest_position(pool: PgPool) {
             assert_eq!(found.sold.quantity, i128::from(position.sold.quantity()));
             assert_eq!(average(&found.bought), position.bought.average_price());
             assert_eq!(average(&found.sold), position.sold.average_price());
-            for side in [found.bought, found.sold] {
+            for (side, reported) in [(found.bought, position.bought), (found.sold, position.sold)] {
+                assert_eq!(
+                    side.priced_quantity,
+                    i128::from(reported.quantity() - reported.unpriced())
+                );
                 assert!(side.priced_quantity > 0 && side.priced_quantity < side.quantity);
             }
         }
