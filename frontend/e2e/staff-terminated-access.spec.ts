@@ -82,7 +82,7 @@ test.describe("Access of a terminated employee", () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByText("Funcionário desligado.", { exact: true })).toBeVisible();
     await expect(page.getByText("Desligado em 20/11/2026")).toBeVisible();
-    await expect(page.getByText(STILL)).toHaveCount(0);
+    await expect(page.getByText(STILL)).toBeVisible();
     expect(calls.filter((call) => call.includes("/members"))).toEqual([]);
   });
 
@@ -117,6 +117,31 @@ test.describe("Access of a terminated employee", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await dialog.getByRole("button", { name: "Desfazer o desligamento" }).click();
     await expect(page.getByText("Desligamento desfeito.")).toBeVisible();
+  });
+
+  test("after a past date, the page reads the employee once more and shows the access ended", async ({ page }) => {
+    let terminated = false;
+    let reads = 0;
+    const employee = anEmployee({ ...linked, status: "terminated", terminated_on: "2026-11-20" });
+    await open(page, anEmployee(linked), {
+      "GET /employees/*": () => {
+        if (!terminated) return { status: 200, body: { data: anEmployee(linked) } };
+        reads += 1;
+        const removed = { ...employee, user_is_member: false, user_member_since: null };
+        return { status: 200, body: { data: reads === 1 ? employee : removed } };
+      },
+      "POST /employees/*/terminate": () => {
+        terminated = true;
+        return { status: 200, body: { data: employee } };
+      },
+    });
+    const { date } = await openTerminate(page);
+    await date.fill("20/11/2026");
+    await date.press("Enter");
+    await expect(page.getByText(STILL)).toBeVisible();
+    await expect(page.getByText(/não é mais membro da companhia, então ele não entra/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(STILL)).toHaveCount(0);
+    expect(reads).toBe(2);
   });
 
   test("the row menu of the list opens the same dialog, and a conflict offers Atualizar", async ({ page }) => {

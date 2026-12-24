@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { api, dataOf } from "@/lib/api/client";
@@ -54,6 +55,18 @@ export function useEmployees(params: EmployeeListParams, { enabled = true } = {}
 
 export function useEmployee(id: string) {
   return useQuery(employeeQueryOptions(id));
+}
+
+export function useReadEmployeeOnceAfter(id: string, delay: number, enabled: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = window.setTimeout(
+      () => void queryClient.invalidateQueries({ queryKey: employeeKeys.detail(id), exact: true }),
+      delay,
+    );
+    return () => window.clearTimeout(timer);
+  }, [queryClient, id, delay, enabled]);
 }
 
 export function useOwnEmployee() {

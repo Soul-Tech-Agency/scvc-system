@@ -47,13 +47,17 @@ export function accessLine(employee: Access, lastDay: string, today: string): st
 
 type Terminated = Access & Pick<Employee, "status" | "terminated_on">;
 
-export function keepsAccess(employee: Terminated): boolean {
-  if (employee.status !== "terminated" || employee.terminated_on === null || !hasAccess(employee)) return false;
-  return isLinkedOwner(employee) || addedAfter(employee, employee.terminated_on);
+export function stillHasAccess(employee: Terminated): boolean {
+  return employee.status === "terminated" && hasAccess(employee);
+}
+
+export function isRemovalPending(employee: Terminated): boolean {
+  if (employee.terminated_on === null || !stillHasAccess(employee)) return false;
+  return !isLinkedOwner(employee) && !addedAfter(employee, employee.terminated_on);
 }
 
 export function undoText(employee: Terminated): string {
-  const lostAccess = employee.status === "terminated" && employee.user_id !== null && !keepsAccess(employee);
+  const lostAccess = employee.status === "terminated" && employee.user_id !== null && employee.user_is_member === false;
   return lostAccess
     ? `${TERMINATION_TEXTS.undo} ${TERMINATION_TEXTS.undoWithoutAccess(firstName(nameOf(employee)))}`
     : TERMINATION_TEXTS.undo;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anEmployee } from "../test/factories";
-import { accessLine, keepsAccess, terminatedToast, undoText } from "./termination";
+import { accessLine, isRemovalPending, stillHasAccess, terminatedToast, undoText } from "./termination";
 
 const TODAY = "2026-11-26";
 const ENDS_NOW = "O acesso de José à companhia termina assim que você desligar.";
@@ -42,26 +42,37 @@ describe("accessLine", () => {
   });
 });
 
-describe("keepsAccess", () => {
-  it("holds for an owner and for a member added after the last day", () => {
-    expect(keepsAccess(anEmployee({ ...linked, ...ended, user_is_owner: true }))).toBe(true);
-    expect(keepsAccess(anEmployee({ ...linked, ...ended, user_member_since: "2026-11-21" }))).toBe(true);
+describe("stillHasAccess", () => {
+  it("holds for every terminated employee who is still a member", () => {
+    expect(stillHasAccess(anEmployee({ ...linked, ...ended }))).toBe(true);
+    expect(stillHasAccess(anEmployee({ ...linked, ...ended, user_is_owner: true }))).toBe(true);
+    expect(stillHasAccess(anEmployee({ ...linked, ...ended, user_member_since: "2026-11-21" }))).toBe(true);
   });
 
-  it("does not read a member whose access is about to end as one who kept it", () => {
-    expect(keepsAccess(anEmployee({ ...linked, ...ended }))).toBe(false);
-    expect(keepsAccess(anEmployee({ ...linked, ...ended, user_member_since: "2026-11-20" }))).toBe(false);
+  it("does not hold before the effect day, without an account, or for a former member", () => {
+    expect(stillHasAccess(anEmployee({ ...linked, terminated_on: "2026-11-30" }))).toBe(false);
+    expect(stillHasAccess(anEmployee(ended))).toBe(false);
+    expect(stillHasAccess(anEmployee({ ...linked, ...ended, user_is_member: false }))).toBe(false);
   });
+});
 
-  it("does not hold before the effect day", () => {
-    expect(keepsAccess(anEmployee({ ...linked, terminated_on: "2026-11-30", user_is_owner: true }))).toBe(false);
+describe("isRemovalPending", () => {
+  it.each([
+    ["a member since before the last day", {}, true],
+    ["a member since the last day", { user_member_since: "2026-11-20" }, true],
+    ["a member added after the last day", { user_member_since: "2026-11-21" }, false],
+    ["an owner", { user_is_owner: true }, false],
+    ["a former member", { user_is_member: false }, false],
+    ["a last day still to come", { status: "active", terminated_on: "2026-11-30" } as const, false],
+  ])("for %s", (_, overrides, pending) => {
+    expect(isRemovalPending(anEmployee({ ...linked, ...ended, ...overrides }))).toBe(pending);
   });
 });
 
 describe("undoText", () => {
   it.each([
     ["the access was removed", { ...ended, user_id: "u1", user_is_member: false, user_is_owner: false }, UNDO_WITHOUT_ACCESS],
-    ["the access is about to end", { ...linked, ...ended }, UNDO_WITHOUT_ACCESS],
+    ["the removal is still being processed", { ...linked, ...ended }, UNDO],
     ["there is no account", { ...ended }, UNDO],
     ["the account is an owner's", { ...linked, ...ended, user_is_owner: true }, UNDO],
     ["the member was added back", { ...linked, ...ended, user_member_since: "2026-11-21" }, UNDO],
