@@ -38,7 +38,9 @@ The assistant sends each item with `Assistant-Confirmation: <token>; item=<index
 | approval `required` (not yet approved) | `ConfirmedItem::AwaitingApproval`, which `app` answers 409 `confirmation_awaiting_approval`, "Aprove esta confirmação na tela do sistema antes de continuar: {app_url}/assistente/aprovar?c={id}", with the link also in `error.url`; the item stays `pending` and the token stays valid until `expires_at` |
 | item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
 
-"Item" in the table is the request's item: same `batch`, known index, same `item_sha256`. Before this table, `app` checks the scope, the payroll rules and the member's permission for the operation (403 `forbidden`), so a member who lost the permission never gets a stored answer.
+"Item" in the table is the request's item: same `batch`, known index, same `item_sha256`. Before this table, `app` checks the scope, the payroll rules and the member's permission for the operation (403 `forbidden`), so a member who lost the permission gets no stored answer, except on the operations whose requirement the gate leaves to the usecase (listed as such in `backend/app/src/fixtures/assistant-requirements.txt`): on those the stored summary is still answered to the confirmation's owner, and nothing runs again.
+
+`auth::holds_confirmation(pool, actor, header)` says whether the header names a confirmation that exists and is the caller's, expired or not; `app`'s rate limit uses it to count a confirmed write only in the hourly budget (item 13 in `backend/app/docs/middleware.md`).
 
 After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, body)` stores the answer. Since the batch hash travels with every item, a batch changed in anything is refused at its first item, before any write.
 

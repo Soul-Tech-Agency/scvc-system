@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::api::{Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
+use crate::api::{ApiResponse, Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
 use crate::catalog::{OPENAPI, inline};
 use crate::enrichers;
 use crate::privacy::{self, Employees};
@@ -518,10 +518,7 @@ impl Assistant {
             .writes
             .allow_n(identity.user_id, identity.company_id, permits)
         {
-            return Ok(answer(crate::stock::every(
-                count,
-                &json!({ "status": "pending", "message": TOO_MANY }),
-            )));
+            return Ok(answer(crate::stock::every(count, &limited())));
         }
         let unconfirmed = || {
             crate::stock::every(
@@ -548,7 +545,9 @@ impl Assistant {
         };
         let status = response.status;
         if status.is_success() {
-            let mut body = response.json()?;
+            let Some(mut body) = written(&response) else {
+                return Ok(answer(unconfirmed()));
+            };
             if body["data"].is_null() {
                 return Ok(answer(crate::stock::every(
                     count,
@@ -566,17 +565,14 @@ impl Assistant {
             ));
         }
         let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let (code, message) = response.error();
-        let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
+        let (code, message) = refusal(&response);
         let results = match (status, code.as_deref()) {
             (StatusCode::UNAUTHORIZED, _) => {
                 return Err(ToolFailure::new(
                     "A conexão do assistente não vale mais. Conecte o assistente de novo.",
                 ));
             }
-            (StatusCode::TOO_MANY_REQUESTS, _) => {
-                crate::stock::every(count, &json!({ "status": "pending", "message": TOO_MANY }))
-            }
+            (StatusCode::TOO_MANY_REQUESTS, _) => crate::stock::every(count, &limited()),
             (_, Some(code)) if STOPPING.contains(&code) => {
                 return Err(ToolFailure {
                     status: Some(status),
@@ -644,7 +640,7 @@ impl Assistant {
                 .await;
         }
         let mut results = Vec::with_capacity(items.len());
-        let mut stopped: Option<String> = None;
+        let mut stopped: Option<Value> = None;
         let mut unknown = false;
         let titles = crate::corrections::titles_of(items).ok_or_else(|| {
             ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
@@ -659,21 +655,23 @@ impl Assistant {
                 results.push(unconfirmed_item(index, invoice, &path, &item["body"]));
                 continue;
             }
-            if let Some(reason) = &stopped {
-                results.push(json!({ "index": index, "status": "pending", "message": reason }));
+            if let Some(rest) = &stopped {
+                results.push(indexed(index, rest));
                 continue;
             }
             // A correction of a title whose earlier item was not applied would
             // go without the title's version, over a title the preview did not see.
             if let Some(title) = titles[index]
-                && (0..index).any(|earlier| {
-                    titles[earlier] == Some(title) && results[earlier]["status"] != "done"
+                && let Some(earlier) = (0..index).find(|earlier| {
+                    titles[*earlier] == Some(title) && results[*earlier]["status"] != "done"
                 })
             {
-                results.push(json!({
-                    "index": index, "status": "pending",
-                    "message": crate::corrections::STOPPED_TITLE,
-                }));
+                let stopped = if results[earlier]["code"] == EXPIRED {
+                    results[earlier].clone()
+                } else {
+                    json!({ "status": "pending", "message": crate::corrections::STOPPED_TITLE })
+                };
+                results.push(indexed(index, &stopped));
                 continue;
             }
             let method = item["method"]
@@ -695,8 +693,9 @@ impl Assistant {
                 ));
             }
             if self.state.work.stopping.is_cancelled() {
-                results.push(json!({ "index": index, "status": "pending", "message": RESTARTING }));
-                stopped = Some(RESTARTING.to_owned());
+                let rest = json!({ "status": "pending", "message": RESTARTING });
+                results.push(indexed(index, &rest));
+                stopped = Some(rest);
                 continue;
             }
             if !self
@@ -704,9 +703,8 @@ impl Assistant {
                 .writes
                 .allow(identity.user_id, identity.company_id)
             {
-                let reason = TOO_MANY.to_owned();
-                results.push(json!({ "index": index, "status": "pending", "message": reason }));
-                stopped = Some(reason);
+                results.push(indexed(index, &limited()));
+                stopped = Some(limited());
                 continue;
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
@@ -729,7 +727,10 @@ impl Assistant {
             };
             let status = response.status;
             if status.is_success() {
-                let mut body = response.json().unwrap_or_default();
+                let Some(mut body) = written(&response) else {
+                    results.push(unconfirmed());
+                    continue;
+                };
                 let data = match privacy::apply("", &mut body, &employees) {
                     Ok(()) => body["data"].take(),
                     Err(_) => Value::Null,
@@ -745,9 +746,8 @@ impl Assistant {
                 results.push(done);
                 continue;
             }
-            let (code, message) = response.error();
+            let (code, message) = refusal(&response);
             let url = response.error_field("url");
-            let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
             match (status, code.as_deref()) {
                 (StatusCode::UNAUTHORIZED, _) => {
                     return Err(ToolFailure::new(
@@ -755,23 +755,14 @@ impl Assistant {
                     ));
                 }
                 (StatusCode::TOO_MANY_REQUESTS, _) => {
-                    results
-                        .push(json!({ "index": index, "status": "pending", "message": TOO_MANY }));
-                    stopped = Some(TOO_MANY.to_owned());
+                    results.push(indexed(index, &limited()));
+                    stopped = Some(limited());
                 }
                 (_, Some("confirmation_used")) if invoice.is_some() => {
                     results.push(unconfirmed());
                 }
                 (_, Some(EXPIRED)) => {
                     results.push(json!({ "index": index, "status": "failed", "code": EXPIRED, "message": message }));
-                    if results.len() == items.len()
-                        && results.iter().all(|result| result["code"] == EXPIRED)
-                    {
-                        return Err(ToolFailure {
-                            status: Some(status),
-                            message,
-                        });
-                    }
                 }
                 (_, Some(UNKNOWN)) => {
                     results.push(unconfirmed());
@@ -785,7 +776,7 @@ impl Assistant {
                         });
                     }
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
-                    stopped = Some(message);
+                    stopped = Some(json!({ "status": "pending", "message": message }));
                 }
                 (_, Some("confirmation_unconfirmed" | "confirmation_running")) => {
                     results.push(unconfirmed());
@@ -821,6 +812,14 @@ impl Assistant {
                 }
             }
         }
+        if results.iter().all(|result| result["code"] == EXPIRED)
+            && let Some(message) = results.first().and_then(|first| first["message"].as_str())
+        {
+            return Err(ToolFailure {
+                status: Some(StatusCode::CONFLICT),
+                message: message.to_owned(),
+            });
+        }
         let previewed: Vec<Value> = items
             .iter()
             .filter_map(|item| {
@@ -842,12 +841,45 @@ impl Assistant {
 }
 
 const ALREADY_WRITTEN: &str = "Já gravado.";
-const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const LIMITED: &str = "Muitas solicitações do assistente. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
     "O cancelamento foi enviado. Consulte a nota para ver a resposta da SEFAZ.";
 const NOTE_UNCONFIRMED: &str = "Não foi possível confirmar o resultado com a SEFAZ. A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia.";
 const CANCEL_UNCONFIRMED: &str = "Não foi possível confirmar o cancelamento. Ele pode ter sido enviado. Consulte a nota antes de tentar de novo.";
+
+fn indexed(index: usize, item: &Value) -> Value {
+    let mut item = item.clone();
+    item["index"] = json!(index);
+    item
+}
+
+/// What a limit stopped may have been written by an earlier send.
+fn limited() -> Value {
+    json!({ "status": "unconfirmed", "message": LIMITED })
+}
+
+/// The body of a 2xx: `Null` when it came empty, `None` when it can't be read.
+fn written(response: &ApiResponse) -> Option<Value> {
+    if response.body.trim_ascii().is_empty() {
+        return Some(Value::Null);
+    }
+    serde_json::from_slice(&response.body).ok()
+}
+
+fn refusal(response: &ApiResponse) -> (Option<String>, String) {
+    let (code, message) = response.error();
+    let message = match message {
+        Some(message) if response.status == StatusCode::FORBIDDEN => {
+            format!("{message} {SENT_BEFORE}")
+        }
+        Some(message) => message,
+        None => UNCONFIRMED.to_owned(),
+    };
+    (code, message)
+}
 
 /// `POST /purchases` or `PATCH /purchases/{id}`: the purchase writes, whose
 /// `negative_balance_unconfirmed` gets the apply hint (AC-3b).

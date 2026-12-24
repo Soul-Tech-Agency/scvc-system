@@ -7,6 +7,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::Actor;
 use shared_kernel::http::error_response;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::middleware::caller::AssistantCall;
@@ -21,6 +22,7 @@ pub const EMPLOYEES_PATH: &str = "/assistant/employees";
 
 #[derive(Clone)]
 pub struct AssistantRateLimit {
+    pool: PgPool,
     members: Arc<RateLimiter<(Uuid, Uuid)>>,
     companies: Arc<RateLimiter<Uuid>>,
     member_writes: Arc<RateLimiter<(Uuid, Uuid)>>,
@@ -28,8 +30,9 @@ pub struct AssistantRateLimit {
 }
 
 impl AssistantRateLimit {
-    pub fn new() -> Self {
+    pub fn new(pool: PgPool) -> Self {
         Self {
+            pool,
             members: RateLimiter::shared(LIMIT, WINDOW),
             companies: RateLimiter::shared(LIMIT, WINDOW),
             member_writes: RateLimiter::shared(WRITE_LIMIT, WRITE_WINDOW),
@@ -65,6 +68,21 @@ fn assistant_of(request: &Request) -> Option<(Uuid, Uuid)> {
     Some((actor.company_id(), actor.user_id()?))
 }
 
+/// A write under a confirmation of the caller's own, already bound to at most 100 items, counts
+/// only in the hourly budget; any other token, or one that can't be checked, counts as a call too.
+async fn is_confirmed(pool: &PgPool, actor: Option<Actor>, header: Option<String>) -> bool {
+    let (Some(actor), Some(header)) = (actor, header) else {
+        return false;
+    };
+    match auth::holds_confirmation(pool, &actor, &header).await {
+        Ok(confirmed) => confirmed,
+        Err(error) => {
+            tracing::error!(%error, "assistant confirmation lookup failed");
+            false
+        }
+    }
+}
+
 pub async fn limit(
     State(rate_limit): State<AssistantRateLimit>,
     request: Request,
@@ -72,13 +90,21 @@ pub async fn limit(
 ) -> Response {
     let allowed = match assistant_of(&request) {
         Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
-            let now = Instant::now();
             let writes = match request.extensions().get::<AssistantCall>() {
                 Some(call) => crate::assistant_gate::is_write(call.operation.class),
                 None => !matches!(*request.method(), Method::GET | Method::HEAD),
             };
-            rate_limit.members.allow((company_id, user_id), now)
-                && rate_limit.companies.allow(company_id, now)
+            let header = request
+                .headers()
+                .get(auth::CONFIRMATION_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
+            let actor = request.extensions().get::<Actor>().cloned();
+            let confirmed = writes && is_confirmed(&rate_limit.pool, actor, header).await;
+            let now = Instant::now();
+            (confirmed
+                || (rate_limit.members.allow((company_id, user_id), now)
+                    && rate_limit.companies.allow(company_id, now)))
                 && (!writes
                     || (rate_limit.member_writes.allow((company_id, user_id), now)
                         && rate_limit.company_writes.allow(company_id, now)))
@@ -104,14 +130,15 @@ mod tests {
 
     use super::*;
 
+    fn rate_limit() -> AssistantRateLimit {
+        AssistantRateLimit::new(PgPool::connect_lazy("postgres://localhost/unused").unwrap())
+    }
+
     fn router() -> Router {
         Router::new()
             .route("/things", get(|| async { "ok" }).post(|| async { "ok" }))
             .route(EMPLOYEES_PATH, get(|| async { "ok" }))
-            .layer(axum::middleware::from_fn_with_state(
-                AssistantRateLimit::new(),
-                limit,
-            ))
+            .layer(axum::middleware::from_fn_with_state(rate_limit(), limit))
     }
 
     fn actor(company_id: Uuid, user_id: Uuid, assistant: bool) -> Actor {
@@ -194,7 +221,7 @@ mod tests {
 
     #[tokio::test]
     async fn writes_and_previews_have_their_own_hourly_budget_per_member_and_per_company() {
-        let mut rate_limit = AssistantRateLimit::new();
+        let mut rate_limit = rate_limit();
         rate_limit.member_writes = RateLimiter::shared(2, WRITE_WINDOW);
         rate_limit.company_writes = RateLimiter::shared(3, WRITE_WINDOW);
         let router = Router::new()
@@ -255,7 +282,7 @@ mod tests {
         use crate::assistant_gate::Scope;
         use crate::assistant_operations::{Class, Delete, Operation, Requirement};
 
-        let mut rate_limit = AssistantRateLimit::new();
+        let mut rate_limit = rate_limit();
         rate_limit.member_writes = RateLimiter::shared(1, WRITE_WINDOW);
         let router = Router::new()
             .route("/things", post(|| async { "ok" }))

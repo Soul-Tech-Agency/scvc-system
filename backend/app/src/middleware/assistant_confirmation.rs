@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use serde_json::Value;
 use shared_kernel::http::error_response;
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
@@ -123,6 +123,10 @@ async fn refused(
         .iter()
         .any(|id| employees.iter().any(|partner| partner.id == *id)))
 }
+
+/// The mark of an answer that only repeats a finished item's stored one: nothing ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replayed;
 
 #[derive(Clone)]
 pub struct ConfirmationGate {
@@ -352,7 +356,7 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Err(error) => return error.into_response(),
         Ok(auth::ConfirmedItem::Replay { status, response }) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
-            return (status, Json(response)).into_response();
+            return (status, Extension(Replayed), Json(response)).into_response();
         }
         Ok(auth::ConfirmedItem::AwaitingApproval { message, url }) => {
             return (

@@ -6809,6 +6809,23 @@ mod tests {
         confirmation: Option<&str>,
         body: &Value,
     ) -> (StatusCode, Value) {
+        let response = mcp_answer(router, method, path, access, confirmation, body).await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn mcp_answer(
+        router: &Router,
+        method: &str,
+        path: &str,
+        access: &str,
+        confirmation: Option<&str>,
+        body: &Value,
+    ) -> Response {
         let mut builder = Request::builder()
             .method(method)
             .uri(path)
@@ -6818,17 +6835,11 @@ mod tests {
         if let Some(confirmation) = confirmation {
             builder = builder.header("assistant-confirmation", confirmation);
         }
-        let response = router
+        router
             .clone()
             .oneshot(builder.body(Body::from(body.to_string())).unwrap())
             .await
-            .unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+            .unwrap()
     }
 
     fn new_partner(name: &str, document: &str) -> Value {
@@ -7120,6 +7131,124 @@ mod tests {
         let (status, unknown) = send(0).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(unknown, unknown_confirmation());
+    }
+
+    #[sqlx::test]
+    async fn a_batch_of_a_hundred_finishes_under_one_confirmation_and_leaves_the_minute_free(
+        pool: PgPool,
+    ) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let mut items: Vec<_> = (0..100)
+            .map(|index| {
+                let mut partner = new_partner(&format!("Produtor {index}"), "");
+                partner["document"] = Value::Null;
+                partner["person_kind"] = json!("individual");
+                ("POST", "/partners", partner)
+            })
+            .collect();
+        let (token, batch) = preview(&api.router, &access, &items).await;
+
+        for (index, (method, path, body)) in items.iter().enumerate() {
+            let header = format!("{token}; item={index}; batch={batch}");
+            let (status, created) =
+                mcp_send(&api.router, method, path, &access, Some(&header), body).await;
+            assert_eq!(status, StatusCode::CREATED, "{index}: {created}");
+        }
+
+        let (_, _, first) = items.remove(0);
+        let invented = format!("scc_{}; item=0; batch={batch}", "0".repeat(64));
+        let mut unknown = 0;
+        loop {
+            let (status, answer) = mcp_send(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&invented),
+                &first,
+            )
+            .await;
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                break;
+            }
+            assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+            unknown += 1;
+            assert!(unknown < 60, "an unknown confirmation counts as a call");
+        }
+        assert!(unknown > 50, "{unknown}");
+        let header = format!("{token}; item=0; batch={batch}");
+        let (status, _) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&header),
+            &first,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[sqlx::test]
+    async fn only_a_repeated_answer_carries_the_mark_that_spends_no_budget(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+        let (token, batch) =
+            preview(&api.router, &access, &[("POST", "/partners", ana.clone())]).await;
+        let header = format!("{token}; item=0; batch={batch}");
+
+        let mut marked = Vec::new();
+        for _ in 0..2 {
+            let answer = mcp_answer(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&header),
+                &ana,
+            )
+            .await;
+            assert_eq!(answer.status(), StatusCode::CREATED);
+            marked.push(
+                answer
+                    .extensions()
+                    .get::<crate::middleware::Replayed>()
+                    .is_some(),
+            );
+        }
+
+        assert_eq!(marked, [false, true]);
+    }
+
+    #[sqlx::test]
+    async fn another_connection_s_confirmation_counts_in_the_minute(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+        let (token, batch) =
+            preview(&api.router, &access, &[("POST", "/partners", ana.clone())]).await;
+        let header = format!("{token}; item=0; batch={batch}");
+        sqlx::query("UPDATE auth.assistant_confirmations SET connection_id = gen_random_uuid()")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let mut statuses = Vec::new();
+        for _ in 0..61 {
+            let (status, _) = mcp_send(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&header),
+                &ana,
+            )
+            .await;
+            statuses.push(status);
+        }
+
+        assert_eq!(statuses[0], StatusCode::NOT_FOUND);
+        assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
     }
 
     #[sqlx::test]

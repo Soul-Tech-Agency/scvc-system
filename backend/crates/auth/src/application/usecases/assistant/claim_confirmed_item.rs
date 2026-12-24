@@ -118,6 +118,18 @@ impl ClaimConfirmedItemUseCase {
         }
     }
 
+    pub async fn holds(&self, actor: &Actor, header: &str) -> Result<bool, UseCaseError> {
+        let owner = owner_of(actor)?;
+        let Some(header) = parse(header) else {
+            return Ok(false);
+        };
+        let confirmation = self
+            .confirmation_repository
+            .find_by_token(&SecretHash::of(header.token))
+            .await?;
+        Ok(confirmation.is_some_and(|confirmation| confirmation.owner == owner))
+    }
+
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -359,6 +371,32 @@ mod tests {
             setup.repository.state(setup.confirmation_id(), 0),
             ItemState::Pending
         );
+    }
+
+    #[tokio::test]
+    async fn only_the_caller_s_own_confirmation_is_held_expired_or_not() {
+        let setup = setup().await;
+        let usecase = ClaimConfirmedItemUseCase::new(setup.repository.clone());
+        let header = setup.header(0).unwrap();
+        let connection_id = setup.actor.caller().assistant_connection_id().unwrap();
+        let company_id = setup.actor.company_id();
+
+        assert!(usecase.holds(&setup.actor, &header).await.unwrap());
+        setup.repository.confirmations.lock().unwrap()[0].expires_at = Utc::now() - LIFETIME;
+        assert!(usecase.holds(&setup.actor, &header).await.unwrap());
+
+        let another_member = restricted(company_id, &[]).with_assistant_connection(connection_id);
+        let another_connection = setup
+            .actor
+            .clone()
+            .with_assistant_connection(Uuid::now_v7());
+        for actor in [another_member, another_connection] {
+            assert!(!usecase.holds(&actor, &header).await.unwrap());
+        }
+        let invented = format!("scc_invented; item=0; batch={}", setup.issued.batch_sha256);
+        for header in [invented.as_str(), "", "scc_invented"] {
+            assert!(!usecase.holds(&setup.actor, header).await.unwrap());
+        }
     }
 
     #[tokio::test]

@@ -27,6 +27,8 @@ const MOVED_AFTER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
 const PREVIEW_DOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
 const WRITTEN_BEFORE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e8";
 const REFUSED_BEFORE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e9";
+const EMPTY: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d8";
+const UNREADABLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d9";
 const UNKNOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 /// A product whose name read fails (Peneira N-1).
 const UNNAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
@@ -179,6 +181,8 @@ fn written(header: &str, body: &Value) -> Response {
         ),
         BROKEN => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         WRITTEN_BEFORE => (StatusCode::CREATED, Json(json!({}))).into_response(),
+        EMPTY => StatusCode::NO_CONTENT.into_response(),
+        UNREADABLE => (StatusCode::CREATED, "<html>").into_response(),
         REFUSED_BEFORE => error(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "code": "insufficient_stock", "message": "Saldo insuficiente." }),
@@ -664,6 +668,14 @@ async fn a_stock_batch_sent_again_answers_every_movement_alike() {
         (
             WRITTEN_BEFORE,
             json!({ "status": "done", "data": null, "message": "Já gravado." }),
+        ),
+        (
+            EMPTY,
+            json!({ "status": "done", "data": null, "message": "Já gravado." }),
+        ),
+        (
+            UNREADABLE,
+            json!({ "status": "unconfirmed", "message": "Não confirmado; confira na tela." }),
         ),
         (
             REFUSED_BEFORE,

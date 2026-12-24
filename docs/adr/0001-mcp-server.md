@@ -126,12 +126,12 @@ Counted in the API's authentication layer for assistant callers, where member an
 
 | Limit | Value |
 |---|---|
-| tool calls (API requests from the MCP server) | 60 per minute |
+| tool calls (API requests from the MCP server) | 60 per minute; a write under a confirmation that exists and is the caller's counts only in the next line (amended 2026-12-24) |
 | write items (each confirmed item run) | 300 per hour |
 | items in one confirmation | 100 (PO Q-8), refused at issue |
 | response size returned to the model | 1 MB, checked by the MCP server; above it, "Peça uma página menor." |
 
-Above a limit: 429 from the API, a tool error with the pt-BR message ("Muitas solicitações do assistente. Tente novamente em instantes."), nothing written; a refused item stays `pending` and can be retried with the same token while it is valid. Capacity: a full batch is 100 sequential writes of tens of milliseconds, well under the 20-connection pool; the API's own per-route limits still apply behind it. The tools don't call routes under the API's per-IP limits (`/auth/*`, `POST /members`, purges), which would otherwise count every member as the MCP server's single IP.
+Above a limit: 429 from the API, a tool error with the pt-BR message ("Muitas solicitações do assistente. Tente novamente em instantes."), nothing written; a refused item isn't run, and `apply_confirmed` answers it and the rest of the batch `unconfirmed`, since an earlier send may have written them; the whole batch can be sent again with the same token (amended 2026-12-24). Capacity: a full batch is 100 sequential writes of tens of milliseconds, well under the 20-connection pool; the API's own per-route limits still apply behind it. The tools don't call routes under the API's per-IP limits (`/auth/*`, `POST /members`, purges), which would otherwise count every member as the MCP server's single IP.
 
 ## Decision 7: personal data (LGPD)
 

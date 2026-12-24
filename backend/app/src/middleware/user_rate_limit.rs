@@ -10,6 +10,7 @@ use shared_kernel::http::error_response;
 use shared_kernel::{Caller, CallerKind};
 use uuid::Uuid;
 
+use crate::middleware::assistant_confirmation::Replayed;
 use crate::middleware::rate_limit::RateLimiter;
 
 const MEMBERS_LIMIT: usize = 20;
@@ -154,8 +155,8 @@ pub async fn limit(
     if counted.is_none_or(|(_, _, allowed)| allowed) {
         let response = next.run(request).await;
         if let Some((route, id, _)) = counted
-            && route.refunds_no_render
-            && response.extensions().get::<NoRender>().is_some()
+            && (response.extensions().get::<Replayed>().is_some()
+                || route.refunds_no_render && response.extensions().get::<NoRender>().is_some())
         {
             route.limiter.refund(&id, now);
         }
@@ -263,6 +264,24 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_only_repeats_a_finished_item_spends_nothing() {
+        let router = Router::new()
+            .route(
+                "/members",
+                post(|| async { (axum::Extension(Replayed), "ok") }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                UserRateLimit::new(),
+                limit,
+            ));
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let statuses = statuses(&router, Method::POST, "/members", user, 50).await;
+
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK));
     }
 
     #[tokio::test]

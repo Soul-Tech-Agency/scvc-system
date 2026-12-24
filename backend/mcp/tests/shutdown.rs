@@ -18,7 +18,7 @@ use tokio::task::JoinHandle;
 const PUBLIC_URL: &str = "http://127.0.0.1/mcp";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000014";
-const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const LIMIT: Duration = Duration::from_secs(10);
 
 struct Mcp {

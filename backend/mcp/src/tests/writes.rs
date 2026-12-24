@@ -115,6 +115,21 @@ pub(super) async fn write(
         ),
         Some("boom") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         Some("empty") => return StatusCode::NO_CONTENT.into_response(),
+        Some("unreadable") => return (StatusCode::CREATED, "<html>").into_response(),
+        Some("forbidden") => {
+            return error(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Você não tem permissão para isso.",
+            );
+        }
+        Some("limited") => {
+            return error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_requests",
+                "Muitas solicitações do assistente. Tente novamente em instantes.",
+            );
+        }
         _ if body["description"] == "Com aviso" => (
             StatusCode::OK,
             json!({ "data": {
@@ -482,6 +497,87 @@ async fn a_write_answered_without_a_body_is_done_and_the_batch_goes_on() {
         json!({ "index": 0, "status": "done", "data": null })
     );
     assert_eq!(answer["items"][1]["status"], "done", "{answer}");
+}
+
+#[tokio::test]
+async fn a_write_answered_with_an_unreadable_body_is_unconfirmed_and_the_batch_goes_on() {
+    let (server, _) = writer().await;
+    let batch = previewed_documents(&server, &["unreadable", "1"]).await;
+
+    let (is_error, answer) = apply(&server, &batch).await;
+
+    assert!(!is_error, "{answer}");
+    assert_eq!(
+        answer["items"][0],
+        json!({
+            "index": 0, "status": "unconfirmed",
+            "message": "Não confirmado; confira na tela.",
+        })
+    );
+    assert_eq!(answer["items"][1]["status"], "done", "{answer}");
+}
+
+#[tokio::test]
+async fn a_forbidden_item_says_to_check_the_screen_when_it_was_sent_before() {
+    let (server, _) = writer().await;
+    let batch = previewed_documents(&server, &["forbidden"]).await;
+
+    let (is_error, answer) = apply(&server, &batch).await;
+
+    assert!(!is_error, "{answer}");
+    assert_eq!(
+        answer["items"][0],
+        json!({
+            "index": 0, "status": "failed", "code": "forbidden",
+            "message": "Você não tem permissão para isso. Se este item já tinha sido enviado, confira na tela.",
+        })
+    );
+}
+
+const LIMITED: &str = "Muitas solicitações do assistente. Em instantes, envie de novo o lote inteiro, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+
+#[tokio::test]
+async fn an_item_the_api_s_limit_refuses_leaves_the_rest_of_the_batch_unconfirmed() {
+    let (server, ledger) = writer().await;
+    let batch = previewed_documents(&server, &["1", "limited", "2"]).await;
+
+    let (is_error, answer) = apply(&server, &batch).await;
+
+    assert!(!is_error, "{answer}");
+    assert_eq!(answer["items"][0]["status"], "done", "{answer}");
+    for index in [1, 2] {
+        assert_eq!(
+            answer["items"][index],
+            json!({ "index": index, "status": "unconfirmed", "message": LIMITED })
+        );
+    }
+    assert_eq!(ledger.lock().unwrap().runs, 2);
+}
+
+#[tokio::test]
+async fn a_full_batch_sent_again_above_the_hourly_limit_leaves_what_it_stopped_unconfirmed() {
+    let (server, ledger) = writer().await;
+    let documents: Vec<String> = (0..80).map(|index| index.to_string()).collect();
+    let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+    let batch = previewed_documents(&server, &documents).await;
+    for _ in 0..3 {
+        let (is_error, answer) = apply(&server, &batch).await;
+        assert!(!is_error, "{answer}");
+    }
+
+    let (is_error, answer) = apply(&server, &batch).await;
+
+    assert!(!is_error, "{answer}");
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(items.len(), 80);
+    assert!(items[..60].iter().all(|item| item["status"] == "done"));
+    for (index, item) in items.iter().enumerate().skip(60) {
+        assert_eq!(
+            *item,
+            json!({ "index": index, "status": "unconfirmed", "message": LIMITED })
+        );
+    }
+    assert_eq!(ledger.lock().unwrap().runs, 80);
 }
 
 #[tokio::test]
