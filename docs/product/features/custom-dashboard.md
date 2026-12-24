@@ -1,6 +1,6 @@
 # Custom dashboard (painel personalizado na tela inicial)
 
-**Status:** S1 in `main` (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts), specified as a proposal 2026-12-24, blocked by C-1 to C-5 (user), the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
+**Status:** S1 in `main` (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts): C-1 to C-5 decided 2026-12-24, and revised the same day for "o máximo possível de gráficos" with calculations; blocked by C-6 and C-7 (user), the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-custom-dashboard` @ 3ad6c88c) was never pushed and is lost. The suggestion list of AC-2 was reconstructed and approved again by the user on 2026-11-26, with a change (Q-A).
 
@@ -44,13 +44,19 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | — | "A entregar nas vendas" stays out of a farm's suggestions, but a farm member **may add it by hand from the catalog** (contracts-totals AC-14 unchanged); #72's "Saldos negativos" alert card on the home is removed (only this dashboard's informational card remains) | 2026-11-26 |
 | U-1 | **"Sem tipo" counts as a harvest type**: a "safra atual" measure inside a formula always names the type, and "Sem tipo" is one of the choices; a saved card never breaks when a new harvest of the crop starts (AC-8b). Rejected: asking the type only when the crop has more than one harvest in progress today (fewer clicks, but a saved card could stop working when the calendar changes) | 2026-11-26 afternoon |
 | U-2 | **A farm's "Posição da safra" (#58) is not a dashboard measure in S1**; a farm has no position measure; the farm's figures ("Produzido", "A vender") may be added later as a change to the catalog, if the user asks. Rejected: adding them in S1 (a new `farming` source, query and port) | 2026-11-26 afternoon |
+| C-1 | **Charts: the four money charts first, then the three of grain.** Rejected: all seven together; grain first | 2026-12-24 ("concordo") |
+| C-2 | **Columns by month and horizontal bars**, no line and no pie | same |
+| C-3 | **A past month shows the corrected value.** Rejected: also keeping what was shown on the day (needs values stored daily) | same |
+| C-4 | In "Entradas e saídas" a credit card purchase counts **when the bill is paid**; the expenses show it on the purchase date (follows from the user's answer on "Saldo das contas", as told to him) | same |
+| C-5 | "Despesas por categoria" follows the expense report: grain purchases and withheld taxes out, payroll in one line "Pessoal", only for who may see it (follows from 2026-11-07, as told to him) | same |
+| — | **As many charts as possible, and calculations inside them**: "eu quero que tenha o máximo possível de gráficos, e neles precisa ser possível fazer contas também" | same |
 
 ## Slices
 
 | Slice | Delivers | Status |
 |---|---|---|
 | S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | in `main` |
-| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-45). S2a: money (four charts); S2b: grain (three charts) | specified as a proposal 2026-12-24; blocked by C-1 to C-5, the texts' approval, and the Architect (ADR 0030) |
+| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-60), in four slices that ship alone. S2a: money (11 charts, the four of C-1 first); S2b: grain (10, the three of C-1 first); S2c: "Monte o seu gráfico", with calculations; S2d: the rest (13: by person, scale, inputs, farm) | C-1 to C-5 decided 2026-12-24; blocked by C-6 (S2d) and C-7 (the place of S2c), the texts' approval, and the Architect (ADR 0030) |
 | S3 | The assistant builds and changes the member's cards, with preview and confirmation (Q-7) | idea |
 | S4 | A company model: a dashboard the owner offers to members (Q-1, later) | idea |
 | S5 | Ready-made dashboards made by the assistant, used by a member as a base for their own (Addition) | idea |
@@ -168,7 +174,7 @@ None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are ans
 
 ## S2: charts
 
-**What the user decided:** cards **and charts** from the data each member chooses (2026-11-18), confirmed on 2026-12-24: "lembrando que na dashboard, eu quero que seja possível inserir gráficos também, ok?". **Everything else in this section is a proposal**, until the user answers C-1 to C-5 and approves the texts. S1's rules stay: one dashboard per member and company, values read live, nothing stored.
+**What the user decided:** cards **and charts** from the data each member chooses (2026-11-18), confirmed on 2026-12-24: "lembrando que na dashboard, eu quero que seja possível inserir gráficos também, ok?"; then C-1 to C-5, and "concordo. eu quero que tenha o máximo possível de gráficos, e neles precisa ser possível fazer contas também, ok?" ([Decisions](#decisions-user)). **Everything else in this section is a proposal**: which charts beyond the seven of C-1, how the calculations work, the limits and the texts. S1's rules stay: one dashboard per member and company, values read live, nothing stored.
 
 ### User stories (S2)
 
@@ -178,22 +184,76 @@ None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are ans
 - **US-9** As a manager of a grain merchant, I want to see the grain bought, sold and stored by month, so that I follow the harvest.
 - **US-10** As any member, I want to add a ready-made chart in a couple of taps, on the phone too, so that I don't have to configure anything.
 - **US-11** As a member who can't rely on the drawing or its colors, I want to read every number of the chart, so that I get the same information.
+- **US-12** As an owner, I want a chart of a calculation of my own (what was left in the month, the stock at the lousa's price), so that I follow my own figure month by month without a spreadsheet.
+- **US-13** As a member, I want to start from a ready-made chart and change its calculation, so that I don't build one from zero.
 
 ### The charts
 
-Two shapes only (C-2): **columns by month**, with one or two series, and **horizontal bars**, one per category or product. The chart decides its shape; the member doesn't choose it. A chart is picked from this closed list; it takes no formula.
+Two shapes only (C-2): **columns by month**, with one to three series, and **horizontal bars**, one per category, product, account or person. The chart decides its shape; the member doesn't choose it. A chart is either ready-made, from the lists below, or built by the member ([Monte o seu gráfico](#monte-o-seu-gráfico)).
 
-| Chart (pt-BR) | Slice | Shape | Shows | Choices | Permission (as the figure's own screen or S1) | Kinds |
+"6 months" (the default) is the current month and the five before it; the other choice is 12. Months and "today" are Brasília's. "Period" is this month (default), last month or this year. **Σ** marks a chart that "Personalizar" opens as an editable formula. A grain chart shows **one product**; where it says "harvest", the choice is every harvest and sem safra (default), or one harvest.
+
+**S2a, money** (both kinds; the first four are C-1's and come first):
+
+| # | Chart (pt-BR) | Shape | Shows | Choices | Permission | Σ |
 |---|---|---|---|---|---|---|
-| Entradas e saídas por mês | S2a | columns, 2 series | R$ in and out of the accounts, by `occurred_on` | 6 (default) or 12 months | `transaction:read` | every kind with `finance` |
-| Saldo das contas por mês | S2a | columns | R$ at the end of each month | 6 or 12 months | `account:read` | same |
-| A receber e a pagar por vencimento | S2a | columns, 2 series | R$ open today: "Vencidos", this month and the next five, "Depois" | none | `title:read` | same |
-| Despesas por categoria | S2a | horizontal bars | R$ of expenses paid in the period | this month (default), last month, this year | `finance_report:read`; "Pessoal" also needs `payroll_summary:read` or `payroll:read` | same |
-| Compras e vendas de grão por mês | S2b | columns, 2 series | sacas of one grain product, by `purchased_on` and `sold_on` | product; 6 or 12 months | `finance_report:read` (as S1's position measures) | `GrainMerchant` (U-2) |
-| Estoque por mês | S2b | columns | sacas of one grain product in the company's own stock at the end of each month, every harvest and sem safra | product; 6 or 12 months | `stock_balance:read` | every kind with `inventory` |
-| Estoque por produto | S2b | horizontal bars | sacas of each grain product in the company's own stock now, every harvest and sem safra | none | `stock_balance:read` | same |
+| 1 | Entradas e saídas por mês | columns, 2 series | R$ in and out of the accounts, by `occurred_on` | months; all accounts or one | `transaction:read`; the list of accounts needs `account:read` | yes |
+| 2 | Saldo das contas por mês | columns | R$ at the end of each month | months; all accounts or one | `account:read` | yes |
+| 3 | A receber e a pagar por vencimento | columns, 2 series | R$ open today: "Vencidos", this month and the next five, "Depois" | none | `title:read` | no |
+| 4 | Despesas por categoria | bars | R$ of expenses paid | period | `finance_report:read`; "Pessoal" also needs `payroll_summary:read` or `payroll:read` | no |
+| 5 | Sobra do mês | columns | R$ entradas − saídas | months; all accounts or one | as 1 | yes |
+| 6 | Caixa previsto por mês | columns | R$ today's balance plus what is open to receive, less what is open to pay, accumulated by due month | none | `account:read` and `title:read` | no |
+| 7 | Saldo por conta | bars | R$ in each account now | none | `account:read` | no |
+| 8 | Contas vencidas por atraso | columns, 2 series | R$ overdue, to receive and to pay: até 30 dias, 31 a 60, 61 a 90, mais de 90 | none | `title:read` | no |
+| 9 | Receitas por categoria | bars | R$ received, by income category | period | `finance_report:read` | no |
+| 10 | Despesas por mês | columns | R$ the total of chart 4, each month | months | as 4 | yes |
+| 11 | Uma categoria por mês | columns | R$ paid or received in the category chosen | category; months | `finance_report:read` and `category:read`; a payroll category only with chart 4's payroll permissions | yes |
 
-"6 months" is the current month and the five before it. Months and "today" are Brasília's.
+**S2b, grain** (the first three are C-1's and come first):
+
+| # | Chart (pt-BR) | Shape | Shows | Choices | Permission | Kinds | Σ |
+|---|---|---|---|---|---|---|---|
+| 12 | Compras e vendas de grão por mês | columns, 2 series | sacas, by `purchased_on` and `sold_on` | product; harvest; months | `finance_report:read` (as S1's position measures) | `GrainMerchant` (U-2) | yes |
+| 13 | Estoque por mês | columns | sacas of the company's own stock at the end of each month | product; harvest; months | `stock_balance:read` | every kind with `inventory` | yes |
+| 14 | Estoque por produto | bars | sacas of each grain product in the company's own stock now, every harvest and sem safra | none | `stock_balance:read` | same | no |
+| 15 | Valor de compras e vendas por mês | columns, 2 series | R$ of what already has a price | product; harvest; months | `finance_report:read` | `GrainMerchant` | yes |
+| 16 | Preço médio de compra e de venda por mês | columns, 2 series | R$/sc, priced value ÷ priced quantity of the month | product; harvest; months | `finance_report:read` | `GrainMerchant` | yes |
+| 17 | Lousa por mês | columns | R$/sc in effect at the end of each month | product; months | `board_price:read` | `GrainMerchant` | yes |
+| 18 | Estoque de terceiros por mês | columns | sacas third parties had at the end of each month, as S1 counts them | product; harvest; months | `stock_balance:read` | `GrainMerchant` | yes |
+| 19 | Estoque por safra | bars | sacas of the company's own stock now, one bar per harvest, and "Sem safra" | product | `stock_balance:read` | every kind with `inventory` | no |
+| 20 | Estoque pela lousa | bars | R$ of each grain product: own stock now × the lousa in effect now | none | `stock_balance:read` and `board_price:read` | `GrainMerchant` | no |
+| 21 | Vendas de grão por mês | columns | sacas sold from the farm's own stock | product; harvest; months | `finance_report:read` | `Farm` | yes |
+
+**S2d, the rest** (each line can ship alone):
+
+| # | Chart (pt-BR) | Shape | Shows | Choices | Permission | Kinds | Σ |
+|---|---|---|---|---|---|---|---|
+| 22 | Fornecedores que mais receberam | bars | R$ paid, as the expense report's suppliers | period | `finance_report:read` and `title:read` | both | no |
+| 23 | A receber por cliente | bars | R$ open now | none | `title:read` | both | no |
+| 24 | A pagar por fornecedor | bars | R$ open now, payroll left out | none | `title:read` | both | no |
+| 25 | A pagar por categoria | bars | R$ open now, payroll left out | none | `title:read` and `category:read` | both | no |
+| 26 | Compras por produtor | bars | sacas bought | product; period | `finance_report:read` and `purchase:read` | `GrainMerchant` | no |
+| 27 | Vendas por comprador | bars | sacas sold | product; period | `finance_report:read` and `sale:read` | both | no |
+| 28 | Retiradas por mês | columns | sacas producers took out, by `withdrawn_on` | product; harvest; months | `withdrawal:read` | `GrainMerchant` | yes |
+| 29 | Movimento da balança por mês | columns, 2 series | sacas in and out by final weight, by the second weighing | product; months | `ticket:read` | `GrainMerchant` | yes |
+| 30 | Perdas de grão por mês | columns | sacas lost from the company's own stock (movements of kind `Loss`) | product; harvest; months | `movement:read` | every kind with `inventory` | yes |
+| 31 | Compras de insumos por mês | columns | R$ of the input purchases, by `purchased_on` | months | `input_purchase:read` | both | yes |
+| 32 | Colheita por mês | columns | sacas harvested, by `harvested_on` | crop; harvest; months | `field_harvest:read` | `Farm` | yes |
+| 33 | Produtividade por talhão | bars | sc/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
+| 34 | Custo por hectare por talhão | bars | R$/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
+
+Charts 22, 23, 24, 26 and 27 show names of people and companies: they wait for C-6.
+
+**Left out, and why:**
+
+| Chart | Why not |
+|---|---|
+| Contracts to deliver and to receive, uncovered position, receiving capacity, by month | only today's value exists; the past needs values stored daily ([table below](#what-todays-records-allow)) |
+| What was open or overdue at the end of a past month | only an approximation: it would be wrong without saying so |
+| "Lucro" or "Receitas e despesas por mês" side by side | it would be wrong: C-5 takes the grain purchases out of the expenses while the grain sales are in the income. "Sobra do mês" is money in less money out, and never called profit |
+| Custo da secagem por saca, by month | the energy and firewood bills fall due in the month after the grain was dried (`backend/crates/drying/docs/drying-cost.md:6`), so each month would pair one month's bills with another's grain |
+| Fretes by the month of the trip | a freight keeps only the date it was registered (`backend/crates/finance/docs/freights.md:19`); what was paid is in "Uma categoria por mês" with Frete |
+| Payroll by employee | payroll has its own screens and permissions |
 
 **What each figure counts:**
 
@@ -202,7 +262,48 @@ Two shapes only (C-2): **columns by month**, with one or two series, and **horiz
 - **A receber e a pagar** counts what each **installment** still owes, in the month it is due. S1's card with a date limit counts a title with an installment due in the period whole (user, 2026-12-24); a chart by month can't, or one title would count in several months. The sum of every column of a series equals S1's "A receber em aberto" / "A pagar em aberto" without a date.
 - **Despesas por categoria** follows "Pago" of the [expense report](../../../backend/crates/finance/docs/expense-report.md) (user, 2026-11-07): settlements by `settled_on` plus manual expenses by `occurred_on`; never "Não cobrar"; inter-company categories, `Compra de grão` and `Impostos retidos` out; payroll in the single line "Pessoal" (C-5).
 - **Compras e vendas** counts as S1's "comprado" and "vendido": canceled and reverted ones out, those still without a price in.
-- **Products are never added** ([contracts-totals](contracts-totals.md), ADR 0011).
+- **One account only** (charts 1, 2 and 5): then a transfer to or from another account counts as money out or in, or the balance wouldn't close.
+- **Caixa previsto** starts from S1's "Saldo das contas" and adds what is overdue in the current month, as if settled now. Its last column, "Depois", equals S1's "Caixa projetado".
+- **Receitas por categoria** is chart 4's rule on the income categories (`done` of the [category report](../../../backend/crates/finance/docs/categories-and-report.md)); inter-company categories out. `Venda de grão` is in.
+- **Despesas por mês** without a payroll permission is chart 4's "Total sem pessoal" and says so. **Uma categoria por mês** may be `Compra de grão` or `Impostos retidos`, because the member chose it.
+- **Valor de compras e vendas** and **Preço médio** read only what has a price. A sale a fixar enters its own month (`sold_on`) on the day it gets a price. The average is of the month, exact, weighted by quantity as S1's; it is never an average of averages.
+- **Lousa por mês** is the price in effect at the end of the month's last day; in the current month, the one in effect now.
+- **Estoque de terceiros** adds, at each month's end, only the balances above zero, without the sócios (user, 2026-12-23 and 2026-12-24). The list of sócios has no history: **today's list is used for every month**, and the chart says so.
+- **Vendas de grão por mês** of a farm counts only grain that left its own stock ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); grain delivered at the cerealista isn't there, and the chart says so. This is not the farm's harvest position (U-2 stays).
+- **Movimento da balança** counts tickets not removed, not pesagem avulsa, of the product, with a final weight above 0, as the drying report's grain received; a corrected ticket counts at its corrected weight. A ticket is not a purchase: the two charts differ.
+- **Open titles by person or category** leave payroll titles out for everyone, so no employee's name or pay reaches the dashboard, and the chart says so.
+- **Products are never added** in sacas ([contracts-totals](contracts-totals.md), ADR 0011). "Estoque pela lousa" adds reais.
+
+### Monte o seu gráfico
+
+A columns-by-month chart whose series the member writes with S1's formula builder ([formula-builder](../../../frontend/docs/design/screens/dashboard/formula-builder.md)): the same rows, + − × ÷, fixed numbers, groups, precedence, "Como a conta é lida", exact arithmetic, rounding once, units and messages. **The calculation is done separately in each month**, with that month's figures. ADR 0030 D2 left room for it (`series` of `{ label, formula }`).
+
+**Figures offered**, only those with a true value in every month:
+
+| Kind | Read as | Figures |
+|---|---|---|
+| What happened **in the month** | "(no mês)" | Entradas · Saídas · Despesas sem pessoal · Despesas com pessoal · Uma categoria · Comprado (sc) · Vendido (sc) · Valor comprado · Valor vendido · Preço médio de compra · Preço médio de venda; with S2d: Retiradas · Entrada na balança · Saída na balança · Perdas · Compras de insumos · Colheita |
+| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros · Lousa |
+
+Each has the permission, kinds and choices of its ready-made chart. "Despesas sem pessoal" and "Despesas com pessoal" are two figures, so the same formula never gives two members different numbers. Contracts, uncovered position, receiving capacity, open and overdue totals, and the counts have only today's value: they aren't offered, and the builder says why in one sentence.
+
+- **Series:** 1 to 3, each with a name (1 to 40 characters, personal data like the title) and a formula. At most **12 numbers in the whole chart**, S1's limit for one card, so a chart never costs more than a card may cost today.
+- **One unit per chart.** Series with different units aren't saved together. Inside one formula S1's rule holds: a mix is allowed, without a unit, with the warning. A series of only fixed numbers (a goal) takes the others' unit; at least one series needs a figure.
+- **In month and at the month's end together** (e.g. balance ÷ money out) is allowed: every figure carries its words in the readout, and one informative line explains the mix. It isn't a warning: the units may be fine.
+- **A harvest** is every harvest (default) or a fixed one. "Safra atual" isn't offered: it would change every past month on the day the harvest turns.
+
+| In a month | Shows |
+|---|---|
+| Division by zero | "—" and "Divisão por zero"; the other months show |
+| No purchase, sale or expense in the month | that figure is 0, a real value |
+| A figure that doesn't exist yet (balance before the first account, average with nothing priced, lousa before the first entry) | "—" and its reason; **never read as 0**, so the whole month of that series is "—" |
+| More than one of these | the missing figure first, then the division by zero |
+| The current month | computed with what is recorded so far, marked "(em andamento)"; its balances are the latest ones |
+| A value too large | "—" and S1's message, that month only |
+
+**By category or product: left out.** A bar chart with a member's formula isn't worth it now. The figures don't split the same way (money has categories, stock has products), so few calculations are possible; and "Outros" can't be computed for a ratio. The one useful case, stock × lousa by product, is the ready-made chart 20.
+
+**"Personalizar"** on a chart marked Σ opens it as its equivalent formula, with the same values: "Sobra do mês" opens as Entradas − Saídas. From then on it is the member's own chart. On the others it offers only the title, choices and size, and says so. Until S2c ships, it does this for every chart.
 
 ### Cards and bills (#146)
 
@@ -215,7 +316,7 @@ Two shapes only (C-2): **columns by month**, with one or two series, and **horiz
 | Purchase on a card account not converted yet | out, on the purchase date (the card is still in the set) | as today | the whole purchase |
 | Its bill paid by transfer | nothing: a transfer inside the set | as today | nothing |
 
-Converting a card changes the set for every month at once, past ones included, so no month counts both the purchase and the payment. #146 builds the rules; the charts must read the same definitions, not a copy.
+Converting a card changes the set for every month at once, past ones included, so no month counts both the purchase and the payment. #146 builds the rules; the charts must read the same definitions, not a copy. The other charts and every formula follow from these: "Sobra do mês" as entradas e saídas, "Caixa previsto" as the balance plus the bill's line in its due month, "Despesas por mês" and "Uma categoria" as the expenses. "Saldo por conta" shows the accounts of "Saldo das contas" only. A formula that takes both saídas and despesas counts a card purchase in each: they are different figures, and the member chose both.
 
 ### What today's records allow
 
@@ -228,16 +329,25 @@ ADR 0030 (the S2 row of D12) says a chart over time needs values stored by day. 
 | To receive and to pay by due month | **yes** (what is open now) | each installment has `due_on`, `amount`, `settled` (`fin/docs/titles-and-settlements.md:35-37`) |
 | Expenses by category in a period | **yes** | the category report already sums any period (`fin/docs/categories-and-report.md:40`, `fin/src/infra/database/category_repository.rs:312-326`) |
 | Grain bought and sold by month | **yes** | `purchased_on`, `sold_on` (`fin/docs/purchases-sales-withdrawals.md:29,51`), indexed (`create_finance_tables.up.sql:203,250`) |
-| Average price by month | **yes**, later | the same rows with `value`; a sale a fixar gains its price when it is fixed, so its month changes then |
+| R$ and average price by month | **yes** | the same rows' items with `value` (`fin/docs/purchases-sales-withdrawals.md:33,56`); a sale a fixar gains its price when it is fixed, so its month changes then |
+| By harvest, by producer, by buyer | **yes** | `harvest_id`, `producer_id`, `buyer_id` on the same rows (`:26,30,48,53`) |
+| Withdrawals by month | **yes** | `withdrawn_on` (`:92`), indexed (`create_finance_tables.up.sql:286`) |
+| Income and one category by month | **yes** | the same category report, both kinds of category (`fin/docs/categories-and-report.md:40`) |
+| Paid by supplier | **yes** | the expense report's `suppliers` (`fin/docs/expense-report.md:18`) |
+| Overdue by delay, open by person or category, expected cash | **yes** (what is open now) | open installments by `due_on`, with the title's partner and category (`fin/docs/titles-and-settlements.md:14,16,35-37`) |
+| Input purchases by month | **yes** | `purchased_on` (`fin/docs/input-purchases.md:26`), indexed (`create_finance_tables.up.sql:307`) |
+| Grain through the scale by month | **yes** | `second_weighing_at` and the final weight (`backend/crates/weighing/docs/tickets.md:18,37`), already summed over any dates for what comes in (`backend/crates/weighing/src/infra/database/queries.rs:65-87`), indexed (`backend/crates/weighing/migrations/20261015180000_create_weighing_tables.up.sql:91`); what goes out needs the same query |
+| Losses by month | **yes** | movements of kind `Loss` with `occurred_at` (`inv/docs/movements.md:17,42`), a reversal read on the original's date |
+| Harvested by month; yield and cost by talhão | **yes** | `harvested_on` (`backend/crates/farming/docs/harvest-records.md:17,50`); the comparison of one harvest already answers sc/ha and R$/ha (`backend/crates/farming/docs/costs-and-yield.md:18,21,33`) |
 | Own stock at a month's end | **yes**, reading a reversal on the date of what it reverses (below) | balances change only through movement lines (`inv/docs/stock-balances.md:5`); movements have `occurred_at` and are never edited or deleted (`inv/docs/movements.md:5,17`) |
-| Third parties' stock at a month's end | **yes, with a limit**, later | same ledger, but the list of sócios left out has no history (`fin/docs/board-price-and-settings.md:33`): the past would use today's list |
-| Lousa by month | **yes**, later | each price is an entry with `effective_at` that never changes (`fin/docs/board-price-and-settings.md:16,21`); only an unused one may be removed (`:48`) |
+| Third parties' stock at a month's end | **yes, with a limit** | same ledger, but the list of sócios left out has no history (`fin/docs/board-price-and-settings.md:33`): the past would use today's list |
+| Lousa by month | **yes** | each price is an entry with `effective_at` that never changes (`fin/docs/board-price-and-settings.md:16,21`); only an unused one may be removed (`:48`) |
 | Open or overdue total as it was at a past month's end | **only an approximation** | settlements are dated, but a title has no issue date, only `created_at`, and its installments may be replaced (`fin/docs/titles-and-settlements.md:23,102`) |
 | Contracts to deliver and to receive, uncovered position, in the past | **no: needs stored values** | a contract's quantity is changed in place (`fin/docs/contracts.md:152`) and the change keeps no dated value to read |
 | Receiving capacity in the past | **no: needs stored values** | computed from today's titles, contracts, third parties, sócios and lousa, "never stored" (`fin/docs/receiving-capacity.md:3,22-23`) |
 | Any figure **exactly as the screen showed it** that day | **no: needs stored values** | corrections change or remove the old record (below) |
 
-So the ADR's sentence holds only for the last three rows and, exactly, for the open totals. None of them is in the first version.
+So the ADR's sentence holds only for the last three rows and, exactly, for the open totals. None of them is a chart of S2.
 
 **A past month after a correction (C-3).** A chart shows the past **as the records are now**, not as they were seen then:
 
@@ -259,13 +369,13 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | ago/26 | R$ 0,00 | R$ 0,00 | R$ 100.000,00 |
 | set/26 | R$ 40.000,00 | R$ 155.000,00 | −R$ 15.000,00 |
 | out/26 | R$ 120.000,00 | R$ 45.000,00 | R$ 60.000,00 |
-| nov/26 (até hoje) | R$ 30.000,00 | R$ 20.000,00 | R$ 70.000,00 |
+| nov/26 (em andamento) | R$ 30.000,00 | R$ 20.000,00 | R$ 70.000,00 |
 
 **Adding, editing, removing**
 
-- **AC-25** Given Carla taps "Adicionar card", then the same page offers "Número" (chosen, S1 unchanged) and "Gráfico". When she taps "Gráfico" and then the ready-made "Entradas e saídas por mês", then the chart is saved at the end of her dashboard with its defaults (title suggested, 6 months, size "Médio") and the page returns to the dashboard: **two taps**, nothing to type. A chart that takes a product is listed once per grain product ("Estoque por mês · Soja"), up to 5 products by name, for who has `product:read`. "Personalizar" on a ready-made chart opens the editor instead, with the live preview.
+- **AC-25** Given Carla taps "Adicionar card", then the same page offers "Número" (chosen, S1 unchanged) and "Gráfico". When she taps "Gráfico" and then the ready-made "Entradas e saídas por mês", then the chart is saved at the end of her dashboard with its defaults (title suggested, 6 months, size "Médio") and the page returns to the dashboard: **two taps**, nothing to type. The list is in groups (Dinheiro, Grão, and with S2d Pessoas e empresas, Balança, Insumos e lavoura), so its size never hides a chart. The grain charts share one "Produto" choice at the top of their group, already filled with the first grain product by name, for who has `product:read`: another product is one more choice, not one more list. Only a chart that can't guess its choice ("Uma categoria por mês", and those of one harvest by talhão) opens the editor on that field. "Personalizar" on a ready-made chart opens the editor instead, with the live preview.
 - **AC-26** The list offers only the charts whose permission the member has and the company's kind serves (AC-17); a farm never sees "Compras e vendas de grão por mês".
-- **AC-27** Given a saved chart, when Carla edits it, then she changes its title, period or product, and size, with the same preview, save, conflict and discard rules as a number card (AC-5); she removes it and reorders it as any card. A saved card never turns from number into chart or back.
+- **AC-27** Given a saved chart, when Carla edits it, then she changes its title, its choices (period, product, harvest, account, category) or its series, and its size, with the same preview, save, conflict and discard rules as a number card (AC-5); she removes it and reorders it as any card. A saved card never turns from number into chart or back.
 - **AC-28** A chart has two sizes, "Médio" (2 of 3 columns) and "Largo" (the whole row). On a phone (360 px) every chart takes the whole width, with no horizontal scroll of the page; with 12 months, nothing is cut or overlapped [how: the designer's].
 - **AC-29** "Começar com sugestões" doesn't change: it adds the cards of AC-2 and no chart.
 
@@ -285,11 +395,43 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 
 **Units, permissions, reading**
 
-- **AC-41** **One unit per chart.** No chart mixes R$ and sacas, has two axes, or adds two products; "Estoque por produto" shows only grain, in sacas, with no "Outros" and no total: the 8 products with the most stock and "Mais 3 produtos fora do gráfico." when there are 11. Values follow AC-7.
+- **AC-41** **One unit per chart.** No chart mixes R$ and sacas on its axis or has two axes, and no ready-made one adds the sacas of two products; "Estoque por produto" shows only grain, in sacas, with no "Outros" and no total: the 8 products with the most stock and "Mais 3 produtos fora do gráfico." when there are 11. Values follow AC-7.
 - **AC-42** **Permissions.** Given a member without `title:read` whose dashboard has "A receber e a pagar por vencimento", then the card shows "Sem permissão para ver este dado." and the API answer carries **no value, month total or category name** of it; the chart returns with the permission (AC-16). In "Despesas por categoria", a member with neither payroll permission gets no "Pessoal" amount in any field, the total is named "Total sem pessoal", and the notice shows always, whether or not there is payroll in the period. A product, or a chart, of another company is never read (AC-15).
 - **AC-43** **Exact numbers.** Every value of the chart is written on the card as text: beside each bar, and in a table of months under the columns, with no tap or hover needed. A screen reader reads the title, one sentence about the chart, and the table. The two series differ by name and by pattern, not only by color; contrast and keyboard follow the design system.
-- **AC-44** **Failure and load.** A chart that fails shows "Não foi possível calcular." with "Tentar de novo", alone (AC-6). One chart is one read of its module, whatever the number of months, inside S1's limits (ADR 0030 D7); a dashboard has at most **8 charts** among its 24 cards [the number: the Architect's, after measuring]. No value goes to a table, a cache or a log (AC-18).
-- **AC-45** **Nothing changes for who has no chart.** Given a dashboard saved in S1, then after the release its cards, order, sizes, titles and values are the same and nothing is rewritten. The audit, the export, and the purges treat a chart as a card (AC-19 to AC-23): its title is personal data; the export has its choices, never its values. The assistant stays out (AC-24).
+- **AC-44** **Failure and load.** A chart that fails shows "Não foi possível calcular." with "Tentar de novo", alone (AC-6). Each figure of a chart is one read of its module, whatever the number of months, inside S1's limits (ADR 0030 D7). How many charts fit: AC-59. No value goes to a table, a cache or a log (AC-18).
+- **AC-45** **Nothing changes for who has no chart.** Given a dashboard saved in S1, then after the release its cards, order, sizes, titles and values are the same and nothing is rewritten. The audit, the export, and the purges treat a chart as a card (AC-19 to AC-23): its title is personal data; the export has its choices, series names and formulas, never its values. The assistant stays out (AC-24).
+
+**More ready-made charts**
+
+- **AC-46** **Sobra do mês and one account.** Given the first table, then "Sobra do mês" shows jun R$ 30.000,00, jul −R$ 30.000,00, ago R$ 0,00, set −R$ 115.000,00, out R$ 75.000,00 and nov R$ 10.000,00: together −R$ 30.000,00, from the opening R$ 100.000,00 to R$ 70.000,00. "Saldo por conta" shows bank R$ 58.000,00 and cash R$ 12.000,00. With only the cash account chosen, the R$ 10.000,00 transfer of AC-30 counts as an entry of October.
+- **AC-47** **Caixa previsto.** Given today's R$ 70.000,00 and the open installments of AC-32, then it shows nov R$ 82.000,00 (70.000 + 8.000 + 12.000 − 5.000 − 3.000), dez R$ 92.000,00, jan R$ 77.000,00, fev, mar and abr R$ 87.000,00, and "Depois" R$ 47.000,00, the value of S1's "Caixa projetado" (70.000 + 60.000 − 83.000). A month below zero is drawn and written as AC-35.
+- **AC-48** **Contas vencidas por atraso.** Given that AC-32's overdue R$ 8.000,00 to receive are R$ 5.000,00 due 10/11/2026 (16 days) and R$ 3.000,00 due 01/09/2026 (86 days), and the R$ 5.000,00 to pay were due 20/08/2026 (98 days), then "Até 30 dias" shows 5.000 / 0, "31 a 60" 0 / 0, "61 a 90" 3.000 / 0 and "Mais de 90" 0 / 5.000. An installment due today isn't overdue.
+- **AC-49** **Grain in sacas, reais and price.** Given another cerealista with no soybean before September and these figures (500 sc of October's sales have no price yet):
+
+  | Soja | Comprado | Vendido | Valor comprado | Valor vendido | Estoque no fim | Lousa no fim |
+  |---|---|---|---|---|---|---|
+  | set/26 | 3.500 sc | 1.400 sc | R$ 385.000,00 | R$ 168.000,00 | 2.100 sc | R$ 112,00 |
+  | out/26 | 2.000 sc | 2.500 sc | R$ 228.000,00 | R$ 242.000,00 | 1.600 sc | R$ 115,00 |
+  | nov/26 (em andamento) | 0 sc | 500 sc | R$ 0,00 | R$ 61.500,00 | 1.100 sc | R$ 118,00 |
+
+  then "Preço médio de compra e de venda por mês" shows set R$ 110,00 and R$ 120,00, out R$ 114,00 and R$ 121,00 (R$ 242.000,00 ÷ 2.000 sc priced, not 2.500), and nov "—" ("Sem compra com preço") and R$ 123,00. When the 500 sc are fixed at R$ 125,00, October's sale value becomes R$ 304.500,00 and its average R$ 121,80. "Estoque pela lousa" shows Soja R$ 129.800,00 (1.100 × 118,00); a product with stock and no lousa has no bar and is named under the chart, never counted as R$ 0,00.
+- **AC-50** **Third parties and harvest.** Given that at the end of October a producer had 800 sc of soybean and another −200 sc, neither a sócio, then "Estoque de terceiros por mês · Soja" shows 800,00 sc in October, not 600. A sócio's grain is in no month, also before he became one, and the chart says so. With one harvest chosen, only its purchases, sales or balances count, and the card names it.
+- **AC-51** **People.** In a chart by person, the first seven and "Outros" follow AC-33; two partners of the same name stay two bars; a sale without a buyer is in "Sem comprador"; a removed or purged partner shows as the figure's own screen shows them. A member without one of the chart's permissions receives no name (AC-42). The charts by account, harvest or category follow AC-33 too. The two by talhão are ratios, which don't add up: they show the 8 largest and "Mais 3 talhões fora do gráfico.", with no "Outros" and no total.
+- **AC-52** **Farm.** A farm is offered the money charts, "Estoque por mês", "Estoque por produto", "Estoque por safra", "Vendas de grão por mês", and with S2d those marked both or `Farm`; never a lousa, purchase, withdrawal, scale or third-party chart, nor their figures in the builder (AC-17).
+
+**Calculations**
+
+- **AC-53** **A formula by month.** Given AC-49, when the member builds "Vendido ÷ comprado" as Vendido ÷ Comprado in percent, then it shows set 40,00 %, out 125,00 % and nov "—" with "Divisão por zero"; September and October still show. "Estoque × lousa" shows set R$ 235.200,00, out R$ 184.000,00 and nov R$ 129.800,00 with no warning (sc × R$/sc = R$, AC-11). "Venda − compra por saca" shows set R$ 10,00/sc, out R$ 7,00/sc and nov "—" with "Sem compra com preço", never R$ 123,00.
+- **AC-54** **In the month and at its end.** Given the first table, when Carla builds "Meses de caixa" = Saldo das contas ÷ Saídas, then the readout says "Saldo das contas (no fim do mês) ÷ Saídas (no mês)", the informative line shows, and the values are jun 2,6000, jul 1,1111, ago "—" ("Divisão por zero"), set −0,0968, out 1,3333 and nov 3,5000.
+- **AC-55** **Series and units.** A chart has 1 to 3 series, each with its name. "Entradas" (R$) with "Comprado" (sc) isn't saved: the field shows the units message, and nothing changes. "Entradas" with a series "Meta" of the fixed number 100000 is saved, and "Meta" reads R$ 100.000,00 in every month. A formula that adds R$ and sc is saved with AC-11's warning, in the editor and on the card. The 13th number in the chart is refused with S1's message.
+- **AC-56** **Only figures with a value in each month.** The builder's list has no contract, receiving capacity, uncovered position, open or overdue total, or count, and shows the sentence that says why. The API refuses such a figure in a chart, and "safra atual", also when the screen is bypassed.
+- **AC-57** **One figure without permission hides the chart.** Given "Meses de caixa" and a member who loses `account:read`, then the chart shows "Sem permissão para ver um dos dados deste card." and the answer carries no value of **any** series or month, nor of the figures behind them (AC-14). The preview follows the same rule. A figure of another company, or removed, shows S1's "Produto ou safra não encontrado.".
+- **AC-58** **Personalizar.** Given "Sobra do mês", when Carla taps "Personalizar", then the editor shows Entradas − Saídas with the same six values; she adds a series "Meta", saves, and the chart keeps its place and size. "Despesas por mês" opens as "Despesas com pessoal" for who has a payroll permission and as "Despesas sem pessoal" for who doesn't. "Caixa previsto por mês" shows its title, choices and size, and the sentence that its calculation can't be changed. Leaving without saving changes nothing.
+
+**How many**
+
+- **AC-59** **Every card may be a chart:** up to **24**, S1's limit of cards, with no smaller limit for charts [the Architect confirms by measuring; if the server needs a lower number, it comes back to the user with the measurement]. Each chart is reached by scrolling, one column on a phone, and the numbers' cards never wait for a chart.
+- **AC-60** **Charts load as they come into view.** Given 20 charts, when the home opens, then the number cards load as today, the charts on the screen and the next one load, and each other loads when the member scrolls near it or reaches it by keyboard or screen reader; its space is already there, so nothing jumps. "Atualizar" recalculates what was loaded, and the rest when it is reached. "Atualizado às" is the time of the oldest value on the screen. One slow chart stops no other.
 
 ### Texts for the user's approval (S2)
 
@@ -300,49 +442,80 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Kind of card | Número · Gráfico |
 | Ready-made list | Gráficos prontos · Toque em um gráfico para adicionar ao seu painel. · Personalizar |
 | No chart to offer | Não há gráficos para o que você pode ver agora. |
-| Chart names and suggested titles | Entradas e saídas por mês · Saldo das contas por mês · A receber e a pagar por vencimento · Despesas por categoria · Compras e vendas de grão por mês · Estoque por mês · Estoque por produto |
-| With a product | Estoque por mês · {produto} · Compras e vendas por mês · {produto} |
+| Groups of the list | Dinheiro · Grão · Pessoas e empresas · Balança · Insumos e lavoura · Produto dos gráficos de grão |
+| Chart names and suggested titles | the 34 names of the tables in [The charts](#the-charts), column "Chart" |
+| With a product, a harvest, an account or a category | {gráfico} · {produto} · {gráfico} · {produto} · {safra} · {gráfico} · {conta} · {categoria} por mês |
 | Added (toast) | Gráfico adicionado. |
 | Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano |
-| Current month | {mês} (até hoje) |
-| Series | Entradas · Saídas · A receber · A pagar · Compras · Vendas |
+| Choices | Todas as contas · Todas as safras · Categoria · Escolha a categoria. · Escolha a safra. |
+| Current month | {mês} (em andamento) |
+| Series | Entradas · Saídas · A receber · A pagar · Compras · Vendas · Compra · Venda |
 | Due columns | Vencidos · Depois |
+| Delay columns | Até 30 dias · 31 a 60 dias · 61 a 90 dias · Mais de 90 dias |
+| Bars without a name | Sem safra · Sem comprador · Sem fornecedor informado |
 | Rest and total | Outros ({n} categorias) · Outros (1 categoria) · Total · Total sem pessoal |
 | Payroll | Pessoal · Sem os gastos com pessoal: você não tem permissão para ver. |
 | Left out of the expenses | Compra de grão e impostos retidos não entram neste gráfico. |
 | Products left out | Mais {n} produtos fora do gráfico. · Mais 1 produto fora do gráfico. |
 | Entries note | Transferências entre as suas contas não entram. |
-| Stock note | Estoque da companhia, todas as safras. |
+| Outros of the other bars | Outros ({n} nomes) · Outros (1 nome) · Outras ({n} contas) · Outras (1 conta) · Outras ({n} safras) · Outras (1 safra) · Outros ({n} produtos) · Outros (1 produto) |
+| Talhões left out | Mais {n} talhões fora do gráfico. · Mais 1 talhão fora do gráfico. |
+| Stock note | Estoque da companhia, todas as safras. · Estoque da companhia, safra {safra}. |
+| One account note | Com uma conta só, as transferências contam como entrada ou saída. |
+| Sobra note | É o que entrou menos o que saiu das contas. Não é o lucro. |
+| Caixa previsto note | Saldo de hoje mais o que há para receber, menos o que há para pagar. O que está vencido entra neste mês. |
+| Price note | Só o que já tem preço. |
+| Third parties note | Sem o grão dos sócios, pela lista de sócios de hoje. |
+| Farm sales note | Só o grão que saiu do estoque da própria fazenda. |
+| Payroll left out | Contas de pessoal não entram neste gráfico. |
+| No lousa | Sem lousa, fora do gráfico: {produtos}. |
+| Scale note | Pelo peso final, sem as pesagens avulsas. |
+| Builder entry | Monte o seu gráfico · Faça uma conta com os números do sistema e veja o resultado mês a mês. |
+| Builder, figures not listed | Só aparecem números com valor em cada mês. Contratos, capacidade de recebimento e contas em aberto só têm o valor de hoje. |
+| Builder, series | Séries do gráfico · Nome da série · Adicionar série · Remover série · Dê um nome para a série. · Use até 40 caracteres. · O gráfico chegou ao máximo de 3 séries. |
+| Words after a figure | (no mês) · (no fim do mês) |
+| In the month and at its end | Esta conta junta o que aconteceu no mês com o que havia no fim do mês. |
+| Different units | As séries têm unidades diferentes (R$ e sc). Use a mesma unidade em todas ou faça outro gráfico. |
+| Only fixed numbers | Escolha pelo menos um número do sistema. |
+| Personalizar, fixed calculation | A conta deste gráfico é fixa. Você pode mudar o título, as opções e o tamanho. |
+| Month without a value | Divisão por zero · Sem conta neste mês · Sem compra com preço · Sem venda com preço · Sem lousa neste mês |
+| Loading | Carregando gráfico… |
+| Empty (the other charts) | Nenhuma conta vencida. · Nenhuma receita neste período. · Nada neste período. |
 | Empty | Nenhuma entrada ou saída neste período. · Nenhuma conta cadastrada. · Nada em aberto para receber ou pagar. · Nenhuma despesa paga neste período. · Nenhuma compra ou venda neste período. · Nenhum estoque neste período. · Nenhum grão em estoque. |
 | Month with no account yet | — (read as "sem conta neste mês") |
 | Sentence for the screen reader | {título}, de {mês} a {mês}. Os valores estão na tabela abaixo. |
 | Size hint | Gráficos ocupam 2 colunas ou a linha toda. |
-| Limit | O painel tem o máximo de 8 gráficos. Remova um para adicionar outro. |
+| Limit | S1's limit of cards, no new text |
 
 ### Out of scope (S2)
 
-- Line and pie charts, colors chosen by the member, zoom, a chart from a formula, or two figures the member combines (C-2).
-- Values stored by day, and every figure that needs them (the table above); weeks or days as the step; free dates.
-- Later, from the records that exist: average price, lousa, third parties' stock, R$ of purchases and sales, a farm's sales, one account only, a harvest filter, a category's titles on tap.
+- Line and pie charts (C-2), colors chosen by the member, zoom.
+- Values stored by day, and every figure that needs them; the charts of "Left out, and why"; weeks or days as the step; free dates.
+- A member's formula by category or product; "safra atual" in a chart; a month compared with another month inside a formula.
+- Later, from the records that exist: opening a category's or a person's titles on tap.
 - Charts in "Começar com sugestões", built by the assistant (S3), or in the export as images.
 
 ### Open questions (S2)
 
+C-1 to C-5 are answered ([Decisions](#decisions-user)).
+
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| C-1 | Which charts first? | (a) the four money charts, then the three of grain; (b) all seven together (one longer wait); (c) grain first | (a): they serve both the farm and the cerealista and arrive sooner |
-| C-2 | Which shapes? | (a) columns by month and horizontal bars; (b) also lines and pie (more to build and test, and a pie hides small and negative values) | (a) |
-| C-3 | A past month after a correction | (a) shows the corrected value; (b) also keeps what was shown on the day (needs values stored daily, only from the day it is turned on) | (a): agrees with the other screens and stores nothing |
-| C-4 | In "Entradas e saídas", when does a credit card purchase count? | (a) when the bill is paid, because that is when money leaves the bank; the expense chart shows it on the purchase date; (b) on the purchase date in both, and then it doesn't agree with "Saldo das contas" | (a): it follows from the user's answer of 2026-12-24 that "Saldo das contas" counts only bank and cash |
-| C-5 | What goes in "Despesas por categoria"? | (a) as decided for the expense report on 2026-11-07: grain purchases and withheld taxes out, payroll in one line "Pessoal", only for who may see it; (b) every category with its own bar, payroll categories included, for who has the financial reports | (a): the user's own decision of 2026-11-07 for the expense report, and the grain purchase would flatten every other bar |
+| C-6 | May the home show **names** of producers, buyers, clients and suppliers in the bars (charts 22, 23, 24, 26, 27)? | (a) yes, only to who may already see those names and values on their own screens; (b) no charts by person on the home, because someone beside the screen reads them | (a): each member chooses to add the chart, and the permission is the same. It blocks only those five charts |
+| C-7 | When does "Monte o seu gráfico" come? | (a) after money and grain, so it starts with all their figures; (b) right after money, sooner, but at first only with money figures, and the grain charts wait | (a): it keeps the order of C-1 |
 
 ### For the Architect (ADR 0030)
 
 1. Correct the S2 row of D12: only the figures the table above marks need values stored by day.
-2. How a chart is stored: `kind: chart` with a chart id and its choices, instead of the `series` of `{ label, formula }` that D2 left room for; whether `layout_schema` changes; and what an older build or an open tab does with a layout that has a chart (today an unknown `kind` makes the whole layout unreadable, `backend/crates/dashboard/src/infra/layout_json.rs:67`).
+2. How a chart is stored: `kind: chart` with either a ready-made chart id and its choices, or the `series` of `{ label, formula }` that D2 left room for (S2c); the labels as personal data (D8); whether `layout_schema` changes; and what an older build or an open tab does with a layout that has a chart (today an unknown `kind` makes the whole layout unreadable, `backend/crates/dashboard/src/infra/layout_json.rs:67`).
 3. The answer's shape for a list of points in `GET /dashboard/values` and the preview, with each value as D5's exact rounded string.
-4. The new read-only queries in `finance` and `inventory`: one statement per chart for every month (D7), checked with `EXPLAIN`. The known risks: the own stock at a month's end reads every line of the product, and the open installments by due month. Then the limit of 8 charts and their weight in the 48 calls.
+4. The new read-only queries in `finance` and `inventory`: one statement per chart for every month (D7), checked with `EXPLAIN`. The known risks: the own stock at a month's end reads every line of the product, and the open installments by due month.
 5. The own-stock query dates a `Reversal` by the movement it reverses (`origin_id`), for the reason in "A past month after a correction".
 6. New permissions the catalog reads: `transaction:read`, and `payroll_summary:read` or `payroll:read` for "Pessoal". When a permission is partial, how the answer says so without an amount.
 7. One shared definition of the accounts in "Saldo das contas" with #146, so the card and both charts change together.
 8. Whether the drawing needs a library (Recharts is named by the design system but is not installed) or plain HTML and CSS, as the expense report's bars.
+9. **24 charts** (AC-59), after measuring. Two limits of S1 may bind first: the 48 calls, counted today over the whole dashboard, and the 32 KB of the layout, which 24 charts with full formulas may pass. With AC-60 a request evaluates one or a few cards, so the 48 may count per request; say what the member then sees at a save.
+10. Loading by view (AC-60): `POST /dashboard/preview` already evaluates one stored card by `card_id` (D6). How `GET /dashboard/values` leaves the charts out, how many charts one screen asks at once under the cap of 2 evaluations per member, and that two charts may read two different moments.
+11. The formula by month: a figure as a list of months instead of one number, a missing month apart from zero, one read per figure for the whole window, and the evaluator run once per month.
+12. The catalog: which figures have a monthly value, "in the month" or "at the month's end"; charts and number cards share the same metric where the figure is the same (`finance.account_balance`, `inventory.stock`, `finance.board_price`).
+13. New sources of S2d: `weighing` and `farming` ports, `ticket:read`, `field_harvest:read`, `field_cost:read`, and names in the answer (charts by person), which are never logged.
