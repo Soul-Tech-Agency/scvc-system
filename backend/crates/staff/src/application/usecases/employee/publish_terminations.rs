@@ -70,9 +70,21 @@ impl PublishTerminationsUseCase {
                     continue;
                 }
             }
+            let employees = match self.terminations.unpublished(company_id, today).await {
+                Ok(employees) => employees,
+                Err(error) => {
+                    counts.failed += 1;
+                    tracing::error!(
+                        %company_id,
+                        error = %error,
+                        "termination run could not list one company's employees"
+                    );
+                    continue;
+                }
+            };
             counts.companies += 1;
             let actor = Actor::system(caller.request_id(), company_id);
-            for employee_id in self.terminations.unpublished(company_id, today).await? {
+            for employee_id in employees {
                 match self
                     .terminations
                     .publish(company_id, employee_id, &actor, now)
@@ -114,11 +126,13 @@ mod tests {
 
     use async_trait::async_trait;
     use chrono::{DateTime, NaiveDate, Utc};
+    use shared_kernel::RepositoryError;
     use shared_kernel::events::EmployeeTerminated;
 
     use super::*;
     use crate::application::ports::company_directory::DirectoryCompany;
     use crate::application::ports::fakes::clock::FixedClock;
+    use crate::application::repositories::fakes::store::FakeStore;
     use crate::application::usecases::employee::terminate::{
         TerminateEmployeeRequest, TerminateEmployeeUseCase,
     };
@@ -325,25 +339,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_person_hired_again_with_the_same_account_keeps_it() {
+    async fn a_person_hired_again_with_the_same_account_waits_until_that_record_is_removed() {
         let world = World::new();
-        world.store.update_employee(world.jose.id(), |jose| {
-            jose.change_termination(Some(date("2026-09-30")))
-        });
-        world
-            .store
-            .add_employee(rehire(&world, Some(world.jose_user), "2026-12-01"));
+        let later = rehire(&world, Some(world.jose_user), "2026-12-01");
+        world.store.add_employee(later.clone());
 
-        let counts = run(&world, at(date("2026-11-01"), "00:05")).await;
+        terminate(&world, at(date("2026-10-10"), "10:00"), "2026-09-30").await;
+        let waiting = run(&world, at(date("2026-11-01"), "00:05")).await;
+        assert_eq!(waiting, TerminationRunCounts::default());
+        assert!(published(&world).is_empty());
 
-        assert_eq!(counts.published, 1);
-        assert_eq!(
-            published(&world),
-            [EmployeeTerminated {
-                user_id: None,
-                ..of_jose(&world, "2026-09-30")
-            }]
-        );
+        world.store.update_employee(later.id(), Employee::remove);
+        let counts = run(&world, at(date("2026-12-10"), "00:05")).await;
+        let again = run(&world, at(date("2026-12-11"), "00:05")).await;
+
+        assert_eq!((counts.published, again.published), (1, 0));
+        assert_eq!(published(&world), [of_jose(&world, "2026-09-30")]);
     }
 
     #[tokio::test]
@@ -454,6 +465,93 @@ mod tests {
             }
         );
         assert_eq!(published(&world), [of_jose(&world, "2026-09-30")]);
+    }
+
+    struct UnreadableCompany {
+        store: Arc<FakeStore>,
+        company_id: Uuid,
+    }
+
+    #[async_trait]
+    impl TerminationRepository for UnreadableCompany {
+        async fn companies(&self, _today: NaiveDate) -> Result<Vec<Uuid>, RepositoryError> {
+            let readable = self.store.employees()[0].company_id();
+            Ok(vec![self.company_id, readable])
+        }
+
+        async fn unpublished(
+            &self,
+            company_id: Uuid,
+            today: NaiveDate,
+        ) -> Result<Vec<Uuid>, RepositoryError> {
+            if company_id == self.company_id {
+                return Err(RepositoryError::Unexpected("test".into()));
+            }
+            self.store.unpublished(company_id, today).await
+        }
+
+        async fn publish(
+            &self,
+            company_id: Uuid,
+            employee_id: Uuid,
+            origin: &Actor,
+            now: DateTime<Utc>,
+        ) -> Result<bool, RepositoryError> {
+            self.store
+                .publish(company_id, employee_id, origin, now)
+                .await
+        }
+
+        async fn record_run(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
+            self.store.record_run(action).await
+        }
+    }
+
+    struct EveryCompany;
+
+    #[async_trait]
+    impl CompanyDirectory for EveryCompany {
+        async fn find(&self, _company_id: Uuid) -> Result<Option<DirectoryCompany>, UseCaseError> {
+            Ok(Some(DirectoryCompany {
+                name: "Cerealista Boa Safra".to_string(),
+                document: "11222333000181".to_string(),
+            }))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_company_whose_employees_cannot_be_read_does_not_stop_the_run() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_termination(Some(date("2026-09-30")))
+        });
+
+        let counts = PublishTerminationsUseCase::new(
+            Arc::new(UnreadableCompany {
+                store: world.store.clone(),
+                company_id: Uuid::now_v7(),
+            }),
+            Arc::new(EveryCompany),
+            Arc::new(FixedClock(at(date("2026-10-10"), "00:05"))),
+        )
+        .handle(&Caller::system(None), PublishTerminationsRequest)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(
+            counts,
+            TerminationRunCounts {
+                companies: 1,
+                published: 1,
+                failed: 1
+            }
+        );
+        assert_eq!(published(&world), [of_jose(&world, "2026-09-30")]);
+        assert_eq!(
+            world.store.actions().last().unwrap().after,
+            Some(json!({ "companies": 1, "published": 1, "failed": 1 }))
+        );
     }
 
     #[tokio::test]

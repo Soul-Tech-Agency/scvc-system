@@ -12,10 +12,13 @@ use crate::enterprise::value_objects::calendar::date_of;
 impl FakeStore {
     fn unpublished_terminations(&self, today: NaiveDate) -> Vec<Employee> {
         let published = self.published_terminations.lock().unwrap();
-        self.employees()
-            .into_iter()
+        let employees = self.employees();
+        employees
+            .iter()
             .filter(|employee| employee.termination_in_effect(today))
+            .filter(|employee| !employee.rehired_with_the_account(&employees))
             .filter(|employee| !published.contains(&employee.id()))
+            .cloned()
             .collect()
     }
 
@@ -51,9 +54,7 @@ impl FakeStore {
             &EmployeeTerminated {
                 company_id,
                 employee_id,
-                user_id: employee
-                    .user_id()
-                    .filter(|_| !employee.rehired_with_the_account(&self.employees())),
+                user_id: employee.user_id(),
                 terminated_on: employee.terminated_on().unwrap(),
             },
         )]);

@@ -358,15 +358,26 @@ async fn only_a_later_record_of_the_person_with_the_account_keeps_the_access(poo
             .await
             .unwrap();
 
-        assert!(
-            pg.publish(&world.jose, at(date("2026-11-01"), "00:05"))
-                .await
-        );
+        let now = at(date("2026-11-01"), "00:05");
+        let today = date_of(now);
+        let due = pg
+            .terminations()
+            .unpublished(world.company_id, today)
+            .await
+            .unwrap();
+        let companies = pg.terminations().companies(today).await.unwrap();
 
+        assert_eq!(pg.publish(&world.jose, now).await, !kept);
+
+        assert_eq!(due.is_empty(), kept);
+        assert_eq!(companies.is_empty(), kept);
+        assert_eq!(pg.mark(&world.jose).await.is_none(), kept);
         let published = pg.published().await;
-        assert_eq!(published.len(), 1);
-        assert_eq!(published[0]["employee_id"], world.jose.id().to_string());
-        assert_eq!(published[0]["user_id"].is_null(), kept);
+        assert_eq!(published.len(), usize::from(!kept));
+        for event in published {
+            assert_eq!(event["employee_id"], world.jose.id().to_string());
+            assert_eq!(event["user_id"], world.jose_user.to_string());
+        }
         sqlx::query("DELETE FROM staff.employees WHERE id = $1")
             .bind(later.id())
             .execute(&pool)
@@ -380,7 +391,57 @@ async fn only_a_later_record_of_the_person_with_the_account_keeps_the_access(poo
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_earlier_record_with_the_account_does_not_keep_the_access(pool: PgPool) {
+async fn a_later_record_removed_or_unlinked_after_the_old_date_lets_the_termination_out(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let world = &pg.world;
+    for (change, runs) in [("deleted_at = now()", 1), ("user_id = NULL", 2)] {
+        let mut jose = pg.stored(&world.jose).await;
+        jose.change_termination(None);
+        pg.save(&jose, at(date("2026-10-01"), "10:00")).await;
+        let later = rehire(
+            world,
+            world.jose.partner_id(),
+            Some(world.jose_user),
+            "2026-10-15",
+        );
+        let mut jose = pg.stored(&world.jose).await;
+        jose.change_termination(Some(date("2026-09-30")));
+        sqlx::query("UPDATE staff.employees SET terminated_on = '2026-09-30' WHERE id = $1")
+            .bind(jose.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        pg.register(&later).await;
+        pg.save(&jose, at(date("2026-10-16"), "10:00")).await;
+        let waiting = pg.run(at(date("2026-10-17"), "00:05")).await;
+        assert_eq!((waiting.published, waiting.failed), (0, 0));
+        assert_eq!(pg.mark(&jose).await, None);
+
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE staff.employees SET {change} WHERE id = $1"
+        )))
+        .bind(later.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let counts = pg.run(at(date("2026-11-01"), "00:05")).await;
+        let again = pg.run(at(date("2026-11-02"), "00:05")).await;
+
+        assert_eq!((counts.published, again.published), (1, 0));
+        let published = pg.published().await;
+        assert_eq!(published.len(), runs);
+        for event in published {
+            assert_eq!(event["employee_id"], jose.id().to_string());
+            assert_eq!(event["user_id"], world.jose_user.to_string());
+            assert_eq!(event["terminated_on"], "2026-09-30");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_later_record_terminated_too_publishes_its_own_and_the_old_one_waits(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let world = &pg.world;
     pg.terminated(&world.jose, "2026-09-30").await;
@@ -395,20 +456,12 @@ async fn an_earlier_record_with_the_account_does_not_keep_the_access(pool: PgPoo
 
     let counts = pg.run(at(date("2026-11-01"), "00:05")).await;
 
-    assert_eq!(counts.published, 2);
-    let accounts: Vec<(String, bool)> = pg
-        .published()
-        .await
-        .iter()
-        .map(|event| {
-            (
-                event["employee_id"].as_str().unwrap().to_string(),
-                event["user_id"].is_null(),
-            )
-        })
-        .collect();
-    assert!(accounts.contains(&(world.jose.id().to_string(), true)));
-    assert!(accounts.contains(&(later.id().to_string(), false)));
+    assert_eq!(counts.published, 1);
+    let published = pg.published().await;
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0]["employee_id"], later.id().to_string());
+    assert_eq!(published[0]["user_id"], world.jose_user.to_string());
+    assert_eq!(pg.mark(&world.jose).await, None);
 }
 
 #[sqlx::test(migrations = false)]

@@ -13,7 +13,7 @@ use super::*;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
-use crate::application::usecases::fixtures::{World, at, days_ago};
+use crate::application::usecases::fixtures::{World, at, date, days_ago};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
@@ -204,6 +204,69 @@ impl Api {
 
 fn last_month() -> Month {
     Month::of(Month::of(days_ago(0)).first_day() - Duration::days(1))
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_answers_tell_a_linked_owner_and_are_null_without_an_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let memberships =
+        world
+            .memberships()
+            .owner_since(world.company_id, world.jose_user, date("2026-03-02"));
+    let api = Api {
+        router: router(
+            pool.clone(),
+            Arc::new(world.partners()),
+            Arc::new(memberships),
+            Arc::new(world.companies()),
+        ),
+        ..api
+    };
+    let (jose, maria) = (api.world.jose.id(), api.world.maria.id());
+
+    let (_, list) = api.owner(Method::GET, "/employees", None).await;
+    let listed = |id: Uuid| {
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(id))
+            .unwrap()
+            .clone()
+    };
+    let mut linked = vec![listed(jose)];
+    let mut unlinked = vec![listed(maria)];
+    for (id, answers) in [(jose, &mut linked), (maria, &mut unlinked)] {
+        let (_, one) = api
+            .call(
+                As::Member(&["employee:read"]),
+                Method::GET,
+                &format!("/employees/{id}"),
+                None,
+            )
+            .await;
+        let (status, terminated) = api
+            .owner(
+                Method::POST,
+                &format!("/employees/{id}/terminate"),
+                Some(json!({ "terminated_on": days_ago(0) })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{terminated}");
+        answers.extend([one["data"].clone(), terminated["data"].clone()]);
+    }
+
+    for answer in linked {
+        assert_eq!(answer["user_is_owner"], json!(true), "{answer}");
+        assert_eq!(answer["user_member_since"], json!("2026-03-02"));
+    }
+    for answer in unlinked {
+        let fields = answer.as_object().unwrap();
+        for field in ["user_id", "user_is_owner", "user_member_since"] {
+            assert_eq!(fields.get(field), Some(&Value::Null), "{field}: {answer}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = false)]

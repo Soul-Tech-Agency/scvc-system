@@ -97,7 +97,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | Event | Payload | Publisher | Consumers |
 |---|---|---|---|
 | `UserRegistered` | `user_id`, `email: Option<String>` (`#[serde(default)]`; `None` for a user without e-mail), `phone`, `confirmation_channel: Channel` | `party` | `auth` |
-| `EmployeeTerminated` | `company_id`, `employee_id`, `user_id: Option<Uuid>` (the linked account whose access ends; `None` without one, or when the person was hired again with the same account), `terminated_on: NaiveDate` | `staff` | `party` |
+| `EmployeeTerminated` | `company_id`, `employee_id`, `user_id: Option<Uuid>` (the linked account whose access ends; `None` without one), `terminated_on: NaiveDate` | `staff` | `party` |
 | `UserConfirmed` | `user_id`, `channel: Option<Channel>` (`#[serde(default)]`; the channel the confirmed `SignUp` code went by; `None` in payloads stored before it existed) | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |

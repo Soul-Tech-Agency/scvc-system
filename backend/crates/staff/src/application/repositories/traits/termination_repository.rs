@@ -5,7 +5,9 @@ use shared_kernel::{Actor, RepositoryError};
 use uuid::Uuid;
 
 /// The terminations in effect (`terminated_on` before Brasília's today) of records not removed,
-/// whose `EmployeeTerminated` was not published yet.
+/// whose `EmployeeTerminated` was not published yet. A person with a later record, not removed,
+/// linked to the same account waits: his termination is due when that record is removed or
+/// unlinked.
 #[async_trait]
 pub trait TerminationRepository: Send + Sync {
     async fn companies(&self, today: NaiveDate) -> Result<Vec<Uuid>, RepositoryError>;

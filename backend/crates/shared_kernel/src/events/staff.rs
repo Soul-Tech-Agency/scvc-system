@@ -105,8 +105,7 @@ pub struct ScheduledSalaryAmountChangeRefused {
 }
 
 /// `staff` tells that a termination took effect: the day after `terminated_on` came (Brasília).
-/// `user_id`: the linked account whose access ends; `None` without one, or when the same person
-/// was hired again with the same account.
+/// `user_id`: the linked account whose access ends; `None` without one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmployeeTerminated {
     pub company_id: Uuid,

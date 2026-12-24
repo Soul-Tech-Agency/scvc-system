@@ -57,6 +57,9 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 - **Terminations already in effect at #88's release (user, 2026-11-26):** the job's first run publishes `EmployeeTerminated` for every termination already in effect; `party` keeps the membership of a user added back as a member after `terminated_on` (rejected: removing them all; publishing only terminations from the release on).
 - **Owner linked (user, 2026-11-26):** when the linked user is an owner of the company, the termination screen warns the manager that this person keeps the access (an owner is never removed); the text goes in #88's spec (rejected: staying silent).
 - The reference photo of the face check is deleted when the termination takes effect (see `docs/face-check.md`).
+- **While the rehire exists, the old termination waits:** `staff` neither marks nor publishes it. When the later record is removed or unlinked, the next daily run publishes the old termination; when the later record is terminated, its own event ends the access. `staff` looks for the later record when it publishes, not when `party` handles the event. A rehire saved between the two (normally seconds) isn't seen, and the access ends; the manager adds the person back as a member.
+- **An account linked after the publication:** linking an account to a record whose termination was already published publishes nothing, so its access stays; the manager removes it in Membros, or changes `terminated_on`, which publishes again. The employee's page shows the access that is left.
+- **The access ends right after the answer, not in it:** `party` handles `EmployeeTerminated` asynchronously, so the answer of `terminate` (or `update`) can still say `user_is_member: true` when the termination is already in effect; a read some seconds later says `false`.
 
 ## Usecases
 
