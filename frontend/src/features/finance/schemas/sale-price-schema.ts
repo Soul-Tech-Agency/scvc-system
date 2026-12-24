@@ -52,12 +52,37 @@ export const salePriceSchema = z
     return { buyer_id: values.buyer, contract_id: values.contract };
   });
 
-export function changedSaleBody(
-  body: SalePriceValues,
-  sale: { buyer_id: string | null; price_per_sack: number | null; contract_id: string | null },
-): SalePriceValues | null {
-  const sameBuyer = body.buyer_id === sale.buyer_id;
-  const samePrice = body.price_per_sack === undefined || body.price_per_sack === sale.price_per_sack;
-  const sameContract = body.contract_id === undefined || body.contract_id === sale.contract_id;
-  return sameBuyer && samePrice && sameContract ? null : body;
+export type SeenSale = { buyer_id: string | null; price_per_sack: number | null; contract_id: string | null };
+
+export function salePriceDefaults(sale: SeenSale): SalePriceInput {
+  return {
+    buyer: sale.buyer_id,
+    mode: sale.contract_id ? "contract" : "typed",
+    price: sale.price_per_sack,
+    contract: sale.contract_id,
+  };
+}
+
+export function changedSaleBody(body: SalePriceValues, seen: SeenSale): SalePriceValues | null {
+  const changed: SalePriceValues = {};
+  if (body.buyer_id !== seen.buyer_id) changed.buyer_id = body.buyer_id;
+  if (body.price_per_sack !== undefined && (body.price_per_sack !== seen.price_per_sack || seen.contract_id !== null)) {
+    changed.price_per_sack = body.price_per_sack;
+  }
+  if (body.contract_id !== undefined && body.contract_id !== seen.contract_id) changed.contract_id = body.contract_id;
+  return Object.keys(changed).length === 0 ? null : changed;
+}
+
+export function rereadSaleValues(values: SalePriceInput, seen: SeenSale, fresh: SeenSale): SalePriceInput {
+  const opened = salePriceDefaults(seen);
+  const next = salePriceDefaults(fresh);
+  const buyerChanged = values.buyer !== opened.buyer;
+  const pricingChanged =
+    values.mode !== opened.mode || values.price !== opened.price || values.contract !== opened.contract;
+  return {
+    buyer: buyerChanged ? values.buyer : next.buyer,
+    ...(buyerChanged || pricingChanged
+      ? { mode: values.mode, price: values.price, contract: values.contract }
+      : { mode: next.mode, price: next.price, contract: next.contract }),
+  };
 }

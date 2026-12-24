@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -30,7 +30,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { withdrawalKeys } from "../api/keys";
 import { useFinanceSettings } from "../api/settings";
-import { useUpdateWithdrawal, type Withdrawal } from "../api/withdrawals";
+import { useUpdateWithdrawal, withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
 import { producerName, sacksText } from "../lib/commercial";
 import { FINANCE_PATHS, titleHref } from "../lib/paths";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
@@ -81,6 +81,14 @@ export function waivedFeeLine(charged: number, fee: number): string {
   return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${formatMoney(valueOf(charged, fee))}.`;
 }
 
+export function currentFeeText(fee: number): string {
+  return `Hoje: ${formatMoney(fee)} por saca`;
+}
+
+function savedFee(withdrawal: Withdrawal): number | null {
+  return withdrawal.charge?.fee_per_sack ?? null;
+}
+
 const API_ERRORS: ApiErrorOptions<WithdrawalFeeInput> = {
   codes: {
     title_has_settlements: "none",
@@ -113,7 +121,9 @@ function FeeForm({
   const canSeeTitles = useCan("title:read");
   const settings = useFinanceSettings();
   const defaultFee = settings.data?.drying_cleaning_fee_per_sack ?? null;
-  const current = withdrawal.charge?.fee_per_sack ?? null;
+  const [current, setCurrent] = useState(savedFee(withdrawal));
+  const [rereadFee, setRereadFee] = useState<number | null>(null);
+  const seen = useRef(current);
   const form = useForm<WithdrawalFeeInput, unknown, WithdrawalFeeValues>({
     resolver: zodResolver(withdrawalFeeSchema),
     mode: "onTouched",
@@ -122,6 +132,7 @@ function FeeForm({
   const fee = useWatch({ control: form.control, name: "fee" });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const [typed, setTyped] = useState(false);
+  const typedNow = useRef(false);
   const waived = withdrawal.waived_quantity > 0;
   const line =
     typeof fee === "number" && fee >= 0
@@ -140,11 +151,37 @@ function FeeForm({
     if (form.getValues("fee") === null) form.setValue("fee", defaultFee);
   }, [current, defaultFee, typed, form]);
 
-  const refresh = () => {
-    const closes = blocking?.kind === "undone";
+  const takeReread = useCallback(
+    (fresh: Withdrawal) => {
+      const next = savedFee(fresh);
+      if (next === seen.current) return;
+      const kept = typedNow.current && form.getValues("fee") !== seen.current;
+      seen.current = next;
+      setCurrent(next);
+      setRereadFee(next);
+      if (!kept && next !== null) form.setValue("fee", next);
+    },
+    [form],
+  );
+
+  useEffect(() => {
+    takeReread(withdrawal);
+  }, [withdrawal, takeReread]);
+
+  const refresh = async () => {
+    const shown = blocking;
     setBlocking(null);
+    if (shown?.kind === "undone") {
+      void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
+      onCancel();
+      return;
+    }
+    try {
+      takeReread(await queryClient.fetchQuery({ ...withdrawalQueryOptions(withdrawal.id), staleTime: 0 }));
+    } catch {
+      setBlocking(shown);
+    }
     void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
-    if (closes) onCancel();
   };
 
   const onSubmit = async (body: WithdrawalFeeValues) => {
@@ -199,7 +236,7 @@ function FeeForm({
           </AlertDescription>
         </Alert>
       ) : blocking ? (
-        <RefreshAlert message={blocking.message} onRefresh={refresh} />
+        <RefreshAlert message={blocking.message} onRefresh={() => void refresh()} />
       ) : null}
       {withdrawal.fee_exemption === "shareholder" ? (
         <Alert variant="info" role="note">
@@ -212,6 +249,7 @@ function FeeForm({
         name="fee"
         label={WITHDRAWAL_FEE_TEXTS.fee}
         description={help}
+        note={rereadFee !== null && rereadFee !== fee ? currentFeeText(rereadFee) : null}
         render={({ field, controlProps }) => (
           <MoneyInput
             {...controlProps}
@@ -219,6 +257,7 @@ function FeeForm({
             name={field.name}
             value={field.value}
             onChange={(next) => {
+              typedNow.current = true;
               setTyped(true);
               field.onChange(next);
             }}
