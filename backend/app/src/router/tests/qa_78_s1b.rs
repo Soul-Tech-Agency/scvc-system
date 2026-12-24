@@ -3,6 +3,8 @@
 //! The developer's router tests use a fake `OwnerDirectory`; these do not.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
+
 use super::qa_78_s1a::{
     Person, World, account, add_member, error_of, link, member_id, offer, send,
 };
@@ -273,4 +275,116 @@ async fn s0_an_integration_key_is_refused_the_shareholder_account_with_its_own_m
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["message"], own, "{body}");
+}
+
+async fn listed(api: &Running, who: &Person, company: &str, path: &str) -> Vec<Value> {
+    let (status, body) = send(api, "GET", path, &who.token, company).await;
+    assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    body["data"].as_array().unwrap().clone()
+}
+
+/// The records of a payment made with another company's account follow the title it paid, in the
+/// ids each company gets from `finance::find_payroll_record_ids`.
+#[sqlx::test]
+async fn the_records_of_a_payment_follow_the_title_it_paid_in_both_companies(pool: PgPool) {
+    let w = World::start(pool.clone()).await;
+    let api = &w.api;
+    let (status, body) = add_member(api, &w.ana, &w.c, "dora@example.com", "owner", &[]).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = link(api, &w.dora, &w.a, &w.c).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let link_id = body["data"]["id"].as_str().unwrap().to_string();
+    let card = account(api, &w.dora, &w.a, "Cartão SCVC").await;
+    let (status, body) = offer(api, &w.dora, &w.a, &link_id, &card).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (expense, holder) = (
+        Uuid::parse_str(&w.c).unwrap(),
+        Uuid::parse_str(&w.a).unwrap(),
+    );
+
+    let other = payable(api, &w.ana, &w.c, 70_000).await;
+    let (status, body) = pay(api, &w.ana, &w.c, &other, &card, 70_000).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for company in [expense, holder] {
+        assert_eq!(
+            finance::find_payroll_record_ids(&pool, company)
+                .await
+                .unwrap(),
+            Vec::<Uuid>::new()
+        );
+    }
+
+    let title = payable(api, &w.ana, &w.c, 100_000).await;
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true
+         WHERE id = (SELECT category_id FROM finance.titles WHERE id = $1)",
+    )
+    .bind(Uuid::parse_str(&title).unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, body) = pay(api, &w.ana, &w.c, &title, &card, 100_000).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payment = body["data"]["id"].as_str().unwrap().to_string();
+
+    type Rows = (Uuid, Uuid, Uuid, Uuid);
+    let (settlement, own_payable, transaction, receivable): Rows = sqlx::query_as(
+        "SELECT settlement_id, payable_title_id, transaction_id, receivable_title_id
+         FROM finance.intercompany_payments WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(&payment).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let title = Uuid::parse_str(&title).unwrap();
+    let paid = Uuid::parse_str(&payment).unwrap();
+    for (company, expected) in [
+        (expense, vec![title, settlement, own_payable, paid]),
+        (holder, vec![receivable, transaction, paid]),
+    ] {
+        let found = finance::find_payroll_record_ids(&pool, company)
+            .await
+            .unwrap();
+        assert_eq!(found.len(), expected.len());
+        assert_eq!(BTreeSet::from_iter(found), BTreeSet::from_iter(expected));
+    }
+
+    for (who, company, id) in [(&w.ana, &w.c, expense), (&w.dora, &w.a, holder)] {
+        let ids: Vec<String> = finance::find_payroll_record_ids(&pool, id)
+            .await
+            .unwrap()
+            .iter()
+            .map(Uuid::to_string)
+            .collect();
+        for path in ["/titles", "/transactions", "/intercompany-payments"] {
+            let records = listed(api, who, company, path).await;
+            let (covered, free): (Vec<_>, Vec<_>) = records.iter().partition(|record| {
+                let text = record.to_string();
+                ids.iter().any(|id| text.contains(id))
+            });
+            assert!(
+                !covered.is_empty() || (path == "/transactions" && id == expense),
+                "{path}"
+            );
+            for record in free {
+                assert!(!record.to_string().contains("100000"), "{path}: {record}");
+            }
+        }
+    }
+
+    let (status, body) = send(
+        api,
+        "DELETE",
+        &format!("/intercompany-payments/{payment}"),
+        &w.ana.token,
+        &w.c,
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    for (company, count) in [(expense, 4), (holder, 3)] {
+        let found = finance::find_payroll_record_ids(&pool, company)
+            .await
+            .unwrap();
+        assert_eq!(found.len(), count);
+    }
 }
