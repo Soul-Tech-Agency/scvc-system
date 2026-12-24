@@ -26,6 +26,7 @@ export type UploadServer = {
   canceled: string[];
   peak: number;
   failOpen: Failure[];
+  onOpen: (count: number) => Failure | null;
   failPart: (call: PartCall) => Failure | null;
   onPart: (call: PartCall) => Promise<void> | void;
   bytesOf: (id: string) => Buffer;
@@ -52,6 +53,7 @@ export function serveUploads(): UploadServer {
     canceled: [],
     peak: 0,
     failOpen: [],
+    onOpen: () => null,
     failPart: () => null,
     onPart: () => undefined,
     bytesOf: (id) => {
@@ -68,7 +70,7 @@ export function serveUploads(): UploadServer {
       const input = await request.json();
       const company = request.headers.get("X-Company-Id");
       state.opens.push({ input, company });
-      const failure = state.failOpen.shift();
+      const failure = state.failOpen.shift() ?? state.onOpen(state.opens.length);
       if (failure === "network") return response.untyped(Response.error());
       if (failure) return response.untyped(Response.json(errorOf(failure), { status: failure.status }));
       const target = JSON.stringify([input.purpose, input.target]);

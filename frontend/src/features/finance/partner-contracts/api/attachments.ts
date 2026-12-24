@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { dataOf } from "@/lib/api/client";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
 import { partnerApi } from "./client";
@@ -49,13 +49,16 @@ export class LoadNotSetError extends Error {
 export async function sendPartnerAttachment(
   contractId: string,
   file: Blob,
-  options: { withdrawalId?: string | null; onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal } = {},
+  options: { withdrawalId?: string | null } & Pick<UploadOptions, "onProgress" | "onUpload" | "signal"> = {},
 ): Promise<PartnerContractAttachment> {
   const { withdrawalId, ...upload } = options;
   const body = await uploadWithProgress<{ data: PartnerContractAttachment }>(
     `/partner-contracts/${contractId}/attachments`,
     file,
-    upload,
+    {
+      ...upload,
+      staged: { purpose: "finance_partner_contract_attachment", target: { partner_contract_id: contractId } },
+    },
   );
   if (!withdrawalId) return body.data;
   try {

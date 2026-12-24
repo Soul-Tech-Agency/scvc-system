@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { UploadProgress } from "@/lib/api/upload";
+import type { UploadOptions } from "@/lib/api/upload";
+import type { UploadPurpose } from "@/lib/api/upload-paths";
 
 import {
   fetchAttachmentFile,
@@ -12,17 +13,14 @@ import {
 import { attachmentsOf, type ContractAttachment } from "../api/contract-attachments-contract";
 import type { Contract } from "../api/contracts";
 
-export type SendAttachmentOptions = {
-  onProgress?: (progress: UploadProgress) => void;
-  signal?: AbortSignal;
-  companyId?: string;
-};
+export type SendAttachmentOptions = Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId">;
 
 export type SignedCopiesSource = {
   id: string;
   number: string | null;
   attachments: ContractAttachment[];
   updatePermission: string;
+  purpose: UploadPurpose;
   fetchFile: (attachmentId: string, options?: { preview?: boolean; signal?: AbortSignal }) => Promise<DownloadedAttachment>;
   send: (file: Blob, options: SendAttachmentOptions) => Promise<unknown>;
   remove: (attachmentId: string) => Promise<void>;
@@ -35,6 +33,7 @@ export function contractSignedCopies(contract: Contract): SignedCopiesSource {
     number: contract.number,
     attachments: attachmentsOf(contract),
     updatePermission: "contract:update",
+    purpose: "finance_contract_attachment",
     fetchFile: (attachmentId, options) => fetchAttachmentFile(contract.id, attachmentId, options),
     send: (file, options) => sendContractAttachment(contract.id, file, options),
     remove: (attachmentId) => removeContractAttachment(contract.id, attachmentId),

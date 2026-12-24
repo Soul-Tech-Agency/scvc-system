@@ -5,7 +5,10 @@ import { CircleAlert, FileText, Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { FileInput } from "@/components/shared/file-input";
+import { LeaveUploadDialog, keptUploads } from "@/components/shared/leave-upload-dialog";
 import { PendingButton } from "@/components/shared/pending-button";
+import { UploadFileRow } from "@/components/shared/upload-file-row";
+import { UploadQueueFooter, UploadQueueSummary, UploadsInterruptedAlert } from "@/components/shared/upload-queue-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -150,17 +153,20 @@ export function SignedCopiesSheet({
   const queue = useSignedCopiesQueue({
     contractId: contract.id,
     sendFile: source?.send,
+    purpose: source?.purpose,
     onSent: () => {
       anySent.current = true;
       setSentOnce(true);
     },
   });
-  const { items, busy } = queue;
+  const { items, busy, staged } = queue;
+  const [leaving, setLeaving] = useState(false);
+  const uploads = items.map((item) => ({ key: item.key, name: item.label, view: item.view }));
 
   const occupied = items.filter((item) => item.status !== "refused").length;
   const used = existing + occupied;
   const hasReady = items.some((item) => item.status === "ready");
-  const failed = items.filter((item) => item.status === "failed").length;
+  const failed = items.filter((item) => item.status === "failed" && item.view?.status !== "interrupted").length;
   const sent = items.filter((item) => item.status === "sent").length;
   const allSent = items.length > 0 && sent === items.length;
 
@@ -186,7 +192,8 @@ export function SignedCopiesSheet({
 
   const cancel = () => {
     if (busy) return;
-    finish();
+    if (keptUploads(uploads).length > 0) setLeaving(true);
+    else finish();
   };
 
   return (
@@ -225,6 +232,8 @@ export function SignedCopiesSheet({
           <p role="status" className="text-sm text-muted-foreground">
             {countText(used)}
           </p>
+          {staged ? <UploadQueueSummary uploads={uploads} /> : null}
+          {busy ? null : <UploadsInterruptedAlert uploads={uploads} />}
           {failed > 0 && !busy ? (
             <Alert variant="warning">
               <CircleAlert aria-hidden="true" />
@@ -237,14 +246,31 @@ export function SignedCopiesSheet({
           ) : null}
           {items.length > 0 ? (
             <ul className="flex flex-col gap-2" aria-label="Arquivos escolhidos">
-              {items.map((item) => (
-                <QueueRow key={item.key} item={item} onResend={queue.resend} onRemove={queue.remove} />
-              ))}
+              {items.map((item) =>
+                item.view ? (
+                  <UploadFileRow
+                    key={item.key}
+                    name={item.label}
+                    kindLabel={item.kind === "pdf" ? "PDF" : "Foto"}
+                    view={item.view}
+                    onRetry={() => queue.resend(item.key)}
+                    onRestart={() => queue.resend(item.key)}
+                    onCancel={() => queue.cancel(item)}
+                    onRemove={() => queue.remove(item.key)}
+                  />
+                ) : (
+                  <QueueRow key={item.key} item={item} onResend={queue.resend} onRemove={queue.remove} />
+                ),
+              )}
             </ul>
           ) : null}
-          <p role="status" className="sr-only">
-            {sent > 0 ? `${sent} de ${items.length} arquivos enviados.` : ""}
-          </p>
+          {staged ? (
+            <UploadQueueFooter uploads={uploads} />
+          ) : (
+            <p role="status" className="sr-only">
+              {sent > 0 ? `${sent} de ${items.length} arquivos enviados.` : ""}
+            </p>
+          )}
         </div>
         <SheetFooter className="sticky bottom-0 border-t bg-popover">
           {busy ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_SHEET_TEXTS.waitToLeave}</p> : null}
@@ -262,6 +288,7 @@ export function SignedCopiesSheet({
             {SIGNED_COPIES_SHEET_TEXTS.cancel}
           </Button>
         </SheetFooter>
+        <LeaveUploadDialog open={leaving} onOpenChange={setLeaving} uploads={uploads} onLeave={finish} />
       </SheetContent>
     </Sheet>
   );
