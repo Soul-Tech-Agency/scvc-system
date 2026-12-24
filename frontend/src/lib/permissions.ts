@@ -17,6 +17,12 @@ export function hasPermission(
   return (membership.effective_permissions ?? membership.permissions).includes(permission);
 }
 
+export function hasAnyPermission(membership: Membership | null | undefined): boolean {
+  if (!membership) return false;
+  if (membership.role === "owner") return true;
+  return (membership.effective_permissions ?? membership.permissions).length > 0;
+}
+
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 

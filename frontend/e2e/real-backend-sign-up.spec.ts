@@ -49,7 +49,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   await typeCode(page, await codeFor(user.data.id, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
 
   const cnpj = randomAlphanumericCnpj();
@@ -131,7 +131,7 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
 
   await typeCode(page, realCode);
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await request.dispose();
 });
 
@@ -162,6 +162,6 @@ test("confirms a sign-up from /confirmar opened directly, asking for the contact
   await typeCode(page, await codeFor(userId, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await request.dispose();
 });

@@ -58,7 +58,7 @@ test("works the companies and the sessions against the real API", async ({
 
   await page.goto("/companhias");
   await waitForHydration(page);
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
   const first = await createCompany(page, {
     name: "Cerealista E2E",
@@ -153,7 +153,7 @@ test("works the companies and the sessions against the real API", async ({
   await removeSecond.getByRole("textbox", { name: "Para confirmar, digite o nome da companhia" }).fill("Fazenda E2E");
   await removeSecond.getByRole("button", { name: "Remover companhia" }).click();
   await expect(page).toHaveURL(/\/companhias$/);
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await expect.poll(() => activeCompanyId(page)).toBeNull();
 
 });

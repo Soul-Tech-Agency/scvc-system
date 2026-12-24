@@ -65,6 +65,16 @@ export function useCompanies() {
   return useQuery(companiesQueryOptions());
 }
 
+export const ACCESS_CHECK_INTERVAL = 15_000;
+
+export function useCompaniesUntilTheFirst() {
+  return useQuery({
+    ...companiesQueryOptions(),
+    refetchInterval: (query) => (query.state.data?.length === 0 ? ACCESS_CHECK_INTERVAL : false),
+    refetchOnWindowFocus: (query) => (query.state.data?.length === 0 ? "always" : true),
+  });
+}
+
 export async function fetchHasRemovedCompanies(signal?: AbortSignal): Promise<boolean> {
   const result = await api.GET("/companies", {
     params: { query: { removed: true, per_page: 1 } },

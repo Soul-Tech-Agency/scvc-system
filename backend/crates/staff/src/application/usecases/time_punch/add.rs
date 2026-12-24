@@ -81,7 +81,7 @@ impl AddPunchUseCase {
                 .personal_fields(["/reason"])
                 .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .register(&punch, Some(&adjustment), Some(&months), &action)
+            .register(&punch, Some(&adjustment), Some(&months), None, &action)
             .await?;
 
         let labels = PunchLabels::load(

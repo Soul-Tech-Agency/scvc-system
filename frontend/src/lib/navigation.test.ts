@@ -402,8 +402,8 @@ describe("homeHref", () => {
     expect(homeHref("farm", restricted("partner:read"))).toBe("/parceiros");
   });
 
-  it("falls back to Minhas tarefas when nothing else is visible", () => {
-    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+  it("goes to Início when the member has no permission", () => {
+    expect(homeHref("farm", restricted())).toBe("/inicio");
   });
 });
 

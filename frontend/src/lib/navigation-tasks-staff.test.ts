@@ -30,11 +30,10 @@ describe("tasks and staff entries", () => {
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
   });
 
-  it("gives a member without permissions only Minhas tarefas in Tarefas and no Equipe", () => {
+  it("gives a member without permissions only Início and Minhas tarefas before his account is linked", () => {
     const sections = visibleNavigation("farm", restricted());
-    expect(section(sections, "tasks")).toEqual(["Minhas tarefas"]);
-    expect(section(sections, "team")).toBeUndefined();
-    expect(section(sections, "my_work")).toBeUndefined();
+    expect(sections.flatMap((each) => each.items).map((item) => item.label)).toEqual(["Início", "Minhas tarefas"]);
+    expect(section(visibleNavigation("farm", restricted("product:read")), "my_work")).toBeUndefined();
   });
 
   it("draws Meu trabalho only for a linked employee", () => {
@@ -42,6 +41,15 @@ describe("tasks and staff entries", () => {
       isEmployee: true,
     });
     expect(section(sections, "my_work")).toEqual(["Início", "Meu ponto"]);
+  });
+
+  it("keeps the menu of an employee without permissions short, and today's with one permission", () => {
+    const labels = (...permissions: string[]) =>
+      visibleNavigation("farm", restricted(...permissions), NAV_ITEMS, { isEmployee: true })
+        .flatMap((each) => each.items)
+        .map((item) => item.label);
+    expect(labels()).toEqual(["Início", "Meu ponto", "Minhas tarefas"]);
+    expect(labels("product:read")).toEqual(expect.arrayContaining(["Resumo", "Produtos", "Dados da companhia"]));
   });
 
   it("shows each entry for its own permission", () => {
@@ -85,9 +93,9 @@ describe("tasks and staff entries", () => {
     expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
   });
 
-  it("sends an employee with nothing else to Início, and a member with nothing to Minhas tarefas", () => {
+  it("sends an employee with nothing else to Início, and a member with nothing to Início too", () => {
     expect(homeHref("farm", restricted(), NAV_ITEMS, { isEmployee: true })).toBe("/inicio");
-    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+    expect(homeHref("farm", restricted())).toBe("/inicio");
     expect(homeHref("farm", restricted("employee:read"), NAV_ITEMS, { isEmployee: true })).toBe(
       "/funcionarios",
     );

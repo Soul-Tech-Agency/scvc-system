@@ -56,7 +56,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { hasPermission, type Membership } from "@/lib/permissions";
+import { hasAnyPermission, hasPermission, type Membership } from "@/lib/permissions";
 
 export type CompanyKind = "farm" | "grain_merchant";
 
@@ -68,6 +68,8 @@ export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
 export const SUMMARY_HREF = "/painel";
+export const EMPLOYEE_HOME_HREF = "/inicio";
+export const MY_TASKS_HREF = "/tarefas/minhas";
 
 export const NAV_GROUPS = [
   { id: "summary", label: "Geral", kinds: EVERY_KIND },
@@ -125,7 +127,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     group: "my_work",
     label: "Início",
-    href: "/inicio",
+    href: EMPLOYEE_HOME_HREF,
     icon: House,
     kinds: EVERY_KIND,
     requires: EMPLOYEE_ONLY,
@@ -473,7 +475,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     group: "tasks",
     label: "Minhas tarefas",
-    href: "/tarefas/minhas",
+    href: MY_TASKS_HREF,
     icon: ListChecks,
     kinds: EVERY_KIND,
   },
@@ -608,6 +610,10 @@ export function navItemKinds(item: NavItem): CompanyKind[] {
   return item.kinds.filter((kind) => served.includes(kind));
 }
 
+function isInTheShortMenu(item: NavItem): boolean {
+  return item.group === "my_work" || item.href === MY_TASKS_HREF;
+}
+
 export function isNavItemVisible(
   item: NavItem,
   kind: CompanyKind,
@@ -615,6 +621,10 @@ export function isNavItemVisible(
   { isEmployee = false, catalog = null }: NavOptions = {},
 ): boolean {
   if (!navItemKinds(item).includes(kind)) return false;
+  if (!hasAnyPermission(membership)) {
+    if (!isInTheShortMenu(item)) return false;
+    if (item.href === EMPLOYEE_HOME_HREF) return true;
+  }
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
   if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
   if (!item.requires) return true;
@@ -669,6 +679,7 @@ export function homeHref(
   items: readonly NavItem[] = NAV_ITEMS,
   options: NavOptions = {},
 ): string | null {
+  if (!hasAnyPermission(membership) && items.some((item) => item.href === EMPLOYEE_HOME_HREF)) return EMPLOYEE_HOME_HREF;
   const visible = visibleNavigation(kind, membership, items, options)
     .flatMap((section) => section.items)
     .filter((item) => item.href !== SUMMARY_HREF && isLanding(item, membership));

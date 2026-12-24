@@ -8,6 +8,8 @@ use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::value_objects::month::Month;
 
+pub const PUNCHES_CHANGED: &str = "staff.time_punches.last";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PunchFilter {
     pub employee_id: Option<Uuid>,
@@ -42,6 +44,12 @@ pub trait TimePunchRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<Option<ValidSpan>, RepositoryError>;
 
+    async fn last_valid(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError>;
+
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -68,6 +76,7 @@ pub trait TimePunchRepository: Send + Sync {
         punch: &TimePunch,
         adjustment: Option<&TimePunchAdjustment>,
         closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
