@@ -1461,6 +1461,18 @@ async fn a_fixation_prices_the_delivered_sales_and_a_later_delivery_raises_its_r
         )
         .await;
     assert_eq!(after["data"][0]["amount"], 7_800_000);
+
+    api.partners.remove(api.company_id, api.buyer);
+    let sold = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await;
+    let allocation = &sold["data"]["allocations"][0];
+    assert_eq!(allocation["contract_id"], contract["id"]);
+    assert!(allocation["contract_partner_id"].is_null(), "{allocation}");
+    assert!(
+        allocation["contract_partner_name"].is_null(),
+        "{allocation}"
+    );
 }
 
 impl Api {
