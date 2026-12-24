@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import type { Dashboard, Formula } from "@/features/dashboard/api/types";
+import type { Dashboard, DashboardValues, Formula } from "@/features/dashboard/api/types";
 
 import { randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
@@ -214,7 +214,17 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await expect(other.getByText("Você ainda não pode ver dados no painel")).toBeVisible();
 
     await store(member, [card("Saldo reservado", BALANCE)]);
+    const answer = other.waitForResponse(
+      (response) => response.url() === `${API_URL}/dashboard/values` && response.request().method() === "GET",
+    );
     await open(other, "/painel");
+    const values = await answer;
+    const body = await values.text();
+    expect(values.status()).toBe(200);
+    expect(body).not.toContain("1234.56");
+    const { cards } = (JSON.parse(body) as { data: DashboardValues }).data;
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ state: "no_permission", value: null, unit: null, lines: null });
     await expect(other.getByText("Sem permissão para ver este dado.")).toBeVisible();
     await expect(other.getByText("1.234,56")).toHaveCount(0);
     expect(await titles(session)).toEqual([]);

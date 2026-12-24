@@ -1,22 +1,163 @@
-import { isValidElement } from "react";
-import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http as mswHttp, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FreshPage } from "@/components/shared/fresh-page";
-import { ActiveCompanyHome } from "@/components/shared/home-redirect";
-import { ContractsSummaryHome } from "@/features/finance/components/unsigned-contracts-card";
-import { IncompletePartnersCard } from "@/features/party/components/incomplete-partners-card";
+import { aCard } from "@/features/dashboard/test/dashboard-factories";
+import { fakeDashboard } from "@/features/dashboard/test/dashboard-server";
+import { aTotalsGroup, serveContractsTotals } from "@/features/finance/test/contracts-totals";
+import type { ActiveCompany } from "@/lib/account/active-company-context";
+import { API_URL } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import HomePage from "./page";
+import PanelRoute from "./painel/page";
 
-describe("the home route", () => {
-  it("shows the Resumo, starting fresh, with the incomplete partners card in its attention grid", () => {
-    const route = HomePage();
-    expect(route.type).toBe(FreshPage);
-    const summary = route.props.children;
-    expect(isValidElement(summary) && summary.type).toBe(ContractsSummaryHome);
-    if (!isValidElement<{ fallback: unknown; attention: unknown }>(summary)) return;
-    const { fallback, attention } = summary.props;
-    expect(isValidElement(fallback) && fallback.type).toBe(ActiveCompanyHome);
-    expect(isValidElement(attention) && attention.type).toBe(IncompletePartnersCard);
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const OWNER: ActiveCompany["membership"] = { member_id: "m1", role: "owner", permissions: [] };
+const NOBODY = restrictedTo();
+
+type Served = { employee?: boolean; contracts?: number };
+
+function serve({ employee = false, contracts = 200 }: Served = {}) {
+  const page = { data: [], meta: { page: 1, per_page: 1, total: 2 } };
+  const refused = (status: number) =>
+    HttpResponse.json({ error: { code: "forbidden", message: "Sem permissão.", field: null } }, { status });
+  serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+  server.use(
+    mswHttp.get(`${API_URL}/contracts`, () => (contracts === 200 ? HttpResponse.json(page) : refused(contracts))),
+    mswHttp.get(`${API_URL}/partners`, () => HttpResponse.json(page)),
+    mswHttp.get(`${API_URL}/employees/me`, () =>
+      employee ? HttpResponse.json({ data: { id: "e1", name: "Ana" } }) : refused(404),
+    ),
+    mswHttp.get(`${API_URL}/permissions`, () => HttpResponse.json({ data: [], implied: {}, not_configured: [] })),
+  );
+}
+
+const sections = () => screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+const findPage = () => screen.findByRole("heading", { level: 1, name: "Resumo" });
+
+beforeEach(() => {
+  resetNavigation();
+  router.replace.mockClear();
+  serve();
+});
+
+describe("who lands on the home (#80 AC-1)", () => {
+  it("shows an owner Avisos above Meu painel, even with no card", async () => {
+    fakeDashboard();
+    renderInCompany(<HomePage />, { membership: OWNER });
+
+    expect(await findPage()).toBeInTheDocument();
+    expect(await screen.findByText("Seu painel está vazio")).toBeInTheDocument();
+    expect(sections()).toEqual(["Avisos", "Meu painel"]);
+    const notices = screen.getByRole("region", { name: "Avisos" });
+    expect(await within(notices).findByRole("region", { name: "Cadastros incompletos" })).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the page to a member who only reads contracts", async () => {
+    fakeDashboard();
+    renderInCompany(<HomePage />, { membership: restrictedTo("contract:read") });
+
+    expect(await findPage()).toBeInTheDocument();
+    expect(await screen.findByText("2 contratos abertos sem via assinada")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cadastros incompletos" })).not.toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows a member with a card and no notice only Meu painel", async () => {
+    fakeDashboard([aCard(1, { title: "Saldo" })]);
+    renderInCompany(<HomePage />, { membership: restrictedTo("account:read") });
+
+    expect(await screen.findByRole("region", { name: "Saldo" })).toBeInTheDocument();
+    expect(sections()).toEqual(["Meu painel"]);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("redirects a member with no card and no notice to the first menu entry", async () => {
+    const fake = fakeDashboard();
+    const release = fake.hold("layout");
+    renderInCompany(<HomePage />, { membership: restrictedTo("partner:read") });
+
+    expect(screen.getByRole("status", { name: "Carregando" })).toBeInTheDocument();
+    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(1));
+    expect(router.replace).not.toHaveBeenCalled();
+    release();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/parceiros"));
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it("redirects a member who reads nothing to Minhas tarefas", async () => {
+    fakeDashboard();
+    renderInCompany(<HomePage />, { membership: NOBODY });
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/tarefas/minhas"));
+  });
+
+  it("redirects an employee with no card to Início, and shows the page to one with a card", async () => {
+    serve({ employee: true });
+    fakeDashboard();
+    const { unmount } = renderInCompany(<HomePage />, { membership: NOBODY });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/inicio"));
+    unmount();
+    router.replace.mockClear();
+
+    fakeDashboard([aCard(1, { title: "Saldo" })]);
+    renderInCompany(<HomePage />, { membership: NOBODY });
+    expect(await screen.findByRole("region", { name: "Saldo" })).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("redirects as before when the dashboard cannot be read, and when the API refuses the contracts", async () => {
+    fakeDashboard().fail("layout", { status: 500, code: "internal", message: "Erro interno." });
+    const { unmount } = renderInCompany(<HomePage />, { membership: restrictedTo("partner:read") });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/parceiros"));
+    unmount();
+    router.replace.mockClear();
+
+    serve({ contracts: 403 });
+    fakeDashboard();
+    renderInCompany(<HomePage />, { membership: restrictedTo("contract:read") });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/comercial/contratos"));
+  });
+
+  it("stays on the page when the member removes the last card", async () => {
+    fakeDashboard([aCard(1, { title: "Saldo" })]);
+    const user = userEvent.setup();
+    renderInCompany(<HomePage />, { membership: restrictedTo("account:read") });
+
+    await user.click(await screen.findByRole("button", { name: "Ações do card Saldo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+
+    expect(await screen.findByText("Seu painel está vazio")).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("/painel (#80)", () => {
+  it.each([
+    ["a member who reads nothing", NOBODY],
+    ["a member who only reads partners", restrictedTo("partner:read")],
+  ])("never redirects %s, and draws no Avisos", async (_, membership) => {
+    fakeDashboard();
+    renderInCompany(<PanelRoute />, { membership });
+
+    expect(await screen.findByText("Seu painel está vazio")).toBeInTheDocument();
+    expect(sections()).toEqual(["Meu painel"]);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the same page as the home to an owner", async () => {
+    fakeDashboard();
+    renderInCompany(<PanelRoute />, { membership: OWNER });
+
+    expect(await screen.findByText("2 contratos abertos sem via assinada")).toBeInTheDocument();
+    expect(sections()).toEqual(["Avisos", "Meu painel"]);
   });
 });

@@ -190,7 +190,7 @@ test.describe("Resumo e filtro 'Via assinada'", () => {
     await expectAccessible(page);
   });
 
-  test("keeps the redirect for a member without contract:read, with no Resumo in the menu", async ({ page }) => {
+  test("keeps the redirect for a member without contract:read and with no card", async ({ page }) => {
     await open(page, "/", SHORT, {}, { company: memberWith("scale:read") });
     await expect(page).not.toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toHaveCount(0);

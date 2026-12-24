@@ -5,9 +5,7 @@ import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
-import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,15 +19,16 @@ import type { ContractListParams } from "../api/keys";
 import { COMMERCIAL_PATHS } from "../lib/paths";
 import { ContractsTotalsCard } from "./contracts-totals-card";
 
-export const SUMMARY_TEXTS = {
-  title: "Resumo",
-  section: "Precisa de atenção",
+export const NOTICES_TEXTS = {
+  section: "Avisos",
   card: "Contratos sem via assinada",
   line: "contratos abertos sem o arquivo do contrato assinado",
   link: "Ver contratos",
   none: "Todos os contratos abertos têm via assinada.",
   error: "Não foi possível contar os contratos.",
 } as const;
+
+const NOTICES_ID = "avisos";
 
 export const UNSIGNED_COUNT_PARAMS: ContractListParams = {
   status: "open",
@@ -55,14 +54,14 @@ function useUnsignedCount(enabled: boolean) {
 function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
   if (count.isPending) return <Skeleton className="h-9 w-16" />;
   if (count.isError || !count.data) {
-    return <ErrorAlert message={SUMMARY_TEXTS.error} onRetry={() => void count.refetch()} />;
+    return <ErrorAlert message={NOTICES_TEXTS.error} onRetry={() => void count.refetch()} />;
   }
   const total = count.data.meta.total;
   if (total === 0) {
     return (
       <p className="flex items-center gap-2 text-sm">
         <CircleCheck aria-hidden="true" className="size-5 text-success" />
-        {SUMMARY_TEXTS.none}
+        {NOTICES_TEXTS.none}
       </p>
     );
   }
@@ -74,54 +73,58 @@ function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
           {total}
         </span>
         <span aria-hidden="true" className="text-sm text-muted-foreground">
-          {SUMMARY_TEXTS.line}
+          {NOTICES_TEXTS.line}
         </span>
       </p>
       <Button asChild variant="link" className="h-auto p-0 max-md:min-h-11">
-        <Link href={UNSIGNED_CONTRACTS_HREF}>{SUMMARY_TEXTS.link}</Link>
+        <Link href={UNSIGNED_CONTRACTS_HREF}>{NOTICES_TEXTS.link}</Link>
       </Button>
     </div>
   );
 }
 
-export function ContractsSummaryHome({ fallback, attention }: { fallback: ReactNode; attention?: ReactNode }) {
+export type NoticesState = "loading" | "visible" | "none";
+
+export function useContractsNotices(): NoticesState {
   const canRead = useCan("contract:read");
   const count = useUnsignedCount(canRead);
-  const forbidden = isForbidden(count.error);
+  if (!canRead || isForbidden(count.error)) return "none";
+  return count.isPending ? "loading" : "visible";
+}
 
-  if (!canRead || forbidden) return <>{fallback}</>;
-  if (count.isPending) {
+export function ContractsNotices({ attention }: { attention?: ReactNode }) {
+  const state = useContractsNotices();
+  const count = useUnsignedCount(state !== "none");
+
+  if (state === "none") return null;
+  if (state === "loading") {
     return (
-      <div role="status" aria-label="Carregando" className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-        <Skeleton className="h-8 w-40" />
+      <div role="status" aria-label="Carregando" className="flex flex-col gap-3">
+        <Skeleton className="h-7 w-24" />
         <Skeleton className="h-32 w-full md:w-1/2" />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col">
-      <DocumentTitle title={SUMMARY_TEXTS.title} />
-      <PageHeader title={SUMMARY_TEXTS.title} />
-      <section aria-labelledby="precisa-de-atencao" className="flex flex-col gap-3">
-        <h2 id="precisa-de-atencao" className="text-lg font-semibold">
-          {SUMMARY_TEXTS.section}
-        </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle role="heading" aria-level={3}>
-                {SUMMARY_TEXTS.card}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <CardBody count={count} />
-            </CardContent>
-          </Card>
-          {attention}
-          <ContractsTotalsCard className="md:col-span-2" />
-        </div>
-      </section>
-    </div>
+    <section aria-labelledby={NOTICES_ID} className="flex flex-col gap-3">
+      <h2 id={NOTICES_ID} className="text-lg font-semibold">
+        {NOTICES_TEXTS.section}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={3}>
+              {NOTICES_TEXTS.card}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <CardBody count={count} />
+          </CardContent>
+        </Card>
+        {attention}
+        <ContractsTotalsCard className="md:col-span-2" />
+      </div>
+    </section>
   );
 }

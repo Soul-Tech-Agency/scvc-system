@@ -122,7 +122,7 @@ describe("visibleNavigation", () => {
       .map((item) => [item.href, item.requires ?? null]);
 
     expect(routes).toEqual([
-      ["/", "contract:read"],
+      ["/painel", null],
       ["/balanca/tickets", "ticket:read"],
       ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
@@ -256,12 +256,14 @@ describe("visibleNavigation", () => {
 
   it("shows the finance settings to whoever works with sales or withdrawals", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("withdrawal:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Comercial", ["Retiradas"]],
       ["Financeiro", ["Configurações"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("withdrawal:read", "sale:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Comercial", ["Vendas"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
@@ -270,11 +272,13 @@ describe("visibleNavigation", () => {
 
   it("shows the withheld taxes to whoever reads purchases or the taxes", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("withholding_tax:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("grain_merchant", restricted("purchase:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Comercial", ["Compras"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
@@ -284,11 +288,13 @@ describe("visibleNavigation", () => {
 
   it("shows the scale codes with any of the three code permissions, and never to a farm", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("discount_alias:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Balança", ["Códigos da balança"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("ticket:read", "scale:read")))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
@@ -303,6 +309,7 @@ describe("visibleNavigation", () => {
         ),
       ),
     ).toEqual([
+      ["Geral", ["Resumo"]],
       ["Estoque", ["Movimentos", "Safras"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
@@ -314,6 +321,7 @@ describe("visibleNavigation", () => {
     expect(
       labels(visibleNavigation("grain_merchant", restricted("member:read"))),
     ).toEqual([
+      ["Geral", ["Resumo"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Membros", "Assistentes conectados"]],
     ]);

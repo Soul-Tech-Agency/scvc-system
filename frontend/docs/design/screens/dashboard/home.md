@@ -204,7 +204,7 @@ flowchart TD
 
 ## Components
 
-`PageHeader`, `Card` (`CardHeader`, `CardContent`), `Button`, `DropdownMenu`, `Empty`, `Alert` (`AlertTitle`, `AlertDescription`), `AlertDialog`, `ConfirmDialog` (`simple`), `Skeleton`, `Spinner`, `Tooltip`, `sonner`. Icons: `LayoutDashboard`, `RefreshCw`, `Plus`, `Ellipsis`, `ChevronUp`, `ChevronDown`, `Lock`. Feature-local (`features/dashboard`): `DashboardHome` (the section), `DashboardToolbar`, `DashboardGrid`, `DashboardCard` (`card.md`), `OrganizeBar`, `ConflictDialog`. "Avisos" keeps its own components (`ContractsSummaryHome` and siblings).
+`PageHeader`, `Card` (`CardHeader`, `CardContent`), `Button`, `DropdownMenu`, `Empty`, `Alert` (`AlertTitle`, `AlertDescription`), `AlertDialog`, `ConfirmDialog` (`simple`), `Skeleton`, `Spinner`, `Tooltip`, `sonner`. Icons: `LayoutDashboard`, `RefreshCw`, `Plus`, `Ellipsis`, `ChevronUp`, `ChevronDown`, `Lock`. Feature-local (`features/dashboard`): `DashboardHome` (the section), `DashboardToolbar`, `DashboardGrid`, `DashboardCard` (`card.md`), `OrganizeBar`, `ConflictDialog`. "Avisos" keeps its own components (`ContractsNotices` and siblings).
 
 ## Actions and calls
 

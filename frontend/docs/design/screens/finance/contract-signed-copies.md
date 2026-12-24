@@ -115,9 +115,9 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ## The counter on the home
 
-**Before this slice the home had no screen: `/` redirected to the first visible entry (`navigation.md`, Q144, Q9).** Now `/` is "Resumo" for a member with `contract:read` (menu entry below) and still redirects for anyone else. A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
+**Before this slice the home had no screen: `/` redirected to the first visible entry (`navigation.md`, Q144, Q9).** Now `/` is "Resumo" for a member with `contract:read` and, since #80, for a member with a card in "Meu painel" (`screens/dashboard/home.md`); it still redirects for anyone else. A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
 
-- **A minimal page at `/`** (not "Início", which is the employee's punch at `/inicio`). The page title is **"Resumo"**, `h1`, with one section "Precisa de atenção" and a grid of `Card`s (one so far: more cards may come, each only for who may read what it counts).
+- **A minimal page at `/`** (not "Início", which is the employee's punch at `/inicio`). The page title is **"Resumo"**, `h1`, with one section "Avisos" (named "Precisa de atenção" until #80) and a grid of `Card`s (one so far: more cards may come, each only for who may read what it counts).
 - **The card** "Contratos sem via assinada": the number large (`text-3xl`, `tabular-nums`), the line "contratos abertos sem o arquivo do contrato assinado", and the link "Ver contratos" to `/comercial/contratos?assinado=nao` (`Button` `link`, the whole card is not a link). With zero: `CheckCircle2` "Todos os contratos abertos têm via assinada." and no link.
 - **Who sees it:** owner or `contract:read`, company kinds that have contracts. A member with no card on the page keeps today's redirect, so nobody lands on an empty page.
 - **Data:** `GET /contracts?signed=false&status=open&per_page=1`, reading `total` (no new endpoint). Loading: `Skeleton` number; error: `Alert` in the card "Não foi possível contar os contratos." with "Tentar de novo"; the page never blocks on it. The count is read again when the page gets focus.
@@ -127,7 +127,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ### Menu entry "Resumo"
 
-Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Resumo"**, route `/`, icon `LayoutDashboard`, visible with `contract:read` (the same permission as the card). Decided by the designer (the Maestro's task of bccbb13): "Geral" says "not tied to one module" and leaves "Meu trabalho" for the employee's own screens; `LayoutDashboard` is not `House` (Início) nor a module icon. The entry is not counted by the home redirect (`navigation.md`), so a member who lands on the first menu entry keeps landing where they did. While the count loads, the page shows a neutral skeleton (`role="status"`, "Carregando"), never the card or the fallback; on a 403 it shows the fallback.
+Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Resumo"**, route `/painel`, icon `LayoutDashboard`, visible to every member (since #80; it was `/`, with `contract:read`). Decided by the designer (the Maestro's task of bccbb13): "Geral" says "not tied to one module" and leaves "Meu trabalho" for the employee's own screens; `LayoutDashboard` is not `House` (Início) nor a module icon. The entry is not counted by the home redirect (`navigation.md`), so a member who lands on the first menu entry keeps landing where they did. While the count loads, "Avisos" shows a neutral skeleton (`role="status"`, "Carregando"), never the card; on a 403 the section is not drawn, and `/` redirects a member with no card in "Meu painel".
 
 ## Closed and removed contracts
 

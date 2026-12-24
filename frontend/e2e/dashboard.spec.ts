@@ -11,6 +11,7 @@ import {
   PAYABLE,
   RECEIVABLE,
 } from "@/features/dashboard/test/dashboard-factories";
+import { aCompany } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
@@ -60,9 +61,19 @@ const VALUES = [
   aValue({ ...NOTHING, id: cardId(8), state: "division_by_zero" }),
 ];
 
-async function open(page: Page, path: string, cards = CARDS) {
+const restricted = aCompany({
+  id: "c-panel",
+  membership: {
+    member_id: "m-panel",
+    role: "restricted",
+    permissions: ["account:read"],
+    effective_permissions: ["account:read"],
+  },
+});
+
+async function open(page: Page, path: string, cards = CARDS, company = owner) {
   await mockApi(page, {
-    ...signedIn({ companies: [owner] }),
+    ...signedIn({ companies: [company] }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
     "GET /dashboard/values": () => ({
       status: 200,
@@ -71,7 +82,7 @@ async function open(page: Page, path: string, cards = CARDS) {
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
     "POST /dashboard/preview": () => ({ status: 200, body: { data: aValue() } }),
   });
-  await storeActiveCompany(page, owner.id);
+  await storeActiveCompany(page, company.id);
   await page.goto(path);
   await waitForHydration(page);
 }
@@ -96,6 +107,14 @@ test.describe("#80 the custom dashboard", () => {
     await expectClean(page);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
+  });
+
+  test("lands a member with a card and no notice on the same page", async ({ page }) => {
+    await open(page, "/", CARDS, restricted);
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveTitle(/^Resumo · /);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Meu painel"]);
   });
 
   test("starts empty with two ways to begin", { tag: "@visual" }, async ({ page }) => {
