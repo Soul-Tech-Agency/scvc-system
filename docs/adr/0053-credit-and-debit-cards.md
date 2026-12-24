@@ -189,7 +189,7 @@ One commit writes `card_bill_payments` and:
 
 - A live transaction on the card has exactly one live use: an entry of a card of **that** account whose installments add up to its signed amount, or the card's side of a payment with the same amount and date.
 - A live use that no longer matches its transaction is refused too: a purchase moved to a bank account, an amount changed, an installment added later. For a payment both sides are compared, a transfer used as a payment included (D12).
-- A removed transaction has no live use. A `card_bill` transaction needs its payment. The interest of a payment isn't removed while the payment stands; a changed amount is refused by the route alone.
+- A removed transaction has no live use. A `card_bill` transaction needs its payment. The interest of a payment isn't removed while the payment stands, and a payment doesn't take one already removed; a changed amount is refused by the route alone.
 
 A writer that nobody listed then fails instead of breaking AC-40 in silence.
 
@@ -878,6 +878,7 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'card_bill_payments' THEN
     PERFORM finance.check_card_transaction(NEW.card_transaction_id);
     PERFORM finance.check_card_transaction(NEW.bank_transaction_id);
+    PERFORM finance.check_card_transaction(NEW.interest_transaction_id);
     RETURN NULL;
   ELSIF TG_TABLE_NAME = 'card_installments' THEN
     SELECT * INTO e FROM finance.card_entries WHERE id = NEW.entry_id;
