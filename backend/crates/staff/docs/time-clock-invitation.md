@@ -10,6 +10,8 @@ It is deleted when the employee is linked to an account, terminated (the last da
 
 ## The state
 
+Inviting always answers `invited`, even when the phone already has an account: the next read says `registered`. The screen reads the state right after inviting.
+
 Computed on each read (`TimeClockAccess`), never stored:
 
 | `state` | When | Other fields |
@@ -36,6 +38,7 @@ No state carries the account's name or its `user_id`.
 - **The release** checks, in this order: the reference, the invitation (still valid and the same), the account of the phone (still the same), and that no other employee without a termination date has the account (409 `employee_account_in_use`). Anything else that changed is 409 `conflict`, and nothing is written. The link, the end of the invitation, the audit, and the event are one transaction, under the employee's lock.
 - **The membership** is created by `party` when it handles `TimeClockReleased`, some moments after the answer: the release already answers `ready`, and a read right after it can still say `not_a_member`. Someone who is already a member keeps the role and the permissions. When the event arrives, `party` adds nobody if the employee is no longer linked to that account, was terminated or removed, or if a membership of that account in the company ended after the release.
 - **An event that fails for good** leaves the employee linked and `not_a_member`. The way out is adding the member by hand ("Dar acesso de novo") or `requeue-failed`.
+- **To keep a removed person out for good,** unlink the employee from the account too.
 - **Terminated with a last day before the membership began:** the person stays a member, as in Terminating in `docs/employees.md`; the employee's page says so ("Ele foi desligado e ainda tem acesso à companhia.").
 
 ## Limits

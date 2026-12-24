@@ -6,7 +6,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, check_account_free,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, account_taken, check_account, check_account_free,
     employee_exists, employee_json, punch_span,
 };
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -328,7 +328,8 @@ impl UpdateEmployeeUseCase {
                 now,
             )
             .await
-            .map_err(pending_is_a_conflict)?;
+            .map_err(pending_is_a_conflict)
+            .map_err(account_taken)?;
         employee.mark_saved();
         if let Some(limits) = &self.time_clock_limits {
             limits.linked(actor.company_id(), employee.id(), employee.user_id());

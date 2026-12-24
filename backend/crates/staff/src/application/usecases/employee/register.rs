@@ -7,7 +7,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, employee_exists, employee_json,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, account_taken, check_account, employee_exists,
+    employee_json,
 };
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -180,7 +181,8 @@ impl RegisterEmployeeUseCase {
                 actor,
                 now,
             )
-            .await?;
+            .await
+            .map_err(account_taken)?;
 
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),

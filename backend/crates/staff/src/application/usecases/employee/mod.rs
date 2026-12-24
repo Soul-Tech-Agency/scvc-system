@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{conflict, rule, unique};
@@ -241,6 +241,18 @@ pub(crate) async fn check_account(
         ));
     }
     check_account_free(employees, employee).await
+}
+
+const ACCOUNT_KEY: &str = "employees_user_key";
+
+/// The answer of `check_account_free` when another write linked the account after the check.
+pub(crate) fn account_taken(error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Repository(RepositoryError::Conflict(key)) if key == ACCOUNT_KEY => {
+            conflict("employee_account_in_use", ACCOUNT_IN_USE)
+        }
+        other => other,
+    }
 }
 
 pub(crate) async fn check_account_free(

@@ -434,6 +434,87 @@ async fn two_employees_racing_for_one_account_make_one_link(pool: PgPool) {
     assert_eq!(linked, 1);
 }
 
+/// Links `account` to José in a transaction that commits only when `call` waits on it, so `call`
+/// passes the check and is refused by the unique index.
+async fn refused_by_the_index(
+    s: &Setup,
+    account: Uuid,
+    call: impl Future<Output = (StatusCode, Value)>,
+) {
+    let mut other = s.api.pool.begin().await.unwrap();
+    sqlx::query("UPDATE staff.employees SET user_id = $2 WHERE id = $1")
+        .bind(s.api.world.jose.id())
+        .bind(account)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let commit = async {
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&s.api.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        other.commit().await.unwrap();
+    };
+    let race = async { tokio::join!(call, commit).0 };
+
+    let (status, body) = tokio::time::timeout(std::time::Duration::from_secs(20), race)
+        .await
+        .expect("the call waits on the index");
+
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "employee_account_in_use");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_release_that_meets_the_index_says_the_account_is_in_use(pool: PgPool) {
+    let s = setup(&pool).await;
+    let reference = s.shown().await;
+
+    refused_by_the_index(&s, s.account, s.release(&reference)).await;
+
+    s.assert_nothing_released().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn linking_by_hand_that_meets_the_index_says_the_account_is_in_use(pool: PgPool) {
+    let s = setup(&pool).await;
+    let account = s.api.world.manager_user;
+    let uri = format!("/employees/{}", s.maria);
+    let (_, maria) = s.api.owner(Method::GET, &uri, None).await;
+    let body = json!({ "user_id": account, "version": maria["data"]["version"] });
+
+    refused_by_the_index(&s, account, s.api.owner(Method::PATCH, &uri, Some(body))).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn registering_that_meets_the_index_says_the_account_is_in_use(pool: PgPool) {
+    let s = setup(&pool).await;
+    let account = s.api.world.manager_user;
+    let body = json!({
+        "partner_id": s.api.world.carlos_partner,
+        "kind": "day_laborer",
+        "user_id": account,
+        "job_title": "Operador",
+        "admitted_on": "2026-01-05"
+    });
+
+    refused_by_the_index(
+        &s,
+        account,
+        s.api.owner(Method::POST, "/employees", Some(body)),
+    )
+    .await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn every_route_is_for_a_member_with_the_four_permissions(pool: PgPool) {
     let s = setup(&pool).await;

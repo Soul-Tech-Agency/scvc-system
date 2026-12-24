@@ -3,7 +3,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TimeClockAccess, TimeClockPorts, ready, require_manager, stale};
-use crate::application::usecases::employee::{PERSONAL_FIELDS, check_account_free, employee_json};
+use crate::application::usecases::employee::{
+    PERSONAL_FIELDS, account_taken, check_account_free, employee_json,
+};
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
@@ -82,7 +84,8 @@ impl ReleaseTimeClockUseCase {
         self.ports
             .invitations
             .release(&employee, &invitation, &action, &event)
-            .await?;
+            .await
+            .map_err(|error| account_taken(error.into()))?;
         self.ports
             .limits
             .released(shown.name, employee.id(), shown.user_id);
