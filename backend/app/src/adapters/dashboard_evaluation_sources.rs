@@ -9,7 +9,7 @@ use dashboard::{
 };
 use inventory::CurrentHarvestSeason;
 
-use shared_kernel::{RepositoryError, UseCaseError, contention, now};
+use shared_kernel::{RepositoryError, UseCaseError, contention};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ impl DashboardEvaluationSources {
         }
     }
 
-    async fn begin(&self) -> Result<Snapshot, UseCaseError> {
+    async fn begin(&self, at: DateTime<Utc>) -> Result<Snapshot, UseCaseError> {
         let transaction =
             tokio::time::timeout(self.connection_wait, self.pool.begin_with(BEGIN_SNAPSHOT))
                 .await
@@ -39,17 +39,14 @@ impl DashboardEvaluationSources {
                     RepositoryError::Unexpected("no connection in time for the dashboard".into())
                 })?
                 .map_err(RepositoryError::from)?;
-        Ok(Snapshot {
-            transaction,
-            at: now(),
-        })
+        Ok(Snapshot { transaction, at })
     }
 }
 
 #[async_trait]
 impl dashboard::EvaluationSources for DashboardEvaluationSources {
-    async fn open(&self) -> Result<Box<dyn EvaluationSession>, UseCaseError> {
-        Ok(Box::new(self.begin().await?))
+    async fn open(&self, at: DateTime<Utc>) -> Result<Box<dyn EvaluationSession>, UseCaseError> {
+        Ok(Box::new(self.begin(at).await?))
     }
 }
 

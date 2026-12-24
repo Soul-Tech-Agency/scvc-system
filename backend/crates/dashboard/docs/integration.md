@@ -2,7 +2,7 @@
 
 ## Ports
 
-`EvaluationSources::open()` gives one `EvaluationSession` per evaluation, which is the four figure ports over one connection. `app` implements them.
+`EvaluationSources::open(at)` gives one `EvaluationSession` per evaluation, which is the four figure ports over one connection. `at` is the usecase's one moment: the session reads the board prices and the capacity at it, and the "today" of the other figures is its date in Brasília. `app` implements them.
 
 | Port | Methods | Source |
 |---|---|---|

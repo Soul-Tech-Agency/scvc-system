@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
@@ -10,12 +11,14 @@ use shared_kernel::Actor;
 use shared_kernel::http::error_response;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout_at};
+use tracing::Instrument;
 use uuid::Uuid;
 
 const MAX_EVALUATIONS: u32 = 4;
 const POOL_SHARE: u32 = 4;
 const MAX_EVALUATIONS_PER_MEMBER: usize = 2;
 const MAX_EVALUATIONS_PER_COMPANY: usize = 2;
+const BODY_LIMIT: usize = 32 * 1024;
 const SLOT_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
@@ -60,14 +63,17 @@ impl DashboardLimit {
         }
     }
 
-    async fn enter(&self, actor: &Actor) -> Result<Vec<OwnedSemaphorePermit>, &'static str> {
+    async fn enter(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+    ) -> Result<Vec<OwnedSemaphorePermit>, &'static str> {
         let deadline = Instant::now() + SLOT_WAIT;
-        let mut wanted = Vec::new();
-        if let Some(member) = actor.user_id() {
-            wanted.push(("member", self.members.of(member)));
-        }
-        wanted.push(("company", self.companies.of(actor.company_id())));
-        wanted.push(("server", Arc::clone(&self.server)));
+        let wanted = [
+            ("member", self.members.of(user_id)),
+            ("company", self.companies.of(company_id)),
+            ("server", Arc::clone(&self.server)),
+        ];
 
         let mut held = Vec::with_capacity(wanted.len());
         for (cap, slots) in wanted {
@@ -94,21 +100,51 @@ pub async fn limit(
     request: Request,
     next: Next,
 ) -> Response {
-    let actor = match request.extensions().get::<Actor>() {
-        Some(actor) if evaluates(request.method(), request.uri().path()) => actor.clone(),
-        _ => return next.run(request).await,
+    let evaluated = evaluates(request.method(), request.uri().path());
+    let member = request
+        .extensions()
+        .get::<Actor>()
+        .and_then(|actor| Some((actor.user_id()?, actor.company_id())));
+    let Some((user_id, company_id)) = member.filter(|_| evaluated) else {
+        return next.run(request).await;
     };
-    match dashboard_limit.enter(&actor).await {
-        Ok(_held) => next.run(request).await,
+    let (parts, body) = request.into_parts();
+    let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Requisição inválida.",
+        );
+    };
+    let request = Request::from_parts(parts, Body::from(body));
+    match dashboard_limit.enter(user_id, company_id).await {
+        Ok(held) => run_to_the_end(held, request, next).await,
         Err(cap) => {
-            tracing::warn!(company_id = %actor.company_id(), cap, "dashboard busy");
-            error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "busy",
-                "O painel está ocupado. Tente de novo em instantes.",
-            )
+            tracing::warn!(%company_id, cap, "dashboard busy");
+            busy()
         }
     }
+}
+
+async fn run_to_the_end(held: Vec<OwnedSemaphorePermit>, request: Request, next: Next) -> Response {
+    let evaluation = async move {
+        let response = next.run(request).await;
+        drop(held);
+        response
+    };
+    match tokio::spawn(evaluation.in_current_span()).await {
+        Ok(response) => response,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => busy(),
+    }
+}
+
+fn busy() -> Response {
+    error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "busy",
+        "O painel está ocupado. Tente de novo em instantes.",
+    )
 }
 
 #[cfg(test)]
@@ -116,12 +152,14 @@ mod tests {
     use std::collections::BTreeSet;
 
     use axum::Router;
-    use axum::body::{Body, to_bytes};
     use axum::routing::any;
     use serde_json::{Value, json};
+    use shared_kernel::value_objects::CompanyKind;
+    use sqlx::PgPool;
     use tower::ServiceExt;
 
     use super::*;
+    use crate::adapters::{DashboardCatalogOptions, DashboardEvaluationSources};
     use crate::middleware::tests::logs;
 
     const EVALUATIONS: [(&str, &str); 4] = [
@@ -161,15 +199,25 @@ mod tests {
 
         fn send(
             &self,
-            (method, path): (&str, &str),
+            route: (&str, &str),
             member: Uuid,
             company: Uuid,
+        ) -> tokio::task::JoinHandle<Response> {
+            let actor = Actor::user(None, member, company, true, BTreeSet::new());
+            self.send_as(route, actor, Body::empty())
+        }
+
+        fn send_as(
+            &self,
+            (method, path): (&str, &str),
+            actor: Actor,
+            body: Body,
         ) -> tokio::task::JoinHandle<Response> {
             let request = Request::builder()
                 .method(method)
                 .uri(path)
-                .extension(Actor::user(None, member, company, true, BTreeSet::new()))
-                .body(Body::empty())
+                .extension(actor)
+                .body(body)
                 .unwrap();
             let router = self.router.clone();
             tokio::spawn(async move { router.oneshot(request).await.unwrap() })
@@ -262,17 +310,180 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_evaluation_canceled_midway_frees_its_slots() {
+    async fn an_abandoned_evaluation_keeps_its_slots_until_it_ends() {
         let server = Server::new(20);
         let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
-        for _ in 0..3 {
-            let evaluations = [0, 1].map(|_| server.send(EVALUATIONS[0], member, company));
-            server.inside(2).await;
-            for evaluation in evaluations {
-                evaluation.abort();
-                assert!(evaluation.await.is_err());
-            }
+        for evaluation in [0, 1].map(|_| server.send(EVALUATIONS[0], member, company)) {
+            server.inside(1).await;
+            evaluation.abort();
+            assert!(evaluation.await.is_err());
         }
+
+        let refused = server.send(EVALUATIONS[0], member, company);
+        assert_busy(refused.await.unwrap()).await;
+        server.release.add_permits(3);
+        let next = server.send(EVALUATIONS[0], member, company);
+
+        assert_eq!(next.await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn the_slot_of_an_abandoned_request_is_free_only_after_its_statement_ends(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        dashboard::migrate(&pool).await.unwrap();
+        let router = dashboard::router(
+            pool.clone(),
+            Arc::new(DashboardEvaluationSources::new(pool.clone())),
+            Arc::new(DashboardCatalogOptions::new(pool.clone())),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            DashboardLimit::new(4),
+            limit,
+        ));
+        let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
+        let send = |method: &str, path: &str, body: Value| {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", "application/json")
+                .extension(Actor::user(None, member, company, true, BTreeSet::new()))
+                .extension(CompanyKind::GrainMerchant)
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            tokio::spawn(router.clone().oneshot(request))
+        };
+        let card = json!({
+            "id": Uuid::now_v7(), "kind": "number", "title": "Saldo", "width": 1,
+            "format": "auto", "formula": { "metric": "finance.account_balance", "params": {} }
+        });
+        let layout = json!({ "version": 0, "cards": [card] });
+        let saved = send("PUT", "/dashboard", layout).await.unwrap().unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        let mut lock = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE finance.accounts IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+        let abandoned = send("GET", "/dashboard/values", Value::Null);
+        for _ in 0..200 {
+            if blocked(&pool).await == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(blocked(&pool).await, 1);
+
+        abandoned.abort();
+        assert!(abandoned.await.is_err());
+        let refused = send("GET", "/dashboard/values", Value::Null);
+
+        assert_busy(refused.await.unwrap().unwrap()).await;
+        assert_eq!(blocked(&pool).await, 1);
+        lock.rollback().await.unwrap();
+        let next = send("GET", "/dashboard/values", Value::Null);
+        assert_eq!(next.await.unwrap().unwrap().status(), StatusCode::OK);
+    }
+
+    async fn blocked(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_never_ends_takes_no_slot() {
+        let server = Server::new(20);
+        let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
+        let actor = || Actor::user(None, member, company, true, BTreeSet::new());
+        for _ in 0..2 {
+            let endless =
+                futures_util::stream::pending::<Result<bytes::Bytes, std::convert::Infallible>>();
+            server.send_as(EVALUATIONS[1], actor(), Body::from_stream(endless));
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let started = Instant::now();
+        server.send(EVALUATIONS[1], member, company);
+        server.inside(1).await;
+
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_above_32_kb_is_a_bad_request_and_the_largest_one_arrives_whole() {
+        let router = Router::new()
+            .fallback(any(
+                |body: bytes::Bytes| async move { body.len().to_string() },
+            ))
+            .layer(axum::middleware::from_fn_with_state(
+                DashboardLimit::new(20),
+                limit,
+            ));
+        for (size, status, answer) in [
+            (32 * 1024, StatusCode::OK, "32768"),
+            (
+                32 * 1024 + 1,
+                StatusCode::BAD_REQUEST,
+                r#"{"error":{"code":"bad_request","message":"Requisição inválida."}}"#,
+            ),
+        ] {
+            let actor = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+            let request = Request::builder()
+                .method("PUT")
+                .uri("/dashboard")
+                .extension(actor)
+                .body(Body::from(vec![b' '; size]))
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status);
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(String::from_utf8(bytes.to_vec()).unwrap(), answer);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_integration_key_takes_no_slot() {
+        let server = Server::new(20);
+        let company = Uuid::now_v7();
+        for _ in 0..5 {
+            let key = Actor::integration(None, Uuid::now_v7(), company, BTreeSet::new());
+            server.send_as(EVALUATIONS[0], key, Body::empty());
+        }
+        let started = Instant::now();
+        server.inside(5).await;
+
+        server.send(EVALUATIONS[0], Uuid::now_v7(), company);
+        server.inside(1).await;
+
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test]
+    async fn a_panic_of_an_evaluation_reaches_the_layers_outside() {
+        let router = Router::new()
+            .fallback(any(|| async { panic!("evaluation") as &'static str }))
+            .layer(axum::middleware::from_fn_with_state(
+                DashboardLimit::new(20),
+                limit,
+            ))
+            .layer(crate::middleware::catch_panic::layer());
+        let actor = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+        let request = Request::builder()
+            .uri("/dashboard/values")
+            .extension(actor)
+            .body(Body::empty())
+            .unwrap();
+
+        let response = router.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("evaluation"));
     }
 
     #[tokio::test(start_paused = true)]
@@ -345,9 +556,7 @@ mod tests {
     async fn the_counts_of_members_and_companies_at_rest_are_forgotten() {
         let limit = DashboardLimit::new(20);
         for _ in 0..50 {
-            let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
-            let actor = Actor::user(None, member, company, true, BTreeSet::new());
-            drop(limit.enter(&actor).await.unwrap());
+            drop(limit.enter(Uuid::now_v7(), Uuid::now_v7()).await.unwrap());
         }
         assert_eq!(limit.members.by_key.lock().unwrap().len(), 1);
         assert_eq!(limit.companies.by_key.lock().unwrap().len(), 1);

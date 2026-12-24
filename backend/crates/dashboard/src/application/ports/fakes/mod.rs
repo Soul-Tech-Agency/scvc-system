@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -52,6 +52,7 @@ pub struct Figures {
     pub calls: Vec<&'static str>,
     pub limits: Vec<Duration>,
     pub opened: usize,
+    pub opened_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Default)]
@@ -104,8 +105,11 @@ impl FakeSources {
 
 #[async_trait]
 impl EvaluationSources for FakeSources {
-    async fn open(&self) -> Result<Box<dyn EvaluationSession>, UseCaseError> {
-        self.change(|figures| figures.opened += 1);
+    async fn open(&self, at: DateTime<Utc>) -> Result<Box<dyn EvaluationSession>, UseCaseError> {
+        self.change(|figures| {
+            figures.opened += 1;
+            figures.opened_at = Some(at);
+        });
         Ok(Box::new(self.clone()))
     }
 }

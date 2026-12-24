@@ -75,7 +75,7 @@ async fn open_reader(
 ) -> Result<SourceReader, UseCaseError> {
     let started = Instant::now();
     Ok(SourceReader::new(
-        sources.open().await?,
+        sources.open(at).await?,
         actor.company_id(),
         brasilia_date(at),
         started,
@@ -128,5 +128,42 @@ async fn write(
         Ok(()) => Ok(StoredLayout::from(&dashboard)),
         Err(RepositoryError::Conflict(_)) => Err(stale()),
         Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::application::ports::fakes::{FakeSources, OpenTitle};
+
+    #[tokio::test]
+    async fn the_sources_and_today_share_one_moment_at_midnight_in_brasilia() {
+        let company_id = Uuid::now_v7();
+        let sources = FakeSources::default();
+        sources.change(|figures| {
+            figures.company_id = company_id;
+            figures.titles.push(OpenTitle {
+                receivable: true,
+                amount: 100,
+                due_on: NaiveDate::from_ymd_opt(2026, 12, 24).unwrap(),
+            });
+        });
+        let actor = Actor::user(None, Uuid::now_v7(), company_id, true, BTreeSet::new());
+        let ports: Arc<dyn EvaluationSources> = Arc::new(sources.clone());
+
+        for (at, overdue) in [("2026-12-25T02:59:59Z", 0), ("2026-12-25T03:00:00Z", 100)] {
+            let at = DateTime::parse_from_rfc3339(at).unwrap().to_utc();
+            let mut reader = open_reader(&ports, &actor, at).await.unwrap();
+
+            assert_eq!(sources.read(|figures| figures.opened_at), Some(at));
+            assert_eq!(
+                reader.titles(None).await.unwrap().receivable_overdue,
+                overdue
+            );
+        }
     }
 }

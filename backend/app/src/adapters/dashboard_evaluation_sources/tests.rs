@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use dashboard::{EvaluationSources, FinanceFigures, HarvestCalendar, ProductCatalog, StockFigures};
+use shared_kernel::now;
 use sqlx::PgConnection;
 use sqlx::postgres::PgPoolOptions;
 
@@ -71,7 +72,7 @@ macro_rules! assert_one_statement {
 async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(pool: PgPool) {
     let pool = one_connection(&pool).await;
     let mut snapshot = DashboardEvaluationSources::new(pool.clone())
-        .begin()
+        .begin(now())
         .await
         .unwrap();
     assert!(pool.acquire().await.is_err());
@@ -102,7 +103,10 @@ async fn every_port_call_is_one_statement_on_the_snapshot_and_keeps_its_timeout(
 
 #[sqlx::test(migrations = false)]
 async fn the_count_sees_a_source_that_runs_a_second_statement(pool: PgPool) {
-    let mut snapshot = DashboardEvaluationSources::new(pool).begin().await.unwrap();
+    let mut snapshot = DashboardEvaluationSources::new(pool)
+        .begin(now())
+        .await
+        .unwrap();
     let (before, _) = executed(&mut snapshot).await;
     let limit = call(LIMIT);
 
@@ -118,7 +122,7 @@ async fn the_count_sees_a_source_that_runs_a_second_statement(pool: PgPool) {
 async fn a_source_that_fails_or_is_too_slow_leaves_the_next_call_working(pool: PgPool) {
     let pool = one_connection(&pool).await;
     let mut snapshot = DashboardEvaluationSources::new(pool.clone())
-        .begin()
+        .begin(now())
         .await
         .unwrap();
 
@@ -154,7 +158,7 @@ async fn a_source_that_fails_or_is_too_slow_leaves_the_next_call_working(pool: P
 async fn every_call_reads_the_same_read_only_moment(pool: PgPool) {
     let single = one_connection(&pool).await;
     let mut snapshot = DashboardEvaluationSources::new(single)
-        .begin()
+        .begin(now())
         .await
         .unwrap();
     let company_id = Uuid::now_v7();
@@ -183,7 +187,10 @@ async fn every_call_reads_the_same_read_only_moment(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(settings, ("repeatable read".to_string(), "on".to_string()));
-    let mut later = DashboardEvaluationSources::new(pool).begin().await.unwrap();
+    let mut later = DashboardEvaluationSources::new(pool)
+        .begin(now())
+        .await
+        .unwrap();
     assert_eq!(later.grain_products(limit).await.unwrap().len(), 1);
 }
 
@@ -201,7 +208,7 @@ async fn the_wait_for_a_connection_is_bounded(pool: PgPool) {
     };
 
     let started = std::time::Instant::now();
-    assert!(sources.open().await.is_err());
+    assert!(sources.open(now()).await.is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
@@ -220,4 +227,39 @@ fn only_a_grain_product_keeps_its_crop() {
         Some("soybean")
     );
     assert_eq!(product(summary("seed")).unwrap().crop, None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_board_price_is_the_one_at_the_evaluations_moment(pool: PgPool) {
+    finance::migrate(&pool).await.unwrap();
+    let limit = call(LIMIT);
+    let product_id = Uuid::now_v7();
+    let midnight = DateTime::parse_from_rfc3339("2026-12-25T03:00:00Z")
+        .unwrap()
+        .to_utc();
+    let before = midnight - chrono::TimeDelta::seconds(1);
+    for (price, effective_at) in [(12_000_i64, before), (13_000, midnight)] {
+        sqlx::query(
+            "INSERT INTO finance.board_prices
+               (id, company_id, product_id, price_per_sack, effective_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(limit.company_id)
+        .bind(product_id)
+        .bind(price)
+        .bind(effective_at)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let sources = DashboardEvaluationSources::new(pool);
+
+    for (at, price) in [(before, 12_000), (midnight, 13_000)] {
+        let mut session = sources.open(at).await.unwrap();
+        let prices = session.board_prices(limit, &[product_id]).await.unwrap();
+        assert_eq!(prices[&product_id], price);
+        let capacity = session.receiving_capacity(limit, &[]).await.unwrap();
+        assert_eq!(capacity.total, Some(0));
+    }
 }

@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -27,5 +28,5 @@ impl<T> EvaluationSession for T where
 
 #[async_trait]
 pub trait EvaluationSources: Send + Sync {
-    async fn open(&self) -> Result<Box<dyn EvaluationSession>, UseCaseError>;
+    async fn open(&self, at: DateTime<Utc>) -> Result<Box<dyn EvaluationSession>, UseCaseError>;
 }
