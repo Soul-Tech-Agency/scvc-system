@@ -1,6 +1,6 @@
 # Custom dashboard (painel personalizado na tela inicial)
 
-**Status:** S1 in `main` (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts): C-1 to C-5 decided 2026-12-24, and revised the same day for "o máximo possível de gráficos" with calculations; blocked by C-6 and C-7 (user), the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
+**Status:** S1 in `main` (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts): C-1 to C-7 decided 2026-12-24, and revised the same day for "o máximo possível de gráficos" with calculations; blocked by the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-custom-dashboard` @ 3ad6c88c) was never pushed and is lost. The suggestion list of AC-2 was reconstructed and approved again by the user on 2026-11-26, with a change (Q-A).
 
@@ -56,7 +56,7 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | Slice | Delivers | Status |
 |---|---|---|
 | S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | in `main` |
-| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-60), in four slices that ship alone. S2a: money (11 charts, the four of C-1 first); S2b: grain (10, the three of C-1 first); S2c: "Monte o seu gráfico", with calculations; S2d: the rest (13: by person, scale, inputs, farm) | C-1 to C-5 decided 2026-12-24; blocked by C-6 (S2d) and C-7 (the place of S2c), the texts' approval, and the Architect (ADR 0030) |
+| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-60), in four slices that ship alone. S2a: money (11 charts, the four of C-1 first); S2b: grain (10, the three of C-1 first); S2c: "Monte o seu gráfico", with calculations; S2d: the rest (13: by person, scale, inputs, farm) | C-1 to C-7 decided 2026-12-24; blocked by the texts and the Architect |
 | S3 | The assistant builds and changes the member's cards, with preview and confirmation (Q-7) | idea |
 | S4 | A company model: a dashboard the owner offers to members (Q-1, later) | idea |
 | S5 | Ready-made dashboards made by the assistant, used by a member as a base for their own (Addition) | idea |
@@ -242,7 +242,7 @@ Two shapes only (C-2): **columns by month**, with one to three series, and **hor
 | 33 | Produtividade por talhão | bars | sc/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
 | 34 | Custo por hectare por talhão | bars | R$/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
 
-Charts 22, 23, 24, 26 and 27 show names of people and companies: they wait for C-6.
+Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who already sees them on their own screens (C-6, decided).
 
 **Left out, and why:**
 
@@ -501,8 +501,8 @@ C-1 to C-5 are answered ([Decisions](#decisions-user)).
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| C-6 | May the home show **names** of producers, buyers, clients and suppliers in the bars (charts 22, 23, 24, 26, 27)? | (a) yes, only to who may already see those names and values on their own screens; (b) no charts by person on the home, because someone beside the screen reads them | (a): each member chooses to add the chart, and the permission is the same. It blocks only those five charts |
-| C-7 | When does "Monte o seu gráfico" come? | (a) after money and grain, so it starts with all their figures; (b) right after money, sooner, but at first only with money figures, and the grain charts wait | (a): it keeps the order of C-1 |
+| C-6 | May the home show **names** of producers, buyers, clients and suppliers in the bars (charts 22, 23, 24, 26, 27)? | (a) yes, only to who may already see those names and values on their own screens; (b) no charts by person on the home, because someone beside the screen reads them | (a): each member chooses to add the chart, and the permission is the same. It blocks only those five charts. **Decided (user, 2026-12-24): (a).** |
+| C-7 | When does "Monte o seu gráfico" come? | (a) after money and grain, so it starts with all their figures; (b) right after money, sooner, but at first only with money figures, and the grain charts wait | (a): it keeps the order of C-1. **Decided (user, 2026-12-24): (a).** |
 
 ### For the Architect (ADR 0030)
 
