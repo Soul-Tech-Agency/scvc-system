@@ -604,13 +604,18 @@ async fn a_punch_sent_from_the_last_reading_is_saved_and_a_repeated_one_is_refus
 async fn a_punch_without_the_last_one_is_not_checked_and_a_malformed_body_is_refused(pool: PgPool) {
     let api = api(&pool).await;
 
-    assert_eq!(api.tap(None).await.0, StatusCode::CREATED);
-    assert_eq!(api.tap(Some(json!({}))).await.0, StatusCode::CREATED);
+    for body in [None, Some(json!({})), Some(Value::Null)] {
+        assert_eq!(api.tap(body).await.0, StatusCode::CREATED);
+    }
+    assert_eq!(
+        api.tap(Some(json!({ "last_punch": null }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         api.tap(Some(json!({ "last_punch_id": "x" }))).await.0,
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(api.punches_saved().await, 2);
+    assert_eq!(api.punches_saved().await, 3);
 }
 
 #[sqlx::test(migrations = false)]
@@ -676,6 +681,50 @@ async fn a_managers_adjustment_after_the_reading_refuses_the_tap_until_the_next_
     );
     assert_eq!(api.punches_saved().await, 0);
     let last = api.last_punch().await;
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_managers_later_punch_after_the_reading_refuses_the_tap(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, Utc::now() - Duration::hours(2)).await;
+    let last = api.last_punch().await;
+    let (added, body) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{jose}/time-punches"),
+            Some(json!({
+                "punched_at": Utc::now() - Duration::hours(1),
+                "reason": "Esqueceu de bater",
+            })),
+        )
+        .await;
+    assert_eq!(added, StatusCode::CREATED, "{body}");
+
+    let (status, refused) = api.tap_after(&last).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "punches_changed");
+    assert_eq!(api.punches_saved().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_employees_punch_after_the_reading_never_refuses_the_tap(pool: PgPool) {
+    let api = api(&pool).await;
+    api.store_punch(api.world.jose.id(), Utc::now() - Duration::hours(2))
+        .await;
+    let last = api.last_punch().await;
+    let (other, body) = api
+        .call(
+            As::User(api.world.antonio_user),
+            Method::POST,
+            "/time-punches",
+            None,
+        )
+        .await;
+    assert_eq!(other, StatusCode::CREATED, "{body}");
+
     assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
 }
 
@@ -1324,18 +1373,18 @@ async fn the_employee_sees_the_adjustment_mark_and_who_made_it_in_his_own_list(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_punch_ignores_any_time_the_phone_sends(pool: PgPool) {
+async fn a_punch_refuses_any_time_the_phone_sends_and_takes_the_servers(pool: PgPool) {
     let api = api(&pool).await;
     let before = Utc::now() - Duration::seconds(1);
 
-    let (status, punch) = api
-        .call(
-            As::User(api.world.jose_user),
-            Method::POST,
-            "/time-punches",
-            Some(json!({ "punched_at": "2020-01-01T07:30:00-03:00", "role": "saida" })),
-        )
-        .await;
+    for sent in [
+        json!({ "punched_at": "2020-01-01T07:30:00-03:00" }),
+        json!({ "last_punch_id": null, "role": "saida" }),
+    ] {
+        assert_eq!(api.tap(Some(sent)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(api.punches_saved().await, 0);
+    let (status, punch) = api.tap(None).await;
 
     assert_eq!(status, StatusCode::CREATED, "{punch}");
     let punched_at: chrono::DateTime<Utc> = punch["data"]["punched_at"]

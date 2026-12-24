@@ -421,6 +421,30 @@ mod persistence_tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_systems_address_reaches_the_member_added(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), ana());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]),
+            gateway.clone(),
+            "notification.MemberAdded",
+        );
+
+        subscriber
+            .handle(&member_added(company_id, ana.user_id))
+            .await
+            .unwrap();
+
+        let sent = gateway.sent();
+        assert!(!sent.is_empty());
+        for message in sent {
+            assert!(message.body.contains("https://app.example.com"));
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_member_added_event_delivered_twice_sends_and_saves_once(pool: PgPool) {
         migrate(&pool).await;
         let (company_id, ana) = (Uuid::now_v7(), ana());

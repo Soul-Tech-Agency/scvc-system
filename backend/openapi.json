@@ -91604,7 +91604,8 @@
             "format": "uuid",
             "description": "`meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RegisterPartnerBody": {
         "type": "object",

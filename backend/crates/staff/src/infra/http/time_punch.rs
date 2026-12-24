@@ -259,6 +259,7 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<U
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RegisterOwnPunchBody {
     /// `meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked
     #[serde(default, deserialize_with = "present")]
@@ -285,9 +286,11 @@ pub struct RegisterOwnPunchBody {
 pub async fn register_own(
     State(usecases): StaffState,
     actor: Actor,
-    body: Option<ApiJson<RegisterOwnPunchBody>>,
+    body: Option<ApiJson<Option<RegisterOwnPunchBody>>>,
 ) -> Result<(StatusCode, Json<RegisteredPunchBody>), UseCaseError> {
-    let last_punch_id = body.and_then(|ApiJson(body)| body.last_punch_id);
+    let last_punch_id = body
+        .and_then(|ApiJson(body)| body)
+        .and_then(|body| body.last_punch_id);
     let response = usecases
         .register_own_punch
         .handle(&actor, RegisterOwnPunchRequest { last_punch_id })
