@@ -34,12 +34,13 @@ The setting is read when a store is chosen or bought. A request already in `Awai
 A quote can be marked "Escolhida" before the purchase, with an optional `reason` (up to 200 characters), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
 
 - `Mark`: `quote_id` (one of the request's quotes), `reason` (`Option<String>`), `marked_by` (`Option<Uuid>`: `None` for a caller without a user), and `marked_at`. A request has at most one; the last one wins.
-- **`mark`** and **`unmark`**, in `Quoting` or `Rejected` (a `Waiting` request has no quote to mark). A quote that isn't the request's answers 404 `not_found`; another status answers the codes of a quote change. The same quote with the same reason, and `unmark` without a mark, write nothing.
+- **`mark`** and **`unmark`**, for who has `quote:update` or is the task's responsible (see `docs/requests-and-quotes.md`), in `Quoting` or `Rejected` (a `Waiting` request has no quote to mark). A quote that isn't the request's answers 404 `not_found`; another status answers the codes of a quote change. The same quote with the same reason, and `unmark` without a mark, write nothing.
 - **It falls** when its quote is removed; when that quote's store or total changes, by any edit (the prices, the freight, the quote's quantity, or the request's); and when another quote is chosen or bought. An edit of the link, the model, or the notes keeps it, and so does an edit of another quote.
 - `choose` and `buy` never read it: the screen sends the marked quote and its reason. While there is a choice, the screens show the choice; after `undo-choice`, `undo-buy`, or `reject`, a mark that remained counts again.
 
 ## Choosing the store
 
+- **On a request with a task**, `choose` and `buy` require `version` (`invalid` on `version`: "Atualize o pedido e tente novamente."), so nobody buys a value changed after he read it.
 - **With quotes**, the store chosen is one of them: the body carries `quote_id` (another answers 404 `not_found`); a store typed instead answers `invalid` on `quote_id` ("Escolha uma das cotações do pedido."). To buy from a store that wasn't quoted, its quote is registered first.
 - **Without quotes**, the body carries `store_name` ("Informe a loja.") and `amount`, the value in cents, greater than 0 ("Informe o valor da compra."); a `quote_id` answers 404 `not_found`.
 - **`quote_id` wins:** when the body carries `quote_id`, its `store_name` and `amount` are ignored, and the store and value are the quote's.

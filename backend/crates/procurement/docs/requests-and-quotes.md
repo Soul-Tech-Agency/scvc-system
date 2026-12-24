@@ -10,6 +10,7 @@ One item or service someone needs. Aggregate: loaded and saved with its quotes, 
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
+| task_id | `Option<Uuid>` | the task the request is born in; set only on `register`, never changed, and nothing links a request afterwards; a task has any number of requests (see The task's responsible) |
 | number | `RequestNumber` | given on `register`: the company's next `sequence` in the year of the registration in Brasília time (`year`), starting at 1 each year, assigned in the transaction that saves the request, after taking the lock per company and year (never before it, see Concurrency in `docs/integration.md`); never changes, never reused (see RequestNumber) |
 | requested_on | `NaiveDate` | defaults to today (Brasília); not in the future (`invalid`: "A data do pedido não pode ser futura.") |
 | item | `String` | required ("Informe o item ou o serviço."): what is needed, a product or a service ("Cimento CP-II 50 kg", "Solda do eixo da carreta") |
@@ -91,14 +92,35 @@ A quote from before these fields has freight 0 and no other field, so its total 
 
 The request's unit is how it was asked, not the stock's: a stock product asked in Galão is typed in liters at its input purchase (`inventory` keeps only kilograms, liters, and units).
 
+## The task's responsible
+
+A request may be born in a task (`task_id`, ADR 0054). Whoever is, now, a responsible of that task, whatever its status, needs no permission of this module to:
+
+| Usecase | Stands in for |
+|---|---|
+| `register` with that `task_id`, with or without the first quote | `purchase_request:create`, and `quote:create` with a quote |
+| `get`, and `list` with that `task_id` | `purchase_request:read` |
+| the prices in both, and in the answer of every write | `quote:read` |
+| `Quote` `register` | `quote:create` |
+| `Quote` `update`, `mark`, `unmark` | `quote:update` |
+
+Everything else keeps its permission: removing a quote, `choose`, `approve`, `buy`, `cancel`, the undos, `update`, and the name suggestions. The user decided it on 2026-12-24, knowing that naming someone a responsible opens the prices of that task to him.
+
+- **Who:** `TaskDirectory.responsible_for`, asked on each call, never stored: a member, or the employee whose current record is linked to the account (ADR 0021). An integration key never has it. Through the assistant it also needs `Actor::scope_allows` for each permission it stands in for (see `crates/shared_kernel/docs/caller-and-actor.md`).
+- **One function decides:** `authorize` in `application/usecases/mod.rs`. The order is the permission, the right (403 `forbidden`, the same for a request that doesn't exist), the version (409), and the status (422).
+- **Prices are decided per request.** The general list uses only `quote:read`, also for the requests of his own tasks.
+- **Linking** needs a task the caller can open: `task:read` (then a task the company doesn't have is 404 `not_found`), or being its responsible (else 403, also for one that doesn't exist). It is checked before the transaction.
+- **The task in the answers** is `task: { id, number, title }`, `null` without one; `title` is `null` for who can't open the task.
+- **Limits, only for who acts by the right:** a task takes 20 requests, canceled ones included (counted in `register`'s transaction, see Concurrency in `docs/integration.md`), and a request takes 30 quotes (checked by the aggregate, under its `version`). Missing one of the permissions `register` needs is acting by the right. Who has them has no limit.
+
 ## Usecases
 
 ### PurchaseRequest
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `purchase_request:create` | see PurchaseRequest; gets the next number; starts `Waiting`. With the optional first quote it also needs `quote:create` and starts `Quoting`: both are saved in one transaction, so a refused quote leaves no request and spends no number, and the audit is the one `register`, with the quote |
-| get / list | owner or `purchase_request:read` | see Routes; the prices only with `quote:read` (see the permissions in `CLAUDE.md`) |
+| register | owner or `purchase_request:create`, or the task's responsible | see PurchaseRequest; gets the next number; starts `Waiting`. With the optional first quote it also needs `quote:create` and starts `Quoting`: both are saved in one transaction, so a refused quote leaves no request and spends no number, and the audit is the one `register`, with the quote |
+| get / list | owner or `purchase_request:read`, or the task's responsible | see Routes; the prices only with `quote:read`, or for the task's responsible |
 | update | owner or `purchase_request:update` | `requested_on`, `requested_by`, and `notes` in any status but `Canceled`; `item`, `product_id`, `quantity`, and `unit` only in `Waiting`, `Quoting`, or `Rejected` (`purchase_request_choice_made` in `AwaitingApproval` or `Approved`, `purchase_request_bought` in `Bought`); `bought_on` and `bought_by` only in `Bought` (`purchase_request_not_bought`), with the rules of Buying in `docs/choosing-and-buying.md`; any update in `Canceled`, even one that changes nothing, answers `purchase_request_canceled`, as a quote change does |
 | cancel | owner or `purchase_request:delete` | see Canceling in `docs/choosing-and-buying.md` |
 | remove / purge | — | not exposed: a request is canceled |
@@ -108,8 +130,8 @@ The request's unit is how it was asked, not the stock's: a stock product asked i
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `quote:create` | in `Waiting`, `Quoting`, or `Rejected`; the first quote moves `Waiting` to `Quoting` |
-| update | owner or `quote:update` | every field but the id and the date, in `Quoting` or `Rejected`; when the quote is the marked one and its store or total changes, the mark falls |
+| register | owner or `quote:create`, or the task's responsible | in `Waiting`, `Quoting`, or `Rejected`; the first quote moves `Waiting` to `Quoting` |
+| update | owner or `quote:update`, or the task's responsible | every field but the id and the date, in `Quoting` or `Rejected`; when the quote is the marked one and its store or total changes, the mark falls |
 | remove | owner or `quote:delete` | in `Quoting` or `Rejected`; in `Quoting`, removing the last quote moves the request back to `Waiting` (a `Rejected` one stays `Rejected`); removing the marked quote takes the mark off; the quote is deleted, and its audit record keeps it |
 | store names | owner or `quote:read` | `GET /purchase-requests/store-names?search=`: the distinct store names of the company's quotes and of its choices without a quote containing the term, compared without case or accents, at most 20, in alphabetical order |
 
@@ -117,16 +139,18 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 
 ## Routes
 
-- `POST /purchase-requests` takes `requested_on` (optional), `item`, `product_id` (optional), `quantity` (a decimal string), `unit`, `requested_by`, `notes` (optional), and `quote` (optional: the first quote, the body of the next route without `version`; its `invalid` errors come with the field prefixed, as in `quote.link`; an unknown field in it answers 400 `bad_request`), and answers 201 with the request. `PATCH /purchase-requests/{id}` takes the fields of `update`.
+- `POST /purchase-requests` takes `requested_on` (optional), `item`, `product_id` (optional), `quantity` (a decimal string), `unit`, `requested_by`, `notes` (optional), `task_id` (optional), and `quote` (optional: the first quote, the body of the next route without `version`; its `invalid` errors come with the field prefixed, as in `quote.link`; an unknown field in it answers 400 `bad_request`), and answers 201 with the request. `PATCH /purchase-requests/{id}` takes the fields of `update`.
 - `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, `service_unit_price`, and the optional `link`, `model`, `quantity` (a decimal string), `freight`, and `notes`, and answers 201; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. In the `PATCH`, `null` clears `link`, `model`, `quantity`, and `notes`; the freight is taken off with 0. All three answer the request.
-- A request carries `id`, `number` (the text `012/2026`), `requested_on`, `item`, `product_id`, `product_name`, `quantity` (a decimal string), `unit`, `requested_by`, `notes`, `status`, `pending_expense`, `quotes` (each with `id`, `store_name`, `product_unit_price`, `service_unit_price`, `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, `total`, and `lowest`, in the order they were registered), `lowest_total`, `mark`, `choice`, `approval`, `bought`, `cancellation`, and `expense` (their fields in Routes in `docs/choosing-and-buying.md`), `version`, and `created_at`. The list's items carry the same without `quotes`, with `quotes_count`.
-- `GET /purchase-requests` is ordered by `year DESC, sequence DESC`. Filters: `status` (one or more, as a comma-separated list: `status=quoting,awaiting_approval`), `pending_expense` (`true` keeps the requests in "Falta lançar"; `false` keeps every other request, bought or not), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
+- A request carries `id`, `task`, `number` (the text `012/2026`), `requested_on`, `item`, `product_id`, `product_name`, `quantity` (a decimal string), `unit`, `requested_by`, `notes`, `status`, `pending_expense`, `quotes` (each with `id`, `store_name`, `product_unit_price`, `service_unit_price`, `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, `total`, and `lowest`, in the order they were registered), `lowest_total`, `mark`, `choice`, `approval`, `bought`, `cancellation`, and `expense` (their fields in Routes in `docs/choosing-and-buying.md`), `version`, and `created_at`. The list's items carry the same with `quotes_count`, and `quotes` only in the list by task.
+- `GET /purchase-requests` is ordered by `year DESC, sequence DESC`; with `task_id` it brings only that task's requests, ordered by `year, sequence` ascending, each with its `quotes`, from its own statement, so the partial index serves it (a test reads the plan). Filters: `status` (one or more, as a comma-separated list: `status=quoting,awaiting_approval`), `pending_expense` (`true` keeps the requests in "Falta lançar"; `false` keeps every other request, bought or not), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
 
 ## Errors
 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `product_is_grain` | 422 | Um pedido de compra não leva grão: a compra de grão do produtor é registrada em Compras. | request `register` or `update` naming a `Grain` product |
+| `task_request_limit` | 422 | Esta tarefa já tem 20 itens para comprar. | request `register` by the task's responsible without the permissions |
+| `request_quote_limit` | 422 | Este item já tem 30 cotações. | quote `register` by the task's responsible without `quote:create` |
 | `purchase_request_choice_made` | 422 | A loja já foi escolhida. Desfaça a escolha antes. | changing the item, quantity, unit, product, or a quote of a request in `AwaitingApproval` or `Approved`, or choosing again |
 | `purchase_request_bought` | 422 | O pedido já foi comprado. Desfaça a compra antes. | changing the item, quantity, unit, product, or a quote, choosing, or canceling a bought request |
 | `purchase_request_canceled` | 422 | O pedido está cancelado. | any change or action on a canceled request (update, quotes, choose, undo-choice, approve, reject, buy, undo-buy, cancel), checked before any other status error |
@@ -136,5 +160,5 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 
 | Table | Description |
 |---|---|
-| `procurement.purchase_requests` | requests; with `version`; unique `(company_id, year, sequence)`; `quantity NUMERIC(15,3)` with a `CHECK` above 0; `unit` and `status` restricted by `CHECK`s; `product_id`, `notes`, and `task_id` the only nullable columns. `task_id` (partial index `purchase_requests_task_idx` on `(company_id, task_id)`) exists for ADR 0054 and nothing reads or writes it yet |
+| `procurement.purchase_requests` | requests; with `version`; unique `(company_id, year, sequence)`; `quantity NUMERIC(15,3)` with a `CHECK` above 0; `unit` and `status` restricted by `CHECK`s; `product_id`, `notes`, and `task_id` the only nullable columns. `task_id` (partial index `purchase_requests_task_idx` on `(company_id, task_id)`) is the task the request was born in, with no foreign key: `tasks` is another module |
 | `procurement.quotes` | each request's quotes (`request_id`, `company_id`); `CHECK` both prices `>= 0` and one of them `> 0`; `link`, `model`, `quantity NUMERIC(15,3)` (`CHECK > 0`), and `notes` nullable; `freight` `NOT NULL DEFAULT 0` (`CHECK >= 0`) |
