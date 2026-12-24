@@ -36,6 +36,7 @@ export type UploadOptions = {
   headers?: Readonly<Record<string, string>>;
   staged?: StagedTarget;
   onUpload?: (snapshot: UploadSnapshot) => void;
+  onStored?: (status: number) => void;
 };
 
 export async function singleUpload<T>(sent: Promise<T>): Promise<T> {
@@ -88,13 +89,13 @@ export function uploadWithProgress<T = unknown>(path: string, file: Blob, option
   );
 }
 
-type MultipartOptions = Pick<UploadOptions, "onProgress" | "signal" | "companyId" | "parts" | "headers">;
+type MultipartOptions = Pick<UploadOptions, "onProgress" | "onStored" | "signal" | "companyId" | "parts" | "headers">;
 
 function postMultipart<T>(
   path: string,
   appendFile: (body: FormData) => void,
   size: number,
-  { onProgress, signal, companyId, parts = [], headers = {} }: MultipartOptions,
+  { onProgress, onStored, signal, companyId, parts = [], headers = {} }: MultipartOptions,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
@@ -134,7 +135,9 @@ function postMultipart<T>(
       const text = typeof request.responseText === "string" ? request.responseText : "";
       if (request.status >= 200 && request.status < 300) {
         try {
-          resolve(parseBody(text) as T);
+          const stored = parseBody(text) as T;
+          onStored?.(request.status);
+          resolve(stored);
         } catch (error) {
           reject(error);
         }

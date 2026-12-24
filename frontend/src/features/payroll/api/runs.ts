@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
+import type { components } from "@/lib/api/schema";
 import { fileNameFromDisposition } from "@/lib/files";
 import type { DownloadedFile } from "@/lib/records/invoices";
 
@@ -144,14 +145,24 @@ export function useRunDiff(id: string, number: number, against: number | null) {
   });
 }
 
+export type AttachedRunDocument = {
+  document: components["schemas"]["RunDocumentData"];
+  alreadyAttached: boolean;
+};
+
 export async function attachRunDocument(
   runId: string,
   file: File,
   options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal"> = {},
-): Promise<void> {
-  await uploadWithProgress(`/payroll/runs/${runId}/documents`, file, {
+): Promise<AttachedRunDocument> {
+  let alreadyAttached = false;
+  const body = await uploadWithProgress<components["schemas"]["RunDocumentBody"]>(`/payroll/runs/${runId}/documents`, file, {
     ...options,
+    onStored: (status) => {
+      alreadyAttached = status === 200;
+    },
     fileName: file.name,
     staged: { purpose: "payroll_run_document", target: { run_id: runId } },
   });
+  return { document: body.data, alreadyAttached };
 }

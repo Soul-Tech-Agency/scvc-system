@@ -11,6 +11,7 @@ import { PART_SIZE, serveUploads, type UploadServer } from "@/test/msw/uploads";
 import { renderWithProviders } from "@/test/render";
 import { fileOf, shortenPartRetries } from "@/test/uploads";
 
+import { attachRunDocument } from "../api/runs";
 import { RunPdfUpload } from "./run-pdf-upload";
 
 vi.mock("@/lib/api/upload-release", () => ({ isReleased: () => true }));
@@ -42,6 +43,17 @@ async function send(file: File) {
   await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
   return container;
 }
+
+describe("attachRunDocument", () => {
+  it.each([
+    { status: 201, alreadyAttached: false },
+    { status: 200, alreadyAttached: true },
+  ])("tells a new document from one the run already had ($status)", async ({ status, alreadyAttached }) => {
+    const document = { document_id: "d1", attached_at: "2026-11-20T12:00:00Z" };
+    server.use(rawHttp.post(URL_OF(`/payroll/runs/${RUN}/documents`), () => HttpResponse.json({ data: document }, { status })));
+    await expect(attachRunDocument(RUN, fileOf(600, "folha.pdf"))).resolves.toEqual({ document, alreadyAttached });
+  });
+});
 
 describe("RunPdfUpload in parts", () => {
   it("continues an interrupted file and goes back to the empty field at the end", async () => {
