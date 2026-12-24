@@ -17,8 +17,10 @@ On main 203508eae, in the cloud, reported by QA agents:
 | e2e tablet | 2,048 passed, 108 ignored |
 | e2e mobile | 2,023 passed, 133 ignored |
 | migration gate vs 786f489ec, on Linux, no wrappers | passed, 0 blocking |
-| `real-backend` specs, desktop, not part of the matrix | 25 of 29 pass; the 4 failures (`real-backend-employee-salary.spec.ts` 268, 495, 636, 702) also happen on 786f489ec; cause under study |
+| `real-backend` specs, desktop, not part of the matrix | 25 of 29 pass; the 4 failures (`real-backend-employee-salary.spec.ts` 268, 495, 636, 702) also happen on 786f489ec; none is a product defect that blocks: two tests predate the salary rules of 2026-11-13, two came from the simulated clock |
 | release binary, 786f489ec to main | `app` 128.7 to 183.9 MB (+55.2; ADR 0035 estimated 20 to 30), `mcp` +1.2 MB; cause under study |
+
+API memory (release, test machine, not the production image): idle 211 MiB, 193 on 786f489ec; peak 418 MiB with the largest documents accepted and the 2 default render slots, and it stays there until a restart; stable over 200 previews. With 4 slots, 568 MiB: keep 2. **Before the redeploy: 768 MiB free for the API**, and no lower memory limit on its service.
 
 Ready for the user's decision. `build/first-round` and the redeploy are the user's.
 
