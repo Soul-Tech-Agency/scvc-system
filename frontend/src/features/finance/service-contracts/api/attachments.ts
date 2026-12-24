@@ -30,7 +30,7 @@ export async function fetchServiceAttachmentFile(
 
 export async function sendServiceAttachment(
   contractId: string,
-  file: Blob,
+  file: File,
   options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<ServiceContractAttachment> {
   const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(
@@ -38,6 +38,7 @@ export async function sendServiceAttachment(
     file,
     {
       ...options,
+      fileName: file.name,
       staged: { purpose: "finance_service_contract_attachment", target: { service_contract_id: contractId } },
     },
   );

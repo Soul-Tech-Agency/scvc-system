@@ -23,7 +23,7 @@ export type SignedCopiesSource = {
   updatePermission: string;
   purpose: UploadPurpose;
   fetchFile: (attachmentId: string, options?: { preview?: boolean; signal?: AbortSignal }) => Promise<DownloadedAttachment>;
-  send: (file: Blob, options: SendAttachmentOptions, key: number) => Promise<unknown>;
+  send: (file: File, options: SendAttachmentOptions, key: number) => Promise<unknown>;
   remove: (attachmentId: string) => Promise<void>;
   refresh: (queryClient: QueryClient) => Promise<unknown>;
   rules?: QueueRules;

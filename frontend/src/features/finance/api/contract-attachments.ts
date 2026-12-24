@@ -31,11 +31,12 @@ export async function fetchAttachmentFile(
 
 export async function sendContractAttachment(
   contractId: string,
-  file: Blob,
+  file: File,
   options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<ContractAttachment> {
   const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(`/contracts/${contractId}/attachments`, file, {
     ...options,
+    fileName: file.name,
     staged: { purpose: "finance_contract_attachment", target: { contract_id: contractId } },
   });
   return body.data;
