@@ -1,0 +1,339 @@
+# OpenAPI 3.1 fragment for ADR 0054 (tasks linked to purchase requests), slice S1 only, for the backend, MSW and the MCP catalog.
+# Delta on the procurement routes; what isn't here is unchanged. Synthetic ids and figures. Money in cents, quantities as decimal strings.
+# "The right" is ADR 0054 D4: the caller is a responsible, now, of the task the request names. S2 to S4 get their own fragments.
+openapi: 3.1.0
+info: { title: ADR 0054 tasks linked to purchase requests, S1 (fragment), version: 0.1.0 }
+paths:
+  /purchase-requests:
+    get:
+      operationId: procurement_purchase_request_list
+      description: >-
+        Gains task_id. Without it nothing changes: purchase_request:read is required, prices follow quote:read only, and quotes
+        is absent. With task_id only that task's requests come, in the order of their numbers (year, sequence, ascending), and
+        each item also carries quotes, as in procurement_purchase_request_get. For who has purchase_request:read, a task_id the company
+        doesn't have answers an empty list. The other filters and the paging apply as today.
+      parameters:
+        - { name: task_id, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: >-
+            Every item carries task and mark. Whoever doesn't see a request's prices gets its quotes, quotes_count, lowest_total,
+            mark, choice, approval and expense null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestListBody' }
+        "403":
+          description: "Without `purchase_request:read`: any list but the one of a task he is responsible for, or a task_id that doesn't exist (`forbidden`)"
+    post:
+      operationId: procurement_purchase_request_register
+      description: >-
+        Gains task_id (the task the request is born in; it never changes) and quote (the first quote, saved in the same
+        transaction: a refused quote leaves no request and spends no number). task_id needs a task the caller can open
+        (task:read, or being its responsible). quote needs quote:create, or the right.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterPurchaseRequestBody' }
+            examples:
+              from_a_task:
+                value:
+                  task_id: 1a000000-0000-4000-8000-000000000001
+                  item: Câmera externa
+                  quantity: "8"
+                  unit: unit
+                  requested_by: Ana
+                  quote: { store_name: Loja A, model: Modelo 1, link: "https://loja-a.example/modelo-1", product_unit_price: 25000, service_unit_price: 0, freight: 8000 }
+      responses:
+        "201":
+          description: The whole request, quoting with a quote and waiting without
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "403":
+          description: "Without `purchase_request:create`, or without `quote:create` when quote comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`)"
+        "404": { description: "No such product, or, for who has task:read, no such task in the company (`not_found`)" }
+        "422":
+          description: >-
+            invalid as today, and on the first quote with the field prefixed: quote.store_name, quote.product_unit_price,
+            quote.link, quote.model, quote.quantity, quote.freight, quote.notes. task_request_limit when the caller
+            acts under the right alone and the task already has 20 requests, canceled ones included.
+          content:
+            application/json:
+              examples:
+                link: { value: { error: { code: invalid, field: quote.link, message: "Cole um endereço que comece com http:// ou https://." } } }
+                limit: { value: { error: { code: task_request_limit, message: "Esta tarefa já tem 20 itens para comprar." } } }
+  /purchase-requests/{id}:
+    get:
+      operationId: procurement_purchase_request_get
+      description: Gains task, mark, the quote's new fields and expense.payment. Prices are decided per request (quote:read, or the right).
+      responses:
+        "200":
+          description: The whole request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "403": { description: "Without `purchase_request:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)" }
+  /purchase-requests/{id}/quotes:
+    post:
+      operationId: procurement_quote_register
+      description: Gains link, model, quantity, freight and notes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterQuoteBody' }
+      responses:
+        "201":
+          description: The whole request with the new quote
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "403": { description: "Without `quote:create`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)" }
+        "422":
+          description: As today, invalid on the new fields, and request_quote_limit when the caller acts under the right alone and the request already has 30 quotes
+          content:
+            application/json:
+              examples:
+                freight: { value: { error: { code: invalid, field: freight, message: "O frete não pode ser negativo." } } }
+                limit: { value: { error: { code: request_quote_limit, message: "Este item já tem 30 cotações." } } }
+  /purchase-requests/{id}/quotes/{quote_id}:
+    patch:
+      operationId: procurement_quote_update
+      description: >-
+        Only the fields that change; null clears link, model, quantity and notes; freight takes 0, never null. When the quote is
+        the marked one and its store or total changes, the mark falls (mark comes null).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateQuoteBody' }
+      responses:
+        "200":
+          description: The whole request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "403": { description: "Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)" }
+  /purchase-requests/{id}/mark:
+    post:
+      operationId: procurement_purchase_request_mark
+      description: >-
+        Marks one quote as Escolhida, with an optional reason. It changes no status and locks nothing; the last mark wins. Works in
+        quoting and rejected. The same quote with the same reason writes nothing. Assistant: write, soft.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkBody' }
+      responses:
+        "200":
+          description: The whole request, with mark
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "400": { description: "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)" }
+        "401": { description: "Not logged in (`unauthenticated`)" }
+        "403": { description: "Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)" }
+        "404": { description: "No such request in the company, or no such quote in it (`not_found`)" }
+        "409": { description: "The request changed since version was read, or at the same time (`conflict`)" }
+        "422": { description: "The codes of a quote change in a status that doesn't allow it; invalid on reason" }
+  /purchase-requests/{id}/unmark:
+    post:
+      operationId: procurement_purchase_request_unmark
+      description: Takes the mark off. Without a mark it writes nothing. Same statuses as the mark. Assistant write, soft.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionBody' }
+      responses:
+        "200":
+          description: The whole request, with mark null
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseRequestBody' }
+        "400": { description: "Malformed request (`bad_request`) or no active company (`company_required`)" }
+        "401": { description: "Not logged in (`unauthenticated`)" }
+        "403": { description: "Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)" }
+        "404": { description: "No such request in the company (`not_found`)" }
+        "409": { description: "The request changed since version was read, or at the same time (`conflict`)" }
+        "422": { description: "The codes of a quote change in a status that doesn't allow it" }
+  /purchase-requests/{id}/choose:
+    post:
+      operationId: procurement_purchase_request_choose
+      description: Same input and rules. On a request with a task, version is required.
+      responses:
+        "422":
+          description: As today, and invalid on version when the request has a task and version is missing
+  /purchase-requests/{id}/buy:
+    post:
+      operationId: procurement_purchase_request_buy
+      description: Same input and rules. On a request with a task, version is required.
+      responses:
+        "422":
+          description: As today, and invalid on version when the request has a task and version is missing
+components:
+  schemas:
+    QuoteFields:
+      type: object
+      description: What S1 adds to a quote, in answers.
+      required: [link, model, quantity, freight, notes]
+      properties:
+        link: { type: [string, "null"], description: "http or https, normalized, up to 2,000 characters", example: "https://loja-a.example/modelo-1" }
+        model: { type: [string, "null"], maxLength: 200, example: Modelo 1 }
+        quantity: { type: [string, "null"], description: "null means the request's quantity", example: "2" }
+        freight: { type: integer, format: int64, minimum: 0, example: 8000 }
+        notes: { type: [string, "null"], maxLength: 2000 }
+    QuoteData:
+      description: total is the quantity (the quote's own, or the request's) times both unit prices, rounded half up, plus freight.
+      allOf:
+        - { $ref: '#/components/schemas/QuoteFields' }
+        - type: object
+          required: [id, store_name, product_unit_price, service_unit_price, total, lowest]
+          properties:
+            id: { type: string, format: uuid }
+            store_name: { type: string, example: Loja A }
+            product_unit_price: { type: integer, format: int64, example: 25000 }
+            service_unit_price: { type: integer, format: int64, example: 0 }
+            total: { type: integer, format: int64, example: 208000 }
+            lowest: { type: boolean, description: "The lowest total of the request, any model; what makes the reason required" }
+    RegisterQuoteBody:
+      type: object
+      required: [product_unit_price, service_unit_price]
+      properties:
+        store_name: { type: [string, "null"] }
+        product_unit_price: { type: integer, format: int64 }
+        service_unit_price: { type: integer, format: int64 }
+        link: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        quantity: { type: [string, "null"], description: "A decimal string above 0, up to 3 places" }
+        freight: { type: [integer, "null"], format: int64, description: "0 when absent" }
+        notes: { type: [string, "null"] }
+        version: { type: [integer, "null"], format: int64 }
+    FirstQuoteBody:
+      type: object
+      description: RegisterQuoteBody without version.
+      additionalProperties: false
+      required: [product_unit_price, service_unit_price]
+      properties:
+        store_name: { type: [string, "null"] }
+        product_unit_price: { type: integer, format: int64 }
+        service_unit_price: { type: integer, format: int64 }
+        link: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        quantity: { type: [string, "null"] }
+        freight: { type: [integer, "null"], format: int64 }
+        notes: { type: [string, "null"] }
+    UpdateQuoteBody:
+      type: object
+      additionalProperties: false
+      properties:
+        store_name: { type: [string, "null"] }
+        product_unit_price: { type: [integer, "null"], format: int64 }
+        service_unit_price: { type: [integer, "null"], format: int64 }
+        link: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        quantity: { type: [string, "null"] }
+        freight: { type: [integer, "null"], format: int64 }
+        notes: { type: [string, "null"] }
+        version: { type: [integer, "null"], format: int64 }
+    RegisterPurchaseRequestBody:
+      type: object
+      description: Today's fields, unchanged, and these two.
+      properties:
+        task_id: { type: [string, "null"], format: uuid }
+        quote:
+          oneOf:
+            - { $ref: '#/components/schemas/FirstQuoteBody' }
+            - { type: "null" }
+    MarkBody:
+      type: object
+      additionalProperties: false
+      required: [quote_id]
+      properties:
+        quote_id: { type: string, format: uuid }
+        reason: { type: [string, "null"], description: "Optional here; buying above the lowest total still requires one" }
+        version: { type: [integer, "null"], format: int64 }
+    VersionBody:
+      type: object
+      properties:
+        version: { type: [integer, "null"], format: int64 }
+    MarkData:
+      type: object
+      required: [quote_id, reason, marked_by, marked_by_name, marked_at]
+      properties:
+        quote_id: { type: string, format: uuid }
+        reason: { type: [string, "null"] }
+        marked_by: { type: [string, "null"], format: uuid, description: "null for an integration key" }
+        marked_by_name: { type: [string, "null"] }
+        marked_at: { type: string, format: date-time }
+    TaskRef:
+      type: object
+      required: [id, number, title]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, format: int64, example: 12 }
+        title: { type: [string, "null"], description: "null for who can't open the task" }
+    ExpenseData:
+      type: object
+      description: Today's fields, unchanged, and payment, read from finance on each answer (D10).
+      required: [payment]
+      properties:
+        payment:
+          type: [string, "null"]
+          enum: [open, partial, paid, null]
+          description: >-
+            By what was settled except what was not charged: nothing, part, or the whole amount. null when recorded is false, or
+            while finance has no live account for it.
+    PurchaseRequestData:
+      type: object
+      description: Today's fields, unchanged, with quotes of the new shape, and these.
+      required: [task, mark]
+      properties:
+        task:
+          oneOf:
+            - { $ref: '#/components/schemas/TaskRef' }
+            - { type: "null" }
+        mark:
+          oneOf:
+            - { $ref: '#/components/schemas/MarkData' }
+            - { type: "null" }
+        quotes: { type: [array, "null"], items: { $ref: '#/components/schemas/QuoteData' } }
+        expense:
+          oneOf:
+            - { $ref: '#/components/schemas/ExpenseData' }
+            - { type: "null" }
+    PurchaseRequestBody:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/PurchaseRequestData' }
+    PurchaseRequestListItemData:
+      type: object
+      description: Today's fields, unchanged, and these. quotes is absent without task_id.
+      required: [task, mark]
+      properties:
+        task:
+          oneOf:
+            - { $ref: '#/components/schemas/TaskRef' }
+            - { type: "null" }
+        mark:
+          oneOf:
+            - { $ref: '#/components/schemas/MarkData' }
+            - { type: "null" }
+        quotes: { type: [array, "null"], items: { $ref: '#/components/schemas/QuoteData' } }
+        expense:
+          oneOf:
+            - { $ref: '#/components/schemas/ExpenseData' }
+            - { type: "null" }
+    PurchaseRequestListBody:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PurchaseRequestListItemData' } }
+        meta: { type: object }
