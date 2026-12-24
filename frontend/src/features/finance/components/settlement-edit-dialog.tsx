@@ -249,7 +249,7 @@ function EditForm({
       onGone();
       return;
     }
-    form.reset(defaultsOf(saved));
+    form.reset(defaultsOf(saved), { keepFieldsRef: true });
     setTyped(UNTYPED);
     setAccountName(saved.account_name);
     setExtrasOpen(saved.interest > 0 || saved.discount > 0);
