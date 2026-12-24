@@ -19,7 +19,7 @@ use super::contract_attachment::{
     file_response, forward, received, too_large, too_slow,
 };
 use super::shortfall_charge::ShortfallChargeData;
-use super::staged_upload::{StagedSource, Staging, uploads_of};
+use super::staged_upload::{RequestUploads, StagedSource, Staging};
 use crate::application::ports::ticket_directory::ServiceTicketInfo;
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract_attachment::send::FileNameCell;
@@ -1224,10 +1224,11 @@ pub async fn attachment_send(
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    let uploads = RequestUploads::new(staging);
     let usecase = SendServiceAttachmentUseCase::new(
         finance.repositories.clone(),
         finance.ports.clone(),
-        finance.file_storage.clone(),
+        uploads.storage(finance.file_storage.clone()),
     );
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
@@ -1237,7 +1238,7 @@ pub async fn attachment_send(
         return bad_request();
     };
     let staged = StagedSource {
-        uploads: uploads_of(&staging),
+        uploads: &uploads,
         actor: &actor,
         purpose: UploadPurpose::FinanceServiceContractAttachment,
         target: record_key(UploadPurpose::FinanceServiceContractAttachment, id),
@@ -1255,7 +1256,9 @@ pub async fn attachment_send(
         ),
         forward(&mut multipart, sender, &original_name, &staged),
     );
-    staged.finish(claim, result.is_ok()).await;
+    if let Some(claim) = claim {
+        claim.finish(result.is_ok()).await;
+    }
     match (result, upload) {
         (Ok(response), _) => (
             if response.created {

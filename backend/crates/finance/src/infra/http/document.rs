@@ -24,7 +24,7 @@ use super::contract_attachment::{
     next_part, received, stopped, too_slow,
 };
 use super::staged_upload::{
-    FILE_NAME_PART, Staging, UPLOAD_ID_PART, finish, one_file, staged_file, uploads_of,
+    FILE_NAME_PART, RequestUploads, Staging, UPLOAD_ID_PART, is_over, one_file, staged_file,
 };
 use crate::application::usecases::document::create::{
     CreateDocumentUseCase, CreateForm, CreateOutcome, CreatePermit,
@@ -47,7 +47,7 @@ use crate::enterprise::entities::document::{
     DocumentVersion, FieldInput, Fields, LinkTarget, Satellite, all_field_keys,
 };
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
-use shared_kernel::storage::{OriginalName, StagedUploads, UploadPurpose};
+use shared_kernel::storage::{OriginalName, UploadPurpose};
 
 pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
@@ -66,6 +66,12 @@ pub struct DocumentsHttp {
 
 fn finance_documents(state: &DocumentsHttp) -> Documents {
     state.documents.clone()
+}
+
+fn request_documents(state: &DocumentsHttp, uploads: &RequestUploads) -> Documents {
+    let mut documents = finance_documents(state);
+    documents.file_storage = uploads.storage(documents.file_storage);
+    documents
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -860,19 +866,23 @@ async fn create_staged(
     usecase: &CreateDocumentUseCase,
     actor: &Actor,
     permit: CreatePermit,
-    uploads: &dyn StagedUploads,
+    uploads: &RequestUploads,
     upload_id: Uuid,
 ) -> Result<CreateOutcome, UseCaseError> {
-    if let Some(outcome) = usecase.replay(actor, &permit).await? {
-        return Ok(outcome);
-    }
     let purpose = UploadPurpose::FinanceDocument;
-    let file = uploads
-        .claim(actor, upload_id, purpose, &permit.upload_key())
-        .await?;
-    let result = usecase.handle(actor, permit, file.body).await;
-    let saved = matches!(result, Ok(CreateOutcome::Saved { .. }));
-    finish(uploads, &file.claim, saved).await;
+    let claimed = uploads
+        .claim(actor, upload_id, purpose, permit.upload_key())
+        .await;
+    let (claim, body) = match claimed {
+        Err(error) if is_over(&error) => {
+            return usecase.replay(actor, &permit).await?.ok_or(error);
+        }
+        claimed => claimed?,
+    };
+    let result = usecase.handle(actor, permit, body).await;
+    claim
+        .finish(matches!(result, Ok(CreateOutcome::Saved { .. })))
+        .await;
     result
 }
 
@@ -882,17 +892,21 @@ async fn replace_staged(
     document_id: Uuid,
     permit: ReplacePermit,
     form: ReplaceForm,
-    (uploads, upload_id): (&dyn StagedUploads, Uuid),
+    (uploads, upload_id): (&RequestUploads, Uuid),
 ) -> Result<DocumentAnswer, UseCaseError> {
-    if let Some(answer) = usecase.replay(actor, &permit, form.idempotency_key).await? {
-        return Ok(answer);
-    }
     let purpose = UploadPurpose::FinanceDocumentReplace;
-    let file = uploads
-        .claim(actor, upload_id, purpose, &record_key(purpose, document_id))
-        .await?;
-    let result = usecase.handle(actor, permit, form, file.body).await;
-    finish(uploads, &file.claim, result.is_ok()).await;
+    let claimed = uploads
+        .claim(actor, upload_id, purpose, record_key(purpose, document_id))
+        .await;
+    let (claim, body) = match claimed {
+        Err(error) if is_over(&error) => {
+            let replay = usecase.replay(actor, &permit, form.idempotency_key).await?;
+            return replay.ok_or(error);
+        }
+        claimed => claimed?,
+    };
+    let result = usecase.handle(actor, permit, form, body).await;
+    claim.finish(result.is_ok()).await;
     result
 }
 
@@ -936,8 +950,8 @@ pub async fn create(
     let Ok(mut multipart) = multipart else {
         return bad_request();
     };
-    let usecase = CreateDocumentUseCase::new(finance_documents(&state));
-    let uploads = uploads_of(&staging);
+    let uploads = RequestUploads::new(staging);
+    let usecase = CreateDocumentUseCase::new(request_documents(&state, &uploads));
     let (head_sender, head_receiver) = oneshot::channel();
     let (go_sender, go_receiver) = oneshot::channel();
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
@@ -956,10 +970,10 @@ pub async fn create(
             }
         };
         let _ = go_sender.send(true);
-        let (Some(uploads), Some(upload_id)) = (uploads, head.upload_id) else {
+        let Some(upload_id) = head.upload_id else {
             return Ok(usecase.handle(&actor, permit, received(receiver)).await);
         };
-        Ok(create_staged(&usecase, &actor, permit, uploads, upload_id).await)
+        Ok(create_staged(&usecase, &actor, permit, &uploads, upload_id).await)
     };
     let (result, upload) = tokio::join!(
         handle,
@@ -968,7 +982,7 @@ pub async fn create(
             head_sender,
             go_receiver,
             sender,
-            uploads.is_some(),
+            uploads.taken(),
         )
     );
     match result {
@@ -1014,7 +1028,8 @@ pub async fn replace(
     let Some(key) = idempotency_key(&headers) else {
         return bad_request();
     };
-    let usecase = ReplaceDocumentUseCase::new(finance_documents(&state));
+    let uploads = RequestUploads::new(staging);
+    let usecase = ReplaceDocumentUseCase::new(request_documents(&state, &uploads));
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
         Err(error) => return error.into_response(),
@@ -1022,7 +1037,6 @@ pub async fn replace(
     let Ok(mut multipart) = multipart else {
         return bad_request();
     };
-    let uploads = uploads_of(&staging);
     let (head_sender, head_receiver) = oneshot::channel();
     let (go_sender, go_receiver) = oneshot::channel();
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
@@ -1052,12 +1066,12 @@ pub async fn replace(
             idempotency_key: key,
             confirm_unverified_signature,
         };
-        let (Some(uploads), Some(upload_id)) = (uploads, head.upload_id) else {
+        let Some(upload_id) = head.upload_id else {
             return Ok(usecase
                 .handle(&actor, permit, form, received(receiver))
                 .await);
         };
-        Ok(replace_staged(&usecase, &actor, id, permit, form, (uploads, upload_id)).await)
+        Ok(replace_staged(&usecase, &actor, id, permit, form, (&uploads, upload_id)).await)
     };
     let (result, upload) = tokio::join!(
         handle,
@@ -1066,7 +1080,7 @@ pub async fn replace(
             head_sender,
             go_receiver,
             sender,
-            uploads.is_some(),
+            uploads.taken(),
         )
     );
     match result {

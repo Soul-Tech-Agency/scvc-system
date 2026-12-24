@@ -12,9 +12,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::Serialize;
 use shared_kernel::http::{ApiPath, ErrorBody, error_response};
-use shared_kernel::storage::{
-    ByteStream, DOCUMENT_LIMIT, MediaType, OriginalName, StagedClaim, UploadPurpose,
-};
+use shared_kernel::storage::{ByteStream, DOCUMENT_LIMIT, MediaType, OriginalName, UploadPurpose};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -23,7 +21,7 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use super::staged_upload::{
-    StagedFields, StagedSource, Staging, UPLOAD_ID_PART, one_file, uploads_of,
+    RequestClaim, RequestUploads, StagedFields, StagedSource, Staging, UPLOAD_ID_PART, one_file,
 };
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract::figures::ContractView;
@@ -234,19 +232,16 @@ pub(super) async fn forward(
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
     original_name: &FileNameCell,
     staged: &StagedSource<'_>,
-) -> (Upload, Option<StagedClaim>) {
+) -> (Upload, Option<RequestClaim>) {
     let mut fields = StagedFields::default();
     let field = loop {
         let field = match next_part(multipart).await {
             Ok(Some(field)) => field,
             Ok(None) => {
-                let Some(uploads) = staged.uploads else {
+                if !staged.uploads.taken() {
                     return (refuse(&sender, Upload::Malformed).await, None);
-                };
-                return match staged
-                    .forward(uploads, &fields, &sender, original_name)
-                    .await
-                {
+                }
+                return match staged.forward(&fields, &sender, original_name).await {
                     Ok(claim) => (Upload::Finished, claim),
                     Err(upload) => (refuse(&sender, upload).await, None),
                 };
@@ -263,9 +258,10 @@ pub(super) async fn forward(
             }
             break field;
         }
-        let read = match staged.uploads {
-            Some(_) => fields.read(field).await,
-            None => Err(Upload::Malformed),
+        let read = if staged.uploads.taken() {
+            fields.read(field).await
+        } else {
+            Err(Upload::Malformed)
         };
         if let Err(upload) = read {
             return (refuse(&sender, upload).await, None);
@@ -280,7 +276,7 @@ pub(super) async fn forward(
     }
     let upload = match next_part(multipart).await {
         Ok(None) => Upload::Finished,
-        Ok(Some(field)) if staged.uploads.is_some() && field.name() == Some(UPLOAD_ID_PART) => {
+        Ok(Some(field)) if staged.uploads.taken() && field.name() == Some(UPLOAD_ID_PART) => {
             let _ = sender.send(Err(one_file())).await;
             Upload::Finished
         }
@@ -382,10 +378,11 @@ pub async fn send(
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    let uploads = RequestUploads::new(staging);
     let usecase = SendContractAttachmentUseCase::new(
         finance.repositories.clone(),
         finance.ports.clone(),
-        finance.file_storage.clone(),
+        uploads.storage(finance.file_storage.clone()),
     );
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
@@ -395,7 +392,7 @@ pub async fn send(
         return bad_request();
     };
     let staged = StagedSource {
-        uploads: uploads_of(&staging),
+        uploads: &uploads,
         actor: &actor,
         purpose: UploadPurpose::FinanceContractAttachment,
         target: record_key(UploadPurpose::FinanceContractAttachment, id),
@@ -413,7 +410,9 @@ pub async fn send(
         ),
         forward(&mut multipart, sender, &original_name, &staged),
     );
-    staged.finish(claim, result.is_ok()).await;
+    if let Some(claim) = claim {
+        claim.finish(result.is_ok()).await;
+    }
     match (result, upload) {
         (Ok(response), _) => (
             if response.created {

@@ -266,8 +266,8 @@ impl CreateDocumentUseCase {
         self.answer(actor, stored.document_id, false, false).await
     }
 
-    /// The answer of a file sent in parts whose `Idempotency-Key` was already used, without its
-    /// bytes (ADR 0029 D5): the stored file's digest stands for the one being sent.
+    /// The answer of a retry whose upload in parts is over and whose `Idempotency-Key` was already
+    /// used (ADR 0029 D5): the stored file's digest stands for the one no longer there.
     pub async fn replay(
         &self,
         actor: &Actor,

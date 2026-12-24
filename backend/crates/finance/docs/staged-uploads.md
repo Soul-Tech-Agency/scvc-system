@@ -22,12 +22,14 @@ ADR 0029 (`docs/adr/0029-chunked-resumable-upload.md` at the repository root), s
 The form carries the text parts `upload_id` (a UUID) and `file_name` in place of `file`; the other parts don't change.
 
 1. The route's checks before the body run as for `file`.
-2. On the two documents' routes, an `Idempotency-Key` already used answers its replay, without a claim: the digest of the version it stored stands for the file's. The upload named by the retry is not compared with the first one.
-3. The file is claimed. A refused claim passes through (404, 409, 410, 422) with nothing stored.
+2. The file is claimed. A refused claim passes through (404, 409, 410, 422) with nothing stored.
+3. On the two documents' routes, an `Idempotency-Key` already used doesn't say which file came, so the claim still comes first. With the upload over (410), it is the retry of a saved request, answered by its replay. With the file claimed, its bytes are read and the request's hash compared, as for `file`: equal is the replay, and settles; different is 422 `idempotency_key_reused`, and releases.
 4. Its bytes go where the request's go: type, size and SHA-256 are always read from them, never from what the browser declared, and nothing is saved before the last byte was checked.
 5. A saved answer settles the upload: a new record, the same bytes already there, or a nota fiscal linked. Any other one releases it, `possible_duplicate`, `conflicting_content` and `verified_xml_available` included, so the confirmed resend uses the same `upload_id`. A settle or release that fails is logged, without ids, and never changes the answer.
 
 No claim, settle or release runs inside a database transaction.
+
+**A dropped request** (the client gone, or the timeout) releases its claim, even one still being taken, so the retry doesn't wait for the 15-minute lease, which is left for a crash. The release waits for the guard of the stored file (`Unsaved`) to keep it or delete it. A request that was saved before it was dropped is released too: the retry finds the record by its key or by its bytes, answers 200 and settles.
 
 | Form | Answer |
 |---|---|

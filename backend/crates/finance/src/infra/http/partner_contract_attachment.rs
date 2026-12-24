@@ -17,7 +17,7 @@ use super::contract_attachment::{
     AttachmentMemberData, CHUNKS_IN_FLIGHT, Upload, bad_request, file_response, forward, received,
     too_large, too_slow,
 };
-use super::staged_upload::{StagedSource, Staging, uploads_of};
+use super::staged_upload::{RequestUploads, StagedSource, Staging};
 use crate::application::usecases::contract_attachment::send::FileNameCell;
 use crate::application::usecases::partner_contract::attachment::PartnerAttachmentView;
 use crate::application::usecases::partner_contract::attachment::get_file::{
@@ -148,10 +148,11 @@ pub async fn send(
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    let uploads = RequestUploads::new(staging);
     let usecase = SendPartnerAttachmentUseCase::new(
         finance.repositories.clone(),
         finance.ports.clone(),
-        finance.file_storage.clone(),
+        uploads.storage(finance.file_storage.clone()),
     );
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
@@ -161,7 +162,7 @@ pub async fn send(
         return bad_request();
     };
     let staged = StagedSource {
-        uploads: uploads_of(&staging),
+        uploads: &uploads,
         actor: &actor,
         purpose: UploadPurpose::FinancePartnerContractAttachment,
         target: record_key(UploadPurpose::FinancePartnerContractAttachment, id),
@@ -178,7 +179,9 @@ pub async fn send(
         ),
         forward(&mut multipart, sender, &discarded_name, &staged),
     );
-    staged.finish(claim, result.is_ok()).await;
+    if let Some(claim) = claim {
+        claim.finish(result.is_ok()).await;
+    }
     match (result, upload) {
         (Ok(response), _) => (
             if response.created {

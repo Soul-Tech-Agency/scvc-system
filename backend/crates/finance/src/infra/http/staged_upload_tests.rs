@@ -1,4 +1,6 @@
 //! Files sent in parts on the five upload routes (ADR 0029 D5), against the kernel's fake.
+mod dropped;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -45,15 +47,6 @@ struct Target {
     purpose: UploadPurpose,
     target: Value,
     parts: Parts,
-}
-
-impl Target {
-    fn is_attachment(&self) -> bool {
-        !matches!(
-            self.purpose,
-            UploadPurpose::FinanceDocument | UploadPurpose::FinanceDocumentReplace
-        )
-    }
 }
 
 fn long_pdf(marker: &str) -> Vec<u8> {
@@ -550,7 +543,7 @@ async fn an_xml_goes_in_one_part_on_create_and_on_replace(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_same_key_after_a_settle_is_replayed_without_a_claim(pool: PgPool) {
+async fn the_same_key_after_a_settle_is_replayed(pool: PgPool) {
     let http = Http::new(&pool).await;
     for target in [http.document().await, http.replace().await] {
         let key = Uuid::now_v7();
@@ -592,6 +585,42 @@ async fn a_key_used_for_another_request_is_refused_and_the_file_stays_whole(pool
         assert_eq!(
             http.uploads.state(upload),
             Some(StagedUploadState::Complete)
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_used_key_with_another_file_is_refused_and_with_the_same_bytes_is_replayed(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for target in [http.document().await, http.replace().await] {
+        let uri = &target.uri;
+        let key = Uuid::now_v7();
+        let upload = http.stage(&target, long_pdf("first")).await;
+        let (_, first) = http.send_staged(&target, key, upload).await;
+        let before = http.objects();
+
+        let other = http.stage(&target, long_pdf("other")).await;
+        let (status, body) = http.send_staged(&target, key, other).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {body}");
+        assert_eq!(code(&body), "idempotency_key_reused", "{uri}");
+        assert_eq!(http.uploads.state(other), Some(StagedUploadState::Complete));
+        assert_eq!(http.objects(), before, "{uri}");
+
+        let again = http.stage(&target, long_pdf("first")).await;
+        let (status, body) = http.send_staged(&target, key, again).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        assert_eq!(first["data"]["id"], body["data"]["id"]);
+        assert_eq!(
+            first["data"]["current_version"],
+            body["data"]["current_version"]
+        );
+        assert_eq!(http.uploads.state(again), Some(StagedUploadState::Settled));
+        assert_eq!(http.objects(), before, "{uri}");
+
+        let (status, _) = http.send_staged(&target, Uuid::now_v7(), other).await;
+        assert!(
+            status.is_success(),
+            "{uri}: the refused file still attaches"
         );
     }
 }
@@ -832,9 +861,7 @@ async fn a_failed_settle_or_release_never_changes_the_answer(pool: PgPool) {
         assert_eq!(status, StatusCode::OK, "{}: {again}", target.uri);
         assert_eq!(saved["data"]["id"], again["data"]["id"]);
         assert_eq!(http.objects(), before);
-        if target.is_attachment() {
-            assert_eq!(http.uploads.state(upload), Some(StagedUploadState::Settled));
-        }
+        assert_eq!(http.uploads.state(upload), Some(StagedUploadState::Settled));
     }
 }
 
