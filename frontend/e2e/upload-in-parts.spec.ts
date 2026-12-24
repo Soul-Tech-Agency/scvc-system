@@ -261,7 +261,7 @@ test.describe("Envio de arquivo em partes", () => {
     await question.getByRole("button", { name: "Cancelar envio" }).click();
 
     await expect(sheet.getByRole("list", { name: "Arquivos escolhidos" })).toHaveCount(0);
-    expect(state.canceled).toEqual([...state.sessions.keys()]);
+    await expect.poll(() => state.canceled).toEqual([...state.sessions.keys()]);
     expect(state.records).toEqual([]);
     await expectAccessible(page);
   });
@@ -339,7 +339,7 @@ test.describe("Envio de arquivo em partes", () => {
     await expect(dialog).toBeHidden();
     rest.release();
     expect(settlements).toBe(1);
-    expect(state.canceled).toHaveLength(1);
+    await expect.poll(() => state.canceled).toHaveLength(1);
     expect(state.records).toEqual([]);
   });
 

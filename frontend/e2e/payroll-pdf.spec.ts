@@ -27,7 +27,7 @@ test.describe("Folha: Anexar PDF", () => {
     await page.getByRole("button", { name: "Anexar PDF" }).click();
     await expect(page.getByText("PDF do contador anexado.", { exact: true })).toBeVisible();
     expect(posts).toBe(1);
-    expect(calls.filter((call) => call === `GET /payroll/runs/${RUN_ID}`).length).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => calls.filter((call) => call === `GET /payroll/runs/${RUN_ID}`).length).toBeGreaterThanOrEqual(2);
   });
 
   test("no file, wrong type, empty: field error under the field, role=alert, no request", { tag: "@visual" }, async ({ page }) => {
