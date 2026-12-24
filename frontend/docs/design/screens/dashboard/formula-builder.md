@@ -111,9 +111,9 @@ A product that is **not grain** (diesel, adubo) has no "Safra" nor "Tipo da safr
 
 ## A fixed number ("Valor fixo")
 
-- `Input` `inputMode="decimal"`, label "Valor fixo", placeholder "0,00", right-aligned, `tabular-nums`; pt-BR: the comma is the separator, the dot groups thousands (typed dots are dropped); an optional leading minus; up to **13 digits before the comma and 6 after** (D2).
+- `Input` `inputMode="decimal"`, label "Valor fixo", placeholder "0,00", right-aligned, `tabular-nums`; pt-BR: the comma is the separator, and a dot is refused, never dropped (user 2026-12-24: "0.10" became 10), so the field shows no thousands grouping; an optional leading minus; up to **13 digits before the comma and 6 after** (D2).
 - Examples in the help line: "Por exemplo 0,10 para dez por cento, ou 2 para dobrar."
-- Messages: invalid ("1,2,3", letters): "Digite um número, por exemplo 0,10."; too long: "Use até 13 dígitos antes da vírgula e até 6 depois."; empty: "Digite o valor fixo."
+- Messages: invalid ("1,2,3", letters): "Digite um número, por exemplo 0,10."; too long: "Use até 13 dígitos antes da vírgula e até 6 depois."; a dot: "Use vírgula para as casas decimais."; empty: "Digite o valor fixo."
 - Sent as the decimal string with a dot (`{ "const": "0.10" }`), no float, never rounded by the screen.
 - A fixed number has no unit: × or ÷ by it keeps the other term's unit; + or − of a fixed number with another unit is the mixed-units case (the warning, not an error).
 

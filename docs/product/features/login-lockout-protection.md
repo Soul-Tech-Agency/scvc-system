@@ -1,6 +1,6 @@
 # Login: constant-time confirmation and lock-out protection
 
-**Status:** slice 1 built and QA verified on `agent/b89` (a630b6c3), parked for Phase 2; slice 2 ready (all questions answered by the user on 2026-11-27); #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
+**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 ready (all questions answered by the user on 2026-11-27); #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
 
 Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md). User decisions of 2026-11-27 (SEC-04, R-01, and the answers A1–A3) and of 2026-12-03 (#89 (a) and (b)) in `docs/delivery/decisions.md`.
 
@@ -63,3 +63,5 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 ## Note for the Architect
 
 ADR 0014 Decision 3 and platform-admin AC-3 count wrong TOTP codes toward the per-user cap of 20 wrong tries, which slice 2 removes: revise them with slice 2.
+
+**For slice 2 (review of 2026-12-24):** a delay of 30 s equals the API request timeout of 30 s, so AC-4 needs a longer timeout on this route (or a lower maximum, a user decision), and a cap on the requests waiting at the same time.

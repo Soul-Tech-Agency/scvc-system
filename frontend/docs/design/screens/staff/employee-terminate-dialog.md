@@ -1,34 +1,24 @@
 # Desligar um funcionário
 
-**Route:** none of its own: a `Dialog` opened from `/funcionarios/{id}` and from the row menu of `/funcionarios` ("Desligar") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** owner or `employee:update`; the second step needs owner or both `member:read` and `member:delete` · **Company kinds:** farm and grain merchant
+**Route:** none of its own: a `Dialog` opened from `/funcionarios/{id}` and from the row menu of `/funcionarios` ("Desligar") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** owner or `employee:update` (no `member:*` permission is needed) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/staff/docs/employees.md` (Terminating, Errors), `backend/crates/party/docs/companies-and-members.md` (Member remove, `last_owner`). Feature: `docs/product/features/employees.md` (AC-9; AC-10 is slice 2). Patterns: `design-system.md` 6.4 (two steps in one dialog), 6.5, 7.5, 9.
+Rules: `backend/crates/staff/docs/employees.md` (Terminating, Errors), `backend/crates/party/docs/companies-and-members.md` (`remove_employee_access`). Features: `docs/product/features/employees.md` (AC-9), `docs/product/features/terminated-employee-access.md` (AC-17, AC-18). Patterns: `design-system.md` 6.5, 7.5, 9.
 
 ## Purpose
 
-Record that the employee left: his last day of work. He keeps all his records (punches, sheets), leaves the default list ("Ativos"), and from the day after he cannot punch. In slice 1 the termination does not touch his access, so the dialog then asks the question the manager would otherwise forget: **remove his access to the company?**
+Record that the employee left: his last day of work. He keeps all his records (punches, sheets), leaves the default list ("Ativos"), and from the day after he cannot punch. His access to the company ends by itself on that day (an owner's never does), so the dialog asks nothing about it: it only **says** what will happen, before the manager confirms.
 
-Two steps in one dialog, allowed by 6.4 because the second follows the first and both are short. The first step **saves**; the second is a separate, optional decision that comes after.
+One step. The screen never removes a member.
 
-## Flow
+## What changes from slice 1 (#88 S2)
 
-```mermaid
-flowchart TD
-    A["Desligar"] --> B["Passo 1: último dia de trabalho"]
-    B -->|"Desligar"| C["POST /employees/{id}/terminate"]
-    C -->|"422 invalid terminated_on"| B
-    C -->|"200"| D{"Tem conta ligada, ainda é membro, não é dono, e quem desliga pode remover membros?"}
-    D -->|"não"| E["fecha; toast: Funcionário desligado."]
-    D -->|"sim"| F["Passo 2: Remover o acesso de José à companhia?"]
-    F -->|"Manter o acesso"| E
-    F -->|"Remover o acesso"| G["DELETE /members/{member_id}"]
-    G -->|"200"| H["fecha; toast: Funcionário desligado. Acesso removido."]
-    G -->|"erro"| F
-```
+`features/staff/components/employee-terminate-dialog.tsx`:
+
+- Gone: step 2 ("Remover o acesso de {nome} à companhia?", "Manter o acesso", "Remover o acesso", the "Ele ainda trabalha até…" warning, the toast "Funcionário desligado. Acesso removido."), and with it `useMembers`, `useRemoveMember`, and the `member:*` checks.
+- Kept: `TwoStepDialog` fixed at `step={1}` (it announces nothing), the date field, its helpers, and the errors.
+- New: the access line, the owner warning, and the owner toast's new text.
 
 ## Layout
-
-Step 1:
 
 ```
 +--------------------------------------------------+
@@ -37,97 +27,116 @@ Step 1:
 | O ponto e os pagamentos dele ficam guardados.    |
 |                                                  |
 | Último dia de trabalho                           |
-| [ 16/10/2026 ] [cal]                             |
+| [ 30/11/2026 ] [cal]                             |
 | Admitido em 01/03/2024.                          |
+| O acesso de José à companhia termina em          |
+| 01/12/2026, no dia seguinte ao último dia de     |
+| trabalho.                          (access line) |
 |                                                  |
 |                  [ Cancelar ] [ Desligar ]       |
 +--------------------------------------------------+
 ```
 
-Step 2 (after the termination was saved):
+Owner linked: no access line; a warning under the field instead.
 
 ```
-+--------------------------------------------------+
-| Remover o acesso de José à companhia?       [x]  |
-| José foi desligado em 16/10/2026.                |
-| Sem o acesso, ele deixa de abrir o sistema. A    |
-| conta dele continua existindo.                   |
+| [ 30/11/2026 ] [cal]                             |
+| Admitido em 01/03/2024.                          |
 |                                                  |
-| (!) Ele ainda trabalha até 31/10/2026. Sem o     |
-|     acesso, ele não registra o ponto nem vê o    |
-|     que é dele.            (only when the date   |
-|                             is today or later)   |
-|                                                  |
-|        [ Manter o acesso ] [ Remover o acesso ]  |
-+--------------------------------------------------+
+| (!) Carla está entre os donos da companhia e     |
+|     continua com o acesso depois do              |
+|     desligamento. O sistema nunca remove o       |
+|     acesso de um dono.                           |
 ```
 
-`sm:max-w-lg`. Phone: full width with 16 px margins; the footer stacks with the confirm on top. The step-2 confirm is `destructive` (it ends an access).
-
-The title of step 2 is the exact question of the spec: "Remover o acesso de {nome} à companhia?". The hidden status on the change of step says "Passo 2 de 2" (6.4; it becomes "Etapa" with the conversion task, Q113).
+`sm:max-w-lg`. Phone: full width with 16 px margins; the footer stacks with the confirm on top.
 
 ## Components
 
-`Dialog` (`EmployeeTerminateDialog`, in `features/staff/components`), `Field`, `DateInput`, `Alert`, `Button`, `Spinner`.
+`TwoStepDialog` (`EmployeeTerminateDialog`), `FormField` (the access line in its `note`), `DateInput`, `Alert` `warning` with `TriangleAlert`, `ProblemAlert`, `Button`, `PendingButton`.
 
 ## Fields
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Último dia de trabalho | `DateInput` (7.5) | `dd/mm/aaaa` | yes | today (or the current `terminated_on` when it is being changed); autofocus | "Informe o último dia de trabalho." · "Data inválida. Use dd/mm/aaaa." · from the API: `invalid` on `terminated_on` ("O desligamento não pode ser antes da admissão nem da última marcação de ponto.") | `terminated_on` (`yyyy-MM-dd`) |
+| Último dia de trabalho | `DateInput` (7.5) | `dd/mm/aaaa` | yes | today; autofocus | "Informe o último dia de trabalho." · "Data inválida. Use dd/mm/aaaa." · from the API: `invalid` on `terminated_on` ("O desligamento não pode ser antes da admissão nem da última marcação de ponto.") | `terminated_on` (`yyyy-MM-dd`) |
 
-The helper under the field is "Admitido em 01/03/2024." ("Início em 05/05/2026." for a diarista), the lower bound the person can see. The date may be in the future: the person can be terminated ahead of time.
+The helper under the field is "Admitido em 01/03/2024." ("Início em 05/05/2026." for a diarista). The date may be in the future.
 
-**A diarista** is terminated the same way and with the same effects on his access, but only when he will not come back: he stays Ativo on the days he does not work. For him the description of step 1 adds the sentence "Diarista fica ativo nos dias em que não vem. Desligue só quando ele não voltar." and the label of the date stays "Último dia de trabalho" (his "Fim"). A diarista who is now registered (CLT) is terminated here on the day before the registration and then registered again as Registrado (`employee-form.md`); the line "Vai ser registrado (CLT)? Desligue na véspera do registro e cadastre-o de novo como Registrado." is the helper under the date for a diarista.
+**A diarista** is terminated the same way and with the same effects on his access. For him the description adds "Diarista fica ativo nos dias em que não vem. Desligue só quando ele não voltar.", and the helper continues "Vai ser registrado (CLT)? Desligue na véspera do registro e cadastre-o de novo como Registrado."
+
+## The access line and the owner warning
+
+`{nome}` is the first name. Today is Brasília's. Evaluate in this order; the first match wins:
+
+| Case | What shows |
+|---|---|
+| No linked account (`user_id` is `null`), or the account is no longer a member (`user_is_member` is `false`) | nothing |
+| The account is an owner (`user_is_owner`) | the warning (does not depend on the date): "{nome} está entre os donos da companhia e continua com o acesso depois do desligamento. O sistema nunca remove o acesso de um dono." **(AC-17 text; approve)** |
+| The field is empty, incomplete, or not a date | nothing |
+| The date is before `user_member_since` (he was added as a member after that last day, so the membership is kept) | "O acesso de {nome} à companhia continua, porque ele foi adicionado como membro depois dessa data. Para tirar o acesso, remova-o em Membros." **(new; approve)** |
+| The date is before today (the effect day has come) | "O acesso de {nome} à companhia termina assim que você desligar." **(new; approve)** |
+| The date is today or in the future | "O acesso de {nome} à companhia termina em {dd/mm/aaaa}, no dia seguinte ao último dia de trabalho." **(AC-18 text; approve)**; `{dd/mm/aaaa}` is the date plus one day |
+
+The line is recomputed on every change of the date, with no request.
+
+**Rehire.** The dialog shows nothing about it. "Desligar" is offered only for a record without `terminated_on`, and such a record cannot have a later record of the same person. A rehire registered after a future-dated termination was saved keeps the access (user, 2026-12-24) with nothing to confirm here.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Desligar (step 1 submit; Enter) | sends the date. On 200 the termination is saved: the dialog goes to step 2 when it applies, or closes with the toast "Funcionário desligado." The page reads the employee again | `POST /employees/{id}/terminate` `{ terminated_on }` (`staff_employee_terminate`) → 200 with the employee (`user_id`, `user_is_member`) |
-| Manter o acesso (step 2) | closes; toast "Funcionário desligado." The access stays; the page's section "Acesso ao sistema" offers "Remover o acesso" later | none |
-| Remover o acesso (step 2) | removes the membership; toast "Funcionário desligado. Acesso removido." | `DELETE /members/{member_id}` (`party_member_remove`); the member id comes from `GET /members?per_page=100`, found by the employee's `user_id` |
-| Cancelar, `X`, Esc (step 1) | closes, with no question | none |
-| `X` or Esc (step 2) | closes as "Manter o acesso": the termination was already saved, and the toast says so | none |
+| Desligar (submit; Enter) | sends the date. On 200 the dialog closes, the page or list reads the employee again, and the toast is by the **answer**: `user_is_owner` → "Funcionário desligado. {nome} continua com o acesso, porque está entre os donos da companhia." **(AC-17 text; approve)**; otherwise "Funcionário desligado." | `POST /employees/{id}/terminate` `{ terminated_on }` (`staff_employee_terminate`) → 200 with the employee |
+| Cancelar, `X`, Esc | closes, with no question | none |
 
-**When step 2 applies** (all must hold): the answer has a `user_id`; `user_is_member` is true; the viewer is an owner or holds `member:read` and `member:delete`; and the linked member is not an owner (the list of members says). If the linked member is an owner, the toast adds "{nome} é dono da companhia e continua com o acesso."; if the viewer cannot remove members, the step is not shown and the page keeps the "Remover o acesso" button for whoever can.
+The toast never says the access was removed: the removal happens after the answer.
 
-**Changing a termination.** Opening "Desligar" on an employee that already has a `terminated_on` is not offered (the menu shows "Desfazer o desligamento", `employee.md`); to change the date, the manager undoes it and terminates again.
+**Changing a termination.** "Desligar" is not offered on an employee that already has a `terminated_on`; to change the date, the manager undoes it (`employee.md`) and terminates again.
+
+## API fields
+
+On the employee answer of `get`, `list` (the row menu opens this dialog), and `terminate`:
+
+| Field | Type | Content |
+|---|---|---|
+| `user_id`, `user_is_member` | exist | |
+| `user_is_owner` | `boolean \| null` | the linked account is an owner of this company; `null` without `user_id` |
+| `user_member_since` | `date \| null` | Brasília date of the current membership's creation, the same value `remove_employee_access` compares with `terminated_on`; `null` when not a member |
+
+Neither needs `member:read`. They add one flag and one date about an account already linked to an employee of this company: no name, contact, member id, or permission, and nothing about other members or companies.
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| Step 1, ready | as in the layout |
-| Submitting | the button "Desligando…" with `Spinner`; the field disabled |
-| 422 `invalid` on `terminated_on` | `FieldError` under the date with the API's message; focus on it |
+| Ready | as in the layout; no loading of its own (the employee is already loaded) |
+| Submitting | the button "Desligando…" with `Spinner`; the field disabled; Esc and `X` do nothing |
+| 422 `invalid` on `terminated_on` | `FieldError` under the date with the API's message; focus on it (the access line stays) |
 | 409 `conflict` (the employee changed) | `Alert` destructive with the API's message and "Atualizar" |
 | 404 `not_found` | the dialog closes and the page shows its not-found state |
-| Step 2, ready | as in the layout, with the warning when the date is today or later |
-| Removing the access | the button "Removendo…" with `Spinner`; both buttons disabled |
-| Step 2 refusals | 403 or 422 `last_owner`: `Alert` destructive inside the dialog with the API's message; the dialog stays on step 2 and its only buttons are "Manter o acesso" and "Tentar de novo" |
-| Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; step 1 keeps the date; after step 1 succeeded, the dialog stays on step 2 with the alert |
+| 403 | the shell's permission handling (without `employee:update` the menu item is not drawn) |
+| Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the date is kept |
 | Success | the toasts above |
 
 ## Responsive
 
-As in the layout. The date field is `h-11` and its calendar opens as a `Popover` that fits 360 px.
+As in the layout. The date field is `h-11` and its calendar opens as a `Popover` that fits 360 px. The access line wraps; it is never truncated.
 
 ## Accessibility
 
-- `role="dialog"`; the title changes with the step; focus goes to the date on step 1 and to "Manter o acesso" on step 2 (the safe choice, as `AlertDialog` does for "Cancelar"); back to the opening button on close.
-- The warning of step 2 is an `Alert` read with the title; the destructive button has the words "Remover o acesso".
-- A hidden polite status announces "Funcionário desligado em 16/10/2026." when step 1 saves.
+- `role="dialog"`; focus goes to the date; on close it returns to the opening button.
+- The access line is in the field's `note`, so it is part of the input's description. It is wrapped in a `span` with `aria-live="polite"` that is **always mounted** (empty when there is nothing to say), so a new date is announced.
+- The owner warning is an `Alert` (icon and words, not color alone).
 
 ## Acceptance criteria covered
 
 | AC | Where |
 |---|---|
-| employees AC-9 (terminate with the date; `invalid` on `terminated_on` before the admission or the last punch; slice 1: the screen then asks "Remover o acesso de José à companhia?" and removes the member when confirmed) | the two steps |
-| AC-2a (a diarista is terminated only when he will not come back; once registered, terminated on the day before) | the diarista's description and helper |
-| AC-10 (slice 2: the access is removed by itself) | not here: when slice 2 exists, step 2 and the page's "Remover o acesso" button go away |
+| employees AC-9 (terminate with the date; `invalid` on `terminated_on`) | the field and "Desligar" |
+| AC-2a (a diarista is terminated only when he will not come back) | the diarista's description and helper |
+| #88 AC-17 (owner warning and toast, whatever the manager's permissions) | "The access line and the owner warning", "Actions" |
+| #88 AC-18, dialog part (the access line, recomputed; step 2 gone) | the same section and "What changes" |
 
 ## Open points
 
-- In slice 1, a termination dated in the future followed by "Remover o acesso" cuts the access before the last day; the warning says so, and "Manter o acesso" is the default focus.
 - The employee's open Entrada on the day of termination: nothing is checked by the screen (the API's `terminated_on` rule is the only one).
