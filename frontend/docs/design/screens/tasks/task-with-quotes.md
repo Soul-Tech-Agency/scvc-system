@@ -22,15 +22,16 @@ A task without quotes shows one short card in the place of Cotações; on the de
 ## Rules of the screen
 
 - **One green button.** While a chosen quote waits for its next step, that step is the green one and "Concluir" is neutral. Otherwise "Iniciar" or "Concluir" is green.
-- **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação"; then "Marcar compra" once approved; then "Lançar despesa"; then "Pago" with the link to the account. Each is shown only to who may do it; the others see the state.
+- **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação"; then "Marcar compra" once approved; then "Lançar despesa"; then the expense's state, "Despesa lançada", "Pago em parte" or "Pago", with the link to the account (proposed for this screen and Pedidos de compra; spec AC-14c). Each is shown only to who may do it; the others see the state.
 - **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. "{valor} a mais" compares with the lowest of the item, also while filtered by model.
 - **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
 - **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
 - **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
+- **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
 - **Steps** are checkboxes; the new step field keeps the focus after "Adicionar".
 - **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
-- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409).
+- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending gets no answer, the block reloads before the form can be sent again.
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
 
 ## New texts
@@ -58,6 +59,9 @@ For the user's approval with the design. What is not here already exists in the 
 | Cole um endereço que comece com http:// ou https://. | Cotação | Erro do link |
 | O frete não pode ser negativo. | Cotação | Erro do frete |
 | Da tarefa nº {n} | Pedido de compra | Link de volta para a tarefa |
+| Despesa lançada: {valor} · Pago em parte · Pago: {valor} | Tarefa e Pedidos de compra | Situação da despesa: em aberto, paga em parte, paga por inteiro |
+| Cotação corrigida. Como a loja ou o valor mudou, escolha de novo. | Aviso rápido | A cotação escolhida mudou de loja ou de valor |
+| Esta tarefa já tem 20 itens para comprar. / Este item já tem 30 cotações. | Cotação | Limite de quem não tem permissão de compras |
 | Já preenchido com a cotação escolhida. | Lançar despesa | Aviso no alto do formulário |
 | Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |
 | Falta 1 passo. / Faltam {n} passos. | Concluir | Aviso, não impede |
@@ -68,6 +72,7 @@ For the user's approval with the design. What is not here already exists in the 
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
+| Tarefa criada · Tarefa concluída · Integração | Histórico | Tarefa antiga, sem o nome de quem fez; mudança feita por uma integração |
 | criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
 | Completar a tarefa | Tarefa criada só com o título | Abre a edição |
 | Você fica como responsável. Prazo, área e o resto podem ser completados depois. | Nova tarefa | Explica o que falta |

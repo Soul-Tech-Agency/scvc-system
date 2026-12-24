@@ -56,22 +56,24 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 
 ### S1: quotes
 
-- **AC-1** Given the task "Cotação das câmeras", when Ana taps "Adicionar cotação" for the first time, then the item comes filled with the task's title, she can change it, and she informs the quantity and the unit. Saving the first quote creates the purchase request linked to the task, with its own number, in one step: if anything is refused, neither is created.
+- **AC-1** Given the task "Cotação das câmeras", when Ana taps "Adicionar cotação" for the first time, then the item comes filled with the task's title, she can change it, and she informs the quantity and the unit. Who asked is her own name, as the request's form does. Saving the first quote creates the purchase request linked to the task, with its own number, in one step: if anything is refused, neither is created. If the answer never comes, the screen reloads the task's items before it lets her send again.
 - **AC-2** Given the item "Câmera externa", 8 unidades, and a quote of Loja A with the model "Modelo 1", R$ 250,00 each and R$ 80,00 of freight, then the total is R$ 2.080,00.
 - **AC-3** Given a quote for a kit, when Ana informs quantity 2 on that quote at R$ 900,00 with no freight, then its total is R$ 1.800,00, and the item stays 8 unidades.
 - **AC-4** Given 7 quotes in 2 models, then the list is ordered by total, the lowest shows "Menor preço", each other one shows how much more it costs, a tie marks every tied one, and filtering by model does not change which one is the lowest of the item.
 - **AC-5** Given a link that is not `http` or `https`, or that carries a user and password, then 422 `invalid` on `link` ("Cole um endereço que comece com http:// ou https://."). A valid one opens in another tab.
 - **AC-6** Given a negative freight, then 422 on `freight` ("O frete não pode ser negativo."). A quote registered before this release has no freight, link, model or note, and its total does not change.
-- **AC-7** Given a quote marked "Escolhida", when Ana marks another, then only the new one is marked. Removing the marked quote takes the mark off. Neither changes the request's status.
+- **AC-7** Given a quote marked "Escolhida", when Ana marks another, then only the new one is marked. Removing the marked quote, or changing its store or its total, takes the mark off, and the screen says to choose again. None of this changes the request's status.
 - **AC-8** Given a company without approval, when Ana taps "Transformar em compra" on the chosen quote, then the purchase opens with the store, the total and the reason filled, she confirms the date and who bought, and the request is Comprado.
 - **AC-9** Given a chosen quote above the lowest and no reason, then the purchase asks "Informe por que não escolheu o menor preço.", as today.
 - **AC-10** Given a company that requires approval, then the button is "Enviar para aprovação" and the request becomes Aguardando aprovação; after the approval, "Marcar compra" is offered. Rules, notices and errors are those of [choosing and buying](../../../backend/crates/procurement/docs/choosing-and-buying.md).
-- **AC-11** Given the bought request, when a member who may register an account to pay taps "Lançar despesa", then the form opens with the description (number, quantity, item and model), the total with freight, the date and the store in the supplier's search. Once saved, the task shows "Pago" with the link to the account.
+- **AC-11** Given the bought request, when a member who may register an account to pay taps "Lançar despesa", then the form opens with the description (number, quantity, item and model), the total with freight, the date and the store in the supplier's search. Once saved, the task shows the expense's state (AC-14c) with the link to the account.
 - **AC-12** Given an item to buy, then it is also in Pedidos de compra with "Da tarefa nº {n}", and a change made on one screen shows on the other.
 - **AC-13** Given a task that is concluded or canceled while an item is not bought, then the purchase request stays as it is, and the confirmation says so.
-- **AC-14** Given João, a responsible without `quote:read`, then in his own task he sees, adds and corrects quotes and marks the chosen one, and does not remove, approve, buy or record the expense. In a task that is not his, and in Pedidos de compra, he sees no price. When he stops being a responsible, the access ends.
-- **AC-14a** Given João was named a responsible by someone with `task:update`, then the audit has who named him and when. Through the assistant he sees the same prices as on the screen, and no others.
-- **AC-15** Given a task of another company, then linking a request to it answers 404 `not_found`.
+- **AC-14** Given João, a responsible without `quote:read`, then in his own task he sees, adds and corrects quotes and marks the chosen one, and does not remove, approve, buy or record the expense. In a task that is not his, and in the list of Pedidos de compra, he sees no price. When he stops being a responsible, the access ends.
+- **AC-14a** Given João was named a responsible by someone with `task:update`, or by linking his account to an employee who is a responsible, then the audit has who did it and when. Through the assistant he sees the same prices as on the screen, and no others.
+- **AC-14b** [proposal] Given João without the purchase permissions, then a task takes at most 20 items to buy from him, and an item at most 30 quotes. Who has the permissions has no limit, as today.
+- **AC-14c** [proposal, waits for the user with the screen] Given a recorded expense, then the task and Pedidos de compra show "Despesa lançada: {valor}" while nothing was paid, "Pago em parte" when part was, and "Pago: {valor}" only when the account is fully paid. The state is read from the account each time. Today's Pedidos de compra does not change before the user approves it.
+- **AC-15** Given a task of another company, then linking a request to it answers 404 `not_found` for who may open tasks, and 403 `forbidden` for who may not.
 
 ### S2: files
 
@@ -80,27 +82,29 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 - **AC-18** Given a file with macros (DOCM, XLSM), an old format (DOC, XLS) or another type renamed to one of the accepted, then it is refused by its content, with "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX).". A hostile file (one that expands without limit, or with too many or repeated entries) is refused with the same text, and nothing is stored.
 - **AC-19** Given a photo or a PDF, then "Ver" shows it; a Word or Excel file offers only "Baixar". The list shows the name the file had.
 - **AC-20** Given a phone, then "Tirar foto" opens the camera, and the photo goes to the task without its location.
-- **AC-21** Given a file removed by who sent it or by who has `task:update` (`quote:update` on a quote), then it leaves for good and the timeline keeps "{nome} removeu um arquivo".
+- **AC-21** Given a file removed by who sent it or by who has `task:update` (`quote:update` on a quote), then it leaves for good, and from S3 on the timeline keeps "{nome} removeu um arquivo" for a task's file. Who sent it needs to still be able to open the task; after the quote is sent for approval or bought, only `quote:update` removes its files. Sending the same file again to the same place does not repeat it.
 - **AC-22** Given an upload that fails, then the other files stay and that one offers "Reenviar".
 
 ### S3: comments, steps, timeline
 
 - **AC-23** Given a responsible or a member with `task:update`, when he writes a comment, then it enters the timeline with name and time, with no situation asked.
-- **AC-24** Given a comment, then only its author corrects it, it shows "Editado", and the audit keeps both texts.
-- **AC-25** Given 5 steps with 2 done, then the task shows "2 de 5". A responsible adds and ticks steps; renaming, reordering and removing need `task:update` or being the requester.
+- **AC-24** Given a comment, then only its author corrects it, while he can still open the task, it shows "Editado", and the audit keeps both texts.
+- **AC-25** Given 5 steps with 2 done, then the task shows "2 de 5". A responsible adds and ticks steps; renaming, reordering and removing need `task:update` or being the requester, while he can open the task.
 - **AC-26** Given open steps, when the task is concluded, then the confirmation says "Faltam 3 passos." and allows it.
 - **AC-27** Given the timeline, then comments, observations, files and status changes come together, newest first, 30 per page, and observations keep their situation, photos and link.
-- **AC-28** Given a task created before this release, then its timeline has its observations, its creation and, when concluded, the conclusion's date. Status changes made before are not shown, and the screen does not invent them.
+- **AC-28** Given a task created before this release, then its timeline has its observations, its creation without an author and, when concluded, the conclusion's date. Status changes made before are not shown, and the screen does not invent them.
 
 ### S4: quick creation and notice
 
-- **AC-29** Given a member with `task:create`, when he saves only the title, then the task exists, he is its responsible, its priority is Média, and its area shows "Sem área". The month's summary has a "Sem área" line while there is one.
+- **AC-29** Given a member with `task:create`, when he saves only the title, then the task exists, he is its responsible, its priority is Média, and its area shows "Sem área". The month's summary has a "Sem área" line while there is one, and it opens those tasks.
 - **AC-30** Given João was made responsible by someone else, then he sees "Nova" and the count on Tarefas until he opens the task. A task he gave himself is never "Nova".
 - **AC-31** Given his open task due today or late, then the count includes it until it is concluded, canceled or its deadline changes. A task counts once, even if it is new and late.
 - **AC-32** Given the release, then no task that already existed shows as "Nova".
 - **AC-33** Given an employee without login, then nobody is told, and the form keeps saying so, as today.
 
 ### All
+
+Each slice proves AC-34 to AC-36 for what it adds.
 
 - **AC-34** Every write is audited, with comments, steps, notes, models, links and file names as personal fields. The export gains the comments, steps, status changes, the task's files and the quote's new fields and files; the company purge deletes them all.
 - **AC-35** The assistant reads and writes the new fields under the same permissions, with preview and confirmation; files' content stays closed to it.
@@ -126,6 +130,14 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 | the request (preview of attachments) and the file storage rule that the server never processes a document | photo and PDF are viewed on the device; office files are downloaded (Q-3, decided) |
 | #35 (area and responsible required) and "create with only a title" | the area becomes optional, the responsible defaults to who creates |
 | #35 "Out of scope: comment threads" and Pending 2 (no messages) | reversed by the request, comments without threads and the notice inside the system |
+
+## New proposals for the user, with the screen
+
+1. The expense's state in words, on both screens (AC-14c, from the Maestro).
+2. The mark falls when the chosen quote's store or total changes (AC-7), from the security review.
+3. The limits for who has no purchase permission (AC-14b), from the security review.
+
+To tell the user, without a question: linking an account to an employee who is a responsible also opens that task's prices, as ADR 0021 already makes that person a responsible.
 
 ## Questions answered by the user (2026-12-24)
 
