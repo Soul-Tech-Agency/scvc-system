@@ -1545,4 +1545,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **8, the look of an app, same colors:** a pilot of four screens is approved by the user before the roll-out. Replaces the rule against a bottom bar on the phone.
 - **9, "Abrir o Claude":** a shortcut that opens Claude outside the system. An AI inside the screens stays out of scope.
 - **Order:** batch 1 (1, 2, 3, 9) starts now and the design pilot in parallel; batches 2 to 5 wait for the user's answer to the first report.
-
+- **Answers to the first report (user, 2026-12-24, "sim para tudo"):**
+  - The [default] points of the request are confirmed: the drying and cleaning fee stays; new contracts stop copying the classification standard; filters are remembered per user, company and screen, on the device; receiving through a card machine is out of this round; the task notice is inside the system only; no photo and no location at the punch; a document template is edited in the system and the PDF is its output.
+  - Relatório de gastos is removed although it is the only place with the total of "Perdoado pelo credor"; the state and the filter in the titles stay.
+  - A card that belongs to someone else or to a partner (sócio) is a label only: no bill and no debt of the company.
+  - Text approved: "Filtros da sua última visita.", shown when a list opens with remembered filters.
+  - Batches 2 to 5 start. The task screen's design and the pilot of the app look are still approved by the user before their code, and converting today's card accounts waits for a preview and "pode aplicar".

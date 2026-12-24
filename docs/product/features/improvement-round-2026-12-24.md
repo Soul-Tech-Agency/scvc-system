@@ -11,7 +11,7 @@ The facts about the code were checked on `main` at `3d4a4e2` (2026-12-24). Check
 - **No data is lost.** Removing a screen never drops a table, a column, or a record. Anything that drops or narrows the database needs the user's explicit approval first.
 - Production recalculations, data corrections, and deploys wait for the user's "pode aplicar".
 - The repository is public: no real names, documents, card numbers, prices, or supplier links in specs, fixtures, or commits.
-- Items marked **[default]** are a reading of the request that the user has not confirmed word for word. Build on them, and list them in the first report so the user can change them.
+- Items marked **[default]** were a reading of the request; the user confirmed them all on 2026-12-24.
 - Do only what is asked here. Put other ideas in the report, not in the code.
 
 ## Order of delivery
