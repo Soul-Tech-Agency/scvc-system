@@ -80,7 +80,7 @@ impl PreviewCardUseCase {
                 RepositoryError::Unexpected("a previewed card has no value".to_string().into())
             })?;
         self.timings
-            .record(1, distinct_leaves(cards), started.elapsed());
+            .record_numbers(1, distinct_leaves(cards), started.elapsed());
         Ok(PreviewCardResponse { data: value })
     }
 

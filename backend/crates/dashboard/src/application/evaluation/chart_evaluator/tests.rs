@@ -529,9 +529,12 @@ async fn payroll_is_one_bar_with_the_permission_and_nothing_without_it() {
     let november = "2026-11-01";
     let mut between_companies = category("Rateio entre empresas", &[(november, true, 70_000)]);
     between_companies.outside = true;
+    let mut grain = category("Compra de grãos", &[(november, false, 900_000)]);
+    grain.outside = true;
     expenses(
         &world,
         vec![
+            grain,
             category(
                 "Frete",
                 &[(november, false, 100_000), (november, true, 5_000)],
@@ -554,14 +557,16 @@ async fn payroll_is_one_bar_with_the_permission_and_nothing_without_it() {
         let shown = bars(&chart);
         assert_eq!(shown.bars, [("Pessoal", "2750.00"), ("Frete", "1000.00")]);
         assert_eq!(shown.total, ("3750.00", false));
+        let total = shown.total.0.to_string();
         assert_eq!(
             chart.notes,
             [Note::GrainAndWithheldLeftOut, Note::OffsetsIncluded]
         );
         assert!(!format!("{chart:?}").contains("Rateio"));
+        assert!(!format!("{chart:?}").contains("Compra"));
         assert!(!format!("{chart:?}").contains("Ana"));
         let chart = evaluated(&world, &member, by_month).await.unwrap();
-        assert_eq!(points(&chart, SeriesKey::Expenses)[5], "3750.00");
+        assert_eq!(points(&chart, SeriesKey::Expenses)[5], total);
     }
 
     let member = world.member(&["finance_report:read"]);
@@ -573,14 +578,51 @@ async fn payroll_is_one_bar_with_the_permission_and_nothing_without_it() {
     let chart = evaluated(&world, &member, by_category).await.unwrap();
     assert_eq!(bars(&chart).bars, [("Frete", "1000.00")]);
     assert_eq!(bars(&chart).total, ("1000.00", true));
+    let total = bars(&chart).total.0.to_string();
     assert_eq!(chart.notes, hidden);
     let chart = evaluated(&world, &member, by_month).await.unwrap();
-    assert_eq!(points(&chart, SeriesKey::Expenses)[5], "1000.00");
+    assert_eq!(points(&chart, SeriesKey::Expenses)[5], total);
     assert_eq!(chart.notes, hidden);
 
     expenses(&world, Vec::new());
     let chart = evaluated(&world, &member, by_category).await.unwrap();
     assert_eq!((chart.empty, chart.notes), (true, hidden.to_vec()));
+}
+
+#[tokio::test]
+async fn the_income_has_its_own_bars_its_total_and_its_note() {
+    let world = World::new();
+    let november = "2026-11-01";
+    world.sources.change(|figures| {
+        figures.categories = vec![
+            (
+                CategoryKind::Income,
+                category("Armazenagem", &[(november, false, 120_000)]),
+            ),
+            (
+                CategoryKind::Expense,
+                category("Frete", &[(november, false, 990_000)]),
+            ),
+            (
+                CategoryKind::Income,
+                category("Venda de soja", &[(november, false, 450_000)]),
+            ),
+        ];
+    });
+    let chart = of_owner(
+        &world,
+        ReadyChart::IncomeByCategory {
+            period: ChartPeriod::ThisMonth,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        bars(&chart).bars,
+        [("Venda de soja", "4500.00"), ("Armazenagem", "1200.00")]
+    );
+    assert_eq!(bars(&chart).total, ("5700.00", false));
+    assert_eq!(chart.notes, [Note::OffsetsIncluded]);
 }
 
 #[tokio::test]

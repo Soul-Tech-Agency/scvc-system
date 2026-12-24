@@ -17,7 +17,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 1 | Add a member by an existing account, and tell the person | built | `party`, `notification`, `shared_kernel` | #0; the message needs #3 | [add-member](features/add-member.md) |
 | 2 | Change e-mail or phone with a code | built | `party`, `auth`, `notification`, `shared_kernel` | #0; real delivery needs #3 (in development, codes go to the log) | [contact-change](features/contact-change.md) |
 | 3 | Notifications: codes, alerts, and notices by e-mail and WhatsApp | built | `notification` | #0 | [notification](../../backend/crates/notification/CLAUDE.md) |
-| 4 | Audit of requests and changes, kept forever for now | built | `audit` | #0 | [audit](../../backend/crates/audit/CLAUDE.md) |
+| 4 | Audit of requests and changes, kept forever for now; the pending decision on how long the requests' record is kept includes the dashboard's charts (#80), one request each | built | `audit` | #0 | [audit](../../backend/crates/audit/CLAUDE.md) |
 | 5 | Stock: products, harvests, movements, balances, average cost | built | `inventory` | #0 | [inventory](../../backend/crates/inventory/CLAUDE.md) |
 | 6 | Scale tickets: import, linking, stock, alerts | built | `weighing` | #5, #3 for alerts | [weighing](../../backend/crates/weighing/CLAUDE.md) |
 | 7 | Correct a scale ticket, with a reason and the "Corrigido" mark | built | `weighing` | #6 | [ticket-correction](features/ticket-correction.md) |

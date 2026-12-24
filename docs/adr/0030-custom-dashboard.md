@@ -460,7 +460,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 
 A chart takes its own three slots first and then one of the server's, so at least half of the server's slots are never held by charts. Numbers wait only for numbers.
 
-- The timing log counts a chart as an evaluation of one card, with no title, label or name.
+- The timing log counts a chart as an evaluation of one card, with no title, label or name. The numbers and the charts have a window of percentiles each (`of`), so many short charts do not hide a slow `GET /dashboard/values`.
 
 ### D13.6 The limits (point 9)
 
@@ -537,6 +537,10 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **S2b** grain | `finance`: `trades_by_month`, `board_prices_by_month`. `inventory`: the three stock calls. The same others | charts 12 to 21 |
 | **S2c** own charts | `dashboard`: `series`, D13.8, `reads`, Personalizar; the migration and the body limit of D13.6. Integration, frontend | "Monte o seu gráfico" |
 | **S2d** the rest | one module at a time | charts 22 to 34 |
+
+- **The label waits for S2c.** S2a reads only `ready`, so a stored card with `series` is an unsupported card and personal data as a whole. `/cards/{i}/series/{j}/label` enters `personal_fields` in the commit that starts to read `series`.
+- **`reads` on the catalog's metrics comes with S2c** (D13.9): only a formula by month uses it.
+- **Publishing.** S2-0 goes on air in a publish of its own, before S2a. S2a's branch contains S2-0, so it is merged only after that publish, and its server and the charts' screens go out together.
 
 Each slice goes through the whole track, with its `EXPLAIN` for the DBA and QA [Security] on the permissions.
 

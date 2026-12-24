@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use chrono::NaiveDate;
 use dashboard::{EvaluationSources, FinanceFigures, HarvestCalendar, ProductCatalog, StockFigures};
 use shared_kernel::now;
@@ -128,8 +130,18 @@ async fn the_count_sees_a_source_that_runs_a_second_statement(pool: PgPool) {
 
 const STATEMENTS_AROUND_A_CALL: usize = 3;
 
+static EVERY_THREAD_KEEPS_DEBUG_ON: LazyLock<tracing::Dispatch> = LazyLock::new(|| {
+    tracing::Dispatch::new(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(std::io::sink)
+            .finish(),
+    )
+});
+
 macro_rules! logged_statements {
     ($call:expr) => {{
+        LazyLock::force(&EVERY_THREAD_KEEPS_DEBUG_ON);
         let captured = logs::Captured::default();
         let writer = captured.clone();
         let subscriber = tracing_subscriber::fmt()

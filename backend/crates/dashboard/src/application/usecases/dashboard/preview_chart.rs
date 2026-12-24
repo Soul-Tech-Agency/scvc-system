@@ -77,7 +77,7 @@ impl PreviewChartUseCase {
             let started = Instant::now();
             let mut reader = open_reader(&self.sources, actor, evaluated_at).await?;
             let chart = evaluate_chart(&mut reader, actor, card.ready()).await;
-            self.timings.record(1, 1, started.elapsed());
+            self.timings.record_chart(started.elapsed());
             chart
         } else {
             Err(CardState::NoPermission)

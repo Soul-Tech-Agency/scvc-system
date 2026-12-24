@@ -185,7 +185,7 @@ fn chart_options(
         let option = ChartOption::parse(name).ok_or(LayoutError::Malformed)?;
         let field = option_field(option, field);
         if !chart.options().contains(&option) {
-            return Err(invalid(field, "Este gráfico não tem esta opção.").into());
+            return Err(invalid(field, "Este gráfico não tem essa opção.").into());
         }
         let text = value.as_str();
         let id = || text.and_then(|text| text.parse().ok());
