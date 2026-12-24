@@ -1,9 +1,12 @@
+use std::hint::black_box;
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::Utc;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, UserConfirmed};
 use shared_kernel::value_objects::LoginCodePurpose;
 use shared_kernel::{Caller, UseCaseError};
+use tokio::time::Instant;
 
 use super::{PERSONAL_FIELDS, session_json};
 use crate::application::ports::user_directory::UserDirectory;
@@ -20,6 +23,13 @@ use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 use crate::enterprise::value_objects::secret::Secret;
 
 const SESSION_PURPOSES: [LoginCodePurpose; 2] = [LoginCodePurpose::SignUp, LoginCodePurpose::Login];
+const REFUSAL_FLOOR: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    Compared,
+    NotCompared,
+}
 
 pub struct RegisterSessionRequest {
     pub contact: String,
@@ -38,6 +48,7 @@ pub struct RegisterSessionUseCase {
     session_repository: Arc<dyn SessionRepository>,
     user_directory: Arc<dyn UserDirectory>,
     code_secret: CodeSecret,
+    refusal_floor: Duration,
 }
 
 impl RegisterSessionUseCase {
@@ -52,7 +63,14 @@ impl RegisterSessionUseCase {
             session_repository,
             user_directory,
             code_secret,
+            refusal_floor: REFUSAL_FLOOR,
         }
+    }
+
+    #[cfg(test)]
+    fn with_refusal_floor(mut self, refusal_floor: Duration) -> Self {
+        self.refusal_floor = refusal_floor;
+        self
     }
 
     pub async fn handle(
@@ -60,26 +78,64 @@ impl RegisterSessionUseCase {
         caller: &Caller,
         request: RegisterSessionRequest,
     ) -> Result<RegisterSessionResponse, UseCaseError> {
+        let started = Instant::now();
         let contact = Contact::parse(&request.contact)?;
-        let user = self
+        match self.open(caller, &contact, &request).await {
+            Ok(Ok(response)) => Ok(response),
+            Ok(Err(refusal)) => {
+                if refusal == Refusal::NotCompared {
+                    black_box(self.code_secret.matches_dummy(black_box(&request.code)));
+                }
+                self.wait_out_refusal(started).await;
+                Err(invalid_code().into())
+            }
+            Err(error) => {
+                self.wait_out_refusal(started).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn wait_out_refusal(&self, started: Instant) {
+        let elapsed = started.elapsed();
+        if elapsed > self.refusal_floor {
+            tracing::warn!(
+                floor = ?self.refusal_floor,
+                "login refusal took longer than its floor"
+            );
+        }
+        tokio::time::sleep_until(started + refusal_wait(elapsed, self.refusal_floor)).await;
+    }
+
+    async fn open(
+        &self,
+        caller: &Caller,
+        contact: &Contact,
+        request: &RegisterSessionRequest,
+    ) -> Result<Result<RegisterSessionResponse, Refusal>, UseCaseError> {
+        let Some(user) = self
             .user_directory
-            .find_by_contact(&contact)
+            .find_by_contact(contact)
             .await?
-            .filter(|user| user.logs_in_with(&contact))
-            .ok_or_else(invalid_code)?;
+            .filter(|user| user.logs_in_with(contact))
+        else {
+            return Ok(Err(Refusal::NotCompared));
+        };
         let now = Utc::now();
 
-        let mut code = self
+        let Some(mut code) = self
             .login_code_repository
             .latest(user.id, &SESSION_PURPOSES)
             .await?
             .into_iter()
             .filter(|code| code.is_usable(now))
             .max_by_key(|code| (code.created_at(), code.id()))
-            .ok_or_else(invalid_code)?;
+        else {
+            return Ok(Err(Refusal::NotCompared));
+        };
 
         if !code.take_try(now) {
-            return Err(invalid_code().into());
+            return Ok(Err(Refusal::NotCompared));
         }
         let action =
             ActionPerformed::new(caller, "auth.login_code.attempt", "login_code", code.id())
@@ -91,9 +147,11 @@ impl RegisterSessionUseCase {
             .record_attempt(&code, &action)
             .await?
             != Attempt::Counted
-            || !code.confirm(&self.code_secret, &request.code, now)
         {
-            return Err(invalid_code().into());
+            return Ok(Err(Refusal::NotCompared));
+        }
+        if !code.confirm(&self.code_secret, &request.code, now) {
+            return Ok(Err(Refusal::Compared));
         }
 
         let token = random_secret()?;
@@ -123,21 +181,29 @@ impl RegisterSessionUseCase {
             .open(&session, &code, &action, &events)
             .await?
         {
-            return Err(invalid_code().into());
+            return Ok(Err(Refusal::Compared));
         }
 
-        Ok(RegisterSessionResponse {
+        Ok(Ok(RegisterSessionResponse {
             data: session,
             token,
-        })
+        }))
     }
+}
+
+fn refusal_wait(elapsed: Duration, floor: Duration) -> Duration {
+    if floor.is_zero() {
+        return elapsed;
+    }
+    let floors = elapsed.as_nanos().div_ceil(floor.as_nanos()).max(1);
+    floor.saturating_mul(u32::try_from(floors).unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::TimeDelta;
-    use shared_kernel::DomainError;
     use shared_kernel::value_objects::Channel;
+    use shared_kernel::{DomainError, RepositoryError};
     use uuid::Uuid;
 
     use super::*;
@@ -163,7 +229,8 @@ mod tests {
             sessions.clone(),
             Arc::new(FakeUserDirectory::with(users)),
             code_secret(),
-        );
+        )
+        .with_refusal_floor(Duration::ZERO);
         Setup {
             codes,
             sessions,
@@ -984,5 +1051,279 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    const ONE_SECOND: Duration = Duration::from_secs(1);
+
+    fn timed_setup() -> Setup {
+        let capped = ana();
+        let other = directory_user("bia@example.com", "+5514988888888", true);
+        let unproven = DirectoryUser {
+            email_proven: false,
+            ..directory_user("jose@exemplo.com", "+5514999999999", true)
+        };
+        let codes = Arc::new(FakeLoginCodeRepository::with(vec![
+            code_for(&capped, LoginCodePurpose::Login, "123456"),
+            code_for(&other, LoginCodePurpose::Login, "123456"),
+            code_for(&unproven, LoginCodePurpose::Login, "123456"),
+        ]));
+        codes.add_failed_tries(capped.id, 20, Utc::now() - TimeDelta::minutes(5));
+        let sessions = Arc::new(FakeSessionRepository::new(codes.clone()));
+        let usecase = RegisterSessionUseCase::new(
+            codes.clone(),
+            sessions.clone(),
+            Arc::new(FakeUserDirectory::with(vec![capped, other, unproven])),
+            code_secret(),
+        );
+        Setup {
+            codes,
+            sessions,
+            usecase,
+        }
+    }
+
+    async fn refusal_of(contact: &str, code: &str) -> (Refusal, usize, Duration) {
+        let setup = timed_setup();
+        let contact = Contact::parse(contact).unwrap();
+        let refusal = setup
+            .usecase
+            .open(&anonymous(), &contact, &request(contact.as_str(), code))
+            .await
+            .unwrap()
+            .err()
+            .unwrap();
+        let dummies = CodeSecret::dummy_comparisons();
+        let started = Instant::now();
+        let result = setup
+            .usecase
+            .handle(&anonymous(), request(contact.as_str(), code))
+            .await;
+        let elapsed = started.elapsed();
+        let dummies = CodeSecret::dummy_comparisons() - dummies;
+        assert_invalid_code(result);
+        (refusal, dummies, elapsed)
+    }
+
+    async fn answer_of(contact: &str, code: &str) -> (axum::http::StatusCode, axum::body::Bytes) {
+        use axum::response::IntoResponse;
+
+        let response = timed_setup()
+            .usecase
+            .handle(&anonymous(), request(contact, code))
+            .await
+            .err()
+            .unwrap()
+            .into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, body)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_login_gives_the_same_status_and_body_whether_the_account_exists_or_not() {
+        let unknown = answer_of("ninguem@example.com", "123456").await;
+        let unproven = answer_of("jose@exemplo.com", "123456").await;
+        let capped = answer_of("ana@example.com", "123456").await;
+        let wrong = answer_of("bia@example.com", "000000").await;
+
+        assert_eq!(unknown.0, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unknown, unproven);
+        assert_eq!(unknown, capped);
+        assert_eq!(unknown, wrong);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_login_takes_exactly_one_second_whether_the_account_exists_or_not() {
+        let (_, _, unknown) = refusal_of("ninguem@example.com", "123456").await;
+        let (_, _, unproven) = refusal_of("jose@exemplo.com", "123456").await;
+        let (_, _, capped) = refusal_of("ana@example.com", "123456").await;
+        let (_, _, wrong) = refusal_of("bia@example.com", "000000").await;
+
+        assert_eq!(unknown, ONE_SECOND);
+        assert_eq!(unproven, ONE_SECOND);
+        assert_eq!(capped, ONE_SECOND);
+        assert_eq!(wrong, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_a_contact_without_an_account_waits_one_second_and_hashes_a_dummy_code() {
+        let (refusal, dummies, elapsed) = refusal_of("ninguem@example.com", "123456").await;
+
+        assert_eq!(refusal, Refusal::NotCompared);
+        assert_eq!(dummies, 1);
+        assert_eq!(elapsed, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_an_unproven_email_waits_one_second_and_hashes_a_dummy_code() {
+        let (refusal, dummies, elapsed) = refusal_of("jose@exemplo.com", "123456").await;
+
+        assert_eq!(refusal, Refusal::NotCompared);
+        assert_eq!(dummies, 1);
+        assert_eq!(elapsed, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_a_capped_user_waits_one_second_and_hashes_a_dummy_code() {
+        let (refusal, dummies, elapsed) = refusal_of("ana@example.com", "123456").await;
+
+        assert_eq!(refusal, Refusal::NotCompared);
+        assert_eq!(dummies, 1);
+        assert_eq!(elapsed, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_with_a_wrong_code_waits_one_second_and_compares_the_real_code() {
+        let (refusal, dummies, elapsed) = refusal_of("bia@example.com", "000000").await;
+
+        assert_eq!(refusal, Refusal::Compared);
+        assert_eq!(dummies, 0);
+        assert_eq!(elapsed, ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_for_a_user_without_a_usable_code_waits_one_second_and_hashes_a_dummy_code() {
+        let user = ana();
+        let codes = Arc::new(FakeLoginCodeRepository::with(vec![created_minutes_ago(
+            &code_for(&user, LoginCodePurpose::Login, "123456"),
+            11,
+        )]));
+        let usecase = RegisterSessionUseCase::new(
+            codes.clone(),
+            Arc::new(FakeSessionRepository::new(codes)),
+            Arc::new(FakeUserDirectory::with(vec![user])),
+            code_secret(),
+        );
+
+        let dummies = CodeSecret::dummy_comparisons();
+        let started = Instant::now();
+        let result = usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await;
+
+        assert_invalid_code(result);
+        assert_eq!(started.elapsed(), ONE_SECOND);
+        assert_eq!(CodeSecret::dummy_comparisons() - dummies, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_with_the_right_code_does_not_wait() {
+        let started = Instant::now();
+        let result = timed_setup()
+            .usecase
+            .handle(&anonymous(), request("bia@example.com", "123456"))
+            .await;
+
+        assert!(result.is_ok());
+        assert!(started.elapsed() < ONE_SECOND);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_one_second_wait_is_async_and_never_blocks_the_worker_thread() {
+        let setup = timed_setup();
+
+        let refusal = tokio::spawn(async move {
+            setup
+                .usecase
+                .handle(&anonymous(), request("ninguem@example.com", "123456"))
+                .await
+        });
+        tokio::time::sleep(ONE_SECOND / 2).await;
+        let finished_halfway = refusal.is_finished();
+        let result = refusal.await.unwrap();
+
+        assert!(!finished_halfway);
+        assert_invalid_code(result);
+    }
+
+    struct SlowDirectory {
+        users: FakeUserDirectory,
+        delay: Duration,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl UserDirectory for SlowDirectory {
+        async fn find_by_contact(
+            &self,
+            contact: &Contact,
+        ) -> Result<Option<DirectoryUser>, UseCaseError> {
+            tokio::time::sleep(self.delay).await;
+            if self.fails {
+                return Err(UseCaseError::Repository(RepositoryError::Unexpected(
+                    "connection lost".into(),
+                )));
+            }
+            self.users.find_by_contact(contact).await
+        }
+    }
+
+    async fn refused_after(delay: Duration, fails: bool) -> (UseCaseError, Duration) {
+        let codes = Arc::new(FakeLoginCodeRepository::default());
+        let usecase = RegisterSessionUseCase::new(
+            codes.clone(),
+            Arc::new(FakeSessionRepository::new(codes)),
+            Arc::new(SlowDirectory {
+                users: FakeUserDirectory::with(vec![ana()]),
+                delay,
+                fails,
+            }),
+            code_secret(),
+        );
+        let started = Instant::now();
+        let error = usecase
+            .handle(&anonymous(), request("ana@example.com", "123456"))
+            .await
+            .err()
+            .unwrap();
+        (error, started.elapsed())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_slower_than_the_floor_waits_until_its_next_whole_multiple() {
+        for (work, answered) in [
+            (0, 1000),
+            (999, 1000),
+            (1000, 1000),
+            (1001, 2000),
+            (2500, 3000),
+        ] {
+            let (error, elapsed) = refused_after(Duration::from_millis(work), false).await;
+
+            assert!(matches!(
+                error,
+                UseCaseError::Domain(DomainError::Rule {
+                    code: "invalid_code",
+                    ..
+                })
+            ));
+            assert_eq!(
+                elapsed,
+                Duration::from_millis(answered),
+                "{work} ms of work"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_repository_error_waits_like_a_refusal_and_stays_a_500() {
+        use axum::response::IntoResponse;
+
+        for (work, answered) in [(0, 1000), (1001, 2000)] {
+            let (error, elapsed) = refused_after(Duration::from_millis(work), true).await;
+
+            assert!(matches!(error, UseCaseError::Repository(_)));
+            assert_eq!(
+                error.into_response().status(),
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR
+            );
+            assert_eq!(
+                elapsed,
+                Duration::from_millis(answered),
+                "{work} ms of work"
+            );
+        }
     }
 }
