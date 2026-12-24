@@ -196,7 +196,7 @@ class PartsUpload {
     this.expiresAt = expiresAt;
   }
 
-  private async persist<T>(key: string, run: () => Promise<T>, transient: (error: unknown) => Promise<boolean> | boolean) {
+  private async persist<T>(key: string, run: () => Promise<T>, transient: (error: unknown) => boolean) {
     let attempt = 0;
     for (;;) {
       throwIfAborted(this.signal);
@@ -206,7 +206,7 @@ class PartsUpload {
         return result;
       } catch (error) {
         throwIfAborted(this.signal);
-        if (!(await transient(error))) {
+        if (!transient(error)) {
           this.retries.delete(key);
           throw error;
         }
@@ -301,34 +301,17 @@ class PartsUpload {
     }
   }
 
-  private async refusedByFirstPart(id: string): Promise<boolean> {
-    try {
-      const { data } = dataOf(
-        await uploadsApi.GET("/uploads/{id}", {
-          params: { path: { id }, header: { "X-Company-Id": this.company } },
-          signal: this.signal,
-        }),
-      );
-      return data.state === "failed";
-    } catch {
-      return true;
-    }
-  }
-
   private async sendPart(id: string, part: number): Promise<void> {
     const content = await this.readPart(part);
     try {
       await this.persist(
         `part-${part}`,
         () => this.putPart(id, part, content),
-        async (error) => {
-          if (isTransient(error)) return true;
-          if (!isApiError(error) || error.status !== 422) return false;
-          return part !== 1 || !(await this.refusedByFirstPart(id));
-        },
+        (error) => isTransient(error) || (isApiError(error) && error.status === 422 && error.field !== "file"),
       );
     } catch (error) {
       if (!isApiError(error) || isUploadError(error)) throw error;
+      if (error.status === 413) throw this.interrupted(error);
       if (error.status === 410) throw this.fail("restart", UPLOAD_TEXTS.expired, error);
       if (error.status === 404) throw this.fail("restart", UPLOAD_TEXTS.unknown, error);
       if (error.status === 422) throw this.fail("refused", error.message, error);

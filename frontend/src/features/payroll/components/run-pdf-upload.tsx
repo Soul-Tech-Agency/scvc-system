@@ -10,18 +10,21 @@ import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { errorMessage, isApiError, isHandledByTheShell, isNetworkError, isTimeoutOrBusy } from "@/lib/api/api-error";
+import { formatCalendarDate } from "@/lib/formatters";
 import { isInvalidNumber, type FileFieldValue } from "@/lib/form-schemas";
 import { notify } from "@/lib/notify";
+import { mayBeStored } from "@/lib/upload-view";
 import { useFileUpload } from "@/lib/use-file-upload";
 import { useUploadComeback } from "@/lib/use-upload-session";
 
-import { attachRunDocument } from "../api/runs";
+import { attachRunDocument, type AttachedRunDocument } from "../api/runs";
 
 export const RUN_PDF_TEXTS = {
   label: "PDF do contador",
   attach: "Anexar PDF",
   sending: (percent: number) => `Enviando… ${percent}%`,
   attached: "PDF do contador anexado.",
+  alreadyAttached: null as ((date: string) => string) | null,
   nothingStored: "Nada foi guardado deste arquivo.",
   retry: "Tentar de novo",
   choose: "Escolha o arquivo PDF.",
@@ -29,6 +32,14 @@ export const RUN_PDF_TEXTS = {
   tooLarge: "O arquivo passa de 20 MB. Escolha um menor.",
   empty: "O arquivo está vazio.",
 };
+
+export function attachedNotice(
+  { document, alreadyAttached }: AttachedRunDocument,
+  repeated: ((date: string) => string) | null = RUN_PDF_TEXTS.alreadyAttached,
+): string {
+  if (!alreadyAttached || !repeated || !document.document_date) return RUN_PDF_TEXTS.attached;
+  return repeated(formatCalendarDate(document.document_date));
+}
 
 export const RUN_PDF_ACCEPT = ".pdf";
 export const RUN_PDF_MAX_BYTES = 20 * 1024 * 1024;
@@ -43,6 +54,7 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
 
   const upload = useFileUpload("payroll_run_document");
   const { view } = upload;
+  const [asking, setAsking] = useState(false);
 
   const send = async () => {
     setFailure(null);
@@ -59,27 +71,34 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
     setPercent(0);
     const { signal } = upload.start(file.size);
     try {
-      await attachRunDocument(runId, file, {
+      const attached = await attachRunDocument(runId, file, {
         signal: upload.staged ? signal : undefined,
+        companyId: upload.companyId,
         onUpload: upload.onUpload,
         onProgress: ({ loaded, total }) => setPercent(total > 0 ? Math.floor((loaded / total) * 100) : 0),
       });
       upload.reset();
       setFile(null);
-      notify.success(RUN_PDF_TEXTS.attached);
+      notify.success(attachedNotice(attached));
       await onAttached();
     } catch (error) {
       if (upload.stopped(error)) return;
       if (isHandledByTheShell(error)) return;
       if (isApiError(error) && error.status === 413) setFieldError(RUN_PDF_TEXTS.tooLarge);
       else if (isApiError(error) && error.status === 422 && error.field) setFieldError(error.message);
-      else if (isTimeoutOrBusy(error) || isNetworkError(error)) setFailure(`${errorMessage(error)} ${RUN_PDF_TEXTS.nothingStored}`);
+      else if (isNetworkError(error)) setFailure(errorMessage(error));
+      else if (isTimeoutOrBusy(error)) setFailure(`${errorMessage(error)} ${RUN_PDF_TEXTS.nothingStored}`);
       else setFailure(errorMessage(error));
     } finally {
       setPercent(null);
     }
   };
-  useUploadComeback(view?.status === "interrupted", () => void send());
+  useUploadComeback(view?.status === "interrupted", () => void send(), asking);
+
+  const cancel = async () => {
+    await upload.cancel();
+    if (mayBeStored(view)) await onAttached();
+  };
 
   return (
     <div className="flex flex-col gap-3" data-upload-host="">
@@ -91,7 +110,8 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
           view={view}
           onRetry={() => void send()}
           onRestart={() => void send()}
-          onCancel={upload.cancel}
+          onCancel={cancel}
+          onAsking={setAsking}
           onRemove={() => {
             upload.reset();
             setFile(null);

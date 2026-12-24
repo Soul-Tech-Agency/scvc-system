@@ -153,7 +153,7 @@ export type AttachedRunDocument = {
 export async function attachRunDocument(
   runId: string,
   file: File,
-  options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal"> = {},
+  options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<AttachedRunDocument> {
   let alreadyAttached = false;
   const body = await uploadWithProgress<components["schemas"]["RunDocumentBody"]>(`/payroll/runs/${runId}/documents`, file, {

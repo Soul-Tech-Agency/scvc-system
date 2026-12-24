@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { useState } from "react";
@@ -22,6 +22,7 @@ import { SignedCopiesSheet } from "./signed-copies-sheet";
 vi.mock("@/lib/api/upload-release", () => ({ isReleased: () => true }));
 
 const COMPANY = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a10";
+const OTHER = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a11";
 const refresh = vi.fn(async () => undefined);
 
 const source: SignedCopiesSource = {
@@ -170,6 +171,49 @@ describe("SignedCopiesSheet sending in parts", () => {
     expect(api.canceled).toEqual([]);
   });
 
+  it("waits for the answer about leaving before it continues by itself", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const sheet = await start([fileOf(2 * PART_SIZE, "contrato.pdf")]);
+    await within(sheet).findByText("Envio interrompido em 50%.");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancelar" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" });
+    api.failPart = () => null;
+    api.opens.length = 0;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(api.opens).toEqual([]);
+    await userEvent.click(within(ask).getByRole("button", { name: "Voltar" }));
+    await screen.findByText("fechada");
+    expect(forms).toHaveLength(1);
+  });
+
+  it("keeps the company the sheet opened with for the queue and for canceling", async () => {
+    const hold = gate();
+    api.onPart = ({ n }) => (n > 1 ? hold.wait : undefined);
+    const sheet = await start([1, 2, 3].map((seed) => fileOf(2 * PART_SIZE, `via-${seed}.pdf`, "application/pdf", seed)));
+    await waitFor(() => expect(within(sheet).getAllByText("Enviando… 50%")).toHaveLength(2));
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancelar envio de PDF 1" }));
+    await waitFor(() => expect(api.canceledBy).toEqual([COMPANY]));
+    await waitFor(() => expect(api.opens).toHaveLength(3));
+    hold.open();
+    await screen.findByText("fechada");
+    expect(new Set(api.opens.map((each) => each.company))).toEqual(new Set([COMPANY]));
+    expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
+  });
+
+  it("reads the list again when it cancels a copy whose final answer was lost", async () => {
+    replies = [() => HttpResponse.error()];
+    const sheet = await start([fileOf(PART_SIZE, "contrato.pdf")]);
+    await within(sheet).findByText("Envio interrompido em 100%.");
+    expect(refresh).not.toHaveBeenCalled();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancelar envio de PDF 1" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
   it("asks before canceling when 2 parts are stored, discards them and leaves the list", async () => {
     const hold = gate();
     api.onPart = ({ n }) => (n > 2 ? hold.wait : undefined);
@@ -205,7 +249,7 @@ describe("SignedCopiesSheet sending in parts", () => {
     let first: string | null = null;
     api.failPart = ({ id }) => {
       first ??= id;
-      return id === first ? { status: 422, code: "invalid", message, field: "part" } : null;
+      return id === first ? { status: 422, code: "invalid", message, field: "file" } : null;
     };
     const sheet = await start([fileOf(600, "a.pdf"), fileOf(700, "b.pdf"), fileOf(800, "c.pdf")]);
     await waitFor(() => expect(forms).toHaveLength(2));

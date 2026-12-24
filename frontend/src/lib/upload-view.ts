@@ -105,6 +105,14 @@ export function cancelingView(view: UploadView): UploadView {
   return { ...againView(view), status: "canceling" };
 }
 
+export function isResumable(view: UploadView | null): boolean {
+  return view !== null && (view.status === "interrupted" || (view.action === "retry" && view.uploadId !== null));
+}
+
+export function mayBeStored(view: UploadView | null): boolean {
+  return view !== null && view.partsTotal > 0 && view.partsReceived >= view.partsTotal;
+}
+
 export function holdsRoom(view: UploadView | null): boolean {
   if (!view) return false;
   if (view.status === "waiting") return view.uploadId !== null;

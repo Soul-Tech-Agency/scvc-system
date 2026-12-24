@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { dataOf } from "@/lib/api/client";
+import { COMPANY_HEADER, dataOf } from "@/lib/api/client";
 import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
@@ -31,11 +31,13 @@ export async function changeAttachmentLoad(
   contractId: string,
   attachmentId: string,
   withdrawalId: string | null,
+  companyId?: string,
 ): Promise<PartnerContractAttachment> {
   return dataOf(
     await partnerApi.PATCH("/partner-contracts/{id}/attachments/{attachment_id}", {
       params: { path: { id: contractId, attachment_id: attachmentId } },
       body: { withdrawal_id: withdrawalId },
+      headers: companyId ? { [COMPANY_HEADER]: companyId } : undefined,
     }),
   ).data;
 }
@@ -49,7 +51,7 @@ export class LoadNotSetError extends Error {
 export async function sendPartnerAttachment(
   contractId: string,
   file: Blob,
-  options: { withdrawalId?: string | null } & Pick<UploadOptions, "onProgress" | "onUpload" | "signal"> = {},
+  options: { withdrawalId?: string | null } & Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<PartnerContractAttachment> {
   const { withdrawalId, ...upload } = options;
   const body = await uploadWithProgress<{ data: PartnerContractAttachment }>(
@@ -62,7 +64,7 @@ export async function sendPartnerAttachment(
   );
   if (!withdrawalId) return body.data;
   try {
-    return await changeAttachmentLoad(contractId, body.data.id, withdrawalId);
+    return await changeAttachmentLoad(contractId, body.data.id, withdrawalId, upload.companyId);
   } catch (error) {
     throw new LoadNotSetError(error);
   }

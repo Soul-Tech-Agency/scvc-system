@@ -23,7 +23,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import type { FileFieldValue } from "@/lib/form-schemas";
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
-import { keptUntil } from "@/lib/upload-view";
+import { isResumable, keptUntil, mayBeStored } from "@/lib/upload-view";
 import { useFileUpload } from "@/lib/use-file-upload";
 import { useUploadComeback } from "@/lib/use-upload-session";
 
@@ -136,6 +136,7 @@ function Form({
   target,
   mode,
   existingCount,
+  leaving,
   onClose,
   onCancel,
   onLeaveState,
@@ -144,6 +145,7 @@ function Form({
   target: AttachTarget;
   mode: AttachMode;
   existingCount: number;
+  leaving: boolean;
   onClose: () => void;
   onCancel: () => void;
   onLeaveState: (state: LeaveState) => void;
@@ -197,6 +199,8 @@ function Form({
   const { view, moving } = upload;
   const uploadUntil = view?.status === "interrupted" ? keptUntil(view) : null;
   const busy = submitting || preparing || previewing || moving;
+  const frozen = busy || isResumable(view);
+  const [asking, setAsking] = useState(false);
   const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial, values, locked)).length > 0;
   const dirty = editing ? fieldsChanged : replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
@@ -399,7 +403,7 @@ function Form({
     last.current = { next, flags };
     const controller = editing || !file ? new AbortController() : upload.start(file.size);
     abort.current = controller;
-    const sendOptions = { signal: controller.signal, onProgress: upload.staged ? undefined : progressHandler, onUpload: upload.onUpload };
+    const sendOptions = { signal: controller.signal, companyId: upload.companyId, onProgress: upload.staged ? undefined : progressHandler, onUpload: upload.onUpload };
     try {
       if (editing && current) {
         const changes = changedFields(current.type, initial, values, locked);
@@ -419,7 +423,7 @@ function Form({
         const changes = preview ? {} : changedFields(current.type, initial, values, locked);
         if (Object.keys(changes).length > 0) {
           try {
-            await update.mutateAsync({ id: current.id, version: saved.version, fields: changes });
+            await update.mutateAsync({ id: current.id, version: saved.version, fields: changes, companyId: upload.companyId });
           } catch (error) {
             notify.error(isApiError(error) ? error.message : "Não foi possível salvar os dados.");
           }
@@ -463,7 +467,12 @@ function Form({
   };
 
   const again = () => void submit(last.current.next, last.current.flags);
-  useUploadComeback(view?.status === "interrupted", again);
+  useUploadComeback(view?.status === "interrupted", again, leaving || asking);
+
+  const cancelUploading = async () => {
+    await upload.cancel();
+    if (mayBeStored(view)) void refreshAfterDocumentChange(queryClient);
+  };
 
   const linkSame = async (hit: DuplicateHit) => {
     setSubmitting(true);
@@ -549,7 +558,8 @@ function Form({
               view={view}
               onRetry={again}
               onRestart={again}
-              onCancel={upload.cancel}
+              onCancel={cancelUploading}
+              onAsking={setAsking}
               onRemove={() => {
                 upload.reset();
                 void chooseFile(null);
@@ -609,7 +619,7 @@ function Form({
                 <AlertDescription>{ATTACH_DIALOG_TEXTS.unverified}</AlertDescription>
               </Alert>
               <div className="flex items-start gap-2">
-                <Checkbox id="doc-unverified" aria-invalid={errors.unverified ? true : undefined} checked={confirmUnverified} onCheckedChange={(checked) => { setConfirmUnverified(checked === true); setErrors((old) => ({ ...old, unverified: "" })); }} className="mt-1" />
+                <Checkbox id="doc-unverified" disabled={frozen} aria-invalid={errors.unverified ? true : undefined} checked={confirmUnverified} onCheckedChange={(checked) => { setConfirmUnverified(checked === true); setErrors((old) => ({ ...old, unverified: "" })); }} className="mt-1" />
                 <Label htmlFor="doc-unverified" className="text-sm">{ATTACH_DIALOG_TEXTS.unverifiedConfirm}</Label>
               </div>
               {errors.unverified ? <p role="alert" className="text-sm text-destructive">{errors.unverified}</p> : null}
@@ -645,7 +655,7 @@ function Form({
           helper={xmlLocked ? ATTACH_DIALOG_TEXTS.typeFromFile : editing || replacing ? ATTACH_DIALOG_TEXTS.typeFixed : undefined}
         >
           {(props) => (
-            <Select value={type ?? ""} onValueChange={changeType} disabled={busy || xmlLocked || editing || replacing}>
+            <Select value={type ?? ""} onValueChange={changeType} disabled={frozen || xmlLocked || editing || replacing}>
               <SelectTrigger {...props} className="w-full max-md:h-11">
                 <SelectValue placeholder="Escolha o tipo" />
               </SelectTrigger>
@@ -670,7 +680,7 @@ function Form({
             </CollapsibleTrigger>
           </h3>
           <CollapsibleContent>
-            <DocumentFields type={type} values={values} errors={errors} locked={locked} derived={derived} disabled={busy} onChange={change} onBlurField={(name) => void blurField(name)} />
+            <DocumentFields type={type} values={values} errors={errors} locked={locked} derived={derived} disabled={frozen} onChange={change} onBlurField={(name) => void blurField(name)} />
           </CollapsibleContent>
         </Collapsible>
       ) : null}
@@ -693,7 +703,7 @@ function Form({
               kind={link_kind}
               selected={extra}
               originId={target.id}
-              disabled={busy}
+              disabled={frozen}
               onAdd={(choice) => setExtra((old) => [...old, choice])}
               onRemove={(choice) => setExtra((old) => old.filter((each) => !(each.id === choice.id && each.target === choice.target)))}
               onAnnounce={announce}
@@ -777,6 +787,7 @@ export function AttachDocumentDialog({
               target={target}
               mode={mode}
               existingCount={existingCount}
+              leaving={guard}
               onLeaveState={onLeaveState}
               onClose={() => onOpenChange(false)}
               onCancel={() => request(false)}

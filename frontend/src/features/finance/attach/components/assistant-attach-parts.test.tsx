@@ -120,6 +120,16 @@ describe("AssistantAttachPage sending a contract's copy in parts", () => {
 describe("AssistantAttachPage sending documents in parts", () => {
   const created = () => HttpResponse.json({ data: aDocument({ id: "new" }) }, { status: 201 });
 
+  it("locks the type while an interrupted file can continue", async () => {
+    openPage("baixa", "/documents", created);
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    await attach([fileOf(2 * PART_SIZE, "pix.pdf")]);
+    await within(await row("pix.pdf")).findByText("Envio interrompido em 50%.");
+    expect(screen.getByRole("combobox")).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar envio de pix.pdf" }));
+    await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
+  });
+
   it("keeps an interrupted file while the other one is attached, then continues it with the same key", async () => {
     const posted = openPage("baixa", "/documents", created);
     let first: string | null = null;

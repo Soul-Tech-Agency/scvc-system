@@ -305,9 +305,9 @@ function NotesInPartsSheet({ contract, existing, open, onOpenChange }: NotesShee
     purpose: "finance_partner_contract_attachment",
     rules: NOTE_RULES,
     fetchFile: (attachmentId, options) => fetchPartnerAttachmentFile(contract.id, attachmentId, options),
-    send: async (file, { onUpload, signal }, key) => {
+    send: async (file, { onUpload, signal, companyId }, key) => {
       try {
-        await sendPartnerAttachment(contract.id, file, { withdrawalId: chosenLoads[key] ?? null, onUpload, signal });
+        await sendPartnerAttachment(contract.id, file, { withdrawalId: chosenLoads[key] ?? null, onUpload, signal, companyId });
       } catch (error) {
         if (!(error instanceof LoadNotSetError)) throw error;
         notify.error(error.message);

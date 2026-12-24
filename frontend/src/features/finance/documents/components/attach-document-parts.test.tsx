@@ -1,4 +1,5 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { useState } from "react";
@@ -30,6 +31,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const COMPANY = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a10";
+const OTHER = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a11";
 const KEPT = "27/11 às 14:30";
 
 const HIT = {
@@ -39,11 +41,20 @@ const HIT = {
   targets: [{ target: "title", title_id: "t9", settlement_id: null, label: "Energia de agosto" }],
 };
 
-type Posted = { form: ParsedForm; key: string | null };
+type Posted = { form: ParsedForm; key: string | null; company: string | null };
+
+function comeBack() {
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+const pauseABit = () => act(() => new Promise((resolve) => setTimeout(resolve, 80)));
 
 let api: UploadServer;
 let posted: Posted[];
-let replies: (() => Response)[];
+let replies: (() => Response | Promise<Response>)[];
 
 beforeEach(() => {
   shortenPartRetries();
@@ -56,6 +67,7 @@ beforeEach(() => {
     posted.push({
       form: parseMultipart(await request.text(), request.headers.get("Content-Type") ?? ""),
       key: request.headers.get("Idempotency-Key"),
+      company: request.headers.get("X-Company-Id"),
     });
     return (replies.shift() ?? (() => HttpResponse.json({ data: aDocument({ id: "new" }) }, { status: 201 })))();
   };
@@ -162,7 +174,7 @@ describe("AttachDocumentDialog sending in parts", () => {
 
   it("shows a refused type on the row before any progress and clears the file on remove", async () => {
     const message = "Envie um PDF, uma foto ou o XML da nota.";
-    api.failPart = () => ({ status: 422, code: "invalid", message, field: "part" });
+    api.failPart = () => ({ status: 422, code: "invalid", message, field: "file" });
     const dialog = await send(fileOf(3 * PART_SIZE, "boleto.pdf"));
     expect(await within(dialog).findAllByText(message)).not.toHaveLength(0);
     expect(dialog).not.toHaveTextContent("%");
@@ -187,6 +199,138 @@ describe("AttachDocumentDialog sending in parts", () => {
     expect(posted[1].key).not.toBe(posted[0].key);
   });
 
+  it("locks the type, the data and the links while the interrupted file can continue", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 50%.");
+    await userEvent.click(within(dialog).getByRole("button", { name: /Dados do documento/ }));
+    expect(within(dialog).getByRole("combobox", { name: /Tipo do documento/ })).toBeDisabled();
+    const fields = within(dialog).getAllByRole("textbox");
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field).toBeDisabled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar envio de boleto.pdf" }));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: /Tipo do documento/ })).toBeEnabled());
+  });
+
+  it("sends nothing while it asks about leaving, and continues after Continuar editando", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 50%.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Descartar o documento?" });
+    api.failPart = () => null;
+    api.partCalls.length = 0;
+    api.opens.length = 0;
+    comeBack();
+    await pauseABit();
+    expect(api.opens).toEqual([]);
+    expect(api.partCalls).toEqual([]);
+
+    await userEvent.click(within(ask).getByRole("button", { name: "Continuar editando" }));
+    await screen.findByText("fechado");
+    expect(posted).toHaveLength(1);
+  });
+
+  it("attaches nothing when the member discards after the connection came back", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 50%.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Descartar o documento?" });
+    api.failPart = () => null;
+    comeBack();
+    await userEvent.click(within(ask).getByRole("button", { name: "Descartar" }));
+    await screen.findByText("fechado");
+    comeBack();
+    await pauseABit();
+    expect(posted).toEqual([]);
+  });
+
+  it("sends nothing while it asks about canceling the upload", async () => {
+    api.failPart = ({ n }) => (n > 2 ? "network" : null);
+    const dialog = await send(fileOf(3 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 66%.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar envio de boleto.pdf" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Cancelar o envio?" });
+    api.failPart = () => null;
+    api.opens.length = 0;
+    comeBack();
+    await pauseABit();
+    expect(api.opens).toEqual([]);
+    await userEvent.click(within(ask).getByRole("button", { name: "Cancelar envio" }));
+    await waitFor(() => expect(api.canceled).toHaveLength(1));
+    await pauseABit();
+    expect(api.opens).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it("keeps the company the dialog opened with when another tab switches it", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 50%.");
+    act(() => setActiveCompanyId(OTHER));
+    api.failPart = () => null;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Tentar de novo o envio de boleto.pdf" }));
+    await screen.findByText("fechado");
+    expect(new Set(api.opens.map((each) => each.company))).toEqual(new Set([COMPANY]));
+    expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
+    expect(posted.map((each) => each.company)).toEqual([COMPANY]);
+  });
+
+  it("cancels in the company the dialog opened with", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 50%.");
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar envio de boleto.pdf" }));
+    await waitFor(() => expect(api.canceledBy).toEqual([COMPANY]));
+  });
+
+  it("repeats the same Idempotency-Key when the final answer was lost", async () => {
+    replies = [() => HttpResponse.error()];
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 100%.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Tentar de novo o envio de boleto.pdf" }));
+    await screen.findByText("fechado");
+    expect(posted).toHaveLength(2);
+    expect(posted[0].key).toBeTruthy();
+    expect(posted[1].key).toBe(posted[0].key);
+  });
+
+  it("reads the list again when it cancels an upload whose final answer was lost", async () => {
+    replies = [() => HttpResponse.error()];
+    const dialog = await send(fileOf(PART_SIZE, "boleto.pdf"));
+    await within(dialog).findByText("Envio interrompido em 100%.");
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar envio de boleto.pdf" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    invalidate.mockRestore();
+  });
+
+  it("moves the focus to the row when Cancelar envio goes away", async () => {
+    const hold = gate();
+    const answer = gate();
+    api.onPart = ({ n }) => (n > 1 ? hold.wait : undefined);
+    replies = [() => answer.wait.then(() => HttpResponse.json({ data: aDocument({ id: "new" }) }, { status: 201 }))];
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    const button = await within(dialog).findByRole("button", { name: "Cancelar envio de boleto.pdf" });
+    act(() => button.focus());
+    hold.open();
+    await within(dialog).findByText("Anexando…");
+    expect(dialog.querySelector("[data-upload-status]")).toHaveFocus();
+    answer.open();
+    await screen.findByText("fechado");
+  });
+
+  it("treats a part refused by size as an interruption, not as a file over 20 MB", async () => {
+    api.failPart = ({ n }) => (n > 1 ? { status: 413, code: "payload_too_large", message: "O arquivo passa de 20 MB." } : null);
+    const dialog = await send(fileOf(2 * PART_SIZE, "boleto.pdf"));
+    expect(await within(dialog).findByText("Envio interrompido em 50%.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancelar envio de boleto.pdf" })).toBeEnabled();
+    expect(dialog).not.toHaveTextContent("O arquivo passa de 20 MB");
+  });
+
   it("replaces a document's file with the replace purpose", async () => {
     const document = aDocument({ id: "doc-1" });
     await send(fileOf(600, "novo.pdf"), { kind: "replace", document });
@@ -196,32 +340,112 @@ describe("AttachDocumentDialog sending in parts", () => {
 });
 
 describe("settlement dialog's comprovante in parts", () => {
-  it("says the baixa is saved when the upload is interrupted and continues the same upload", async () => {
+  let settlements: number;
+
+  async function settle(file: File) {
     serveAccounts([anAccount()]);
-    let settlements = 0;
+    settlements = 0;
     server.use(
       http.post("/settlements", ({ response }) => {
         settlements += 1;
         return response(201).json({ data: aSettlement() });
       }),
     );
-    const success = vi.spyOn(notify, "success");
     const title: Title = aTitle();
-    renderPage(<SettlementDialog open onOpenChange={() => undefined} title={title} />);
+    const onOpenChange = vi.fn();
+    renderPage(<SettlementDialog open onOpenChange={onOpenChange} title={title} />);
     const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
-    api.failPart = ({ n }) => (n > 1 ? "network" : null);
     await userEvent.click(within(dialog).getByRole("button", { name: /Comprovante \(opcional\)/ }));
-    await userEvent.upload(dialog.querySelector("input[type=file]") as HTMLInputElement, fileOf(2 * PART_SIZE, "pix.pdf"));
+    await userEvent.upload(dialog.querySelector("input[type=file]") as HTMLInputElement, file);
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    return { dialog, onOpenChange };
+  }
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("O envio do comprovante foi interrompido em 50%. A baixa está salva.");
+  it("says the baixa is saved when the upload is interrupted and continues the same upload on the row", async () => {
+    const success = vi.spyOn(notify, "success");
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    await settle(fileOf(2 * PART_SIZE, "pix.pdf"));
+    expect(await screen.findByText("O envio do comprovante foi interrompido em 50%. A baixa está salva.")).toBeInTheDocument();
+
+    const hold = gate();
     api.failPart = () => null;
     api.partCalls.length = 0;
+    api.onPart = () => hold.wait;
     await userEvent.click(screen.getByRole("button", { name: "Tentar enviar de novo" }));
+    expect(await screen.findByText("Enviando… 50%")).toBeInTheDocument();
+    expect(screen.queryByText(/foi interrompido em 50%\. A baixa/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelar envio de pix.pdf" })).toHaveFocus();
+    hold.open();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa registrada. Comprovante anexado."));
     expect(api.partCalls.map((call) => call.n)).toEqual([2]);
     expect(settlements).toBe(1);
+  });
+
+  it("shows the percentage and lets the member cancel, keeping the baixa without the comprovante", async () => {
+    const hold = gate();
+    api.onPart = ({ n }) => (n > 1 ? hold.wait : undefined);
+    const { dialog, onOpenChange } = await settle(fileOf(4 * PART_SIZE, "pix.pdf"));
+    expect(await within(dialog).findByText("Enviando… 25%")).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleName("Baixa registrada");
+    expect(within(dialog).queryByRole("button", { name: /Dar baixa|comprovante…/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancelar envio de pix.pdf" })).toHaveFocus();
+    expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar envio de pix.pdf" }));
+    const result = await screen.findByRole("dialog", { name: "Baixa registrada" });
+    expect(result).toHaveTextContent("O comprovante não foi enviado.");
+    expect(result).toHaveTextContent("A baixa está salva. Você pode tentar enviar de novo agora ou anexar depois, na conta.");
+    expect(result).not.toHaveTextContent("Erro interno");
+    await waitFor(() => expect(api.canceled).toHaveLength(1));
+    expect(posted).toEqual([]);
+    expect(settlements).toBe(1);
+
+    await userEvent.click(within(result).getByRole("button", { name: "Fechar sem o comprovante" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    hold.open();
+  });
+
+  it("keeps Anexar mesmo assim when the interrupted try continues", async () => {
+    replies = [
+      () => HttpResponse.json({ error: { code: "possible_duplicate", message: "x", field: null, duplicates: [HIT] } }, { status: 409 }),
+      () => HttpResponse.error(),
+    ];
+    const success = vi.spyOn(notify, "success");
+    await settle(fileOf(2 * PART_SIZE, "pix.pdf"));
+    await userEvent.click(await screen.findByRole("button", { name: "Anexar mesmo assim" }));
+    await screen.findByText(/foi interrompido em 100%/);
+    comeBack();
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa registrada. Comprovante anexado."));
+    expect(posted.map((each) => each.form.get("confirm_duplicate") ?? null)).toEqual([null, "true", "true"]);
+    expect(posted[2].key).toBe(posted[1].key);
+  });
+
+  it("keeps the company of the baixa when another tab switches it", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    await settle(fileOf(2 * PART_SIZE, "pix.pdf"));
+    await screen.findByText(/foi interrompido em 50%/);
+    act(() => setActiveCompanyId(OTHER));
+    api.failPart = () => null;
+    await userEvent.click(screen.getByRole("button", { name: "Tentar enviar de novo" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].company).toBe(COMPANY);
+    expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
+  });
+
+  it("cancels a second try too and stays on the result", async () => {
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    await settle(fileOf(3 * PART_SIZE, "pix.pdf"));
+    await screen.findByText(/foi interrompido em 33%/);
+    const hold = gate();
+    api.failPart = () => null;
+    api.onPart = () => hold.wait;
+    await userEvent.click(screen.getByRole("button", { name: "Tentar enviar de novo" }));
+    await screen.findByText("Enviando… 33%");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar envio de pix.pdf" }));
+    expect(await screen.findByText("O comprovante não foi enviado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fechar sem o comprovante" })).toBeEnabled();
+    expect(api.canceled).toHaveLength(1);
+    hold.open();
   });
 });

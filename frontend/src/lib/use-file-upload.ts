@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { cancelUpload, isUploadError, type UploadSnapshot } from "@/lib/api/chunked-upload";
 import type { UploadPurpose } from "@/lib/api/upload-paths";
 import { isReleased } from "@/lib/api/upload-release";
@@ -9,6 +10,7 @@ import { useScreenAwake } from "./use-upload-session";
 
 export type FileUpload = {
   staged: boolean;
+  companyId: string | undefined;
   view: UploadView | null;
   moving: boolean;
   start: (sizeBytes: number) => AbortController;
@@ -20,6 +22,8 @@ export type FileUpload = {
 
 export function useFileUpload(purpose: UploadPurpose): FileUpload {
   const staged = isReleased(purpose);
+  const pinned = useCompanyWhileOpen(true);
+  const companyId = staged ? (pinned ?? undefined) : undefined;
   const [view, setView] = useState<UploadView | null>(null);
   const controller = useRef<AbortController | null>(null);
   const moving = view !== null && isMoving(view);
@@ -54,7 +58,7 @@ export function useFileUpload(purpose: UploadPurpose): FileUpload {
     controller.current?.abort();
     if (view?.uploadId) {
       setView(cancelingView(view));
-      await cancelUpload(view.uploadId);
+      await cancelUpload(view.uploadId, companyId);
     }
     setView(null);
   };
@@ -68,5 +72,5 @@ export function useFileUpload(purpose: UploadPurpose): FileUpload {
   }, [moving]);
   useScreenAwake(moving);
 
-  return { staged, view, moving, start, onUpload, stopped, cancel, reset };
+  return { staged, companyId, view, moving, start, onUpload, stopped, cancel, reset };
 }

@@ -94,7 +94,7 @@ export type RowFailure =
 const REFUSED_CODES = new Set(["note_already_attached", "conflicting_content", "restricted_note", "verified_xml_available"]);
 
 export function failureOfRow(error: unknown, where: string, forbiddenMessage: string, missingMessage: string): RowFailure {
-  if (isNetworkError(error)) return { kind: "retry", message: ATTACH_TEXTS.nothingStored };
+  if (isNetworkError(error)) return { kind: "retry", message: UPLOAD_TEXTS.cut };
   if (isApiError(error)) {
     if (error.status === 403) return { kind: "blocked", blocked: { kind: "forbidden", message: forbiddenMessage } };
     if (error.status === 404) return { kind: "blocked", blocked: { kind: "gone", message: missingMessage } };
@@ -131,6 +131,7 @@ export function useAttachQueue({
   forbiddenMessage,
   missingMessage,
   onBlocked,
+  asking = false,
 }: {
   companyId: string;
   links: DocumentTarget[];
@@ -140,6 +141,7 @@ export function useAttachQueue({
   forbiddenMessage: string;
   missingMessage: string;
   onBlocked: (blocked: Blocked) => void;
+  asking?: boolean;
 }) {
   const staged = isReleased("finance_document");
   const [rows, dispatch] = useReducer(reducer, []);
@@ -428,7 +430,7 @@ export function useAttachQueue({
   const interrupted = rows.filter((row) => row.view?.status === "interrupted");
   useUploadComeback(interrupted.length > 0, () => {
     for (const row of interrupted) retry(row.key);
-  });
+  }, asking);
   useScreenAwake(staged && busy);
 
   const shown = rows.map((row): AttachRow => {

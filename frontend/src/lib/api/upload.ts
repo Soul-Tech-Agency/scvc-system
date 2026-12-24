@@ -68,12 +68,13 @@ export function uploadWithProgress<T = unknown>(path: string, file: Blob, option
   const { staged, onUpload, onProgress, signal, companyId, field = UPLOAD_FIELD, fileName, ...request } = options;
   const name = fileName ?? neutralFileName(file.type);
   if (!staged || !isReleased(staged.purpose)) {
-    return postMultipart<T>(path, (body) => body.append(field, file, name), file.size, {
+    const sent = postMultipart<T>(path, (body) => body.append(field, file, name), file.size, {
       ...request,
       onProgress,
       signal,
       companyId,
     });
+    return staged ? singleUpload(sent) : sent;
   }
   const company = companyId ?? getActiveCompanyId() ?? undefined;
   return sendInParts(file, staged, { onUpload, onProgress, signal, companyId: company }, (uploadId) =>

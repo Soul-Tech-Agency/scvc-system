@@ -54,9 +54,10 @@ export async function previewXml(file: File, signal?: AbortSignal, companyId?: s
 export async function updateDocumentFields(
   id: string,
   input: { version: number; fields: Record<string, string | number | null> },
+  companyId?: string,
 ): Promise<FinanceDocument> {
   const body = { version: input.version, ...input.fields };
-  return dataOf(await documentsApi.PATCH("/documents/{id}", { params: { path: { id } }, body })).data;
+  return dataOf(await documentsApi.PATCH("/documents/{id}", { params: { path: { id } }, body, headers: companyHeaders(companyId) })).data;
 }
 
 export async function linkDocument(id: string, links: DocumentTarget[]): Promise<FinanceDocument> {

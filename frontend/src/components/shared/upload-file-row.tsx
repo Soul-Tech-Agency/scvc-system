@@ -10,7 +10,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -102,6 +102,8 @@ export type UploadFileRowProps = {
   onRestart?: () => void;
   onCancel?: () => unknown;
   onRemove?: () => void;
+  onAsking?: (asking: boolean) => void;
+  focusCancel?: boolean;
   children?: ReactNode;
 };
 
@@ -126,11 +128,14 @@ export function UploadFileRow({
   onRestart,
   onCancel,
   onRemove,
+  onAsking,
+  focusCancel = false,
   children,
 }: UploadFileRowProps) {
   const row = useRef<HTMLElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
+  const refocus = useRef(focusCancel);
+  const cancelFocused = useRef(false);
   const [asking, setAsking] = useState(false);
   const waitOver = useWaitOver(view.retryFrom);
   const { status } = view;
@@ -145,6 +150,19 @@ export function UploadFileRow({
     onRemove !== undefined &&
     (status === "failed" || status === "refused" || (status === "waiting" && view.uploadId === null));
   const canAsk = asking && canCancel;
+
+  useLayoutEffect(() => {
+    if (canCancel || !cancelFocused.current) return;
+    cancelFocused.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) row.current?.focus();
+  }, [canCancel]);
+
+  useEffect(() => {
+    if (!canAsk || !onAsking) return;
+    onAsking(true);
+    return () => onAsking(false);
+  }, [canAsk, onAsking]);
 
   useEffect(() => {
     if (!refocus.current || !cancelButton.current) return;
@@ -170,7 +188,8 @@ export function UploadFileRow({
       ref={(node: HTMLElement | null) => {
         row.current = node;
       }}
-      className="flex min-w-0 flex-col gap-2 rounded-md border p-3"
+      tabIndex={-1}
+      className="flex min-w-0 flex-col gap-2 rounded-md border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-upload-status={status}
     >
       <div className="flex items-start gap-3">
@@ -253,6 +272,12 @@ export function UploadFileRow({
               size="sm"
               className="max-md:h-11"
               aria-label={UPLOAD_TEXTS.cancelNamed(name)}
+              onFocus={() => {
+                cancelFocused.current = true;
+              }}
+              onBlur={() => {
+                cancelFocused.current = false;
+              }}
               onClick={() => {
                 if (view.partsReceived >= PARTS_WORTH_ASKING) setAsking(true);
                 else void cancel();

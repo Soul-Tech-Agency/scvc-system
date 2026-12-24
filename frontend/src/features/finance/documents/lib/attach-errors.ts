@@ -1,6 +1,8 @@
 import { isApiError } from "@/lib/api/api-error";
 import { isUploadError, percentOf } from "@/lib/api/chunked-upload";
 
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+
 import type { DuplicateHit } from "../api/types";
 import { FILE_MESSAGES } from "./labels";
 
@@ -16,6 +18,7 @@ export const ATTACH_TEXTS = {
 
 export type AttachFailure =
   | { kind: "network"; message: string }
+  | { kind: "canceled"; message: string }
   | { kind: "interrupted"; message: string; percent: number }
   | { kind: "forbidden"; message: string }
   | { kind: "gone"; message: string }
@@ -35,6 +38,7 @@ function hitsOf(error: unknown): DuplicateHit[] {
 }
 
 export function classifyAttachError(error: unknown): AttachFailure {
+  if (error instanceof DOMException && error.name === "AbortError") return { kind: "canceled", message: UPLOAD_TEXTS.canceled };
   if (!isApiError(error)) return { kind: "alert", message: "Erro interno. Tente novamente." };
   const { code, status, message, field } = error;
   if (isUploadError(error)) {

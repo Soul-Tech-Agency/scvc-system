@@ -37,7 +37,7 @@ export const SIGNED_COPY_MESSAGES = {
   photoTooLarge: MEDIA_MESSAGES.photoTooLarge,
   unreadablePhoto: MEDIA_MESSAGES.unreadablePhoto,
   limit: "Este contrato já tem 10 arquivos.",
-  network: "Não enviada. Sem conexão com o servidor. Confira a internet e tente de novo.",
+  network: UPLOAD_TEXTS.cut,
   forbidden: "Você não pode anexar arquivos a este contrato.",
   gone: "Este contrato não existe mais.",
 } as const;
@@ -150,6 +150,7 @@ export function useSignedCopiesQueue({
   contractId,
   onSent,
   companyId,
+  asking = false,
   sendFile,
   purpose = "finance_contract_attachment",
   rules = SIGNED_COPY_RULES,
@@ -157,6 +158,7 @@ export function useSignedCopiesQueue({
   contractId: string;
   onSent: () => void;
   companyId?: string;
+  asking?: boolean;
   sendFile?: SignedCopiesSource["send"];
   purpose?: UploadPurpose;
   rules?: QueueRules;
@@ -357,7 +359,7 @@ export function useSignedCopiesQueue({
   const interrupted = items.filter((item) => item.view?.status === "interrupted");
   useUploadComeback(interrupted.length > 0, () => {
     for (const item of interrupted) resend(item.key);
-  });
+  }, asking);
   useScreenAwake(staged && busy);
 
   const shown = items.map((item): QueueItem => {

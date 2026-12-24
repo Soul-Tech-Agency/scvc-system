@@ -13,7 +13,7 @@ export const PART_SIZE = 1_048_576;
 export const OPENED_EXPIRES_AT = "2026-11-26T15:00:00Z";
 export const STAGED_EXPIRES_AT = "2026-11-27T17:30:00Z";
 
-export type Failure = { status: 403 | 404 | 409 | 410 | 422 | 429 | 500 | 503; code: string; message: string; field?: string } | "network";
+export type Failure = { status: 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503; code: string; message: string; field?: string } | "network";
 
 type StoredSession = UploadSession & { sha256: string; target: string; company: string; parts: Map<number, Buffer> };
 
@@ -24,6 +24,7 @@ export type UploadServer = {
   opens: { input: UploadOpenInput; company: string | null }[];
   partCalls: PartCall[];
   canceled: string[];
+  canceledBy: (string | null)[];
   peak: number;
   failOpen: Failure[];
   onOpen: (count: number) => Failure | null;
@@ -51,6 +52,7 @@ export function serveUploads(): UploadServer {
     opens: [],
     partCalls: [],
     canceled: [],
+    canceledBy: [],
     peak: 0,
     failOpen: [],
     onOpen: () => null,
@@ -103,7 +105,8 @@ export function serveUploads(): UploadServer {
       }
       return response(200).json({ data: view(session) });
     }),
-    uploadsHttp.delete("/uploads/{id}", ({ params, response }) => {
+    uploadsHttp.delete("/uploads/{id}", ({ params, request, response }) => {
+      state.canceledBy.push(request.headers.get("X-Company-Id"));
       state.canceled.push(params.id);
       const session = state.sessions.get(params.id);
       if (session) session.state = "canceled";
@@ -124,7 +127,7 @@ export function serveUploads(): UploadServer {
         if (failure === "network") return response.untyped(Response.error());
         const session = state.sessions.get(call.id);
         if (failure) {
-          if (session && n === 1 && failure.status === 422) session.state = "failed";
+          if (session && failure.status === 422 && failure.field === "file") session.state = "failed";
           return reply(failure);
         }
         if (!session || session.company !== call.company) {

@@ -20,8 +20,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { useCompanyWhileOpen } from "@/lib/active-company";
+import { isReleased } from "@/lib/api/upload-release";
 import { formatFileSize } from "@/lib/files";
 import { notify } from "@/lib/notify";
+import { mayBeStored } from "@/lib/upload-view";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { refreshAfterAttachmentChange } from "../api/contract-attachments";
@@ -171,10 +174,16 @@ export function SignedCopiesSheet({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const anySent = useRef(false);
   const [sentOnce, setSentOnce] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const purpose = source?.purpose ?? "finance_contract_attachment";
+  const pinned = useCompanyWhileOpen(open);
   const queue = useSignedCopiesQueue({
     contractId: contract.id,
+    companyId: isReleased(purpose) ? (pinned ?? undefined) : undefined,
+    asking: leaving || canceling,
     sendFile: source?.send,
-    purpose: source?.purpose,
+    purpose,
     rules: source?.rules,
     onSent: () => {
       anySent.current = true;
@@ -182,7 +191,6 @@ export function SignedCopiesSheet({
     },
   });
   const { items, busy, staged } = queue;
-  const [leaving, setLeaving] = useState(false);
   const uploads = items.map((item) => ({ key: item.key, name: item.label, view: item.view }));
 
   const occupied = items.filter((item) => item.status !== "refused").length;
@@ -192,6 +200,14 @@ export function SignedCopiesSheet({
   const sent = items.filter((item) => item.status === "sent").length;
   const allSent = items.length > 0 && sent === items.length;
 
+  const refresh = () =>
+    source ? source.refresh(queryClient) : refreshAfterAttachmentChange(queryClient, contract.id);
+
+  const cancelItem = async (item: QueueItem) => {
+    await queue.cancel(item);
+    if (mayBeStored(item.view)) void refresh();
+  };
+
   const finish = () => {
     const count = sent;
     queue.clear();
@@ -199,7 +215,7 @@ export function SignedCopiesSheet({
     if (anySent.current) {
       anySent.current = false;
       setSentOnce(false);
-      void (source ? source.refresh(queryClient) : refreshAfterAttachmentChange(queryClient, contract.id));
+      void refresh();
       if (count > 0) notify.success(count === 1 ? texts.oneSent : texts.manySent);
     }
   };
@@ -278,7 +294,8 @@ export function SignedCopiesSheet({
                     view={item.view}
                     onRetry={() => queue.resend(item.key)}
                     onRestart={() => queue.resend(item.key)}
-                    onCancel={() => queue.cancel(item)}
+                    onCancel={() => cancelItem(item)}
+                    onAsking={setCanceling}
                     onRemove={() => queue.remove(item.key)}
                   />
                 ) : (

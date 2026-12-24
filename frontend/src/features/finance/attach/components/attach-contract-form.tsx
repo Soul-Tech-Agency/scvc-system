@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, FileText, Image as ImageIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -11,8 +12,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatFileSize } from "@/lib/files";
+import { mayBeStored } from "@/lib/upload-view";
 
-import { SIGNED_COPIES_LIMIT, isBusy, useSignedCopiesQueue, type QueueItem } from "../../lib/signed-copies-queue";
+import { SIGNED_COPIES_LIMIT, SIGNED_COPY_MESSAGES, isBusy, useSignedCopiesQueue, type QueueItem } from "../../lib/signed-copies-queue";
+import { attachKeys } from "../api/attach-targets";
 import type { AttachLink } from "../lib/link";
 import { ATTACH_LIMIT } from "../lib/link";
 import { ATTACH_TEXTS } from "../lib/texts";
@@ -46,7 +49,9 @@ export function AttachContractForm({
   onDone: (names: string[]) => void;
 }) {
   const [fileError, setFileError] = useState<string | null>(null);
-  const queue = useSignedCopiesQueue({ contractId: link.ids[0], companyId: link.companyId, onSent: () => undefined });
+  const [asking, setAsking] = useState(false);
+  const queryClient = useQueryClient();
+  const queue = useSignedCopiesQueue({ contractId: link.ids[0], companyId: link.companyId, asking, onSent: () => undefined });
   const { items, busy, staged } = queue;
   const uploads = items.map((item) => ({ key: item.key, name: item.label, view: item.view }));
   const counted = items.filter((item) => item.status !== "refused").length;
@@ -73,6 +78,11 @@ export function AttachContractForm({
       return () => window.removeEventListener("beforeunload", warn);
     }
   }, [items]);
+
+  const cancel = async (item: QueueItem) => {
+    await queue.cancel(item);
+    if (mayBeStored(item.view)) void queryClient.invalidateQueries({ queryKey: attachKeys.all });
+  };
 
   const submit = () => {
     if (busy) return;
@@ -128,7 +138,8 @@ export function AttachContractForm({
                     view={item.view}
                     onRetry={() => queue.resend(item.key)}
                     onRestart={() => queue.resend(item.key)}
-                    onCancel={() => queue.cancel(item)}
+                    onCancel={() => cancel(item)}
+                    onAsking={setAsking}
                     onRemove={() => queue.remove(item.key)}
                   />
                 );
@@ -150,7 +161,7 @@ export function AttachContractForm({
                   </p>
                   {item.status === "sending" ? <Progress value={item.percent} aria-hidden="true" /> : null}
                   {item.message && (item.status === "failed" || item.status === "refused") ? (
-                    <p className="text-sm text-destructive">{item.status === "failed" ? `${ATTACH_TEXTS.nothingStored} ${item.message}` : item.message}</p>
+                    <p className="text-sm text-destructive">{item.status === "failed" && item.message !== SIGNED_COPY_MESSAGES.network ? `${ATTACH_TEXTS.nothingStored} ${item.message}` : item.message}</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     {item.status === "failed" && item.canResend ? (

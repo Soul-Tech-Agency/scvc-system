@@ -1,15 +1,36 @@
 import { useEffect, useRef } from "react";
 
-export function useUploadComeback(waiting: boolean, onComeback: () => void): void {
+export function useUploadComeback(waiting: boolean, onComeback: () => void, asking = false): void {
   const latest = useRef(onComeback);
+  const missed = useRef(false);
+  const justCalled = useRef(false);
   useEffect(() => {
     latest.current = onComeback;
   });
   useEffect(() => {
-    if (!waiting) return;
-    const online = () => latest.current();
+    if (!waiting) {
+      missed.current = false;
+      return;
+    }
+    const comeBack = () => {
+      if (asking) {
+        missed.current = true;
+        return;
+      }
+      if (justCalled.current) return;
+      justCalled.current = true;
+      window.setTimeout(() => {
+        justCalled.current = false;
+      }, 0);
+      latest.current();
+    };
+    if (!asking && missed.current) {
+      missed.current = false;
+      comeBack();
+    }
+    const online = () => comeBack();
     const visible = () => {
-      if (document.visibilityState === "visible") latest.current();
+      if (document.visibilityState === "visible") comeBack();
     };
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", visible);
@@ -17,7 +38,7 @@ export function useUploadComeback(waiting: boolean, onComeback: () => void): voi
       window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [waiting]);
+  }, [waiting, asking]);
 }
 
 export function useScreenAwake(active: boolean): void {

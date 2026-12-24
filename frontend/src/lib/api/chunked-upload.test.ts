@@ -220,12 +220,31 @@ describe("uploadInParts", () => {
     expect(api.partCalls.map((call) => call.n)).toEqual([1, 2, 2]);
   });
 
+  it("retries part 1 too when it was only damaged on the way", async () => {
+    let refused = 0;
+    api.failPart = () => {
+      refused += 1;
+      return refused === 1 ? { status: 422, code: "invalid", message: "Parte inválida.", field: "part" } : null;
+    };
+    await uploadInParts(pdf(2 * PART_SIZE), staged);
+    expect(api.partCalls.map((call) => call.n)).toEqual([1, 1, 2]);
+  });
+
   it("stops at once when part 1 is refused, with the API's text and no other part", async () => {
     const message = "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP).";
-    api.failPart = ({ n }) => (n === 1 ? { status: 422, code: "invalid", message, field: "part" } : null);
+    api.failPart = ({ n }) => (n === 1 ? { status: 422, code: "invalid", message, field: "file" } : null);
     const error = await failureOf(uploadInParts(pdf(3 * PART_SIZE), staged));
     expect(error).toMatchObject({ outcome: "refused", message });
     expect(api.partCalls).toHaveLength(1);
+  });
+
+  it("stops as interrupted at once when a part is refused as too large", async () => {
+    api.failPart = ({ n }) => (n > 1 ? { status: 413, code: "payload_too_large", message: "O arquivo passa de 20 MB." } : null);
+    await expect(uploadInParts(pdf(2 * PART_SIZE), staged)).rejects.toMatchObject({
+      outcome: "interrupted",
+      message: "Envio interrompido em 50%.",
+    });
+    expect(api.partCalls).toHaveLength(2);
   });
 
   it("refuses a size over the limit at the open, before any part", async () => {

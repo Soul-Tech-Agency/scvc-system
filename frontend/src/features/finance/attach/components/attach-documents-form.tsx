@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, CircleCheck, FileText, ShieldAlert, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -15,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatFileSize } from "@/lib/files";
+import { isResumable, mayBeStored } from "@/lib/upload-view";
 
 import { DocumentFields } from "../../documents/components/document-fields";
 import { DuplicateNotice } from "../../documents/components/duplicate-notice";
@@ -27,6 +29,7 @@ import {
 } from "../../documents/lib/field-specs";
 import { ACCEPT_ALL, ACCEPT_NO_XML, FILE_MESSAGES, MAX_BYTES, TYPE_LABELS, kindLabelOf } from "../../documents/lib/labels";
 import type { DocumentTarget, DocumentType, FinanceDocument } from "../../documents/api/types";
+import { attachKeys } from "../api/attach-targets";
 import type { AttachTargetItem } from "../api/paths";
 import { effectiveType, useAttachQueue, type AttachRow, type Blocked } from "../lib/attach-queue";
 import { ATTACH_LIMIT, TARGET_PARAM, type AttachLink } from "../lib/link";
@@ -63,6 +66,7 @@ function Row({
   onRemove,
   onRetry,
   onCancel,
+  onAsking,
   onAnyway,
   onChange,
   onPatch,
@@ -74,6 +78,7 @@ function Row({
   onRemove: (row: AttachRow) => void;
   onRetry: (key: number) => void;
   onCancel: (row: AttachRow) => Promise<void>;
+  onAsking: (asking: boolean) => void;
   onAnyway: (key: number) => void;
   onChange: (row: AttachRow, name: string, value: FieldValue) => void;
   onPatch: (key: number, patch: Partial<AttachRow>) => void;
@@ -88,6 +93,7 @@ function Row({
         onRetry={() => onRetry(row.key)}
         onRestart={() => onRetry(row.key)}
         onCancel={() => onCancel(row)}
+        onAsking={onAsking}
         onRemove={() => onRemove(row)}
       >
         {row.status === "sent" && row.document?.linked_existing ? <p className="text-sm">{ATTACH_TEXTS.linkedExisting}</p> : null}
@@ -227,6 +233,8 @@ export function AttachDocumentsForm({
   });
   const sentRef = useRef<string[]>([]);
 
+  const [asking, setAsking] = useState(false);
+  const queryClient = useQueryClient();
   const queue = useAttachQueue({
     companyId: link.companyId,
     links,
@@ -236,6 +244,7 @@ export function AttachDocumentsForm({
     forbiddenMessage: forbidden,
     missingMessage: "",
     onBlocked: (blocked) => blockedRef.current.onBlocked(blocked, sentRef.current),
+    asking,
   });
   const { rows, busy, staged } = queue;
   const uploads = rows.map((row) => ({ key: row.key, name: row.file.name, view: row.view }));
@@ -273,6 +282,11 @@ export function AttachDocumentsForm({
     queue.resetFields(nextType);
   };
 
+  const cancel = async (row: AttachRow) => {
+    await queue.cancel(row);
+    if (mayBeStored(row.view)) void queryClient.invalidateQueries({ queryKey: attachKeys.all });
+  };
+
   const submit = () => {
     if (busy || preparing) return;
     let valid = true;
@@ -308,7 +322,7 @@ export function AttachDocumentsForm({
         <h2 id={typeId} className="text-base font-medium">{ATTACH_TEXTS.typeHeading}</h2>
         <FieldBox label={ATTACH_TEXTS.typeHeading} hideLabel error={typeError} helper={helper}>
           {(props) => (
-            <Select value={type ?? ""} onValueChange={changeType} disabled={busy || sent > 0}>
+            <Select value={type ?? ""} onValueChange={changeType} disabled={busy || sent > 0 || rows.some((row) => isResumable(row.view))}>
               <SelectTrigger {...props} className="w-full max-md:h-11">
                 <SelectValue placeholder="Escolha o tipo" />
               </SelectTrigger>
@@ -356,7 +370,8 @@ export function AttachDocumentsForm({
                 locked={busy || row.status === "sent"}
                 onRemove={(each) => queue.remove(each.key)}
                 onRetry={queue.retry}
-                onCancel={queue.cancel}
+                onCancel={cancel}
+                onAsking={setAsking}
                 onAnyway={queue.attachAnyway}
                 onChange={(each, name, value) => queue.patch(each.key, { values: { ...each.values, [name]: value }, errors: { ...each.errors, [name]: "" } })}
                 onPatch={queue.patch}
