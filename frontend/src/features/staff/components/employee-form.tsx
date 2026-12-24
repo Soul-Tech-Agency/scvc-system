@@ -494,6 +494,7 @@ function EmployeeCreate() {
           queryKey: partnerSearchKey(values.document),
           queryFn: ({ signal }) => findPartnerByDocument(values.document, signal),
           staleTime: 30_000,
+          networkMode: "always",
         })
       : null;
     try {
