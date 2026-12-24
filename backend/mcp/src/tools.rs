@@ -19,6 +19,7 @@ use crate::enrichers;
 use crate::limits::{Directory, Limiter, Rejected};
 use crate::operations::Class;
 use crate::privacy::{self, Employees};
+use crate::shutdown::Work;
 use crate::writes::{self, WRITE_TOOLS};
 
 const ME_TRIES: usize = 3;
@@ -45,6 +46,7 @@ pub struct State {
     pub writes: Limiter,
     pub rejected: Rejected,
     pub directory: Directory,
+    pub work: Work,
 }
 
 #[derive(Clone)]
@@ -966,7 +968,11 @@ impl rmcp::ServerHandler for Assistant {
         let this = self.clone();
         let identity_owned = identity.clone();
         let name = request.name.to_string();
-        let run = tokio::spawn(async move { this.run(&identity_owned, &name, &arguments).await });
+        let run = self
+            .state
+            .work
+            .calls
+            .spawn(async move { this.run(&identity_owned, &name, &arguments).await });
         let (company, result) = match run.await {
             Ok(Some(done)) => done,
             Ok(None) => return Err(ErrorData::invalid_params("unknown tool", None)),
