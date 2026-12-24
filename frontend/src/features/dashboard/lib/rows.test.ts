@@ -172,6 +172,18 @@ describe("editing the rows", () => {
     expect(updateRow(rows, rows[1].key, (item) => ({ ...item, op: "div" }))[1].op).toBe("div");
   });
 
+  it("forgets the operation of the row that becomes the first", () => {
+    const rows = formulaToRows({ op: "sub", args: [BALANCE, RECEIVABLE] });
+    const up = moveRow(rows, null, 1, 0);
+    expect(up.map((item) => item.op)).toEqual(["add", "add"]);
+    const alone = removeRow(rows, null, rows[0].key);
+    const { rows: again, added } = addTerm(alone, null, "metric");
+    expect(moveRow(again, null, 1, 0).map((item) => [item.key, item.op])).toEqual([
+      [added, "add"],
+      [rows[1].key, "add"],
+    ]);
+  });
+
   it("never leaves the card without a number, and lets a group become empty", () => {
     const alone = firstRows();
     const [fresh] = removeRow(alone, null, alone[0].key);

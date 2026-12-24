@@ -107,6 +107,7 @@ export function CardEditorForm({
     resolver: zodResolver(schema),
     defaultValues: start.saved,
     mode: "onTouched",
+    shouldFocusError: false,
   });
   const { control, reset, setValue, setFocus, formState } = form;
   const { isDirty, submitCount, errors: formErrors } = formState;
@@ -160,7 +161,12 @@ export function CardEditorForm({
   const changeRows = (next: Row[], commit: (rows: Row[]) => void) => {
     commit(next);
     setTooHeavy(null);
-    if (followsRows) setValue("title", suggestedTitle(next, catalog), { shouldDirty: true });
+    if (followsRows) {
+      setValue("title", suggestedTitle(next, catalog), {
+        shouldDirty: true,
+        shouldValidate: submitCount > 0 || Boolean(formErrors.title),
+      });
+    }
     const formula = formulaOf({ title, width, format, rows: next });
     if (formula) askLater.run(formula);
     else askLater.cancel();
@@ -296,6 +302,7 @@ export function CardEditorForm({
               name="rows"
               render={({ field }) => (
                 <FormulaBuilder
+                  ref={field.ref}
                   rows={field.value}
                   errors={errors}
                   submitted={submitCount > 0}

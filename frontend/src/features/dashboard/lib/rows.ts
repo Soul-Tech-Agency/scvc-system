@@ -90,11 +90,15 @@ function requireOneSeason(rows: readonly Row[]): Row[] {
   );
 }
 
+function startWithAdd([first, ...others]: Row[]): Row[] {
+  return first ? [{ ...first, op: "add" }, ...others] : [];
+}
+
 function changeLevel(rows: readonly Row[], groupKey: string | null, change: (level: Row[]) => Row[]): Row[] {
-  if (groupKey === null) return change([...rows]);
+  if (groupKey === null) return startWithAdd(change([...rows]));
   return rows.map((row) => {
     if (row.term.kind !== "group") return row;
-    const inside = row.key === groupKey ? change([...row.term.rows]) : changeLevel(row.term.rows, groupKey, change);
+    const inside = row.key === groupKey ? startWithAdd(change([...row.term.rows])) : changeLevel(row.term.rows, groupKey, change);
     return { ...row, term: { ...row.term, rows: inside } };
   });
 }

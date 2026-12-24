@@ -3,6 +3,7 @@
 import { ChevronsUpDown, Lock } from "lucide-react";
 import { useState } from "react";
 
+import { COMBOBOX_SHEET_DESCRIPTION } from "@/components/shared/async-combobox";
 import { filterOptions } from "@/components/shared/option-combobox";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,7 +124,7 @@ export function MeasureCombobox({
         <SheetContent side="bottom" className="max-h-svh">
           <SheetHeader>
             <SheetTitle>{BUILDER.measure}</SheetTitle>
-            <SheetDescription className="sr-only">{BUILDER.searchMeasure}</SheetDescription>
+            <SheetDescription className="sr-only">{COMBOBOX_SHEET_DESCRIPTION}</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-4">{content}</div>
         </SheetContent>

@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -50,6 +50,7 @@ function seasonPaths(errors: RowErrors): string[] {
 }
 
 export function FormulaBuilder({
+  ref,
   rows,
   errors,
   submitted,
@@ -59,6 +60,7 @@ export function FormulaBuilder({
   readable,
   onChange,
 }: {
+  ref?: Ref<HTMLFieldSetElement>;
   rows: Row[];
   errors: RowErrors;
   submitted: boolean;
@@ -71,6 +73,8 @@ export function FormulaBuilder({
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [status, setStatus] = useState("");
   const fields = useRef<HTMLFieldSetElement>(null);
+  useImperativeHandle(ref, () => fields.current as HTMLFieldSetElement, []);
+  const footerId = useId();
   const afterMenu = useRef<FindTarget | null>(null);
   const focusNext = useNextFocus();
   const total = countTerms(rows);
@@ -129,7 +133,12 @@ export function FormulaBuilder({
 
   return (
     <BuilderContext value={builder}>
-      <FieldSet ref={fields} className="min-w-0 gap-4">
+      <FieldSet
+        ref={fields}
+        tabIndex={-1}
+        aria-describedby={footerError ? footerId : undefined}
+        className="min-w-0 gap-4 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+      >
         <FieldLegend>{BUILDER.legend}</FieldLegend>
         <TermList rows={rows} groupKey={null} groupPosition={null} />
         {total > 1 || rows.length > 1 ? (
@@ -141,7 +150,7 @@ export function FormulaBuilder({
             </p>
           </div>
         ) : null}
-        {footerError ? <FieldErrorMessage id="formula-erro" message={footerError} /> : null}
+        {footerError ? <FieldErrorMessage id={footerId} message={footerError} /> : null}
         {mixedUnits ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />

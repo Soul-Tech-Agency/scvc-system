@@ -202,6 +202,28 @@ describe("removing and clearing", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Adicionar card" })).toHaveFocus());
   });
 
+  it("goes to the start when the only card is removed", async () => {
+    fakeDashboard([THREE()[0]]);
+    const user = open();
+    await choose(user, "Ações do card Saldo", "Remover");
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Seu painel está vazio" })).toHaveFocus());
+  });
+
+  it("does not clear a panel that changed elsewhere", async () => {
+    const fake = fakeDashboard(THREE());
+    const user = open();
+    await within(await findCard("Saldo")).findByText("R$ 182.340,55");
+    fake.dashboard = { version: 9, cards: [...THREE(), aCard(4, { title: "De outra aba" })] };
+    await choose(user, "Mais ações do painel", "Limpar painel");
+    await user.click(await screen.findByRole("button", { name: "Limpar painel" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    expect(dialog).not.toHaveTextContent("A nova ordem não foi salva.");
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
+    expect(fake.callsTo("reset")).toHaveLength(1);
+  });
+
   it("clears the panel and offers the start again", async () => {
     const fake = fakeDashboard(THREE());
     const user = open();
@@ -302,6 +324,35 @@ describe("organizing", () => {
     expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
   });
 
+  it("never drops a card that another tab added while the values were on the way", async () => {
+    const fake = fakeDashboard(THREE());
+    const release = fake.hold("values");
+    const user = open();
+    await findCard("Saldo");
+    await choose(user, "Mais ações do painel", "Organizar cards");
+    await screen.findByRole("heading", { name: "Meu painel · Organizando" });
+    const added = [...THREE(), aCard(4, { title: "De outra aba" })];
+    fake.dashboard = { version: 4, cards: added };
+    release();
+    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(2));
+
+    await user.click(button("Descer o card Saldo"));
+    await user.click(button("Salvar ordem"));
+    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    expect(fake.dashboard.cards).toEqual(added);
+    expect(fake.callsTo("save")[0].body).toMatchObject({ version: 3 });
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
+  });
+
+  it("leaves with Esc before anything inside was used", async () => {
+    const { user } = await organize();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Meu painel · Organizando" })).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Meu painel" })).toBeInTheDocument();
+    await waitFor(() => expect(button("Mais ações do painel")).toHaveFocus());
+  });
+
   it("shows what the API refused beside the action", async () => {
     const { fake, user } = await organize();
     fake.fail("save", { status: 422, code: "invalid", message: "Dados demais.", field: "cards" });
@@ -356,6 +407,21 @@ describe("the empty panel", () => {
     await suggest(user);
     expect(await screen.findByText("Seu painel já tem cards.")).toBeInTheDocument();
     expect(await findCard("Saldo")).toBeInTheDocument();
+  });
+
+  it("asks to reload when the panel changed before the suggestions", async () => {
+    const fake = fakeDashboard();
+    const user = open();
+    await screen.findByRole("heading", { name: "Seu painel está vazio" });
+    fake.dashboard = { version: 2, cards: [] };
+    await suggest(user);
+    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Meu painel" })).toHaveFocus());
+    fake.suggested = { cards: THREE(), truncated: false };
+    await suggest(user);
+    expect(await findCard("Saldo")).toBeInTheDocument();
+    expect(fake.callsTo("suggest").map((call) => call.body)).toEqual([{ version: 0 }, { version: 2 }]);
   });
 
   it("stays when the suggestions fail", async () => {

@@ -24,7 +24,7 @@ import {
   useSaveDashboard,
   useSuggestCards,
 } from "../api/dashboard";
-import type { Card } from "../api/types";
+import type { Card, Dashboard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
 import {
@@ -69,7 +69,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reset = useResetDashboard();
   const suggest = useSuggestCards();
 
-  const [organizing, setOrganizing] = useState(false);
+  const [organizing, setOrganizing] = useState<Dashboard | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ card: Card; open: boolean } | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -170,17 +170,17 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   };
 
   const leaveOrganizing = () => {
-    setOrganizing(false);
+    setOrganizing(null);
     setOrderError(null);
     afterDialog.current = null;
     focusNext(findMenu);
   };
 
   const saveOrder = async (ordered: Card[]) => {
-    if (!layout.data) return;
+    if (!organizing) return;
     setOrderError(null);
     try {
-      await save.mutateAsync({ version: layout.data.version, cards: ordered });
+      await save.mutateAsync({ version: organizing.version, cards: ordered });
       notify.success(ORGANIZE.done);
       leaveOrganizing();
     } catch (error) {
@@ -228,19 +228,19 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         <DashboardGridSkeleton />
       );
     }
-    if (!hasCards) {
-      return <EmptyPanel suggesting={suggest.isPending} onSuggest={() => void suggestCards()} />;
-    }
     if (organizing) {
       return (
         <OrganizePanel
-          cards={cards}
+          cards={organizing.cards}
           saving={save.isPending}
           error={orderError}
           onSave={(ordered) => void saveOrder(ordered)}
           onLeave={leaveOrganizing}
         />
       );
+    }
+    if (!hasCards) {
+      return <EmptyPanel suggesting={suggest.isPending} onSuggest={() => void suggestCards()} />;
     }
     return (
       <>
@@ -250,7 +250,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           refreshing={refreshing}
           onRefresh={() => void refresh()}
           onOrganize={() => {
-            setOrganizing(true);
+            setOrganizing(layout.data);
             focusNext(findHeading);
           }}
           onClear={() => setClearing(true)}
@@ -293,7 +293,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         tabIndex={-1}
         className="self-start rounded-sm text-lg font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {organizing && hasCards ? PANEL.organizing : PANEL.title}
+        {organizing ? PANEL.organizing : PANEL.title}
       </h2>
       <p role="status" className="sr-only">
         {status()}
@@ -350,7 +350,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         orderNotSaved={conflict?.order}
         onReload={async () => {
           await reload();
-          setOrganizing(false);
+          setOrganizing(null);
           setOrderError(null);
           setConflict(null);
         }}

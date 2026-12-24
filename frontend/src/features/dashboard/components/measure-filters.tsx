@@ -43,9 +43,11 @@ function harvestsOf(catalog: Catalog, crop: string | null): CatalogHarvest[] {
 
 function todayText(harvests: readonly CatalogHarvest[], season: SeasonChoice): string | null {
   if (season === null) return null;
-  const read = harvests.filter(
-    (harvest) => harvest.current && (season === ALL || (harvest.season ?? "none") === season),
-  );
+  const read = harvests
+    .filter((harvest) => harvest.current && (season === ALL || (harvest.season ?? "none") === season))
+    .sort(
+      (one, other) => one.starts_on.localeCompare(other.starts_on) || one.name.localeCompare(other.name, "pt-BR"),
+    );
   return read.length > 0 ? BUILDER.today(names.format(read.map((harvest) => harvest.name))) : BUILDER.todayNone;
 }
 

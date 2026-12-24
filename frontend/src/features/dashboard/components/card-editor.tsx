@@ -102,6 +102,9 @@ export function CardEditor({ cardId = null }: { cardId?: string | null }) {
   const layout = useDashboard();
   const catalog = useCatalog();
   const [forbidden, setForbidden] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const isRead = layout.isSuccess && layout.isFetchedAfterMount;
+  if (isRead && !opened) setOpened(true);
   const isNew = cardId === null;
   const title = isNew ? EDITOR.newTitle : EDITOR.editTitle;
 
@@ -111,10 +114,10 @@ export function CardEditor({ cardId = null }: { cardId?: string | null }) {
     if (catalog.isError && !catalog.data) {
       return <ErrorAlert message={CATALOG_FAILED} onRetry={() => void catalog.refetch()} />;
     }
-    if (layout.isError && !layout.isFetching) {
+    if (layout.isError && !layout.isFetching && !opened) {
       return <ErrorAlert message={LAYOUT_FAILED} onRetry={() => void layout.refetch()} />;
     }
-    if (!catalog.data || !layout.data || !layout.isFetchedAfterMount) return <EditorSkeleton />;
+    if (!catalog.data || !layout.data || !(opened || isRead)) return <EditorSkeleton />;
     if (catalog.data.metrics.length === 0) {
       return (
         <EmptyState

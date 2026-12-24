@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -34,6 +34,7 @@ export function OrganizePanel({
   const [order, setOrder] = useState<readonly Card[]>(cards);
   const [moved, setMoved] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const focusNext = useNextFocus();
   const changed = order.some((card, index) => card.id !== cards[index]?.id);
@@ -56,6 +57,18 @@ export function OrganizePanel({
     if (changed) setConfirming(true);
     else onLeave();
   };
+
+  const leaveOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    cancel();
+  });
+  useEffect(() => {
+    const section = panel.current?.closest("section");
+    const listen = (event: KeyboardEvent) => leaveOnEscape(event);
+    section?.addEventListener("keydown", listen);
+    return () => section?.removeEventListener("keydown", listen);
+  }, []);
 
   const moveButton = (card: Card, index: number, direction: Direction) => {
     const isUp = direction === "up";
@@ -83,14 +96,7 @@ export function OrganizePanel({
 
   return (
     <>
-      <div
-        className="flex flex-col gap-4"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
-          event.preventDefault();
-          cancel();
-        }}
-      >
+      <div ref={panel} className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <PendingButton
             type="button"

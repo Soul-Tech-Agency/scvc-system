@@ -127,7 +127,7 @@ describe("a new card", () => {
     expect(screen.getByRole("combobox", { name: "Tipo da safra" })).toHaveTextContent(
       "Todas as safras em andamento",
     );
-    expect(screen.getByText("Hoje: Milho safrinha 2027 e Milho 2026/27.")).toBeInTheDocument();
+    expect(screen.getByText("Hoje: Milho 2026/27 e Milho safrinha 2027.")).toBeInTheDocument();
 
     await pick(user, screen.getByRole("combobox", { name: "Tipo da safra" }), "1ª safra (verão)");
     expect(screen.getByText("Hoje: nenhuma safra em andamento.")).toBeInTheDocument();
@@ -293,6 +293,26 @@ describe("a formula", () => {
   });
 });
 
+describe("the preview", () => {
+  it("ignores an answer that arrives after a newer question", async () => {
+    const fake = fakeDashboard();
+    fake.preview = (card) => ({ value: JSON.stringify(card?.formula) === JSON.stringify(BALANCE) ? "1.00" : "2.00" });
+    const { user } = open();
+    const releaseFirst = fake.hold("preview");
+    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(1));
+    const releaseSecond = fake.hold("preview");
+    await pick(user, measure(), /A pagar em aberto/);
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(2));
+    releaseSecond();
+    expect(await within(preview()).findByText("R$ 2,00")).toBeInTheDocument();
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(within(preview()).getByText("R$ 2,00")).toBeInTheDocument();
+    expect(within(preview()).queryByText("R$ 1,00")).not.toBeInTheDocument();
+  });
+});
+
 describe("the title", () => {
   it("stops following the card once it is typed, and can follow again", async () => {
     fakeDashboard();
@@ -307,6 +327,18 @@ describe("the title", () => {
     expect(title()).toHaveValue("A pagar em aberto");
     await pick(user, measure(), /Saldo das contas/);
     expect(title()).toHaveValue("Saldo das contas");
+  });
+
+  it("loses its error when the suggestion fills it", async () => {
+    fakeDashboard();
+    const { user } = open();
+    await screen.findByRole("combobox", { name: "Número" });
+    await user.click(button("Salvar card"));
+    expect(await screen.findByText("Dê um título ao card.")).toBeInTheDocument();
+    await pick(user, measure(), /Saldo das contas/);
+    expect(title()).toHaveValue("Saldo das contas");
+    await waitFor(() => expect(screen.queryByText("Dê um título ao card.")).not.toBeInTheDocument());
+    expect(title()).toBeValid();
   });
 
   it("refuses more than sixty characters", async () => {
@@ -404,6 +436,22 @@ describe("editing a card", () => {
     });
   });
 
+  it("keeps the form when the reload after a conflict fails", async () => {
+    const fake = fakeDashboard(cards());
+    const { user } = open(cardId(1));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
+    fake.dashboard = { version: 9, cards: cards() };
+    await user.click(button("Salvar card"));
+    fake.fail("layout", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
+    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    expect(await screen.findByText("Não foi possível carregar o seu painel.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Caixa novo")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    expect(await screen.findByText(/O que você digitou foi mantido/)).toBeInTheDocument();
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
+  });
+
   it("puts back at the end a card that was removed elsewhere", async () => {
     const fake = fakeDashboard(cards());
     const { user } = open(cardId(1));
@@ -438,6 +486,9 @@ describe("what the API refuses", () => {
   it("shows a refused formula in the builder", async () => {
     await saveWith({ status: 422, code: "invalid", message: "Este produto não tem safra.", field: "cards/1/formula" });
     expect(await screen.findByText("Este produto não tem safra.")).toBeInTheDocument();
+    const account = screen.getByRole("group", { name: "O que mostrar" });
+    await waitFor(() => expect(account).toHaveFocus());
+    expect(account).toHaveAccessibleDescription("Este produto não tem safra.");
   });
 
   it("sends the member back to the panel when it is too heavy", async () => {
@@ -502,6 +553,7 @@ describe("before the form", () => {
     const { user } = open();
     await user.click(await screen.findByRole("combobox", { name: "Número" }));
     const sheet = await screen.findByRole("dialog", { name: "Número" });
+    expect(sheet).toHaveAccessibleDescription("Digite para buscar e escolha uma opção.");
     await user.click(within(sheet).getByRole("option", { name: /Saldo das contas/ }));
     expect(measure()).toHaveTextContent("Saldo das contas");
   });
