@@ -27,7 +27,6 @@ import { RadioField } from "@/components/shared/radio-field";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
@@ -43,6 +42,7 @@ import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
+import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { usePoliteText } from "../../lib/use-polite-text";
 import {
@@ -431,11 +431,12 @@ function useServiceSteps({
       optional={!editing}
       description={<span title={SERVICE_FORM_TEXTS.numberLabelHint}>{numberHelp}</span>}
       render={({ field, controlProps }) => (
-        <Input
+        <SuggestedNumberInput
           {...controlProps}
           ref={field.ref}
           name={field.name}
           value={field.value}
+          suggested={!editing && !numberTouched}
           maxLength={SERVICE_NUMBER_MAX_LENGTH + 10}
           autoComplete="off"
           placeholder={!editing && nextNumber.isPending ? SERVICE_FORM_TEXTS.numberSearching : undefined}

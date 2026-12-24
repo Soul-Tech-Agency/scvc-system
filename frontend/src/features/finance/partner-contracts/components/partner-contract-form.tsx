@@ -28,7 +28,6 @@ import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/pro
 import { QuantityInput } from "@/components/shared/quantity-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -65,6 +64,7 @@ import {
   type PartnerContractFormInput,
   type PartnerContractFormValues,
 } from "../schemas/partner-contract-schema";
+import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { SellerBalanceHint } from "./seller-balance-hint";
 
 export const PARTNER_FORM_TEXTS = {
@@ -264,11 +264,12 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
           optional={!editing}
           description={numberHelp}
           render={({ field, controlProps }) => (
-            <Input
+            <SuggestedNumberInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={numberValue}
+              suggested={!editing && !numberTouched}
               maxLength={PARTNER_NUMBER_MAX_LENGTH + 10}
               autoComplete="off"
               className="tabular-nums md:max-w-60"
