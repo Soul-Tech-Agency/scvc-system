@@ -29,6 +29,7 @@ export type AccountSelectProps = PickerAriaProps & {
   label?: string;
   exclude?: string | null;
   offered?: boolean;
+  companyId?: string;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -44,6 +45,7 @@ export function AccountSelect({
   label = "Conta",
   exclude = null,
   offered = false,
+  companyId,
   placeholder = ACCOUNT_PLACEHOLDER,
   disabled,
   className,
@@ -54,16 +56,16 @@ export function AccountSelect({
   const router = useRouter();
   const canRead = useCan("account:read");
   const canCreate = useCan("account:create");
-  const list = useQuery({ ...accountListQueryOptions(), enabled: canRead });
+  const list = useQuery({ ...accountListQueryOptions(undefined, companyId), enabled: canRead });
   const isOwner = useIsOwner();
   const canUseShared = useCan("shared_account:use");
   const wantsOffered = offered && canRead && (isOwner || canUseShared);
-  const offeredList = useOfferedAccounts({ enabled: wantsOffered });
+  const offeredList = useOfferedAccounts({ enabled: wantsOffered, companyId });
   const offeredRows = offeredList.data ?? [];
   const accounts = list.data?.data ?? [];
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
   const detail = useQuery({
-    ...accountQueryOptions(value ?? ""),
+    ...accountQueryOptions(value ?? "", companyId),
     enabled: canRead && value !== null && !listed && !list.isPending && !offered,
     retry: false,
   });

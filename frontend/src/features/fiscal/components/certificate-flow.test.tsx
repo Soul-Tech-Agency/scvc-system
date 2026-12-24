@@ -346,7 +346,7 @@ describe("CertificateDialog refusals", () => {
     await fillAndSend(dialog);
 
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Sem conexão com o servidor. Confira a internet e tente de novo.");
+    expect(alert).toHaveTextContent("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.");
     expect(within(dialog).getByText("certificado-boasafra.pfx")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Senha do certificado")).toHaveValue("segredo");
     expect(within(dialog).getByRole("button", { name: "Trocar certificado" })).toBeEnabled();

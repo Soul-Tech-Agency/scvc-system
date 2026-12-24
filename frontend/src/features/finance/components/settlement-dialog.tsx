@@ -26,10 +26,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
+import { isReleased } from "@/lib/api/upload-release";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useFileUpload } from "@/lib/use-file-upload";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
@@ -59,6 +61,7 @@ import {
   RECEIPT_TEXTS,
   ReceiptPart,
   ReceiptRetryView,
+  ReceiptUploadRow,
   uploadReceipt,
   useReceiptDraft,
   receiptSignature,
@@ -192,7 +195,8 @@ function SettlementForm({
   startOn,
   onDone,
   onCancel,
-  showReceipt,
+  companyId,
+  canShowReceipt,
   onReceiptFailed,
   onBusy,
 }: {
@@ -201,22 +205,22 @@ function SettlementForm({
   startOn: number | null;
   onDone: () => void;
   onCancel: () => void;
-  showReceipt: boolean;
+  companyId: string | undefined;
+  canShowReceipt: boolean;
   onReceiptFailed: (failure: ReceiptFailure) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const receipt = useReceiptDraft();
+  const upload = useFileUpload("finance_document", companyId);
+  const [showReceipt] = useState(canShowReceipt);
+  const receipt = useReceiptDraft(upload.companyId);
   const [sending, setSending] = useState(false);
-  const uploadController = useRef<AbortController | null>(null);
-
-  useEffect(() => () => uploadController.current?.abort(), []);
   const queryClient = useQueryClient();
   const registerIntercompany = useRegisterIntercompanyPayment();
   const kind = kindOf(title);
   const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
-  const accounts = useAccounts(undefined, { enabled: canReadAccounts });
+  const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
   const open = openInstallments(title);
   const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
   const owedOf = useMemo(() => {
@@ -257,7 +261,7 @@ function SettlementForm({
   const net = settlementNet(amount ?? 0, interest, discount);
   const canUseShared = useCan("shared_account:use");
   const mayUseOffered = allowOffered && canReadAccounts && canUseShared;
-  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered });
+  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered, companyId: upload.companyId });
   const offeredChoice =
     mayUseOffered && values.account
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
@@ -305,6 +309,7 @@ function SettlementForm({
   const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
     try {
       await registerIntercompany.mutateAsync({
+        companyId: upload.companyId,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -322,7 +327,7 @@ function SettlementForm({
         }
         if (isNotFound(error)) {
           const titleStillThere = await queryClient
-            .fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 })
+            .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
             .then(() => true)
             .catch((reason: unknown) => !isNotFound(reason));
           if (!titleStillThere) {
@@ -368,6 +373,7 @@ function SettlementForm({
     let registered: Settlement;
     try {
       registered = await register.mutateAsync({
+        companyId: upload.companyId,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -399,16 +405,25 @@ function SettlementForm({
         type: receipt.type,
         values: receipt.values,
       };
-      uploadController.current = new AbortController();
+      const { signal } = upload.start(snapshot.file?.size ?? 0);
       setSending(true);
       onBusy(true);
       try {
         await uploadReceipt(registered.id, snapshot, receipt.ring.keyFor(receiptSignature(snapshot, "false")), {
-          signal: uploadController.current.signal,
+          signal,
+          companyId: upload.companyId,
+          onUpload: upload.onUpload,
         });
         await refreshAfterDocumentChange(queryClient);
       } catch (error) {
-        onReceiptFailed({ settlementId: registered.id, titleId: registered.title_id, snapshot, ring: receipt.ring, failure: classifyAttachError(error) });
+        onReceiptFailed({
+          companyId: upload.companyId,
+          settlementId: registered.id,
+          titleId: registered.title_id,
+          snapshot,
+          ring: receipt.ring,
+          failure: classifyAttachError(error),
+        });
         return;
       } finally {
         setSending(false);
@@ -425,171 +440,177 @@ function SettlementForm({
   const blocked = !canReadAccounts;
 
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
-      {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
-      <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
-      {pickInstallment ? (
-        <FormField
-          control={form.control}
-          name="installment"
-          label={SETTLEMENT_TEXTS.installment}
-          render={({ field, controlProps }) => (
-            <Select value={field.value ?? ""} onValueChange={changeInstallment}>
-              <SelectTrigger
+    <>
+      {upload.view && receipt.file ? <ReceiptUploadRow file={receipt.file} upload={upload} /> : null}
+      <div hidden={upload.view !== null}>
+        <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+          {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
+          <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
+          {pickInstallment ? (
+            <FormField
+              control={form.control}
+              name="installment"
+              label={SETTLEMENT_TEXTS.installment}
+              render={({ field, controlProps }) => (
+                <Select value={field.value ?? ""} onValueChange={changeInstallment}>
+                  <SelectTrigger
+                    {...controlProps}
+                    ref={field.ref}
+                    className="w-full max-md:h-11 max-sm:min-h-11 max-sm:text-left max-sm:whitespace-normal max-sm:data-[size=default]:h-auto max-sm:*:data-[slot=select-value]:line-clamp-none"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start">
+                    {open.map((installment) => (
+                      <SelectItem key={installment.number} value={String(installment.number)}>
+                        {installmentLine(installment)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          ) : chosen ? (
+            <p className="text-sm tabular-nums">{installmentLine(chosen, title.installments.length)}</p>
+          ) : null}
+          <FormField
+            control={form.control}
+            name="account"
+            label={texts.account}
+            render={({ field, controlProps }) => (
+              <AccountSelect
                 {...controlProps}
                 ref={field.ref}
-                className="w-full max-md:h-11 max-sm:min-h-11 max-sm:text-left max-sm:whitespace-normal max-sm:data-[size=default]:h-auto max-sm:*:data-[slot=select-value]:line-clamp-none"
+                offered={allowOffered}
+                companyId={upload.companyId}
+                value={field.value}
+                onChange={(next) => {
+                  accountTouched.current = true;
+                  field.onChange(next);
+                }}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          {offeredChoice ? (
+            <div className="flex flex-col gap-2">
+              <Alert variant="info" role="note">
+                <Building2 aria-hidden="true" />
+                <AlertTitle>{INTERCOMPANY_TEXTS.noticeTitle}</AlertTitle>
+                <AlertDescription>
+                  {intercompanyNotice(offeredChoice.account_name, offeredChoice.company_name, formatMoney(net))}
+                </AlertDescription>
+              </Alert>
+              <p className="text-sm text-muted-foreground wrap-anywhere">
+                {intercompanyDescriptionLine(offeredChoice.company_name, title.description)}
+              </p>
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="amount"
+              label={texts.amount}
+              description={missing !== null ? `Falta ${formatMoney(missing)} nesta parcela.` : undefined}
+              render={({ field, controlProps }) => (
+                <MoneyInput
+                  {...controlProps}
+                  ref={field.ref}
+                  name={field.name}
+                  value={field.value}
+                  onChange={(next) => {
+                    typedAmount.current = true;
+                    field.onChange(next);
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="date"
+              label={SETTLEMENT_TEXTS.date}
+              render={({ field, controlProps }) => (
+                <DateInput
+                  {...controlProps}
+                  ref={field.ref}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+          </div>
+          <Collapsible open={showExtras} onOpenChange={setExtrasOpen} className="flex flex-col gap-1">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="group -ml-2.5 h-auto min-h-11 self-start py-2 text-left whitespace-normal md:min-h-10"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" align="start">
-                {open.map((installment) => (
-                  <SelectItem key={installment.number} value={String(installment.number)}>
-                    {installmentLine(installment)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        />
-      ) : chosen ? (
-        <p className="text-sm tabular-nums">{installmentLine(chosen, title.installments.length)}</p>
-      ) : null}
-      <FormField
-        control={form.control}
-        name="account"
-        label={texts.account}
-        render={({ field, controlProps }) => (
-          <AccountSelect
-            {...controlProps}
-            ref={field.ref}
-            offered={allowOffered}
-            value={field.value}
-            onChange={(next) => {
-              accountTouched.current = true;
-              field.onChange(next);
-            }}
-            onBlur={field.onBlur}
+                <ChevronRight
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                  className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                />
+                <span className="min-w-0">
+                  <FieldLabelText label={SETTLEMENT_TEXTS.extras} optional />
+                </span>
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="grid grid-cols-1 gap-4 pt-2 *:min-w-0 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="interest"
+                label={SETTLEMENT_TEXTS.interest}
+                render={({ field, controlProps }) => (
+                  <MoneyInput
+                    {...controlProps}
+                    aria-required={undefined}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="discount"
+                label={SETTLEMENT_TEXTS.discount}
+                render={({ field, controlProps }) => (
+                  <MoneyInput
+                    {...controlProps}
+                    aria-required={undefined}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            </CollapsibleContent>
+          </Collapsible>
+          {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
+          <NetLine
+            label={texts.net}
+            accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (account?.name ?? null)}
+            net={net}
           />
-        )}
-      />
-      {offeredChoice ? (
-        <div className="flex flex-col gap-2">
-          <Alert variant="info" role="note">
-            <Building2 aria-hidden="true" />
-            <AlertTitle>{INTERCOMPANY_TEXTS.noticeTitle}</AlertTitle>
-            <AlertDescription>
-              {intercompanyNotice(offeredChoice.account_name, offeredChoice.company_name, formatMoney(net))}
-            </AlertDescription>
-          </Alert>
-          <p className="text-sm text-muted-foreground wrap-anywhere">
-            {intercompanyDescriptionLine(offeredChoice.company_name, title.description)}
-          </p>
-        </div>
-      ) : null}
-      <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
-        <FormField
-          control={form.control}
-          name="amount"
-          label={texts.amount}
-          description={missing !== null ? `Falta ${formatMoney(missing)} nesta parcela.` : undefined}
-          render={({ field, controlProps }) => (
-            <MoneyInput
-              {...controlProps}
-              ref={field.ref}
-              name={field.name}
-              value={field.value}
-              onChange={(next) => {
-                typedAmount.current = true;
-                field.onChange(next);
-              }}
-              onBlur={field.onBlur}
-            />
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="date"
-          label={SETTLEMENT_TEXTS.date}
-          render={({ field, controlProps }) => (
-            <DateInput
-              {...controlProps}
-              ref={field.ref}
-              name={field.name}
-              value={field.value}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-            />
-          )}
-        />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel} disabled={sending}>
+              {CANCEL_LABEL}
+            </Button>
+            <SubmitButton pendingLabel={sending ? RECEIPT_TEXTS.sending : SETTLEMENT_TEXTS.pending} disabled={blocked || receipt.preparing}>
+              {SETTLEMENT_TEXTS.submit}
+            </SubmitButton>
+          </DialogFooter>
+        </Form>
       </div>
-      <Collapsible open={showExtras} onOpenChange={setExtrasOpen} className="flex flex-col gap-1">
-        <CollapsibleTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            className="group -ml-2.5 h-auto min-h-11 self-start py-2 text-left whitespace-normal md:min-h-10"
-          >
-            <ChevronRight
-              aria-hidden="true"
-              data-icon="inline-start"
-              className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-            />
-            <span className="min-w-0">
-              <FieldLabelText label={SETTLEMENT_TEXTS.extras} optional />
-            </span>
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="grid grid-cols-1 gap-4 pt-2 *:min-w-0 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="interest"
-            label={SETTLEMENT_TEXTS.interest}
-            render={({ field, controlProps }) => (
-              <MoneyInput
-                {...controlProps}
-                aria-required={undefined}
-                ref={field.ref}
-                name={field.name}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="discount"
-            label={SETTLEMENT_TEXTS.discount}
-            render={({ field, controlProps }) => (
-              <MoneyInput
-                {...controlProps}
-                aria-required={undefined}
-                ref={field.ref}
-                name={field.name}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-        </CollapsibleContent>
-      </Collapsible>
-      {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
-      <NetLine
-        label={texts.net}
-        accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (account?.name ?? null)}
-        net={net}
-      />
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} disabled={sending}>
-          {CANCEL_LABEL}
-        </Button>
-        <SubmitButton pendingLabel={sending ? RECEIPT_TEXTS.sending : SETTLEMENT_TEXTS.pending} disabled={blocked || receipt.preparing}>
-          {SETTLEMENT_TEXTS.submit}
-        </SubmitButton>
-      </DialogFooter>
-    </Form>
+    </>
   );
 }
 
@@ -597,6 +618,7 @@ export type SettlementDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: SettlementTitle | null;
+  companyId?: string;
   installmentNumber?: number | null;
   onSettled?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -610,6 +632,7 @@ export function SettlementDialog({
   open,
   onOpenChange,
   title,
+  companyId,
   installmentNumber = null,
   onSettled,
   onCloseAutoFocus,
@@ -620,9 +643,10 @@ export function SettlementDialog({
   const kind = title ? kindOf(title) : "payable";
   const [failure, setFailure] = useState<ReceiptFailure | null>(null);
   const [busy, setBusy] = useState(false);
+  const sendingInParts = busy && isReleased("finance_document");
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
-  const showReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
+  const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
   const giveUp = () => {
     setFailure(null);
@@ -668,9 +692,11 @@ export function SettlementDialog({
         ) : title ? (
           <>
             <DialogHeader>
-              <DialogTitle className="wrap-anywhere">{settlementDialogTitle(title)}</DialogTitle>
+              <DialogTitle className="wrap-anywhere">
+                {sendingInParts ? RECEIPT_TEXTS.registered : settlementDialogTitle(title)}
+              </DialogTitle>
               <DialogDescription className="wrap-anywhere">
-                {`${payeeLabel(title)} · ${TITLE_KIND_TEXTS[kind].single}`}
+                {sendingInParts ? settlementDialogTitle(title) : `${payeeLabel(title)} · ${TITLE_KIND_TEXTS[kind].single}`}
               </DialogDescription>
             </DialogHeader>
             <SettlementForm
@@ -683,7 +709,8 @@ export function SettlementDialog({
                 onSettled?.();
               }}
               onCancel={() => onOpenChange(false)}
-              showReceipt={showReceipt}
+              companyId={companyId}
+              canShowReceipt={canShowReceipt}
               onReceiptFailed={setFailure}
               onBusy={setBusy}
             />
@@ -714,6 +741,7 @@ export function reverseSettlementDescription(
 
 export function ReverseSettlementDialog({
   settlement,
+  companyId,
   open,
   onOpenChange,
   undone,
@@ -722,6 +750,7 @@ export function ReverseSettlementDialog({
   onCloseAutoFocus,
 }: {
   settlement: Settlement | null;
+  companyId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   undone: boolean;
@@ -729,7 +758,7 @@ export function ReverseSettlementDialog({
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const remove = useRemoveSettlement();
+  const remove = useRemoveSettlement(companyId);
   const offset = settlement?.offset != null;
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
   if (settlement && intercompany) {
@@ -737,6 +766,7 @@ export function ReverseSettlementDialog({
       <ReverseIntercompanyDialog
         side="expense"
         paymentId={intercompany.payment_id}
+        companyId={companyId}
         company={intercompany.company_name}
         title={expenseReverseTitle(formatCalendarDate(settlement.settled_on))}
         description={expenseReverseDescription(

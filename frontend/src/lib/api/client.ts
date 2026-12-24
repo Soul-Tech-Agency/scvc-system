@@ -18,6 +18,10 @@ import type { paths } from "./schema";
 
 export const COMPANY_HEADER = "X-Company-Id";
 
+export function companyHeaders(companyId: string | undefined): { [COMPANY_HEADER]: string } | undefined {
+  return companyId ? { [COMPANY_HEADER]: companyId } : undefined;
+}
+
 function isAbort(error: unknown): boolean {
   return (
     typeof error === "object" &&
