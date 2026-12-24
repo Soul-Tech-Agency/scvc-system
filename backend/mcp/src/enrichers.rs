@@ -19,6 +19,7 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
 pub const SHORTFALL_CHARGE_APPROVE: &str = "finance_waiver_shortfall_charge_approve";
 pub const SHORTFALL_CHARGE_DISMISS: &str = "finance_waiver_shortfall_charge_dismiss";
@@ -354,6 +355,18 @@ pub fn shown_name(value: &Value) -> Option<String> {
         .as_str()
         .map(|_| clean(value))
         .filter(|name| !name.trim().is_empty())
+}
+
+/// The task of a new purchase request: number and title, the number alone
+/// without a readable title, or the id when the task cannot be read.
+fn task_line(task: Option<&Value>, id: &str) -> String {
+    let number = task.and_then(|task| task["number"].as_i64());
+    let title = task.and_then(|task| shown_name(&task["title"]));
+    match (number, title) {
+        (Some(number), Some(title)) => format!("Da tarefa nº {number}: {title}"),
+        (Some(number), None) => format!("Da tarefa nº {number}"),
+        (None, _) => format!("Da tarefa {}", crate::stock::unknown_name(id)),
+    }
 }
 
 fn uuid(value: &Value) -> Option<Uuid> {
@@ -900,6 +913,10 @@ impl Assistant {
             PURCHASE_REGISTER => Ok(self
                 .purchase_balance(identity, employees, body, batch)
                 .await),
+            REQUEST_REGISTER => {
+                self.request_task(identity, employees, &body["task_id"], batch)
+                    .await
+            }
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
@@ -927,6 +944,33 @@ impl Assistant {
             }
             _ => Ok(Enriched::default()),
         }
+    }
+
+    /// The task a purchase request is born in, read once per batch.
+    async fn request_task(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        task: &Value,
+        batch: &mut Batch,
+    ) -> Result<Enriched, ToolFailure> {
+        if task.is_null() {
+            return Ok(Enriched::default());
+        }
+        let path = record_path("tasks", task)?;
+        let line = match batch.task_lines.get(&path) {
+            Some(line) => line.clone(),
+            None => {
+                let record = self.record(identity, employees, &path).await.ok();
+                let line = task_line(record.as_ref(), path.trim_start_matches("/tasks/"));
+                batch.task_lines.insert(path, line.clone());
+                line
+            }
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            ..Enriched::default()
+        })
     }
 
     /// AC-3b: the balance the purchase leaves the producer with, in the

@@ -107,6 +107,7 @@ A request may be born in a task (`task_id`, ADR 0054). Whoever is, now, a respon
 Everything else keeps its permission: removing a quote, `choose`, `approve`, `buy`, `cancel`, the undos, `update`, and the name suggestions. The user decided it on 2026-12-24, knowing that naming someone a responsible opens the prices of that task to him.
 
 - **Who:** `TaskDirectory.responsible_for`, asked on each call, never stored: a member, or the employee whose current record is linked to the account (ADR 0021). An integration key never has it. Through the assistant it also needs `Actor::scope_allows` for each permission it stands in for (see `crates/shared_kernel/docs/caller-and-actor.md`).
+- **A member removed and added again** gets back the right on the tasks he is still responsible for, as `tasks` works.
 - **One function decides:** `authorize` in `application/usecases/mod.rs`. The order is the permission, the right (403 `forbidden`, the same for a request that doesn't exist), the version (409), and the status (422).
 - **Prices are decided per request.** The general list uses only `quote:read`, also for the requests of his own tasks.
 - **Linking** needs a task the caller can open: `task:read` (then a task the company doesn't have is 404 `not_found`), or being its responsible (else 403, also for one that doesn't exist). It is checked before the transaction.

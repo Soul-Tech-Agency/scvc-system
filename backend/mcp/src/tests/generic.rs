@@ -1,25 +1,60 @@
 use std::sync::Arc;
 
 use axum::extract::Path;
-use axum::response::Json;
-use axum::routing::get;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Json};
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 
-use super::writes::{Shared, write_api};
-use super::{CONNECTION, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
+use super::writes::{Shared, write, write_api};
+use super::{CONNECTION, EMPLOYEE, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
 const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
 const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
+const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
+const OTHER_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
+const TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b2";
+const UNTITLED_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b3";
+const EMPLOYEE_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b4";
+const FORBIDDEN_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b5";
 const OTHER_CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000099";
 
 async fn full() -> (super::Server, Shared) {
     let ledger = Shared::default();
     let shared = Arc::clone(&ledger);
+    let steps = Arc::clone(&ledger);
     let server = server_with(move |resource| {
         write_api(resource, shared)
+            .route(
+                "/purchase-requests/{id}/{step}",
+                post(
+                    move |headers: HeaderMap,
+                          Path((id, step)): Path<(String, String)>,
+                          Json(body): Json<Value>| {
+                        let path = format!("/purchase-requests/{id}/{step}");
+                        write(steps.clone(), headers, "POST", path, body)
+                    },
+                ),
+            )
+            .route(
+                "/tasks/{id}",
+                get(|Path(id): Path<String>| async move {
+                    let (title, responsible) = match id.as_str() {
+                        TASK => ("Cotação das\u{202e} câmeras", ACCOUNT),
+                        UNTITLED_TASK => (" ", ACCOUNT),
+                        EMPLOYEE_TASK => ("Trocar a lona", EMPLOYEE),
+                        _ => return StatusCode::FORBIDDEN.into_response(),
+                    };
+                    Json(json!({ "data": {
+                        "id": id, "number": 12, "title": title,
+                        "responsibles": [{ "kind": "member", "id": responsible }],
+                    } }))
+                    .into_response()
+                }),
+            )
             .route(
                 "/purchase-requests/{id}",
                 get(|Path(id): Path<String>| async move {
@@ -1080,6 +1115,206 @@ async fn choosing_buying_and_marking_bind_the_version_the_preview_read() {
             answer["apply"]["items"][0]["body"]["version"], 4,
             "{operation}: {answer}"
         );
+    }
+}
+
+fn request_step(operation: &str, request: &str, body: Option<Value>) -> Value {
+    let mut item = json!({
+        "operation_id": format!("procurement_{operation}"),
+        "path_params": { "id": request },
+    });
+    if let Some(body) = body {
+        item["body"] = body;
+    }
+    item
+}
+
+async fn applies_the_version_read(step: &str, bodies: &[Option<Value>]) {
+    let operation = format!("purchase_request_{step}");
+    let (server, ledger) = full().await;
+    for body in bodies {
+        let items = json!([request_step(&operation, REQUEST, body.clone())]);
+        let (error, answer) = preview(&server, FULL, items).await;
+        assert!(!error, "{step} {body:?}: {answer}");
+        let mut expected = match body {
+            Some(Value::Object(fields)) => Value::Object(fields.clone()),
+            _ => json!({}),
+        };
+        expected["version"] = json!(4);
+        let sent = &answer["apply"]["items"][0];
+        assert_eq!(sent["body"], expected, "{step} {body:?}");
+        assert_eq!(
+            sent["path"],
+            format!("/purchase-requests/{REQUEST}/{}", step.replace('_', "-"))
+        );
+    }
+
+    let last = bodies.last().cloned().flatten();
+    let items = json!([request_step(&operation, REQUEST, last.clone())]);
+    let (_, answer) = preview(&server, FULL, items).await;
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", answer["apply"].clone())
+        .await;
+    assert!(!error, "{step}: {text}");
+    let applied: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(applied["items"][0]["status"], "done", "{step}: {applied}");
+    assert_eq!(ledger.lock().unwrap().runs, 1, "{step}");
+
+    let mut chosen = last.filter(Value::is_object).unwrap_or_else(|| json!({}));
+    chosen["version"] = json!(2);
+    let items = json!([request_step(&operation, REQUEST, Some(chosen.clone()))]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{step}: {answer}");
+    assert_eq!(answer["apply"]["items"][0]["body"], chosen, "{step}");
+}
+
+fn optional_bodies() -> [Option<Value>; 4] {
+    [
+        Some(json!({})),
+        Some(json!({ "version": null })),
+        Some(Value::Null),
+        None,
+    ]
+}
+
+#[tokio::test]
+async fn unmarking_binds_the_version_the_preview_read() {
+    applies_the_version_read("unmark", &optional_bodies()).await;
+}
+
+#[tokio::test]
+async fn approving_binds_the_version_the_preview_read() {
+    applies_the_version_read("approve", &optional_bodies()).await;
+    applies_the_version_read("approve", &[Some(json!({ "note": "Compre na Loja" }))]).await;
+}
+
+#[tokio::test]
+async fn rejecting_binds_the_version_the_preview_read() {
+    applies_the_version_read("reject", &optional_bodies()).await;
+    applies_the_version_read("reject", &[Some(json!({ "note": "Está caro" }))]).await;
+}
+
+#[tokio::test]
+async fn canceling_binds_the_version_the_preview_read() {
+    applies_the_version_read("cancel", &[Some(json!({ "reason": "Não precisa mais" }))]).await;
+}
+
+#[tokio::test]
+async fn undoing_the_choice_binds_the_version_the_preview_read() {
+    applies_the_version_read("undo_choice", &optional_bodies()).await;
+}
+
+#[tokio::test]
+async fn undoing_the_purchase_binds_the_version_the_preview_read() {
+    applies_the_version_read("undo_buy", &optional_bodies()).await;
+}
+
+fn quote_of(request: &str) -> Value {
+    request_step(
+        "quote_register",
+        request,
+        Some(json!({
+            "store_name": "Loja B", "product_unit_price": 900, "service_unit_price": 0,
+        })),
+    )
+}
+
+#[tokio::test]
+async fn two_items_on_the_same_purchase_request_are_refused_before_the_registration() {
+    let (server, ledger) = full().await;
+    let mut removal = request_step("quote_remove", REQUEST, None);
+    removal["path_params"]["quote_id"] = json!(QUOTE);
+    for second in [
+        quote_of(REQUEST),
+        quote_of(&REQUEST.to_uppercase()),
+        quote_of(&REQUEST.replace('-', "")),
+        removal,
+        request_step(
+            "purchase_request_update",
+            REQUEST,
+            Some(json!({ "notes": "Urgente" })),
+        ),
+        request_step("purchase_request_unmark", REQUEST, None),
+    ] {
+        let first = request_step(
+            "purchase_request_mark",
+            REQUEST,
+            Some(json!({ "quote_id": QUOTE })),
+        );
+        let items = json!([first, quote_of(OTHER_REQUEST), second]);
+        let (error, answer) = preview(&server, FULL, items).await;
+        assert!(error, "{second}: {answer}");
+        assert_eq!(
+            answer, "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.",
+            "{second}"
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn items_on_two_purchase_requests_go_in_one_batch() {
+    let (server, ledger) = full().await;
+    let items = json!([quote_of(REQUEST), quote_of(OTHER_REQUEST)]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+async fn new_request_lines(task: Option<Value>) -> Value {
+    let (server, _) = full().await;
+    let mut body = json!({
+        "item": "Câmera externa", "quantity": "8", "unit": "unit", "requested_by": "Ana",
+    });
+    if let Some(task) = task {
+        body["task_id"] = task;
+    }
+    let item = json!({ "operation_id": "procurement_purchase_request_register", "body": body });
+    let (error, answer) = preview(&server, FULL, json!([item, item])).await;
+    assert!(!error, "{answer}");
+    let lines = |index: usize| {
+        let lines = answer["items"][index]["lines"].as_array().unwrap();
+        lines
+            .iter()
+            .filter(|line| line.as_str().unwrap().contains("tarefa"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(0), lines(1));
+    Value::Array(lines(0))
+}
+
+#[tokio::test]
+async fn a_new_request_shows_the_number_and_the_title_of_its_task() {
+    assert_eq!(
+        new_request_lines(Some(json!(TASK))).await,
+        json!(["Da tarefa nº 12: Cotação das câmeras"])
+    );
+}
+
+#[tokio::test]
+async fn a_new_request_shows_only_the_number_of_a_task_without_a_readable_title() {
+    assert_eq!(
+        new_request_lines(Some(json!(UNTITLED_TASK))).await,
+        json!(["Da tarefa nº 12"])
+    );
+}
+
+#[tokio::test]
+async fn a_new_request_shows_the_id_of_a_task_that_cannot_be_read() {
+    for task in [FORBIDDEN_TASK, EMPLOYEE_TASK] {
+        assert_eq!(
+            new_request_lines(Some(json!(task))).await,
+            json!([format!("Da tarefa {task} (nome não disponível)")])
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_new_request_without_a_task_shows_no_task_line() {
+    for task in [None, Some(Value::Null)] {
+        assert_eq!(new_request_lines(task).await, json!([]));
     }
 }
 

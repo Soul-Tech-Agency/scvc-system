@@ -299,3 +299,185 @@ async fn an_integration_key_never_has_the_right_of_a_responsible(pool: PgPool) {
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     }
 }
+
+#[sqlx::test]
+async fn a_changed_responsible_loses_and_gains_the_right_with_the_task(pool: PgPool) {
+    let connected = connect_assistant_with(pool, "read").await;
+    let Connected {
+        api,
+        session,
+        company,
+        ..
+    } = &connected;
+    let dora = dora(&api.pool).await;
+    let ana = confirmed_user_ana(api).await;
+    add_ana(api, session, company).await;
+    let ana_session = session_of(&api.pool, ana).await;
+    let area = id_of(&created(&connected, "/areas", json!({ "name": "Geral" })).await);
+    let task = created(
+        &connected,
+        "/tasks",
+        json!({ "title": "Cotação das câmeras", "area_id": area, "responsible_ids": [ana] }),
+    )
+    .await;
+    let task = format!("/tasks/{}", id_of(&task));
+    let request = request_in(&connected, task.trim_start_matches("/tasks/")).await;
+    let request = format!("/purchase-requests/{request}");
+
+    for (responsible, read, quoted) in [
+        (None, StatusCode::OK, StatusCode::CREATED),
+        (Some(dora), StatusCode::FORBIDDEN, StatusCode::FORBIDDEN),
+        (Some(ana), StatusCode::OK, StatusCode::CREATED),
+    ] {
+        if let Some(responsible) = responsible {
+            let (status, _, answer) = api
+                .call(
+                    "PATCH",
+                    &task,
+                    Some(session),
+                    Some(company),
+                    Some(json!({ "responsible_ids": [responsible] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        let (status, _, answer) = api
+            .call("GET", &request, Some(&ana_session), Some(company), None)
+            .await;
+        assert_eq!(status, read, "{answer}");
+        let (status, _, answer) = api
+            .call(
+                "POST",
+                &format!("{request}/quotes"),
+                Some(&ana_session),
+                Some(company),
+                Some(quote("Loja B")),
+            )
+            .await;
+        assert_eq!(status, quoted, "{answer}");
+    }
+}
+
+struct AssistantRequest {
+    connected: Connected,
+    path: String,
+    quote_id: String,
+}
+
+impl AssistantRequest {
+    async fn new(pool: PgPool) -> Self {
+        let connected = connect_assistant_with(pool, "full").await;
+        let dora = dora(&connected.api.pool).await;
+        let area = id_of(&created(&connected, "/areas", json!({ "name": "Geral" })).await);
+        let task = created(
+            &connected,
+            "/tasks",
+            json!({ "title": "Cotação das câmeras", "area_id": area, "responsible_ids": [dora] }),
+        )
+        .await;
+        let path = format!(
+            "/purchase-requests/{}",
+            request_in(&connected, &id_of(&task)).await
+        );
+        let mut request = Self {
+            connected,
+            path,
+            quote_id: String::new(),
+        };
+        let read = request.read().await;
+        assert_eq!(read["task"]["title"], "Cotação das câmeras");
+        request.quote_id = id_of(&read["quotes"][0]);
+        request
+    }
+
+    async fn read(&self) -> Value {
+        let Connected { api, access, .. } = &self.connected;
+        let (status, mut answer) = mcp_get(&api.router, &self.path, access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["data"].take()
+    }
+
+    async fn confirm(&self, step: &str, body: Value) -> (StatusCode, Value) {
+        let Connected { api, access, .. } = &self.connected;
+        let path = format!("{}/{step}", self.path);
+        confirmed_send(api, access, "POST", &path, body).await
+    }
+
+    async fn confirm_at_the_version_read(&self, step: &str, mut body: Value) -> Value {
+        body["version"] = self.read().await["version"].clone();
+        let (status, answer) = self.confirm(step, body).await;
+        assert_eq!(status, StatusCode::OK, "{step} {answer}");
+        self.read().await
+    }
+
+    async fn require_approval(&self) {
+        let Connected {
+            api,
+            session,
+            company,
+            ..
+        } = &self.connected;
+        let (status, _, answer) = api
+            .call(
+                "PATCH",
+                "/procurement/settings",
+                Some(session),
+                Some(company),
+                Some(json!({ "approval_required": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+}
+
+#[sqlx::test]
+async fn the_assistant_buys_a_request_of_a_task_at_the_version_it_read(pool: PgPool) {
+    let request = AssistantRequest::new(pool).await;
+    let purchase = json!({ "quote_id": request.quote_id, "bought_by": "Marquinho" });
+
+    let (status, refused) = request.confirm("buy", purchase.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "version");
+
+    let bought = request.confirm_at_the_version_read("buy", purchase).await;
+    assert_eq!(bought["status"], "bought");
+    assert_eq!(bought["bought"]["bought_by"], "Marquinho");
+    assert_eq!(bought["choice"]["amount"], 200_000);
+}
+
+#[sqlx::test]
+async fn the_assistant_chooses_a_store_for_a_request_of_a_task_at_the_version_it_read(
+    pool: PgPool,
+) {
+    let request = AssistantRequest::new(pool).await;
+    request.require_approval().await;
+    let choice = json!({ "quote_id": request.quote_id });
+
+    let (status, refused) = request.confirm("choose", choice.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "version");
+
+    let chosen = request.confirm_at_the_version_read("choose", choice).await;
+    assert_eq!(chosen["status"], "awaiting_approval");
+    assert_eq!(chosen["choice"]["amount"], 200_000);
+}
+
+#[sqlx::test]
+async fn the_assistant_unmarks_a_quote_of_a_request_of_a_task(pool: PgPool) {
+    let request = AssistantRequest::new(pool).await;
+    let before = request.read().await["version"].clone();
+    let marked = request
+        .confirm_at_the_version_read("mark", json!({ "quote_id": request.quote_id }))
+        .await;
+    assert_eq!(marked["mark"]["quote_id"], request.quote_id);
+
+    let (status, stale) = request
+        .confirm("unmark", json!({ "version": before }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+
+    let unmarked = request
+        .confirm_at_the_version_read("unmark", json!({}))
+        .await;
+    assert_eq!(unmarked["mark"], Value::Null);
+}

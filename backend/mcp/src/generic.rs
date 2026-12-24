@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
@@ -21,6 +22,8 @@ const NOT_YET: &str =
     "Esta operação ainda não está disponível para o assistente. Faça pelo sistema.";
 const UNKNOWN: &str = "Operação não disponível para o assistente.";
 const ALONE: &str = "Operações sensíveis vão sozinhas na confirmação. Envie uma por vez.";
+const SAME_REQUEST: &str =
+    "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.";
 const SOFT_REMOVED: &str = "fica registrado, mas não volta para as telas";
 const PHYSICAL_REMOVED: &str = "Este registro não poderá ser recuperado.";
 
@@ -167,6 +170,22 @@ fn read_templates(operation: &Operation) -> Vec<String> {
         templates.push(parent.to_owned());
     }
     templates
+}
+
+fn takes_version(schema: &Value) -> bool {
+    schema["properties"].get("version").is_some()
+        || schema["oneOf"]
+            .as_array()
+            .is_some_and(|options| options.iter().any(takes_version))
+}
+
+fn repeats_a_request(prepared: &[Prepared<'_>]) -> bool {
+    let mut seen = HashSet::new();
+    prepared
+        .iter()
+        .filter(|item| item.operation.path.starts_with("/purchase-requests/{id}"))
+        .filter_map(|item| Uuid::parse_str(item.path_args.get("id")?.as_str()?).ok())
+        .any(|id| !seen.insert(id))
 }
 
 struct Prepared<'a> {
@@ -877,6 +896,9 @@ impl Assistant {
                 .preview_stock(identity, &prepared, &employees, full)
                 .await;
         }
+        if repeats_a_request(&prepared) {
+            return Err(ToolFailure::new(SAME_REQUEST));
+        }
         let sensitive = |item: &Prepared| item.operation.class == Class::WriteS;
         if prepared.iter().any(sensitive)
             && prepared.len() > 1
@@ -924,14 +946,17 @@ impl Assistant {
             if (matches!(operation.method.as_str(), "patch" | "put")
                 || matches!(
                     operation.id.as_str(),
-                    "procurement_purchase_request_buy"
+                    "procurement_purchase_request_approve"
+                        | "procurement_purchase_request_buy"
+                        | "procurement_purchase_request_cancel"
                         | "procurement_purchase_request_choose"
                         | "procurement_purchase_request_mark"
+                        | "procurement_purchase_request_reject"
+                        | "procurement_purchase_request_undo_buy"
+                        | "procurement_purchase_request_undo_choice"
+                        | "procurement_purchase_request_unmark"
                 ))
-                && operation
-                    .body
-                    .as_ref()
-                    .is_some_and(|schema| schema["properties"].get("version").is_some())
+                && operation.body.as_ref().is_some_and(takes_version)
                 && item.body.get("version").is_none_or(Value::is_null)
                 && let Some(version) = before.as_ref().map(|before| before["version"].clone())
                 && !version.is_null()

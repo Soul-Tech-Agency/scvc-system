@@ -1665,21 +1665,34 @@ async fn a_limited_register_waits_for_the_lock_of_its_task(pool: PgPool) {
         .unwrap();
     let request = kit.new_request_of(task_id, 1);
 
-    let waiting = tokio::time::timeout(
-        std::time::Duration::from_millis(300),
+    let release_once_waiting = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks
+                     WHERE locktype = 'advisory' AND NOT granted
+                       AND database = (SELECT oid FROM pg_database
+                                       WHERE datname = current_database()))",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                if waiting {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the register never waited for the lock of its task");
+        holder.rollback().await.unwrap();
+    };
+    let (saved, ()) = tokio::join!(
         repository.register(&request, Some(20), &audit),
-    )
-    .await;
-    assert!(waiting.is_err());
-
-    holder.rollback().await.unwrap();
-    assert!(
-        repository
-            .register(&request, Some(20), &audit)
-            .await
-            .unwrap()
-            .is_some()
+        release_once_waiting,
     );
+
+    assert!(saved.unwrap().is_some());
 }
 
 #[sqlx::test(migrations = false)]
@@ -1697,7 +1710,10 @@ async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
     let lines: Vec<&str> = requests.lines().collect();
     assert!(lines[0].ends_with(";Marcada em;Id da tarefa"), "{requests}");
     assert!(lines[1].ends_with(&format!(";{task_id}")), "{requests}");
-    assert!(lines[2].ends_with(";;"), "{requests}");
+    let task_column = lines[0].split(';').position(|name| name == "Id da tarefa");
+    let without_task: Vec<&str> = lines[2].split(';').collect();
+    assert_eq!(Some(without_task.len() - 1), task_column, "{requests}");
+    assert_eq!(without_task.last(), Some(&""), "{requests}");
 }
 
 #[sqlx::test(migrations = false)]

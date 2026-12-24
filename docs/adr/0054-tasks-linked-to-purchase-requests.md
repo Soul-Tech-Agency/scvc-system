@@ -215,8 +215,6 @@ The rule written today (`choosing-and-buying.md`, The expense) says "Pago R$ …
 - With `recorded: false`, `payment` is `null` and the text stays "Despesa desfeita". With `recorded: true` and no live account found, which lasts until the event arrives, `payment` is `null` and the text is "Despesa lançada". `{valor}` is `expense.amount`, as today.
 - It is seen by who sees the request's `expense`: `quote:read`, or the right of D4, without `title:read`. It is the only thing from `finance` they gain: one of three words, never what was paid, when, or the account itself; the link still needs `title:read`. The user is told so with the screen.
 - Tests: troca, part forgiven, wholly forgiven, a reverted purchase, a removed title, another company.
-- **As built:** the title's `settled_amount` is the one the API answers, `installments.settled` less the live settlements of a "Não cobrar" offset; the column alone still has them, so the query subtracts them once. `finance` answers only about the requests whose prices the caller sees. `installments.company_id` may still be empty on older rows, so the installments are reached through their title, already filtered by company.
-- `finance` doesn't publish `PurchaseRequestExpenseChanged` yet (slice 2 of [purchase-requests-and-quotes](../product/features/purchase-requests-and-quotes.md)); until it does, no request has an `expense` and `payment` has nothing to show. The tests publish the event themselves.
 - No migration.
 
 ## Routes
