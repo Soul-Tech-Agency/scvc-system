@@ -16,10 +16,10 @@ pub use enterprise::value_objects::contact::Contact;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     count_owners, find_assistant_companies, find_companies, find_company_document,
-    find_company_links_of_farm, find_employee_partners, find_member_contacts, find_membership,
-    find_owner_contacts, find_partner_details, find_partner_documents, find_partners,
-    find_partners_by_document, find_partners_for_print, find_primary_payment_accounts,
-    find_user_by_contact, find_user_contacts, search_partner_ids,
+    find_company_links_of_farm, find_current_member_ids, find_employee_partners,
+    find_member_contacts, find_membership, find_owner_contacts, find_partner_details,
+    find_partner_documents, find_partners, find_partners_by_document, find_partners_for_print,
+    find_primary_payment_accounts, find_user_by_contact, find_user_contacts, search_partner_ids,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

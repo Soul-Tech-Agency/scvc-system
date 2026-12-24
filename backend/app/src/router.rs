@@ -17,7 +17,8 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
+    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
@@ -281,6 +282,7 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .chain(printable_forms::PERMISSIONS)
+        .chain(dashboard::PERMISSIONS)
         .chain(cameras)
         .copied()
         .collect()
@@ -510,6 +512,14 @@ fn api_routes(
             )),
             printable_forms::COMPANY_KINDS,
         ))
+        .merge(company_kind::serving(
+            dashboard::router(
+                pool.clone(),
+                Arc::new(DashboardEvaluationSources::new(pool.clone())),
+                Arc::new(DashboardCatalogOptions::new(pool.clone())),
+            ),
+            dashboard::COMPANY_KINDS,
+        ))
         .merge(data_export::router(
             pool.clone(),
             gateways.file_storage.clone(),
@@ -648,6 +658,7 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 #[cfg(test)]
 mod tests {
     mod cameras_wiring;
+    mod dashboard_wiring;
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
@@ -1268,6 +1279,7 @@ mod tests {
                 + data_export::PERMISSIONS.len()
                 + monitoring::PERMISSIONS.len()
                 + printable_forms::PERMISSIONS.len()
+                + dashboard::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -1394,6 +1406,7 @@ mod tests {
             data_export::migrate(&pool).await.unwrap();
             monitoring::migrate(&pool).await.unwrap();
             printable_forms::migrate(&pool).await.unwrap();
+            dashboard::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
@@ -3509,7 +3522,8 @@ mod tests {
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
-                                    'procurement', 'drying', 'payroll', 'printable_forms')
+                                    'procurement', 'drying', 'payroll', 'printable_forms',
+                                    'dashboard')
              ORDER BY 1",
         )
         .fetch_all(pool)

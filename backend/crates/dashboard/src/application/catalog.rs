@@ -1,0 +1,144 @@
+use shared_kernel::Actor;
+use shared_kernel::value_objects::CompanyKind;
+
+use crate::enterprise::value_objects::metric::Metric;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogUnit {
+    Brl,
+    Quantity,
+    Count,
+    BrlPerSack,
+    BrlOrQuantity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Definition {
+    pub name: &'static str,
+    pub unit: CatalogUnit,
+    pub permission: &'static str,
+}
+
+const fn definition(name: &'static str, unit: CatalogUnit, permission: &'static str) -> Definition {
+    Definition {
+        name,
+        unit,
+        permission,
+    }
+}
+
+impl Metric {
+    pub fn definition(self) -> Definition {
+        use CatalogUnit::{Brl, BrlOrQuantity, BrlPerSack, Count, Quantity};
+        match self {
+            Self::AccountBalance => definition("Saldo das contas", Brl, "account:read"),
+            Self::ReceivableOpen => definition("A receber em aberto", Brl, "title:read"),
+            Self::PayableOpen => definition("A pagar em aberto", Brl, "title:read"),
+            Self::ReceivableOverdue => definition("Vencidos a receber", Brl, "title:read"),
+            Self::PayableOverdue => definition("Vencidos a pagar", Brl, "title:read"),
+            Self::Stock => definition("Estoque", Quantity, "stock_balance:read"),
+            Self::NegativeCount => {
+                definition("Saldos negativos (quantidade)", Count, "stock_balance:read")
+            }
+            Self::ContractsToDeliver => {
+                definition("Contratos: a entregar", Quantity, "contract:read")
+            }
+            Self::ContractsToReceive => {
+                definition("Contratos: a receber", Quantity, "contract:read")
+            }
+            Self::UnsignedContracts => {
+                definition("Contratos sem via assinada", Count, "contract:read")
+            }
+            Self::PositionBought => definition(
+                "Posição da safra: comprado",
+                Quantity,
+                "finance_report:read",
+            ),
+            Self::PositionSold => {
+                definition("Posição da safra: vendido", Quantity, "finance_report:read")
+            }
+            Self::PositionUncovered => definition(
+                "Posição da safra: descoberto",
+                Quantity,
+                "finance_report:read",
+            ),
+            Self::AveragePurchasePrice => {
+                definition("Preço médio de compra", BrlPerSack, "finance_report:read")
+            }
+            Self::AverageSalePrice => {
+                definition("Preço médio de venda", BrlPerSack, "finance_report:read")
+            }
+            Self::ReceivingCapacity => definition(
+                "Capacidade de recebimento",
+                BrlOrQuantity,
+                "receiving_capacity:read",
+            ),
+            Self::BoardPrice => {
+                definition("Preço da lousa em vigor", BrlPerSack, "board_price:read")
+            }
+        }
+    }
+
+    pub fn readable_by(self, actor: &Actor) -> bool {
+        actor.has(self.definition().permission)
+    }
+
+    pub fn offered_to(self, actor: &Actor, kind: CompanyKind) -> bool {
+        self.served_to(kind) && self.readable_by(actor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use uuid::Uuid;
+
+    use super::*;
+
+    const PERMISSIONS: [(Metric, &str); 17] = [
+        (Metric::AccountBalance, "account:read"),
+        (Metric::ReceivableOpen, "title:read"),
+        (Metric::PayableOpen, "title:read"),
+        (Metric::ReceivableOverdue, "title:read"),
+        (Metric::PayableOverdue, "title:read"),
+        (Metric::Stock, "stock_balance:read"),
+        (Metric::NegativeCount, "stock_balance:read"),
+        (Metric::ContractsToDeliver, "contract:read"),
+        (Metric::ContractsToReceive, "contract:read"),
+        (Metric::UnsignedContracts, "contract:read"),
+        (Metric::PositionBought, "finance_report:read"),
+        (Metric::PositionSold, "finance_report:read"),
+        (Metric::PositionUncovered, "finance_report:read"),
+        (Metric::AveragePurchasePrice, "finance_report:read"),
+        (Metric::AverageSalePrice, "finance_report:read"),
+        (Metric::ReceivingCapacity, "receiving_capacity:read"),
+        (Metric::BoardPrice, "board_price:read"),
+    ];
+
+    fn member(permissions: BTreeSet<String>) -> Actor {
+        Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), false, permissions)
+    }
+
+    #[test]
+    fn each_metric_is_read_with_its_permission_and_no_other() {
+        let every: BTreeSet<String> = PERMISSIONS
+            .iter()
+            .map(|(_, permission)| permission.to_string())
+            .chain(["product:read".to_string(), "harvest:read".to_string()])
+            .collect();
+        for metric in Metric::ALL {
+            let (_, permission) = PERMISSIONS
+                .iter()
+                .find(|(listed, _)| listed == metric)
+                .unwrap();
+            let mut others = every.clone();
+            others.remove(*permission);
+
+            let alone = member([permission.to_string()].into());
+            assert!(metric.readable_by(&alone), "{metric:?}");
+            assert!(!metric.readable_by(&member(others)), "{metric:?}");
+        }
+        assert_eq!(Metric::ALL.len(), PERMISSIONS.len());
+    }
+}

@@ -221,6 +221,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     data_export::migrate(pool).await?;
     monitoring::migrate(pool).await?;
     printable_forms::migrate(pool).await?;
+    dashboard::migrate(pool).await?;
     Ok(())
 }
 
@@ -289,6 +290,7 @@ fn subscribers(
         pool.clone(),
         adapters::printable_forms_pdfs(gateways.file_storage.clone()),
     ));
+    subscribers.extend(dashboard::subscribers(pool.clone()));
     subscribers
 }
 

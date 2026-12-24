@@ -1,0 +1,376 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::RepositoryError;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::corrupt;
+use super::title_repository::filtered_sql;
+use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
+use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+
+type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountName {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TitleAmounts {
+    pub open_amount: i64,
+    pub overdue_amount: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DashboardTitleTotals {
+    pub receivable: TitleAmounts,
+    pub payable: TitleAmounts,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContractOpenQuantities {
+    pub to_deliver: i64,
+    pub to_receive: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TradedTotals {
+    pub quantity: i128,
+    pub priced_quantity: i128,
+    pub priced_value: i128,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HarvestTradeTotals {
+    pub bought: TradedTotals,
+    pub sold: TradedTotals,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThirdPartyBalance {
+    pub product_id: Uuid,
+    pub owner_id: Uuid,
+    pub quantity: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReceivingCapacityTotals {
+    pub total: Option<i64>,
+    pub per_product: HashMap<Uuid, i64>,
+    pub missing_board_prices: Vec<Uuid>,
+}
+
+const ACCOUNT_BALANCE_TOTAL: &str = "SELECT count(*), COALESCE(SUM(a.opening_balance + COALESCE((
+              SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+              FROM finance.transactions t
+              WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)::bigint
+     FROM finance.accounts a
+     WHERE a.company_id = $1 AND a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)";
+
+const TITLE_TOTALS_TAIL: &str =
+    " SELECT t.kind, SUM(f.open_amount)::bigint, SUM(f.overdue_amount)::bigint
+      FROM filtered f JOIN finance.titles t ON t.id = f.id
+      GROUP BY t.kind";
+
+const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
+     WHERE c.company_id = $1 AND c.deleted_at IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM finance.contract_attachments a
+         WHERE a.contract_id = c.id AND a.removed_at IS NULL)";
+
+const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
+       SELECT id, harvest_id, product_id, kind, quantity FROM finance.contracts
+       WHERE company_id = $1 AND harvest_id = ANY($2) AND closed_at IS NULL AND deleted_at IS NULL
+     ), moved AS (
+       SELECT contract_id, SUM(quantity) AS quantity FROM (
+         SELECT p.contract_id, i.quantity
+         FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
+         WHERE p.company_id = $1 AND p.status <> 'canceled'
+           AND p.contract_id IN (SELECT id FROM open_contracts)
+         UNION ALL
+         SELECT a.contract_id, a.quantity
+         FROM finance.sale_allocations a
+         JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+         WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+           AND a.contract_id IN (SELECT id FROM open_contracts)
+       ) parts GROUP BY contract_id
+     )
+     SELECT c.harvest_id, c.product_id,
+            COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
+              FILTER (WHERE c.kind = 'sale'), 0)::bigint AS to_deliver,
+            COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
+              FILTER (WHERE c.kind = 'purchase'), 0)::bigint AS to_receive
+     FROM open_contracts c LEFT JOIN moved m ON m.contract_id = c.id
+     GROUP BY c.harvest_id, c.product_id";
+
+const HARVEST_TRADE_TOTALS: &str = "WITH trades AS (
+       SELECT p.harvest_id, p.product_id, true AS bought, i.quantity, i.value
+       FROM finance.purchases p
+       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
+       WHERE p.company_id = $1 AND p.harvest_id = ANY($2) AND p.status NOT IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT s.harvest_id, s.product_id, false, i.quantity, i.value
+       FROM finance.sales s
+       JOIN finance.sale_items i ON i.sale_id = s.id
+       WHERE s.company_id = $1 AND s.harvest_id = ANY($2) AND s.status NOT IN ('canceled', 'reverted')
+     )
+     SELECT harvest_id, product_id, bought, SUM(quantity)::bigint,
+            COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
+            COALESCE(SUM(value), 0)::bigint
+     FROM trades GROUP BY harvest_id, product_id, bought";
+
+const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
+       SELECT COALESCE(SUM(a.opening_balance + COALESCE((
+                SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                FROM finance.transactions t
+                WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0) AS amount
+       FROM finance.accounts a
+       WHERE a.company_id = $1 AND a.deleted_at IS NULL
+     ), titles AS (
+       SELECT COALESCE(SUM(CASE WHEN t.kind = 'receivable' THEN i.amount - i.settled
+                                ELSE i.settled - i.amount END), 0) AS amount
+       FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL
+         AND (t.kind = 'receivable' AND t.origin IN ('sale', 'fixation')
+              OR t.kind = 'payable' AND t.origin = 'purchase')
+     ), sale_contracts AS (
+       SELECT id, pricing, quantity, price_per_sack FROM finance.contracts
+       WHERE company_id = $1 AND kind = 'sale' AND closed_at IS NULL AND deleted_at IS NULL
+     ), to_deliver AS (
+       SELECT COALESCE(SUM(div(GREATEST(quantity - moved, 0) * price_per_sack + 30000, 60000)), 0)
+                AS amount
+       FROM (
+         SELECT c.quantity, c.price_per_sack, COALESCE((
+                  SELECT SUM(a.quantity)
+                  FROM finance.sale_allocations a
+                  JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                  WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
+                    AND s.status <> 'canceled'), 0) AS moved
+         FROM sale_contracts c WHERE c.pricing = 'fixed'
+         UNION ALL
+         SELECT x.quantity, x.price_per_sack, COALESCE((
+                  SELECT SUM(i.quantity)
+                  FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
+                  WHERE i.fixation_id = x.id AND s.company_id = $1
+                    AND s.status <> 'canceled'), 0)
+         FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
+         WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
+       ) parts
+     ), board AS (
+       SELECT DISTINCT ON (product_id) product_id, price_per_sack
+       FROM finance.board_prices
+       WHERE company_id = $1 AND effective_at <= $2
+       ORDER BY product_id, effective_at DESC, id DESC
+     ), owed AS (
+       SELECT 'third_party' AS source, b.product_id, SUM(b.quantity) AS quantity
+       FROM unnest($3::uuid[], $4::uuid[], $5::bigint[]) AS b (product_id, owner_id, quantity)
+       WHERE b.quantity > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM finance.settings_shareholders h
+           WHERE h.company_id = $1 AND h.partner_id = b.owner_id)
+         AND NOT EXISTS (
+           SELECT 1 FROM finance.service_contracts v
+           WHERE v.company_id = $1 AND v.partner_id = b.owner_id AND v.product_id = b.product_id
+             AND v.closed_at IS NULL AND v.deleted_at IS NULL)
+       GROUP BY b.product_id
+       UNION ALL
+       SELECT 'pending', p.product_id, SUM(i.quantity)
+       FROM finance.purchases p
+       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
+       WHERE p.company_id = $1 AND p.status = 'pending'
+       GROUP BY p.product_id
+     )
+     SELECT ((SELECT amount FROM cash) + (SELECT amount FROM titles)
+             + (SELECT amount FROM to_deliver)
+             - (SELECT COALESCE(SUM(div(o.quantity * b.price_per_sack + 30000, 60000)), 0)
+                FROM owed o JOIN board b USING (product_id)))::bigint AS capacity,
+            ARRAY(SELECT DISTINCT o.product_id FROM owed o
+                  WHERE o.product_id NOT IN (SELECT product_id FROM board)
+                  ORDER BY o.product_id) AS missing,
+            ARRAY(SELECT product_id FROM board ORDER BY product_id) AS products,
+            ARRAY(SELECT price_per_sack FROM board ORDER BY product_id) AS prices";
+
+pub async fn find_account_names(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<AccountName>, RepositoryError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM finance.accounts
+         WHERE company_id = $1 AND deleted_at IS NULL
+         ORDER BY name, id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| AccountName { id, name })
+        .collect())
+}
+
+pub async fn find_account_balance_total(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    account_id: Option<Uuid>,
+) -> Result<Option<i64>, RepositoryError> {
+    let (accounts, balance): (i64, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
+        .bind(company_id)
+        .bind(account_id)
+        .fetch_one(conn)
+        .await?;
+    Ok((account_id.is_none() || accounts > 0).then_some(balance))
+}
+
+pub async fn find_title_totals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    due_until: Option<NaiveDate>,
+    today: NaiveDate,
+) -> Result<DashboardTitleTotals, RepositoryError> {
+    let filter = TitleFilter {
+        due: DatePeriod::new(None, due_until).map_err(corrupt)?,
+        ..TitleFilter::default()
+    };
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(filtered_sql(
+        &filter,
+        TITLE_TOTALS_TAIL,
+        12,
+    )))
+    .bind(company_id)
+    .bind(None::<&str>)
+    .bind(None::<Uuid>)
+    .bind(None::<Uuid>)
+    .bind(None::<&str>)
+    .bind(None::<Uuid>)
+    .bind(filter.due.from())
+    .bind(filter.due.to())
+    .bind(today)
+    .bind(None::<&str>)
+    .bind(None::<Uuid>)
+    .fetch_all(conn)
+    .await?;
+    let mut totals = DashboardTitleTotals::default();
+    for (kind, open_amount, overdue_amount) in rows {
+        let amounts = TitleAmounts {
+            open_amount,
+            overdue_amount,
+        };
+        match kind.parse::<TitleKind>().map_err(corrupt)? {
+            TitleKind::Receivable => totals.receivable = amounts,
+            TitleKind::Payable => totals.payable = amounts,
+        }
+    }
+    Ok(totals)
+}
+
+pub async fn find_contract_open_quantities(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    harvest_ids: &[Uuid],
+) -> Result<ByHarvest<ContractOpenQuantities>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(CONTRACT_OPEN_QUANTITIES)
+        .bind(company_id)
+        .bind(harvest_ids)
+        .fetch_all(conn)
+        .await?;
+    let mut quantities: ByHarvest<ContractOpenQuantities> = HashMap::new();
+    for (harvest_id, product_id, to_deliver, to_receive) in rows {
+        quantities.entry(harvest_id).or_default().insert(
+            product_id,
+            ContractOpenQuantities {
+                to_deliver,
+                to_receive,
+            },
+        );
+    }
+    Ok(quantities)
+}
+
+pub async fn count_unsigned_contracts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(UNSIGNED_CONTRACTS)
+        .bind(company_id)
+        .fetch_one(conn)
+        .await?)
+}
+
+pub async fn find_harvest_trade_totals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    harvest_ids: &[Uuid],
+) -> Result<ByHarvest<HarvestTradeTotals>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, bool, i64, i64, i64)> = sqlx::query_as(HARVEST_TRADE_TOTALS)
+        .bind(company_id)
+        .bind(harvest_ids)
+        .fetch_all(conn)
+        .await?;
+    let mut totals: ByHarvest<HarvestTradeTotals> = HashMap::new();
+    for (harvest_id, product_id, bought, quantity, priced_quantity, priced_value) in rows {
+        let product = totals
+            .entry(harvest_id)
+            .or_default()
+            .entry(product_id)
+            .or_default();
+        let side = if bought {
+            &mut product.bought
+        } else {
+            &mut product.sold
+        };
+        *side = TradedTotals {
+            quantity: quantity.into(),
+            priced_quantity: priced_quantity.into(),
+            priced_value: priced_value.into(),
+        };
+    }
+    Ok(totals)
+}
+
+pub async fn find_receiving_capacity_totals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    third_party: &[ThirdPartyBalance],
+    at: DateTime<Utc>,
+) -> Result<ReceivingCapacityTotals, RepositoryError> {
+    let product_ids: Vec<Uuid> = third_party.iter().map(|b| b.product_id).collect();
+    let owner_ids: Vec<Uuid> = third_party.iter().map(|b| b.owner_id).collect();
+    let quantities: Vec<i64> = third_party.iter().map(|b| b.quantity).collect();
+    let (capacity, missing, products, prices): (i64, Vec<Uuid>, Vec<Uuid>, Vec<i64>) =
+        sqlx::query_as(RECEIVING_CAPACITY_TOTALS)
+            .bind(company_id)
+            .bind(at)
+            .bind(product_ids)
+            .bind(owner_ids)
+            .bind(quantities)
+            .fetch_one(conn)
+            .await?;
+    if !missing.is_empty() {
+        return Ok(ReceivingCapacityTotals {
+            missing_board_prices: missing,
+            ..ReceivingCapacityTotals::default()
+        });
+    }
+    let per_product = products
+        .into_iter()
+        .zip(prices)
+        .map(|(product_id, price)| {
+            cents(round_div(
+                i128::from(capacity) * GRAMS_PER_SACK,
+                i128::from(price),
+            ))
+            .map(|quantity| (product_id, quantity))
+            .map_err(corrupt)
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(ReceivingCapacityTotals {
+        total: Some(capacity),
+        per_product,
+        missing_board_prices: missing,
+    })
+}
