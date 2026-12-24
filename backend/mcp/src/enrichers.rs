@@ -11,6 +11,14 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
+const NAMED_WITHOUT_CARD_NUMBER: [&str; 4] = [
+    "finance_account_register",
+    "finance_account_update",
+    "finance_card_register",
+    "finance_card_update",
+];
+const CARD_NUMBER_REFUSED: &str =
+    "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
@@ -174,8 +182,38 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
 
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
-    (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
-        .then_some(NO_PRODUCTION)
+    if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
+        return Some(NO_PRODUCTION);
+    }
+    (NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id)
+        && ["name", "brand", "last_digits"]
+            .iter()
+            .filter_map(|field| body[*field].as_str())
+            .any(holds_card_number))
+    .then_some(CARD_NUMBER_REFUSED)
+}
+
+/// ADR 0053 D2: 13 to 19 digits in a row, spaces and dashes ignored, passing the check digit. The
+/// same rule as `finance`'s `card_number`, so the number reaches no preview.
+fn holds_card_number(text: &str) -> bool {
+    text.split(|character: char| {
+        !character.is_ascii_digit()
+            && !character.is_whitespace()
+            && !matches!(character, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
+    })
+    .any(|run| {
+        let digits: Vec<u32> = run.chars().filter_map(|digit| digit.to_digit(10)).collect();
+        let sum: u32 = digits
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(index, digit)| match index % 2 {
+                0 => *digit,
+                _ => digit * 2 / 10 + digit * 2 % 10,
+            })
+            .sum();
+        (13..=19).contains(&digits.len()) && sum.is_multiple_of(10)
+    })
 }
 
 /// Whether the generic preview reads the record the write starts from. An
@@ -1337,6 +1375,27 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_card_number_is_refused_before_the_preview() {
+        for operation in NAMED_WITHOUT_CARD_NUMBER {
+            for field in ["name", "brand", "last_digits"] {
+                let body = json!({ (field): "Cartão 4111 1111-1111 1111" });
+                assert_eq!(refused_early(operation, &body), Some(CARD_NUMBER_REFUSED));
+            }
+            assert_eq!(
+                refused_early(
+                    operation,
+                    &json!({ "name": "Cartão", "last_digits": "1111" })
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            refused_early(TRANSACTION_UPDATE, &json!({ "name": "4111111111111111" })),
+            None
+        );
+    }
 
     #[test]
     fn the_shareholder_switch_is_shown_in_words_only_when_sent() {

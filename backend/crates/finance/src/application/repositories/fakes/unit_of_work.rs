@@ -17,7 +17,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
+    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -27,6 +28,7 @@ use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -728,6 +730,45 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
         .map(|month| ClosedPeriod::Month { month })
 }
 
+fn check_cards(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let refused = |code: &str| Err(RepositoryError::Conflict(code.to_string()));
+    for card in changes.cards.iter().map(Stored::entity) {
+        if card.is_removed() {
+            continue;
+        }
+        if !state.accounts.iter().any(|account| {
+            account.id() == card.bank_account_id()
+                && account.company_id() == card.company_id()
+                && account.kind() == AccountKind::Bank
+                && !account.is_removed()
+        }) {
+            return refused(CARD_ACCOUNT_GONE);
+        }
+        if state.accounts.iter().any(|account| {
+            account.company_id() == card.company_id()
+                && account.name() == card.name()
+                && !account.is_removed()
+        }) {
+            return refused(ACCOUNT_NAME_IN_USE);
+        }
+    }
+    for mark in &changes.card_marks {
+        let Some(card_id) = mark.card_id else {
+            continue;
+        };
+        match state.cards.iter().find(|card| {
+            card.id() == card_id && card.company_id() == mark.company_id && !card.is_removed()
+        }) {
+            None => return refused(CARD_GONE),
+            Some(card) if card.bank_account_id() != mark.account_id => {
+                return refused(CARD_ACCOUNT_CHANGED);
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     let Some(closed) = closed_period(state, changes) else {
         return Ok(());
@@ -748,7 +789,9 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
+    check_cards(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
+    check_versions!(state.cards, &changes.cards, "cards");
     check_versions!(state.titles, &changes.titles, "titles");
     check_versions!(state.transactions, &changes.transactions, "transactions");
     for change in &changes.transactions {
@@ -1112,6 +1155,8 @@ impl UnitOfWork for FakeFinance {
             || !changes.contract_qualities.is_empty()
             || !changes.accounts.is_empty()
             || !changes.purged_accounts.is_empty()
+            || !changes.cards.is_empty()
+            || !changes.card_marks.is_empty()
             || !changes.transactions.is_empty()
             || !changes.categories.is_empty()
             || !changes.titles.is_empty()
@@ -1160,6 +1205,8 @@ impl UnitOfWork for FakeFinance {
             intercompany_payments,
             accounts,
             purged_accounts,
+            cards,
+            card_marks,
             transactions,
             categories,
             titles,
@@ -1302,6 +1349,15 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        apply_versioned!(state.cards, cards);
+        for mark in card_marks {
+            state
+                .card_marks
+                .retain(|stored| stored.transaction_id != mark.transaction_id);
+            if mark.card_id.is_some() {
+                state.card_marks.push(mark);
+            }
+        }
         apply_versioned!(state.transactions, transactions);
         apply_plain!(state.categories, categories);
         apply_versioned!(state.titles, titles);
