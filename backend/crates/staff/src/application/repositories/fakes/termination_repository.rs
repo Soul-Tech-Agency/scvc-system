@@ -16,7 +16,7 @@ impl FakeStore {
         employees
             .iter()
             .filter(|employee| employee.termination_in_effect(today))
-            .filter(|employee| !employee.rehired_with_the_account(&employees))
+            .filter(|employee| !employee.keeps_the_access(&employees, today))
             .filter(|employee| !published.contains(&employee.id()))
             .cloned()
             .collect()

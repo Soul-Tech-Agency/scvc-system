@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anEmployee } from "../test/factories";
-import { accessLine, isRemovalPending, stillHasAccess, terminatedToast, undoText } from "./termination";
+import { accessLine, isRemovalPending, stillHasAccess, stillHasAccessText, terminatedToast, undoText } from "./termination";
 
 const TODAY = "2026-11-26";
 const ENDS_NOW = "O acesso de José à companhia termina assim que você desligar.";
@@ -56,6 +56,21 @@ describe("stillHasAccess", () => {
   });
 });
 
+describe("stillHasAccessText", () => {
+  it.each([
+    ["who was added back", {}, "Ele foi desligado e ainda tem acesso à companhia."],
+    ["an owner", { user_is_owner: true }, "Ele foi desligado e ainda tem acesso à companhia. Ele é dono da companhia."],
+    ["who was rehired", { user_rehired: true }, "Ele foi admitido de novo e continua com o acesso."],
+    [
+      "a rehired owner",
+      { user_is_owner: true, user_rehired: true },
+      "Ele foi desligado e ainda tem acesso à companhia. Ele é dono da companhia.",
+    ],
+  ])("for %s", (_, overrides, text) => {
+    expect(stillHasAccessText(anEmployee({ ...linked, ...ended, ...overrides }))).toBe(text);
+  });
+});
+
 describe("isRemovalPending", () => {
   it.each([
     ["a member since before the last day", {}, true],
@@ -63,6 +78,7 @@ describe("isRemovalPending", () => {
     ["a member added after the last day", { user_member_since: "2026-11-21" }, false],
     ["an owner", { user_is_owner: true }, false],
     ["a former member", { user_is_member: false }, false],
+    ["who was rehired", { user_rehired: true }, false],
     ["a last day still to come", { status: "active", terminated_on: "2026-11-30" } as const, false],
   ])("for %s", (_, overrides, pending) => {
     expect(isRemovalPending(anEmployee({ ...linked, ...ended, ...overrides }))).toBe(pending);

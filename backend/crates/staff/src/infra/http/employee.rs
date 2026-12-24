@@ -151,6 +151,11 @@ pub struct EmployeeData {
     /// a member. A termination ends the access only when this day is not after `terminated_on`.
     #[schema(required = true, example = "2026-03-02")]
     user_member_since: Option<NaiveDate>,
+    /// Whether a terminated employee's account is linked to another record of the company, not
+    /// removed, that keeps the access: one admitted after `terminated_on`, or one still active.
+    /// `false` without `terminated_on`; `null` without `user_id`.
+    #[schema(required = true)]
+    user_rehired: Option<bool>,
     #[schema(required = true)]
     notes: Option<String>,
     /// Cents; `null` when not set or the caller lacks `employee_payment:read`.
@@ -220,6 +225,9 @@ impl EmployeeData {
             user_member_since: employee
                 .user_id()
                 .and_then(|user_id| labels.user_member_since(user_id)),
+            user_rehired: employee
+                .user_id()
+                .map(|_| labels.user_rehired(employee.id())),
             notes: employee.notes().map(str::to_string),
             salary: None,
             pay_day: None,

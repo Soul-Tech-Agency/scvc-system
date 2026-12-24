@@ -213,19 +213,22 @@ impl Employee {
         !self.is_removed() && self.status(today) == EmploymentStatus::Terminated
     }
 
-    /// The same person has a later record, not removed, linked to the same account.
+    /// Another record of the company, not removed, linked to the same account keeps the access:
+    /// one admitted after this one's last day, or one still active on `today`. The partner may be
+    /// another one: a person who left as an employee and came back as a contractor (PJ).
     #[cfg(test)]
-    pub fn rehired_with_the_account(&self, others: &[Employee]) -> bool {
+    pub fn keeps_the_access(&self, others: &[Employee], today: NaiveDate) -> bool {
+        let Some(last_day) = self.terminated_on else {
+            return false;
+        };
         others.iter().any(|other| {
             other.id != self.id
                 && other.company_id == self.company_id
-                && other.partner_id == self.partner_id
                 && other.user_id.is_some()
                 && other.user_id == self.user_id
                 && !other.is_removed()
-                && self
-                    .terminated_on
-                    .is_some_and(|last| other.admitted_on > last)
+                && (other.admitted_on > last_day
+                    || other.terminated_on.is_none_or(|last| last >= today))
         })
     }
 

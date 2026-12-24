@@ -18,6 +18,7 @@ export const TERMINATION_TEXTS = {
     `O acesso de ${name} à companhia termina em ${date}, no dia seguinte ao último dia de trabalho.`,
   stillHasAccess: "Ele foi desligado e ainda tem acesso à companhia.",
   isOwner: "Ele é dono da companhia.",
+  rehired: "Ele foi admitido de novo e continua com o acesso.",
   undo: "Ele volta a aparecer como Ativo.",
   undoWithoutAccess: (name: string) =>
     `Desfazer o desligamento não devolve o acesso. Para ${name} voltar a usar o sistema, adicione-o de novo como membro.`,
@@ -45,15 +46,20 @@ export function accessLine(employee: Access, lastDay: string, today: string): st
   return TERMINATION_TEXTS.accessEndsOn(name, formatCalendarDate(addDays(lastDay, 1)));
 }
 
-type Terminated = Access & Pick<Employee, "status" | "terminated_on">;
+type Terminated = Access & Pick<Employee, "status" | "terminated_on" | "user_rehired">;
 
 export function stillHasAccess(employee: Terminated): boolean {
   return employee.status === "terminated" && hasAccess(employee);
 }
 
+export function stillHasAccessText(employee: Terminated): string {
+  if (isLinkedOwner(employee)) return `${TERMINATION_TEXTS.stillHasAccess} ${TERMINATION_TEXTS.isOwner}`;
+  return employee.user_rehired === true ? TERMINATION_TEXTS.rehired : TERMINATION_TEXTS.stillHasAccess;
+}
+
 export function isRemovalPending(employee: Terminated): boolean {
   if (employee.terminated_on === null || !stillHasAccess(employee)) return false;
-  return !isLinkedOwner(employee) && !addedAfter(employee, employee.terminated_on);
+  return !isLinkedOwner(employee) && employee.user_rehired !== true && !addedAfter(employee, employee.terminated_on);
 }
 
 export function undoText(employee: Terminated): string {

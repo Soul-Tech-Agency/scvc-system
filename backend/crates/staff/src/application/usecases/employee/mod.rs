@@ -9,7 +9,7 @@ pub mod remove;
 pub mod terminate;
 pub mod update;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -52,6 +52,7 @@ const ACCOUNT_IN_USE: &str = "Esta conta já está ligada a outro funcionário."
 pub struct EmployeeLabels {
     partners: HashMap<Uuid, DirectoryPartner>,
     members: HashMap<Uuid, DirectoryMember>,
+    rehired: HashSet<Uuid>,
     today: NaiveDate,
     personal_hidden: bool,
     salary_visible: bool,
@@ -60,6 +61,7 @@ pub struct EmployeeLabels {
 
 impl EmployeeLabels {
     pub async fn load(
+        records: &dyn EmployeeRepository,
         partners: &dyn PartnerDirectory,
         memberships: &dyn MembershipDirectory,
         company_id: Uuid,
@@ -78,9 +80,22 @@ impl EmployeeLabels {
         } else {
             memberships.members(company_id, &user_ids).await?
         };
+        let terminated: Vec<Uuid> = employees
+            .iter()
+            .filter(|employee| employee.terminated_on().is_some() && employee.user_id().is_some())
+            .map(|employee| employee.id())
+            .collect();
+        let rehired = if terminated.is_empty() {
+            HashSet::new()
+        } else {
+            records
+                .keeping_access(company_id, &terminated, today)
+                .await?
+        };
         Ok(Self {
             partners,
             members,
+            rehired,
             today,
             personal_hidden: false,
             salary_visible: false,
@@ -157,6 +172,11 @@ impl EmployeeLabels {
         self.members
             .get(&user_id)
             .is_some_and(|member| member.owner)
+    }
+
+    /// The terminated employee's account is linked to another record that keeps the access.
+    pub fn user_rehired(&self, employee_id: Uuid) -> bool {
+        self.rehired.contains(&employee_id)
     }
 
     pub fn user_member_since(&self, user_id: Uuid) -> Option<NaiveDate> {

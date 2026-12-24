@@ -336,21 +336,45 @@ async fn changing_or_undoing_the_date_clears_the_mark_and_the_same_date_keeps_it
 }
 
 #[sqlx::test(migrations = false)]
-async fn only_a_later_record_of_the_person_with_the_account_keeps_the_access(pool: PgPool) {
+async fn only_another_record_with_the_account_later_or_still_active_keeps_the_access(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let world = &pg.world;
     let account = Some(world.jose_user);
     let partner = world.jose.partner_id();
     let mut removed = rehire(world, partner, account, "2026-10-15");
     removed.remove();
+    let contractor = |admitted_on: &str, last_day: Option<&str>| {
+        let mut record = rehire(world, Uuid::now_v7(), account, admitted_on);
+        record.change_termination(last_day.map(date));
+        record
+    };
+    let elsewhere = Employee::new(NewEmployee {
+        company_id: Uuid::now_v7(),
+        partner_id: partner,
+        kind: Some("registered"),
+        user_id: account,
+        job_title: Some("Encarregado"),
+        admitted_on: Some(date("2026-10-15")),
+        notes: None,
+    })
+    .unwrap();
     let cases = [
+        (contractor("2026-10-15", None), true),
+        (contractor("2026-10-15", Some("2026-10-20")), true),
+        (contractor("2026-09-30", None), true),
+        (contractor("2026-09-01", Some("2026-11-01")), true),
+        (contractor("2026-09-01", Some("2026-10-31")), false),
+        (elsewhere, false),
         (rehire(world, partner, account, "2026-10-15"), true),
         (rehire(world, partner, account, "2026-12-01"), true),
         (removed, false),
         (rehire(world, partner, None, "2026-10-15"), false),
-        (rehire(world, Uuid::now_v7(), account, "2026-10-15"), false),
     ];
     for (later, kept) in cases {
+        sqlx::query("UPDATE staff.employees SET terminated_on = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
         pg.terminated(&world.jose, "2026-09-30").await;
         pg.register(&later).await;
         sqlx::query("DELETE FROM outbox.events")
@@ -366,11 +390,26 @@ async fn only_a_later_record_of_the_person_with_the_account_keeps_the_access(poo
             .await
             .unwrap();
         let companies = pg.terminations().companies(today).await.unwrap();
+        let keeping = pg
+            .employees()
+            .keeping_access(
+                world.company_id,
+                &[world.jose.id(), world.maria.id()],
+                today,
+            )
+            .await
+            .unwrap();
 
-        assert_eq!(pg.publish(&world.jose, now).await, !kept);
+        assert_eq!(pg.publish(&world.jose, now).await, !kept, "{later:?}");
 
-        assert_eq!(due.is_empty(), kept);
-        assert_eq!(companies.is_empty(), kept);
+        assert_eq!(keeping.contains(&world.jose.id()), kept);
+        assert_eq!(keeping.len(), usize::from(kept));
+
+        assert_eq!(due.contains(&world.jose.id()), !kept);
+        assert_eq!(
+            companies.contains(&world.company_id),
+            !kept || due.contains(&later.id())
+        );
         assert_eq!(pg.mark(&world.jose).await.is_none(), kept);
         let published = pg.published().await;
         assert_eq!(published.len(), usize::from(!kept));

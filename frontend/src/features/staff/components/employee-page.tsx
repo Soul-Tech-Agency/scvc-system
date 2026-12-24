@@ -55,7 +55,7 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { useReadAfterTermination } from "../lib/read-after-termination";
-import { TERMINATION_TEXTS, isLinkedOwner, stillHasAccess, undoText } from "../lib/termination";
+import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
@@ -178,11 +178,7 @@ function AccessSection({
       </p>
       <p className="text-sm text-muted-foreground">Ele abre o sistema no celular e vê só o que é dele.</p>
       {stillHasAccess(employee) ? (
-        <p className="text-sm">
-          {isLinkedOwner(employee)
-            ? `${TERMINATION_TEXTS.stillHasAccess} ${TERMINATION_TEXTS.isOwner}`
-            : TERMINATION_TEXTS.stillHasAccess}
-        </p>
+        <p className="text-sm">{stillHasAccessText(employee)}</p>
       ) : null}
       <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {member ? <TextLink href={`${MEMBERS_PATH}/${member.id}`}>Ver as permissões</TextLink> : null}

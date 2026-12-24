@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
@@ -5,6 +7,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::termination_repository::access_kept;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
@@ -292,6 +295,25 @@ impl EmployeeRepository for PgEmployeeRepository {
         .bind(except)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn keeping_access(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        today: NaiveDate,
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let found: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT e.id FROM staff.employees e
+             WHERE e.company_id = $2 AND e.id = ANY($3) AND e.terminated_on IS NOT NULL AND ",
+            access_kept!()
+        ))
+        .bind(today)
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(found.into_iter().collect())
     }
 
     #[cfg(test)]

@@ -188,6 +188,12 @@ describe("EmployeePage", () => {
       expect(screen.getByText(`${STILL} Ele é dono da companhia.`)).toBeInTheDocument();
     });
 
+    it("who was rehired is said to keep the access", async () => {
+      await show({ user_rehired: true });
+      expect(screen.getByText("Ele foi admitido de novo e continua com o acesso.")).toBeInTheDocument();
+      expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+    });
+
     it("who is still a member is said to have the access, and undoing says nothing about it", async () => {
       await show({});
       expect(screen.getByText(STILL)).toBeInTheDocument();
@@ -297,6 +303,7 @@ describe("EmployeePage", () => {
       ["an owner", "15102026", { user_is_owner: true }],
       ["a member added after the last day", "15102026", { user_member_since: "2026-10-16" }],
       ["a former member", "15102026", { user_is_member: false, user_member_since: null }],
+      ["who was rehired", "15102026", { user_rehired: true }],
       ["a termination today", "16102026", {}],
       ["a termination to come", "30102026", {}],
     ])("does not read again for %s", async (_, lastDay, overrides) => {

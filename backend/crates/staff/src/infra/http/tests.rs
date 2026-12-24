@@ -263,10 +263,69 @@ async fn the_answers_tell_a_linked_owner_and_are_null_without_an_account(pool: P
     }
     for answer in unlinked {
         let fields = answer.as_object().unwrap();
-        for field in ["user_id", "user_is_owner", "user_member_since"] {
+        for field in [
+            "user_id",
+            "user_is_owner",
+            "user_member_since",
+            "user_rehired",
+        ] {
             assert_eq!(fields.get(field), Some(&Value::Null), "{field}: {answer}");
         }
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_terminated_employee_with_another_record_of_the_account_is_told_as_rehired(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let read = async || {
+        let (_, one) = api
+            .owner(Method::GET, &format!("/employees/{jose}"), None)
+            .await;
+        let (_, list) = api.owner(Method::GET, "/employees?status=all", None).await;
+        let listed = list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(jose))
+            .unwrap()["user_rehired"]
+            .clone();
+        assert_eq!(one["data"]["user_rehired"], listed);
+        listed
+    };
+    assert_eq!(read().await, json!(false));
+
+    let (_, terminated) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{jose}/terminate"),
+            Some(json!({ "terminated_on": days_ago(0) })),
+        )
+        .await;
+    assert_eq!(terminated["data"]["user_rehired"], json!(false));
+    let (status, another) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({
+                "partner_id": api.world.carlos_partner,
+                "kind": "day_laborer",
+                "job_title": "Consultor",
+                "admitted_on": days_ago(0),
+                "user_id": api.world.jose_user
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{another}");
+    assert_eq!(another["data"]["user_rehired"], json!(false));
+    assert_eq!(read().await, json!(true));
+
+    let id = another["data"]["id"].as_str().unwrap();
+    let (status, _) = api
+        .owner(Method::DELETE, &format!("/employees/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read().await, json!(false));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1154,6 +1213,7 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_is_member",
                 "user_is_owner",
                 "user_member_since",
+                "user_rehired",
                 "notes",
                 "deleted_at",
             ],

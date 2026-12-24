@@ -86,6 +86,7 @@ impl ListEmployeesUseCase {
             .list(actor.company_id(), &filter, &page)
             .await?;
         let labels = EmployeeLabels::load(
+            self.employee_repository.as_ref(),
             self.partner_directory.as_ref(),
             self.membership_directory.as_ref(),
             actor.company_id(),
@@ -394,6 +395,7 @@ mod tests {
         let employees = [&world.jose, &world.antonio, &world.maria];
 
         let labels = EmployeeLabels::load(
+            world.store.as_ref(),
             &world.partners(),
             &memberships,
             world.company_id,
@@ -403,6 +405,7 @@ mod tests {
         .await
         .unwrap();
         let elsewhere = EmployeeLabels::load(
+            world.store.as_ref(),
             &world.partners(),
             &memberships,
             Uuid::now_v7(),

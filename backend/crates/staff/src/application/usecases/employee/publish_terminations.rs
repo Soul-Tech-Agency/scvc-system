@@ -358,6 +358,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn who_came_back_as_a_contractor_keeps_the_access_until_that_record_ends_too() {
+        for admitted_on in ["2026-09-30", "2026-10-01"] {
+            let world = World::new();
+            let contractor = Employee::new(NewEmployee {
+                company_id: world.company_id,
+                partner_id: Uuid::now_v7(),
+                kind: Some("contractor"),
+                user_id: Some(world.jose_user),
+                job_title: Some("Consultor"),
+                admitted_on: Some(date(admitted_on)),
+                notes: None,
+            })
+            .unwrap();
+            world.store.add_employee(contractor.clone());
+
+            terminate(&world, at(date("2026-10-10"), "10:00"), "2026-09-30").await;
+            run(&world, at(date("2026-11-01"), "00:05")).await;
+            assert!(published(&world).is_empty());
+
+            world.store.update_employee(contractor.id(), |record| {
+                record.change_termination(Some(date("2026-11-30")))
+            });
+            run(&world, at(date("2026-11-30"), "00:05")).await;
+            assert!(published(&world).is_empty());
+            run(&world, at(date("2026-12-01"), "00:05")).await;
+
+            assert!(published(&world).contains(&EmployeeTerminated {
+                company_id: world.company_id,
+                employee_id: contractor.id(),
+                user_id: Some(world.jose_user),
+                terminated_on: date("2026-11-30"),
+            }));
+        }
+    }
+
+    #[tokio::test]
     async fn a_later_record_removed_or_with_another_account_keeps_nothing() {
         for (removed, same_account) in [(true, true), (false, false)] {
             let world = World::new();

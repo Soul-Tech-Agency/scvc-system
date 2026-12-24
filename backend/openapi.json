@@ -75842,6 +75842,7 @@
           "user_is_member",
           "user_is_owner",
           "user_member_since",
+          "user_rehired",
           "notes",
           "salary",
           "pay_day",
@@ -76039,6 +76040,13 @@
               "null"
             ],
             "example": "14999999999"
+          },
+          "user_rehired": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a terminated employee's account is linked to another record of the company, not\nremoved, that keeps the access: one admitted after `terminated_on`, or one still active.\n`false` without `terminated_on`; `null` without `user_id`."
           },
           "version": {
             "type": "integer",

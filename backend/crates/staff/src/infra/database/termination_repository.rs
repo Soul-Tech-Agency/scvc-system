@@ -8,17 +8,31 @@ use uuid::Uuid;
 use crate::application::repositories::traits::termination_repository::TerminationRepository;
 use crate::enterprise::value_objects::calendar::date_of;
 
+/// Another record of the company, not removed, linked to the same account as `e` keeps the access
+/// after `e`'s last day: one admitted after it, or one still active on the day `$1` (Brasília).
+/// The partner may be another one (a former employee who came back as a contractor).
+macro_rules! access_kept {
+    () => {
+        "EXISTS (
+           SELECT 1 FROM staff.employees other
+           WHERE other.company_id = e.company_id AND other.user_id = e.user_id
+             AND other.id <> e.id AND other.deleted_at IS NULL
+             AND (other.admitted_on > e.terminated_on
+                  OR other.terminated_on IS NULL OR other.terminated_on >= $1))"
+    };
+}
+pub(super) use access_kept;
+
 /// The terminations to publish on the day `$1` (Brasília): in effect, not published, and without
-/// a later record of the same person linked to the same account. While that record exists the
-/// termination waits: it is published when the record is removed or unlinked.
+/// another record that keeps the access. While that record exists the termination waits: it is
+/// published when the record is removed or unlinked.
 macro_rules! due {
     () => {
-        "e.deleted_at IS NULL AND e.terminated_on < $1 AND e.termination_published_at IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM staff.employees later
-           WHERE later.company_id = e.company_id AND later.partner_id = e.partner_id
-             AND later.user_id = e.user_id AND later.id <> e.id
-             AND later.deleted_at IS NULL AND later.admitted_on > e.terminated_on)"
+        concat!(
+            "e.deleted_at IS NULL AND e.terminated_on < $1
+             AND e.termination_published_at IS NULL AND NOT ",
+            access_kept!()
+        )
     };
 }
 
