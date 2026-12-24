@@ -6,8 +6,10 @@ use shared_kernel::storage::{ByteStream, FileStorage, MediaType, StagedUploads};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::claimed::Claimed;
 use super::precheck::{RUN_DOCUMENT, run_document_key};
-use super::{ACCOUNTANT_REPORT, NewReport, attachable_run, check_report, new_report, report_date};
+use super::unsaved::Unsaved;
+use super::{ACCOUNTANT_REPORT, attachable_run, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
@@ -68,20 +70,15 @@ impl AttachStagedRunDocumentUseCase {
                 &run_document_key(run.id()),
             )
             .await?;
-        match self.attach(actor, &run, document_date, staged.body).await {
-            Ok(response) => {
-                if let Err(error) = self.uploads.settle(&staged.claim).await {
-                    tracing::warn!(%error, "payroll document attached but its upload was not settled");
-                }
-                Ok(response)
-            }
-            Err(error) => {
-                if let Err(failure) = self.uploads.release(&staged.claim).await {
-                    tracing::warn!(error = %failure, "payroll upload not released after a failed attach");
-                }
-                Err(error)
-            }
+        let claimed = Claimed::new(self.uploads.clone(), staged.claim);
+        let answer = self
+            .attach(actor, &run, document_date, staged.body, &claimed)
+            .await;
+        match answer {
+            Ok(_) => claimed.settle().await,
+            Err(_) => claimed.release().await,
         }
+        answer
     }
 
     async fn attach(
@@ -90,6 +87,7 @@ impl AttachStagedRunDocumentUseCase {
         run: &Run,
         document_date: Option<NaiveDate>,
         body: ByteStream,
+        claimed: &Arc<Claimed>,
     ) -> Result<AttachStagedRunDocumentResponse, UseCaseError> {
         let bytes = read_report(body).await?;
         let media = check_report(&bytes)?;
@@ -100,26 +98,41 @@ impl AttachStagedRunDocumentUseCase {
             });
         }
         let report = new_report(actor, run, media, &bytes, document_date, self.clock.now())?;
+        let unsaved = Unsaved::new(
+            self.document_repository.clone(),
+            self.storage.clone(),
+            run.id(),
+            &report.document,
+            Some(claimed.clone()),
+        );
         let key = report.document.storage_key();
-        self.storage.put(&key, single_chunk(bytes)).await?;
-        let already = match self
+        if let Err(error) = self.storage.put(&key, single_chunk(bytes)).await {
+            unsaved.discard().await;
+            return Err(error);
+        }
+        match self
             .document_repository
             .attach_once(&report.document, &report.link, &report.action)
             .await
         {
-            Ok(already) => already,
-            Err(error) if self.was_saved(&report, &key).await => {
-                tracing::warn!(%error, "payroll document attached by a commit that answered an error");
-                None
+            Ok(None) => unsaved.saved(),
+            Ok(Some(data)) => {
+                unsaved.discard().await;
+                return Ok(AttachStagedRunDocumentResponse {
+                    data,
+                    already_attached: true,
+                });
             }
-            Err(error) => return Err(error.into()),
-        };
-        if let Some(data) = already {
-            self.delete_unused(&key).await;
-            return Ok(AttachStagedRunDocumentResponse {
-                data,
-                already_attached: true,
-            });
+            Err(error) => {
+                if !unsaved.confirm().await {
+                    return Err(error.into());
+                }
+                tracing::warn!(
+                    document_id = %report.document.id(),
+                    %error,
+                    "payroll document attached by a commit that answered an error"
+                );
+            }
         }
         Ok(AttachStagedRunDocumentResponse {
             data: (report.link, report.document),
@@ -138,33 +151,6 @@ impl AttachStagedRunDocumentUseCase {
             .await?
             .into_iter()
             .find(|(_, document)| document.sha256() == sha256 && document.purged_at().is_none()))
-    }
-
-    /// Whether a commit that answered an error reached the database anyway. The object is deleted
-    /// only when no row points at it; it stays when that can't be read.
-    async fn was_saved(&self, report: &NewReport, key: &str) -> bool {
-        let document = &report.document;
-        match self
-            .document_repository
-            .find(document.company_id(), document.id())
-            .await
-        {
-            Ok(Some(_)) => true,
-            Ok(None) => {
-                self.delete_unused(key).await;
-                false
-            }
-            Err(error) => {
-                tracing::warn!(%error, "payroll document kept in storage: its attach could not be confirmed");
-                false
-            }
-        }
-    }
-
-    async fn delete_unused(&self, key: &str) {
-        if let Err(error) = self.storage.delete(key).await {
-            tracing::warn!(%error, "payroll document left in storage after an attach that did not use it");
-        }
     }
 }
 
@@ -194,7 +180,8 @@ mod tests {
     };
     use crate::application::usecases::fixtures::october::october_run;
     use crate::application::usecases::fixtures::{
-        World, conflict_code, folha, forbidden, invalid_field, member, minimal_pdf, rule_code,
+        World, conflict_code, folha, forbidden, interrupted, invalid_field, member, minimal_pdf,
+        rule_code,
     };
 
     const LIMIT: usize = 20 * 1024 * 1024;
@@ -608,5 +595,104 @@ mod tests {
             scene.uploads.state(upload_id),
             Some(StagedUploadState::Claimed)
         );
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_request_leaves_only_a_file_with_a_record() {
+        for (failure, recorded) in [
+            (AttachFailure::HangsBeforeCommit, 0),
+            (AttachFailure::HangsAfterCommit, 1),
+        ] {
+            let scene = Scene::new().await;
+            let upload_id = scene.stage(&minimal_pdf());
+            scene.fail(Some(failure));
+
+            interrupted(scene.attach(upload_id)).await;
+
+            assert_eq!(scene.documents(), recorded);
+            assert_eq!(scene.storage.keys().len(), recorded);
+            assert_eq!(
+                scene.uploads.state(upload_id),
+                Some(StagedUploadState::Complete)
+            );
+            scene.fail(None);
+            assert_eq!(scene.attach(upload_id).await.unwrap().1, recorded == 1);
+            assert_eq!(scene.storage.keys().len(), 1);
+        }
+    }
+
+    /// Storage that never answers a `put`, and holds each `delete` until told.
+    #[derive(Default)]
+    struct SlowStorage {
+        put_hangs: bool,
+        delete_may_end: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl FileStorage for SlowStorage {
+        async fn put(&self, _key: &str, _body: ByteStream) -> Result<(), UseCaseError> {
+            if self.put_hangs {
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        }
+
+        async fn get(
+            &self,
+            _key: &str,
+        ) -> Result<Option<shared_kernel::storage::StoredFile>, UseCaseError> {
+            Ok(None)
+        }
+
+        async fn delete(&self, _key: &str) -> Result<(), UseCaseError> {
+            self.delete_may_end.notified().await;
+            Ok(())
+        }
+
+        async fn delete_prefix(&self, _prefix: &str) -> Result<u64, UseCaseError> {
+            Ok(0)
+        }
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_upload_is_released_only_after_its_file_is_decided() {
+        for put_hangs in [true, false] {
+            let mut scene = Scene::new().await;
+            let storage = Arc::new(SlowStorage {
+                put_hangs,
+                ..SlowStorage::default()
+            });
+            scene.usecase.storage = storage.clone();
+            scene.fail(Some(AttachFailure::HangsBeforeCommit));
+            let upload_id = scene.stage(&minimal_pdf());
+
+            interrupted(scene.attach(upload_id)).await;
+            assert_eq!(
+                scene.uploads.state(upload_id),
+                Some(StagedUploadState::Claimed)
+            );
+
+            storage.delete_may_end.notify_one();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert_eq!(
+                scene.uploads.state(upload_id),
+                Some(StagedUploadState::Complete)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_interrupted_while_it_is_read_is_released() {
+        let scene = Scene::new().await;
+        let upload_id = scene.stage(&minimal_pdf());
+        scene.fail(Some(AttachFailure::ReadHangs));
+
+        interrupted(scene.attach(upload_id)).await;
+
+        assert_eq!(
+            scene.uploads.state(upload_id),
+            Some(StagedUploadState::Complete)
+        );
+        scene.assert_untouched();
     }
 }

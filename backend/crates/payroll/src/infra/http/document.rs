@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiPath, ErrorBody};
+use shared_kernel::storage::OriginalName;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -78,7 +79,7 @@ fn invalid(field: &'static str, message: &str) -> Response {
         (status = 409, description = "The upload isn't finished (`upload_incomplete`) or is being attached (`upload_in_use`)", body = ErrorBody),
         (status = 410, description = "The upload ended (`upload_expired`)", body = ErrorBody),
         (status = 413, description = "Over the upload limit (`payload_too_large`)", body = ErrorBody),
-        (status = 422, description = "Not a PDF, empty, over 20 MB, or not exactly one of `file` and `upload_id` (`invalid`, field `file`); an upload of another record (`invalid`, field `upload_id`); staged bytes that don't match (`upload_corrupt`)", body = ErrorBody),
+        (status = 422, description = "Not a PDF, empty, over 20 MB, or not exactly one of `file` and `upload_id` (`invalid`, field `file`); an upload of another record (`invalid`, field `upload_id`); a `file_name` with nothing left of it (`invalid`, field `file_name`); staged bytes that don't match (`upload_corrupt`)", body = ErrorBody),
     )
 )]
 pub async fn attach(
@@ -121,6 +122,13 @@ pub async fn attach(
             (StatusCode::CREATED, response.data)
         }
         (None, Some(upload_id)) => {
+            if form
+                .fields
+                .get("file_name")
+                .is_some_and(|name| OriginalName::new(name).is_none())
+            {
+                return Err(invalid("file_name", "Nome do arquivo inválido."));
+            }
             let upload_id = upload_id.trim().parse::<Uuid>().map_err(|_| {
                 invalid("upload_id", "Envio inválido. Selecione o arquivo de novo.")
             })?;

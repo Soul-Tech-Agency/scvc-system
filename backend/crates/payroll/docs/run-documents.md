@@ -7,7 +7,7 @@ A multipart form with **exactly one** of:
 | `file` | the PDF in the request itself (single request) |
 | `upload_id` | a file already sent in parts (ADR 0029, purpose `payroll_run_document`), with an optional `file_name` |
 
-`document_date` goes with either. Both or neither of `file` and `upload_id` is 422 `invalid` on `file`; `file_name` with `file` is 400, as any unknown field. The original name is not kept, in either case.
+`document_date` goes with either. Both or neither of `file` and `upload_id` is 422 `invalid` on `file`; `file_name` with `file` is 400, as any unknown field. `file_name` follows the rules of `storage::OriginalName` (path and hidden characters dropped, cut to 255); one with nothing left is 422 on `file_name`. The original name is not kept, in either case.
 
 ## Checks
 
@@ -30,4 +30,11 @@ A multipart form with **exactly one** of:
 - A detached or purged document doesn't count: the same bytes are then attached as a new document.
 - The single request doesn't do this: it attaches a new document each time, as before.
 
-**A commit that answers an error** may still have reached the database. The route looks for the document's row: found, it is a success; not found, the object is deleted; unreadable, the object stays (a row may point at it), and the retry finds the document if it was saved.
+## A file stored without its record
+
+With `upload_id`, the file is stored before its rows, so it is guarded (`document/unsaved.rs`, `Unsaved`) until the commit is known.
+
+- **The attach answered an error:** its commit may still have reached the database, or be in progress. `DocumentRepository::is_saved` locks the run (`FOR UPDATE`, which waits for a staged attach's lock and for the foreign key's lock of a single request's insert, `lock_timeout` 5 s) and then looks for the document. Not found: the file is deleted. Found: it stays. The wait ran out or the read failed: it stays, with a warning.
+- **The request was interrupted** (the client left, or the route's time limit) between storing the file and committing: dropping the guard runs the same confirmation in the background. The upload is released after the file is decided (`document/claimed.rs`, `Claimed`), at once when no file was stored yet, so the client can retry with the same `upload_id`. The 15-minute lease is only for a server that stops: that may also leave a file without a record, which the company purge deletes; no document is lost.
+- **The answer:** a document found is a success. When it can't be confirmed, the error is answered and the upload is released too; this is safe, because the retry recognises the same bytes if the document was saved.
+- The warnings carry the document's id, never the upload's id, a name or a digest.

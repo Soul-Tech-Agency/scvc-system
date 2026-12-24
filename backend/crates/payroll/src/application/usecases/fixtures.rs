@@ -68,6 +68,13 @@ impl World {
     }
 }
 
+/// Drops the request while it waits, as a client that goes away, and lets its cleanup run.
+pub async fn interrupted(request: impl Future) {
+    let wait = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(wait, request).await.is_err());
+    tokio::time::sleep(wait).await;
+}
+
 pub fn forbidden(result: Result<impl std::fmt::Debug, UseCaseError>) -> &'static str {
     match result {
         Err(UseCaseError::Forbidden(permission)) => permission,

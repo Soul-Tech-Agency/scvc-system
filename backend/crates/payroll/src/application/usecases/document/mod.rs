@@ -1,8 +1,10 @@
 pub mod attach;
 pub mod attach_staged;
+pub(crate) mod claimed;
 pub mod detach;
 pub mod get_file;
 pub mod precheck;
+pub(crate) mod unsaved;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};

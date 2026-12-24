@@ -215,6 +215,13 @@ async fn exactly_one_of_the_file_and_the_upload_is_taken(pool: PgPool) {
         );
         assert_eq!(refused.json()["error"]["field"], "file");
     }
+    for name in ["", "  ", "pasta/", "\u{200b}"] {
+        let refused = staged
+            .post(&[("upload_id", id.as_bytes()), ("file_name", name.as_bytes())])
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{name:?}");
+        assert_eq!(refused.json()["error"]["field"], "file_name", "{name:?}");
+    }
     let stray = staged
         .post(&[("file", &pdf), ("file_name", b"a.pdf")])
         .await;
@@ -294,9 +301,13 @@ async fn two_requests_at_the_same_time_attach_the_file_once(pool: PgPool) {
         .await
         .unwrap();
     let release_when_both_are_stored = async {
-        while staged.report_objects(&pdf) < 2 {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while staged.report_objects(&pdf) < 2 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("both files are stored while the run is locked");
         holder.rollback().await.unwrap();
     };
 
