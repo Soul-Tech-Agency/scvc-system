@@ -254,10 +254,11 @@ export function AsyncCombobox({
       disabled={disabled}
       title={label ?? undefined}
       {...aria}
+      data-active={fit && value !== null}
       className={cn(
         "w-full min-w-0 justify-between font-normal",
-        fit && "border-input bg-transparent shadow-xs dark:bg-input/30",
-        "aria-invalid:border-destructive aria-expanded:bg-background aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
+        "h-11 border-input bg-transparent px-3 shadow-none md:h-10 dark:bg-input/30",
+        "aria-invalid:border-destructive hover:bg-muted aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
         clearLabel && label && "pr-12",
       )}
     >
@@ -401,7 +402,7 @@ export function AsyncCombobox({
             <div className="px-4 pb-4">
               {content}
               {doneLabel ? (
-                <Button type="button" className="mt-3 h-11 w-full" onClick={() => changeOpen(false)}>
+                <Button type="button" className="mt-3 w-full" onClick={() => changeOpen(false)}>
                   {doneLabel}
                 </Button>
               ) : null}

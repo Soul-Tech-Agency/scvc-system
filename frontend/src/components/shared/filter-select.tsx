@@ -27,6 +27,7 @@ export type FilterSelectProps = {
   disabled?: boolean;
   description?: ReactNode;
   className?: string;
+  active?: boolean;
 };
 
 export function FilterSelect({
@@ -39,6 +40,7 @@ export function FilterSelect({
   disabled,
   description,
   className,
+  active,
 }: FilterSelectProps) {
   const descriptionId = useId();
   const selected = options.find((option) => option.value === value);
@@ -51,6 +53,7 @@ export function FilterSelect({
     >
       <SelectTrigger
         aria-label={text}
+        data-active={active ?? selected !== undefined}
         aria-describedby={description ? descriptionId : undefined}
         className={cn("w-full md:w-auto", className)}
       >
