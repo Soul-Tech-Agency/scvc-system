@@ -163,18 +163,20 @@ pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Nex
 
     match tokio::time::timeout(timeout, next.run(request)).await {
         Ok(response) => response,
-        Err(_) => {
-            tracing::warn!(
-                timeout_seconds = timeout.as_secs(),
-                "the request took longer than its timeout"
-            );
-            error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "timeout",
-                "A requisição demorou demais. Tente novamente em instantes.",
-            )
-        }
+        Err(_) => timed_out(timeout),
     }
+}
+
+pub(super) fn timed_out(timeout: Duration) -> Response {
+    tracing::warn!(
+        timeout_seconds = timeout.as_secs(),
+        "the request took longer than its timeout"
+    );
+    error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "timeout",
+        "A requisição demorou demais. Tente novamente em instantes.",
+    )
 }
 
 #[cfg(test)]
