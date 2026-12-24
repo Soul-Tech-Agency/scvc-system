@@ -38,6 +38,13 @@ pub struct MemberAdded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRemoved {
+    pub company_id: Uuid,
+    pub user_id: Uuid,
+    pub removed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanyRemoved {
     pub company_id: Uuid,
 }
@@ -110,6 +117,7 @@ impl_event!(
     UserPurged,
     ContactChangeRequested,
     MemberAdded,
+    MemberRemoved,
     CompanyRemoved,
     CompanyPurgeRequested,
     CompanyPurgeScheduled,
@@ -155,6 +163,11 @@ mod tests {
             company_name: "Cerealista Boa Safra".to_string(),
             user_id: id(),
         });
+        assert_round_trip(MemberRemoved {
+            company_id: id(),
+            user_id: id(),
+            removed_at: Utc::now(),
+        });
         assert_round_trip(CompanyRemoved { company_id: id() });
         assert_round_trip(CompanyPurgeRequested {
             purge_request_id: id(),
@@ -198,6 +211,27 @@ mod tests {
             primary: true,
             changed_by: Some(id()),
         });
+    }
+
+    #[test]
+    fn a_member_removed_carries_the_company_the_user_and_the_time() {
+        let event = MemberRemoved {
+            company_id: Uuid::now_v7(),
+            user_id: Uuid::now_v7(),
+            removed_at: "2026-12-24T10:00:00Z".parse().unwrap(),
+        };
+
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        assert_eq!(envelope.event_type, "MemberRemoved");
+        assert_eq!(
+            envelope.payload,
+            serde_json::json!({
+                "company_id": event.company_id,
+                "user_id": event.user_id,
+                "removed_at": "2026-12-24T10:00:00Z",
+            })
+        );
     }
 
     #[test]
