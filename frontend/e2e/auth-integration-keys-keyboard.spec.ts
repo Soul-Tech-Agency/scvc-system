@@ -5,7 +5,7 @@ import { anIntegrationKey, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const scale = anIntegrationKey();
@@ -162,6 +162,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
     });
 
     const permission = page.getByRole("checkbox", { name: "Editar Tickets" });
+    await skipToContent(page);
     await tabTo(page, permission, 80);
     await page.keyboard.press("Space");
     await expect(permission).toBeChecked();

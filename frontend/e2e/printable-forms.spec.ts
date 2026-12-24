@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { CONTRACT_ID as PURCHASE_CONTRACT_ID, aContract } from "@/features/finance/test/factories";
 import {
   CATALOG,
   CONTRACT_ID,
@@ -51,9 +52,9 @@ function forms(): Handlers {
   };
 }
 
-async function enter(page: Page, path: string) {
+async function enter(page: Page, path: string, extra: Handlers = {}) {
   await storeActiveCompany(page, merchant.id);
-  await mockApi(page, forms());
+  await mockApi(page, { ...forms(), ...extra });
   await page.goto(path);
   await waitForHydration(page);
 }
@@ -81,6 +82,40 @@ test.describe("Printable forms screens", () => {
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  const purchase = aContract({ number: "004/2026" });
+  const contractPage: Handlers = {
+    "GET /contracts/*": () => ({ status: 200, body: { data: purchase } }),
+    "GET /fixations": () => ({ status: 200, body: pageOf([]) }),
+    "GET /contract-links": () => ({ status: 200, body: pageOf([]) }),
+    "GET /purchases": () => ({ status: 200, body: pageOf([]) }),
+    "GET /sales": () => ({ status: 200, body: pageOf([]) }),
+  };
+  const issueUrl = new RegExp(`/formularios/modelos/${TEMPLATE_ID}/emitir\\?contrato=${PURCHASE_CONTRACT_ID}$`);
+
+  test("Imprimir contrato opens the issue screen with the contract", async ({ page }) => {
+    await enter(page, `/comercial/contratos/${PURCHASE_CONTRACT_ID}`, {
+      ...contractPage,
+      "GET /printable-forms/templates": () => ({ status: 200, body: pageOf([aSummary({ published_version: 1 })], 100) }),
+    });
+    await page.getByRole("button", { name: "Imprimir contrato" }).click();
+    await expect(page).toHaveURL(issueUrl);
+    await expect(page.getByRole("heading", { level: 1, name: "Contrato de compra de grãos" })).toBeVisible();
+  });
+
+  test("Imprimir contrato asks which template when there are two", async ({ page }) => {
+    const other = aSummary({ id: "01960000-0000-7000-8000-0000000000f2", name: "Recibo de entrega", published_version: 2 });
+    await enter(page, `/comercial/contratos/${PURCHASE_CONTRACT_ID}`, {
+      ...contractPage,
+      "GET /printable-forms/templates": () => ({ status: 200, body: pageOf([aSummary({ published_version: 1 }), other], 100) }),
+    });
+    await page.getByRole("button", { name: "Imprimir contrato" }).click();
+    const dialog = page.getByRole("dialog", { name: "Qual modelo?" });
+    await expect(dialog.getByRole("link", { name: "Recibo de entrega, versão 2" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    await dialog.getByRole("link", { name: "Contrato de compra de grãos, versão 1" }).click();
+    await expect(page).toHaveURL(issueUrl);
+  });
 
   test("lists Modelos and Formulários emitidos under Fichas e formulários", async ({ page }) => {
     await enter(page, "/formularios/emitidos");
