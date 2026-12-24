@@ -44,7 +44,7 @@ pub async fn find_products(
 }
 
 pub async fn find_harvests(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<HarvestSummary>, RepositoryError> {
@@ -54,7 +54,7 @@ pub async fn find_harvests(
     )
     .bind(company_id)
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     Ok(rows

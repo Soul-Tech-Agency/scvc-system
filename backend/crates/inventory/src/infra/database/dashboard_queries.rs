@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::application::queries::harvest::HarvestSummary;
+use crate::application::queries::product::ProductSummary;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StockOwner {
@@ -18,6 +19,13 @@ pub enum CurrentHarvestSeason<'a> {
     Any,
     Untyped,
     Typed(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThirdPartyGrainSummary {
+    pub product_id: Uuid,
+    pub owner_id: Uuid,
+    pub quantity: i64,
 }
 
 type HarvestRow = (Uuid, String, String, Option<String>, NaiveDate, NaiveDate);
@@ -59,6 +67,56 @@ pub async fn sum_stock_by_product(
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().collect())
+}
+
+pub async fn find_third_party_grain(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<ThirdPartyGrainSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT b.product_id, b.owner_id, sum(b.quantity)::bigint
+         FROM inventory.stock_balances b
+         JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
+         WHERE b.company_id = $1 AND p.category = 'grain'
+           AND b.owner_id IS NOT NULL AND b.quantity > 0
+         GROUP BY b.product_id, b.owner_id
+         ORDER BY b.product_id, b.owner_id",
+    )
+    .bind(company_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(product_id, owner_id, quantity)| ThirdPartyGrainSummary {
+            product_id,
+            owner_id,
+            quantity,
+        })
+        .collect())
+}
+
+pub async fn find_grain_products(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<ProductSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, name, category, subcategory, unit FROM inventory.products
+         WHERE company_id = $1 AND category = 'grain' AND deleted_at IS NULL
+         ORDER BY name, id",
+    )
+    .bind(company_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, category, subcategory, unit)| ProductSummary {
+            id,
+            name,
+            category,
+            subcategory,
+            unit,
+        })
+        .collect())
 }
 
 pub async fn count_negative_partner_balances(
@@ -129,6 +187,7 @@ fn harvest_summary((id, name, crop, season, starts_on, ends_on): HarvestRow) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use shared_kernel::Actor;
@@ -153,7 +212,8 @@ mod tests {
     use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::queries::{
-        find_harvests_on, find_negative_partner_balances, find_products,
+        find_grain_balances, find_harvests, find_harvests_on, find_negative_partner_balances,
+        find_products,
     };
     use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
     use crate::infra::database::testing::{action, migrate};
@@ -559,6 +619,117 @@ mod tests {
         assert_eq!(nobody, 0);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn the_third_party_grain_agrees_with_the_grain_balances_above_zero_per_owner(
+        pool: PgPool,
+    ) {
+        let seed = seed(&pool).await;
+        let ana = Uuid::now_v7();
+        for (product, harvest_id, quantity) in [
+            (&seed.soybean, Some(seed.current.id()), 30_000),
+            (&seed.soybean, Some(seed.previous.id()), -20_000),
+            (&seed.soybean, None, 5_000),
+            (&seed.corn, None, 7_000),
+            (&seed.removed, None, 1_000),
+            (&seed.diesel, None, 900),
+            (&seed.quirera, None, 800),
+        ] {
+            insert_balance(&pool, product, Some(ana), harvest_id, quantity).await;
+        }
+        let mut conn = pool.acquire().await.unwrap();
+
+        for company_id in [seed.company_id, seed.foreign.company_id()] {
+            let mut expected: BTreeMap<(Uuid, Uuid), i64> = BTreeMap::new();
+            for balance in find_grain_balances(&pool, company_id, None).await.unwrap() {
+                if let Some(owner_id) = balance.owner_id.filter(|_| balance.quantity > 0) {
+                    *expected.entry((balance.product_id, owner_id)).or_default() +=
+                        balance.quantity;
+                }
+            }
+
+            let found = find_third_party_grain(&mut conn, company_id).await.unwrap();
+
+            assert_eq!(
+                found
+                    .iter()
+                    .map(|grain| ((grain.product_id, grain.owner_id), grain.quantity))
+                    .collect::<Vec<_>>(),
+                expected.into_iter().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_owner_above_zero_in_one_harvest_and_below_in_another_counts_only_the_positive(
+        pool: PgPool,
+    ) {
+        let seed = seed(&pool).await;
+        let ana = Uuid::now_v7();
+        for (harvest_id, quantity) in [
+            (Some(seed.current.id()), 30_000),
+            (Some(seed.previous.id()), -20_000),
+            (None, 5_000),
+        ] {
+            insert_balance(&pool, &seed.soybean, Some(ana), harvest_id, quantity).await;
+        }
+        let mut conn = pool.acquire().await.unwrap();
+
+        let found = find_third_party_grain(&mut conn, seed.company_id)
+            .await
+            .unwrap();
+        let elsewhere = find_third_party_grain(&mut conn, seed.foreign.company_id())
+            .await
+            .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert!(found.contains(&ThirdPartyGrainSummary {
+            product_id: seed.soybean.id(),
+            owner_id: ana,
+            quantity: 35_000,
+        }));
+        assert!(found.iter().any(|grain| grain.quantity == 12_500_000));
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_grain_products_are_the_companys_not_removed_by_name(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        let found = find_grain_products(&mut conn, seed.company_id)
+            .await
+            .unwrap();
+        let elsewhere = find_grain_products(&mut conn, seed.foreign.company_id())
+            .await
+            .unwrap();
+        let nobody = find_grain_products(&mut conn, Uuid::now_v7())
+            .await
+            .unwrap();
+
+        let listed: Vec<(Uuid, &str, Option<&str>, &str)> = found
+            .iter()
+            .map(|product| {
+                (
+                    product.id,
+                    product.name.as_str(),
+                    product.subcategory.as_deref(),
+                    product.unit.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (seed.corn.id(), "Milho", Some("corn"), "kilogram"),
+                (seed.soybean.id(), "Soja", Some("soybean"), "kilogram"),
+                (seed.idle.id(), "Trigo", Some("wheat"), "kilogram"),
+            ]
+        );
+        assert_eq!(elsewhere.len(), 1);
+        assert_eq!(elsewhere[0].id, seed.foreign.id());
+        assert!(nobody.is_empty());
+    }
+
     struct Calendar {
         company_id: Uuid,
         soybean: Harvest,
@@ -808,12 +979,24 @@ mod tests {
             .await
             .unwrap();
         counts.push(executions(&mut snapshot).await);
+        find_harvests(&mut *snapshot, company_id, &[seed.current.id()])
+            .await
+            .unwrap();
+        counts.push(executions(&mut snapshot).await);
+        find_third_party_grain(&mut snapshot, company_id)
+            .await
+            .unwrap();
+        counts.push(executions(&mut snapshot).await);
+        find_grain_products(&mut snapshot, company_id)
+            .await
+            .unwrap();
+        counts.push(executions(&mut snapshot).await);
 
         let timeout: String = sqlx::query_scalar("SHOW statement_timeout")
             .fetch_one(&mut *snapshot)
             .await
             .unwrap();
-        assert_eq!(counts, [1; 8]);
+        assert_eq!(counts, [1; 11]);
         assert_eq!(timeout, "7s");
     }
 }
