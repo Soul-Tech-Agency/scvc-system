@@ -1530,3 +1530,19 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Three fixes merge after the full verification:** stored files kept when their record was saved, member names in the company export, and unstable tests.
 - **Public branches** may be created in this repository for fixes and for items already approved.
 - **Fixes approved to start:** a small adjustment to `POST /auth/codes`; invoice import copies left without a record when an upload is cut; the salary launcher goes on when one company fails; the company shown stays the one written to when another tab changes it, in the whole site; the shared combobox that may close when opened right after another one closes.
+
+## 2026-12-24, afternoon: improvement round (user)
+
+The whole request, with rules and acceptance examples, is in [improvement-round-2026-12-24](../product/features/improvement-round-2026-12-24.md). Points marked **[default]** there are not confirmed by the user yet. Each module's docs change with the code of its batch.
+
+- **1, Observações:** the list sends plain dates. Of the callers of `periodApiParams`, it is the only one whose route expects a `date`.
+- **2, screens removed for both company kinds, data and exports kept:** Secagem (three screens), Capacidade de recebimento, Posição da safra, Padrões de classificação, Resumo por categoria, Relatório de gastos. "Fechamento de safra" moves to Estoque > Safras first. Reverses: the 2026-11-26/27 decision that kept `drying` visible (R6; its fee, #98, stays without the drying margin); the registry screen of #29; the screens of #76 and #140 T-2, where "Perdoado pelo credor" was shown in the expense report (the titles' state and filter stay).
+- **3, lists remember the last filter** per user, company and screen, on the device. Extends the rule that allowed `localStorage` in two files only.
+- **4, credit and debit cards with bills:** #47's card registry comes first, with the decisions of 2026-11 in [purchase-requests-and-quotes](../product/features/purchase-requests-and-quotes.md). Paying a bill is never a new expense. Changes ADR 0025 S2, where a card is an ordinary account without a bank.
+- **5, tasks** with quotes reused from `procurement`, attachments, checklist and one timeline. The notice to the responsible [default] reverses tasks-employees Q-3 (a), "not now".
+- **6, time clock on the employee's phone:** tested end to end, with a simple set-up by a WhatsApp link. The person still signs up first: no membership is created by an invitation.
+- **7, designed document templates:** supersedes #87 M-3 (no images, colors or tables) and D-13 (the assistant is out). Structured data, immutable issues and published versions stay as decided.
+- **8, the look of an app, same colors:** a pilot of four screens is approved by the user before the roll-out. Replaces the rule against a bottom bar on the phone.
+- **9, "Abrir o Claude":** a shortcut that opens Claude outside the system. An AI inside the screens stays out of scope.
+- **Order:** batch 1 (1, 2, 3, 9) starts now and the design pilot in parallel; batches 2 to 5 wait for the user's answer to the first report.
+
