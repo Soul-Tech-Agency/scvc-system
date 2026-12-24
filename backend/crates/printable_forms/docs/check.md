@@ -1,6 +1,6 @@
 # Check of published templates
 
-`app check-printable-templates --until <moment> [--skip-files]` (ADR 0035 A3.11) proves that a release prints what the previous one printed. The user runs it on the server through `docs/ops/checks/printable-templates.sh`, which compares the release in production with the new one, and again after the deploy (`depois`, in the same folder, with the moment kept in `until.txt`). Its files show the size of the business: they go only to the Maestro, in private, never into the repository, a pull request or an issue, and are deleted afterwards. No agent runs it on production data.
+`app check-printable-templates --until <moment> [--skip-files]` (ADR 0035 A3.11) proves that a release prints what the previous one printed. The user runs it in the API service's console, before and right after a deploy, with the same moment, and compares the last lines. The result shows the size of the business: it goes only to the Maestro, in private, never into the repository, a pull request or an issue. No agent runs it on production data.
 
 - It only reads: one connection with `default_transaction_read_only`, short time limits, no migration. It needs `DATABASE_URL`, and `APP_ENV` and `S3_*` unless `--skip-files`.
 - The report goes to stdout with ids, counts and hashes only; the log goes to stderr with ids and kinds of error.
