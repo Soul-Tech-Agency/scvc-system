@@ -53,7 +53,7 @@ describe("FinanceSettingsPage", () => {
       ),
     ).toBeInTheDocument();
 
-    await userEvent.type(markup, "0");
+    await userEvent.type(markup, "10000");
     await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([{ withdrawal_markup_per_sack: 10_000 }]);

@@ -11,6 +11,7 @@ import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { PrefilledQuantityInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,6 @@ import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { SackAbbr, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
-import { PrefilledQuantityInput } from "./prefilled-inputs";
 import { LINK_CLASS } from "@/components/shared/text-link";
 import { smallerOf, valueOf } from "@/lib/grain-value";
 

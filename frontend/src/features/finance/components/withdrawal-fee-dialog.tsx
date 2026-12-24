@@ -9,6 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
+import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,6 @@ import {
   type WithdrawalFeeValues,
 } from "../schemas/withdrawal-fee-schema";
 import { RefreshAlert } from "./detail-parts";
-import { PrefilledMoneyInput } from "./prefilled-inputs";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 

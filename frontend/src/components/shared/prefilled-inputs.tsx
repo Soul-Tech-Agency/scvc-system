@@ -1,9 +1,9 @@
 "use client";
 
-import { MoneyInput, type MoneyInputProps } from "@/components/shared/money-input";
-import { QuantityInput, type StandardQuantityInputProps } from "@/components/shared/quantity-input";
+import { useReplaceablePrefill } from "@/lib/use-replaceable-prefill";
 
-import { useReplaceablePrefill } from "../lib/use-replaceable-prefill";
+import { MoneyInput, type MoneyInputProps } from "./money-input";
+import { QuantityInput, type StandardQuantityInputProps } from "./quantity-input";
 
 type Prefilled = { replaceable: boolean };
 

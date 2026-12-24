@@ -64,7 +64,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 - **AC-1** Given José taps "Registrar ponto" and no answer comes in 15 seconds, then the request is canceled and the screen reads the day's punches again (at most 10 seconds). If his latest punch wasn't in the lists read before the tap and is at most 1 minute away from it, by the server's clock, the screen shows "Ponto registrado às {HH:mm}.".
 - **AC-2** Given that reading brings no new punch, or fails, then the screen shows the uncertain text (T-1). "O ponto não foi registrado." is shown only when the punch can't arrive any more: the phone was offline at the tap, or the API refused it (a 4xx other than the 409 of AC-3). A timeout, a connection lost halfway, and a 5xx are uncertain and follow AC-1.
 - **AC-3** (no duplicate) Given a punch whose answer was lost, when José taps again, then:
-  1. the screen first reads the list again (when no list was ever read and it fails again, nothing is sent and T-1 shows again); a punch less than 5 minutes old asks "Você já registrou o ponto às {HH:mm}. Registrar outro?", as in time-clock AC-13;
+  1. the screen first reads the list again (when no list was ever read and it fails again, nothing is sent and T-1 shows again); a punch less than 5 minutes old asks "Você já registrou o ponto às {HH:mm}. Registrar outro?", as in time-clock AC-13. When the tap before wasn't confirmed and the list brings a new punch (a `last_punch_id` other than the one that was sent), it asks the same with that punch's time, whatever its age;
   2. the server guards the rest. The own sheet's answer carries `meta.last_punch_id`: the person's latest punch that isn't disregarded, whatever its day, read together with `server_time`; `null` means none. The screen only echoes it in the request and never works it out from the list. With the employee's record locked, in the same transaction, the server runs the same query and answers 409 `punches_changed` when the value differs, writing nothing;
   3. after a 409 the screen reads the list again and shows it. It never punches by itself: the person taps again if he still needs to.
 
@@ -88,7 +88,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 - **AC-12a** Given the account of that phone changed, the invitation was made again, or 10 minutes passed since the name was shown, when the manager confirms, then the answer is 409 and nothing is written: no member and no link.
 - **AC-13** Given a phone without a confirmed account, then no name and nothing beyond today's `user_not_found` is shown.
 - **AC-14** Given a member without one of the four permissions, an integration key, or the assistant, then every route of the invitation answers 403 and the page shows today's text. An employee of another company answers 404.
-- **AC-15** Inviting is audited as `staff.employee.invite`, with the phone as a personal field; showing the name is audited with the employee and without the name. The invitation is deleted when the account is linked, when the employee is terminated, removed, or purged, when the partner is purged, and when the company is purged. The export doesn't carry it.
+- **AC-15** Inviting is audited as `staff.employee.invite`, with the last 4 digits of the phone as a personal field; showing the name is audited with the employee and without the name. The invitation is deleted when the account is linked, when the employee is terminated, removed, or purged, when the partner is purged, and when the company is purged. The export doesn't carry it.
 - **AC-16** Given an employee terminated or removed, then he can't be invited.
 - **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change.
 - **AC-18** Over a limit of the table below, the answer is 429 `too_many_requests`.
@@ -117,7 +117,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
-**The audit:** `staff.employee.invite` has `/phone` in the personal fields, the partner in `subject_ids`, and `employee:read` as its read permission.
+**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), the partner in `subject_ids`, and `employee:read` as its read permission.
 
 **Tests the code brings**
 
@@ -125,7 +125,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 2. The account changed, the invitation made again, and the reference expired, between showing the name and confirming: 409, no member, no link.
 3. On every route: a key with the four permissions, the assistant, and a member without each one of them, 403; an employee of another company, 404.
 4. An invitation older than 30 days, with the routine not run.
-5. The purge of the employee, of the partner, and of the company, with an invitation; the phone anonymized in the audit; the invitation gone after linking, terminating, and removing.
+5. The purge of the employee, of the partner, and of the company, with an invitation; the digits of the phone anonymized in the audit; the invitation gone after linking, terminating, and removing.
 6. Each limit, per member in two companies and per company with two members; a member without permission doesn't use the company's.
 7. The give-back: 60 released in the last 24 hours don't block the next one; 60 shown and not released do; one test each for a release repeated, refused, expired, and undone later.
 8. Names with one word, with particles, with a long first word, and of an account with a CNPJ.
