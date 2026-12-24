@@ -323,7 +323,9 @@ async fn ac14c_interest_does_not_count_and_a_discount_does(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_limit_of_writes_covers_the_five_routes_of_the_real_router(pool: PgPool) {
+async fn the_limits_of_writes_cover_the_five_routes_and_the_observations_of_the_real_router(
+    pool: PgPool,
+) {
     let world = World::start(pool).await;
     let request = format!("/purchase-requests/{}", Uuid::now_v7());
     for _ in 0..120 {
@@ -349,4 +351,12 @@ async fn the_limit_of_writes_covers_the_five_routes_of_the_real_router(pool: PgP
     }
     let (status, answer) = world.call("GET", &request, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+
+    for _ in 0..120 {
+        let (status, answer) = world.call("POST", "/observations", Some(json!({}))).await;
+        assert_ne!(status, StatusCode::TOO_MANY_REQUESTS, "{answer}");
+        assert!(status.is_client_error(), "{status}: {answer}");
+    }
+    let (status, answer) = world.call("POST", "/observations", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{answer}");
 }

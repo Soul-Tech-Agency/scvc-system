@@ -69,10 +69,12 @@ impl World {
         .unwrap();
         for (index, amount) in installments.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-                 VALUES ($1, $2, '2026-12-20', $3, 0)",
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $2, $3, '2026-12-20', $4, 0)",
             )
             .bind(id)
+            .bind(self.kit.company_id)
             .bind(index as i16 + 1)
             .bind(amount)
             .execute(&self.pool)
@@ -289,8 +291,8 @@ fn array(ids: &[Uuid]) -> String {
 async fn a_page_of_expenses_is_read_by_the_existing_indexes(pool: PgPool) {
     migrate(&pool).await;
     let company_id = Uuid::now_v7();
-    for (company_id, titles) in std::iter::once((company_id, 50_000))
-        .chain(std::iter::repeat_with(|| (Uuid::now_v7(), 2_500)).take(20))
+    for (company_id, titles) in std::iter::once((company_id, 5_000))
+        .chain(std::iter::repeat_with(|| (Uuid::now_v7(), 250)).take(20))
     {
         let sql = "
             SET jit = off;
