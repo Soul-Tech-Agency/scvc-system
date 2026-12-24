@@ -53,6 +53,8 @@ test.describe("Download do programa da balança (browser)", () => {
     const dialog = page.getByRole("dialog", { name: "Programa da balança" });
     const copy = dialog.getByRole("button", { name: "Copiar o SHA-256 do instalador" });
     const link = dialog.getByRole("link", { name: /Baixar programa da balança, versão 1.2.0/ });
+    await expect(copy).toBeVisible();
+    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
     for (const target of [copy, link]) {
       const b = (await target.boundingBox())!;
       expect(b.height).toBeGreaterThanOrEqual(44 - 1);

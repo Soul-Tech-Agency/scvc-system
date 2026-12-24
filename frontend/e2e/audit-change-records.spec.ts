@@ -130,7 +130,7 @@ test.describe("Registro de alterações", () => {
     if ((page.viewportSize()?.width ?? 1280) >= 768) {
       await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
     }
-    expect(calls.at(-1)).toContain("entity_id=p1");
+    await expect.poll(() => calls.at(-1) ?? "").toContain("entity_id=p1");
     expect(calls.at(-1)).not.toContain("from=");
     await expectAccessible(page);
   });

@@ -179,6 +179,7 @@ for (const dataset of DATASETS) {
       });
       await page.getByRole("combobox", { name: "Produtor" }).click();
       await page.getByRole("option").first().click();
+      await expect(page.getByRole("combobox", { name: "Produtor" })).toBeFocused();
       await page.getByRole("combobox", { name: "Produto", exact: true }).click();
       await page.getByRole("option").first().click();
       await expect(page.getByText(/^Não há lousa de .* em vigor nesse momento\.$/)).toBeVisible();
