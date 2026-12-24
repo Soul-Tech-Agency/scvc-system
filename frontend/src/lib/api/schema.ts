@@ -8011,6 +8011,11 @@ export interface components {
             contract_kind: string | null;
             /** @example 004/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             /** @example Cerealista Boa Safra */
             contract_partner_name: string | null;
             /**
@@ -8610,6 +8615,11 @@ export interface components {
             contract_kind: string | null;
             /** @example 004/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             contract_partner_name: string | null;
             /** @example on_fixation */
             contract_payment_modality: string | null;
@@ -10936,6 +10946,11 @@ export interface components {
             /** Format: uuid */
             operation_id: string | null;
             recipient_document: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `recipient_name` names.
+             */
+            recipient_id?: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
             /** Format: date */
@@ -11000,6 +11015,8 @@ export interface components {
             data: components["schemas"]["InvoicePreviewData"];
         };
         InvoicePreviewData: {
+            /** Format: uuid */
+            buyer_id: string;
             /** @example João da Silva */
             buyer_name: string;
             document: Record<string, never>;
@@ -15726,6 +15743,11 @@ export interface components {
             contract_id: string;
             /** @example 007/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             /** @example Cerealista Boa Safra */
             contract_partner_name: string | null;
             /**

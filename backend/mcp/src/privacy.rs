@@ -14,7 +14,7 @@ const PADDING: &str = "000";
 /// A one-word name is an ordinary word too, so a text keeps it.
 const MASKED_WORDS: usize = 2;
 /// The fields that name the partner of their sibling `*_id`.
-const PARTNER_NAMES: [&str; 11] = [
+const PARTNER_NAMES: [&str; 13] = [
     "partner_name",
     "owner_name",
     "producer_name",
@@ -26,6 +26,8 @@ const PARTNER_NAMES: [&str; 11] = [
     "broker_name",
     "counterparty_name",
     "payee_name",
+    "contract_partner_name",
+    "recipient_name",
 ];
 const MAX_SEPARATOR: usize = 3;
 const RUNNING_BALANCE: &str = "balance_after";
@@ -374,11 +376,6 @@ impl Employees {
     /// Masks every text of `value`, at any depth, but the name of a partner who is no employee
     /// (`names_another`).
     pub fn mask(&self, value: &mut Value) {
-        self.mask_around(value, "");
-    }
-
-    /// `mask`, keeping `typed`, a text the assistant sent, wherever `value` repeats it.
-    pub fn mask_around(&self, value: &mut Value, typed: &str) {
         match value {
             Value::Object(fields) => {
                 let kept: Vec<String> = fields
@@ -389,29 +386,47 @@ impl Employees {
                 fields
                     .iter_mut()
                     .filter(|(key, _)| !kept.contains(key))
-                    .for_each(|(_, field)| self.mask_around(field, typed));
+                    .for_each(|(_, field)| self.mask(field));
             }
-            Value::Array(items) => items
-                .iter_mut()
-                .for_each(|item| self.mask_around(item, typed)),
-            Value::String(text) if self.found_in(typed).is_empty() => *text = self.masked(text),
-            Value::String(text) => {
-                *text = text
-                    .split(typed)
-                    .map(|part| self.masked(part))
-                    .collect::<Vec<_>>()
-                    .join(typed);
-            }
+            Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
+            Value::String(text) => *text = self.masked(text),
             _ => {}
         }
     }
 
+    /// `masked`, keeping `typed`, a text the assistant sent, wherever `text` repeats it.
+    pub fn masked_around(&self, text: &str, typed: &str) -> String {
+        if self.found_in(typed).is_empty() {
+            return self.masked(text);
+        }
+        text.split(typed)
+            .map(|part| self.masked(part))
+            .collect::<Vec<_>>()
+            .join(typed)
+    }
+
+    /// The fields of `record` the employee filter removes for their own value.
+    pub fn removed_fields(&self, record: &Value) -> Vec<String> {
+        record
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, value)| self.hides(key, value))
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
     /// Whether `key` holds the whole name of a partner whose id is beside it and is no
     /// employee's: one of `PARTNER_NAMES`, or the `name` of a partner record or of an item with
-    /// `partner_id`.
+    /// `partner_id` and neither `partner_name` nor `external_id`. A name equal to an employee's
+    /// is never one.
     fn names_another(&self, fields: &Map<String, Value>, key: &str) -> bool {
         let id = match key {
-            "name" if fields.contains_key("partner_id") => fields.get("partner_id"),
+            "name" if fields.contains_key("partner_id") => fields.get("partner_id").filter(|_| {
+                !["partner_name", "external_id"]
+                    .iter()
+                    .any(|key| fields.contains_key(*key))
+            }),
             "name" if fields.get("types").is_some_and(Value::is_array) => fields.get("id"),
             key if PARTNER_NAMES.contains(&key) => key
                 .strip_suffix("name")
@@ -419,6 +434,7 @@ impl Employees {
             _ => None,
         };
         id.and_then(Value::as_str).is_some_and(|id| !self.is_id(id))
+            && !fields[key].as_str().is_some_and(|name| self.is_named(name))
     }
 
     fn is_id(&self, text: &str) -> bool {
@@ -1708,6 +1724,29 @@ mod tests {
     }
 
     #[test]
+    fn a_name_equal_to_an_employees_or_typed_beside_the_partners_is_masked() {
+        let employees = employees();
+        let mut body = json!([
+            { "partner_id": "p1", "partner_name": "José da Silva" },
+            { "partner_id": "p1", "partner_name": "Produtor", "name": "José da Silva Santos" },
+            { "partner_id": "p1", "external_id": "7", "name": "José da Silva Santos" },
+            { "recipient_id": "p1", "recipient_name": "José da Silva Santos" },
+            { "contract_partner_id": "p1", "contract_partner_name": "José da Silva Santos" },
+        ]);
+        employees.mask(&mut body);
+        assert_eq!(
+            body,
+            json!([
+                { "partner_id": "p1", "partner_name": "[funcionário]" },
+                { "partner_id": "p1", "partner_name": "Produtor", "name": "[funcionário] Santos" },
+                { "partner_id": "p1", "external_id": "7", "name": "[funcionário] Santos" },
+                { "recipient_id": "p1", "recipient_name": "José da Silva Santos" },
+                { "contract_partner_id": "p1", "contract_partner_name": "José da Silva Santos" },
+            ])
+        );
+    }
+
+    #[test]
     fn a_one_word_name_stays_in_a_text_and_is_still_refused_in_the_arguments() {
         let mut employees = Employees::default();
         employees.add(&[json!({ "id": "e2", "name": "Ana", "document": null })]);
@@ -1735,15 +1774,14 @@ mod tests {
     fn a_text_the_assistant_sent_stays_as_sent_where_the_answer_repeats_it() {
         let employees = employees();
         let typed = "Entregue a José da Silva";
-        let mut answer = json!([format!("{typed}. Conferido por José da Silva")]);
-        employees.mask_around(&mut answer, typed);
         assert_eq!(
-            answer,
-            json!([format!("{typed}. Conferido por [funcionário]")])
+            employees.masked_around(&format!("{typed}. Conferido por José da Silva"), typed),
+            format!("{typed}. Conferido por [funcionário]")
         );
-        let mut answer = json!("Conferido por José da Silva");
-        employees.mask_around(&mut answer, "José");
-        assert_eq!(answer, "Conferido por [funcionário]");
+        assert_eq!(
+            employees.masked_around("Conferido por José da Silva", "José"),
+            "Conferido por [funcionário]"
+        );
     }
 
     #[test]

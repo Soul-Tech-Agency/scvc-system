@@ -321,7 +321,7 @@ impl Assistant {
                         .as_str()
                         .and_then(|id| Uuid::parse_str(id).ok())
                         .ok_or_else(|| at("informe o id do registro."))?;
-                    let (current, body) = self
+                    let (current, removed, body) = self
                         .current(identity, tool, id, body, &employees)
                         .await
                         .map_err(|failure| ToolFailure {
@@ -336,7 +336,14 @@ impl Assistant {
                         .into_iter()
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
-                        .map(|(key, _)| (key.clone(), shown_value(key, &current[key])))
+                        .map(|(key, _)| {
+                            let value = if removed.contains(key) {
+                                json!(privacy::MARK)
+                            } else {
+                                shown_value(key, &current[key])
+                            };
+                            (key.clone(), value)
+                        })
                         .collect();
                     let (method, _, _) =
                         operation(tool.update).ok_or_else(|| at("operação indisponível."))?;
@@ -448,7 +455,7 @@ impl Assistant {
         id: Uuid,
         body: &Value,
         employees: &Employees,
-    ) -> Result<(Value, Value), ToolFailure> {
+    ) -> Result<(Value, Vec<String>, Value), ToolFailure> {
         if employees.mentioned_in(&Map::from_iter([("id".into(), id.to_string().into())])) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
@@ -469,6 +476,7 @@ impl Assistant {
         } else {
             "finance_title_get"
         };
+        let removed = employees.removed_fields(&current["data"]);
         privacy::apply(get, &mut current, employees).map_err(ToolFailure::new)?;
         let current = current["data"].take();
         let mut body = body.clone();
@@ -480,7 +488,7 @@ impl Assistant {
                 body["version"] = current["version"].clone();
             }
         }
-        Ok((current, body))
+        Ok((current, removed, body))
     }
 
     /// ADR 0031 D4: the one write of a stock batch, answered per movement.

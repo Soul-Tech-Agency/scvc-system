@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::writes::{Shared, write_api};
 use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_with};
+use crate::enrichers::NOTE_MASKED;
 use crate::privacy::MARKED;
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
@@ -429,6 +430,9 @@ async fn the_stock_check_and_the_stock_apply_mask_the_apis_texts_only() {
 }
 
 const SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000040";
+const CLIENT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000046";
+const CLIENT_NAME: &str = "José da Silva Santos";
+const STORED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000045";
 const REFUSED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000044";
 
 #[tokio::test]
@@ -455,18 +459,22 @@ async fn an_invoice_is_approved_with_the_text_typed_and_the_apis_texts_masked() 
                         Json(json!({ "data": {
                             "operation": "issue", "sale_id": body["sale_id"],
                             "environment": "production", "series": 1, "expected_number": 12,
-                            "buyer_name": "Produtor",
+                            "buyer_id": CLIENT, "buyer_name": CLIENT_NAME,
                             "tax_rule": { "id": PRODUCT, "name": "Venda" },
                             "document": {
                                 "environment": "production", "series": 1,
-                                "recipient": { "document": "52998224725", "name": "Produtor" },
+                                "recipient": { "document": "52998224725", "name": CLIENT_NAME },
                                 "items": [{
                                     "description": "Milho", "ncm": "10059010", "cfop": "5101",
                                     "quantity_grams": 1000, "unit_price": 217, "value": 217,
                                 }],
                                 "transport": { "mode": "none", "carrier": null, "plates": [] },
                                 "installments": [], "total": 217,
-                                "additional_info": typed,
+                                "additional_info": format!("{}{}", if body["sale_id"] == STORED_SALE {
+                                    format!("Lote de {NAME}. ")
+                                } else {
+                                    String::new()
+                                }, typed.trim()),
                             },
                             "notes": [format!("Pesagem feita por {NAME}")],
                             "document_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
@@ -481,7 +489,7 @@ async fn an_invoice_is_approved_with_the_text_typed_and_the_apis_texts_masked() 
     let issue = |sale: &str| {
         json!({ "items": [{
             "operation_id": "fiscal_invoice_issue",
-            "body": { "sale_id": sale, "additional_info": typed },
+            "body": { "sale_id": sale, "additional_info": format!(" {typed} ") },
         }] })
     };
     let (is_error, text) = server.call_as(FULL, "preview_write", issue(SALE)).await;
@@ -495,6 +503,32 @@ async fn an_invoice_is_approved_with_the_text_typed_and_the_apis_texts_masked() 
         summary.contains("Pesagem feita por [funcionário]"),
         "{summary}"
     );
+    assert!(
+        summary.contains(&format!("Emitir nota fiscal da venda para {CLIENT_NAME}")),
+        "{summary}"
+    );
+    assert!(!summary.contains(NOTE_MASKED), "{summary}");
+    let shown: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        shown["items"][0]["detail"]["document"]["recipient"]["name"],
+        CLIENT_NAME
+    );
+
+    let (is_error, text) = server
+        .call_as(FULL, "preview_write", issue(STORED_SALE))
+        .await;
+    assert!(!is_error, "{text}");
+    let shown: Value = serde_json::from_str(&text).unwrap();
+    let lines = shown["items"][0]["lines"].as_array().unwrap();
+    assert!(lines.contains(&json!(format!(
+        "Informações adicionais: Lote de [funcionário]. {typed}"
+    ))));
+    assert!(lines.contains(&json!(NOTE_MASKED)), "{lines:?}");
+    let summary = ledger.lock().unwrap().previews[1][0]["summary"].clone();
+    assert!(
+        summary.as_array().unwrap().contains(&json!(NOTE_MASKED)),
+        "{summary}"
+    );
 
     let (is_error, text) = server
         .call_as(FULL, "preview_write", issue(REFUSED_SALE))
@@ -506,4 +540,190 @@ async fn an_invoice_is_approved_with_the_text_typed_and_the_apis_texts_masked() 
         "Falta o dado de [funcionário]."
     );
     assert!(shown["apply"].is_null());
+}
+
+const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-000000000080";
+const NAMED_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-000000000081";
+const UNREAD: &str = "0190a8a8-7b1c-7c3e-8f00-000000000082";
+const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000083";
+
+async fn stored_server() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| {
+        let read = |data: fn(String) -> Value| {
+            get(move |Path(id): Path<String>| async move {
+                if id == UNREAD {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                Json(json!({ "data": data(id) })).into_response()
+            })
+        };
+        Router::new()
+            .route("/assistant/employees", get(employees))
+            .route(
+                "/purchase-requests/{id}",
+                read(|id| {
+                    let by = if id == NAMED_REQUEST {
+                        NAME.to_owned()
+                    } else {
+                        format!("Primo de {NAME}")
+                    };
+                    json!({
+                        "id": id, "version": 4, "item": "Correia",
+                        "bought": { "bought_by": by, "bought_on": "2026-10-01" },
+                        "quotes": [{ "id": QUOTE, "store_name": NAME, "total": 900 }],
+                    })
+                }),
+            )
+            .route(
+                "/tickets/{id}",
+                read(|id| {
+                    json!({
+                        "id": id,
+                        "scale_removal": {
+                            "reason": "other",
+                            "reason_note": if id == NAMED_REQUEST {
+                                "Teste".to_owned()
+                            } else {
+                                format!("Avisado por {NAME}")
+                            },
+                        },
+                    })
+                }),
+            )
+            .route(
+                "/partners/{id}",
+                read(|id| json!({ "id": id, "types": ["producer"], "name": NAME })),
+            )
+            .fallback_service(write_api(resource, shared))
+    })
+    .await;
+    (server, ledger)
+}
+
+fn stored_write(operation_id: &str, id: &str, body: Value) -> Value {
+    let mut path = json!({ "id": id });
+    if operation_id == "procurement_quote_update" {
+        path["quote_id"] = json!(QUOTE);
+    }
+    json!({ "items": [{ "operation_id": operation_id, "path_params": path, "body": body }] })
+}
+
+#[tokio::test]
+async fn a_field_stored_under_another_name_is_read_before_it_is_replaced() {
+    let (server, ledger) = stored_server().await;
+    let removal = "weighing_ticket_scale_removal_reason_set";
+    let request = "procurement_purchase_request_update";
+    for (operation, body) in [
+        (request, json!({ "bought_by": "Rui" })),
+        (removal, json!({ "note": "Engano", "reason": "other" })),
+    ] {
+        let (is_error, text) = server
+            .call_as(
+                FULL,
+                "preview_write",
+                stored_write(operation, REQUEST, body),
+            )
+            .await;
+        assert!(is_error, "{text}");
+        assert_eq!(text, format!("Item 0: {MARKED}"), "{operation}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            stored_write(
+                removal,
+                NAMED_REQUEST,
+                json!({ "note": "Engano", "reason": "other" }),
+            ),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let shown: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        shown["items"][0]["before"],
+        json!({ "note": "Teste", "reason": "other" })
+    );
+}
+
+#[tokio::test]
+async fn a_whole_name_the_filter_removed_is_shown_as_the_mark_in_before() {
+    let (server, _) = stored_server().await;
+    for (token, tool, arguments, field) in [
+        (
+            FULL,
+            "preview_write",
+            stored_write(
+                "procurement_purchase_request_update",
+                NAMED_REQUEST,
+                json!({ "bought_by": "Rui" }),
+            ),
+            "bought_by",
+        ),
+        (
+            FULL,
+            "preview_write",
+            stored_write(
+                "procurement_quote_update",
+                REQUEST,
+                json!({ "store_name": "Loja" }),
+            ),
+            "store_name",
+        ),
+        (
+            WRITER,
+            "party_preview_partners",
+            json!({ "items": [{
+                "action": "update", "id": NAMED_REQUEST, "body": { "name": "Produtor" },
+            }] }),
+            "name",
+        ),
+    ] {
+        let (is_error, text) = server.call_as(token, tool, arguments).await;
+        assert!(!is_error, "{field}: {text}");
+        clean(&text);
+        let shown: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            shown["items"][0]["before"][field], "[funcionário]",
+            "{text}"
+        );
+        assert!(!shown["apply"].is_null());
+    }
+}
+
+#[tokio::test]
+async fn a_change_is_refused_when_its_current_record_is_not_read() {
+    let (server, ledger) = stored_server().await;
+    for (operation, body) in [
+        (
+            "procurement_purchase_request_update",
+            json!({ "bought_by": "Rui" }),
+        ),
+        ("procurement_quote_update", json!({ "store_name": "Loja" })),
+        (
+            "weighing_ticket_scale_removal_reason_set",
+            json!({ "note": "Engano", "reason": "other" }),
+        ),
+        ("party_partner_update", json!({ "name": "Produtor" })),
+    ] {
+        let (is_error, text) = server
+            .call_as(FULL, "preview_write", stored_write(operation, UNREAD, body))
+            .await;
+        assert!(is_error, "{operation}: {text}");
+    }
+    let (is_error, text) = server
+        .call_as(
+            WRITER,
+            "party_preview_partners",
+            json!({ "items": [{
+                "action": "update", "id": UNREAD, "body": { "name": "Produtor" },
+            }] }),
+        )
+        .await;
+    assert!(is_error, "{text}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }

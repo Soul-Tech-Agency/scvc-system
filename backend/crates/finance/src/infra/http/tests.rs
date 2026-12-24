@@ -1095,6 +1095,10 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
     assert_eq!(kept["data"]["value"], 2_420_000);
     assert_eq!(kept["data"]["contract_partner_name"], "João da Silva");
+    assert_eq!(
+        kept["data"]["contract_partner_id"],
+        api.producer.to_string()
+    );
     assert_eq!(kept["data"]["contract_number"], contract["number"]);
     assert_eq!(kept["data"]["title_amount"], 2_420_000);
     assert!(kept["data"]["stock_movement_id"].is_null());
@@ -4879,6 +4883,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
     assert_eq!(commission["contract_number"], contract["number"]);
     assert_eq!(commission["contract_kind"], "purchase");
     assert_eq!(commission["contract_partner_name"], "João da Silva");
+    assert_eq!(commission["contract_partner_id"], contract["partner_id"]);
     assert_eq!(commission["product_name"], "Soja");
     assert_eq!(commission["harvest_name"], "Soja 2025/26");
     assert_eq!(commission["broker_name"], "Vinicius");

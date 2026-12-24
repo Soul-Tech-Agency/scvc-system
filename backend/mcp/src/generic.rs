@@ -166,7 +166,17 @@ fn read_templates(operation: &Operation) -> Vec<String> {
     {
         templates.push(parent.to_owned());
     }
+    if operation.id == enrichers::REMOVAL_REASON_SET {
+        templates.push("/tickets/{id}".to_owned());
+    }
     templates
+}
+
+/// The record a write starts from: what the assistant may see of it, and its fields the employee
+/// filter removed.
+struct Before {
+    record: Value,
+    removed: Vec<String>,
 }
 
 struct Prepared<'a> {
@@ -364,7 +374,7 @@ impl Assistant {
         employees: &Employees,
         read: &Operation,
         path_args: &Map<String, Value>,
-    ) -> Result<Option<Value>, ToolFailure> {
+    ) -> Result<Option<(Value, Value)>, ToolFailure> {
         let args: Map<String, Value> = path_args
             .iter()
             .filter(|(name, _)| {
@@ -387,6 +397,7 @@ impl Assistant {
             });
         }
         let mut body = response.json()?;
+        let read_data = body["data"].clone();
         if body["data"].is_object() && employees.referenced_in(&body["data"]) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
@@ -399,7 +410,7 @@ impl Assistant {
         } else {
             privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
         }
-        Ok(Some(body["data"].take()))
+        Ok(Some((body["data"].take(), read_data)))
     }
 
     async fn child_record(
@@ -407,7 +418,7 @@ impl Assistant {
         identity: &Identity,
         prepared: &Prepared<'_>,
         employees: &Employees,
-    ) -> Result<Option<Value>, ToolFailure> {
+    ) -> Result<Option<(Value, Value)>, ToolFailure> {
         let Some((rest, last)) = prepared.operation.path.rsplit_once('/') else {
             return Ok(None);
         };
@@ -434,7 +445,7 @@ impl Assistant {
             let Some(read) = catalog.read_at(parent, &identity.scope) else {
                 return Ok(None);
             };
-            let Some(record) = self
+            let Some((record, read_record)) = self
                 .fetch(identity, employees, read, &prepared.path_args)
                 .await?
             else {
@@ -445,7 +456,8 @@ impl Assistant {
             if child.get("version").is_none_or(Value::is_null) && !record["version"].is_null() {
                 child["version"] = record["version"].clone();
             }
-            return Ok(Some(child));
+            let read_child = find(&read_record[key]).unwrap_or_default();
+            return Ok(Some((child, read_child)));
         }
         let Some(read) = catalog.read_at(rest, &identity.scope) else {
             return Ok(None);
@@ -455,7 +467,7 @@ impl Assistant {
             .await
             .ok()
             .flatten()
-            .and_then(|list| find(&list)))
+            .and_then(|(list, read_list)| Some((find(&list)?, find(&read_list)?))))
     }
 
     async fn before(
@@ -463,19 +475,35 @@ impl Assistant {
         identity: &Identity,
         prepared: &Prepared<'_>,
         employees: &Employees,
-    ) -> Result<Option<Value>, ToolFailure> {
+    ) -> Result<Option<Before>, ToolFailure> {
+        let mut found = None;
         for template in read_templates(prepared.operation) {
             let Some(read) = self.state.catalog.read_at(&template, &identity.scope) else {
                 continue;
             };
-            if let Some(record) = self
+            found = self
                 .fetch(identity, employees, read, &prepared.path_args)
-                .await?
-            {
-                return Ok(Some(record));
+                .await?;
+            if found.is_some() {
+                break;
             }
         }
-        self.child_record(identity, prepared, employees).await
+        if found.is_none() {
+            found = self.child_record(identity, prepared, employees).await?;
+        }
+        Ok(found.map(|(mut record, mut read)| {
+            for (field, stored) in enrichers::stored_fields(&prepared.operation.id) {
+                for side in [&mut record, &mut read] {
+                    if let Some(value) = side.pointer(stored).cloned() {
+                        side[*field] = value;
+                    }
+                }
+            }
+            Before {
+                record,
+                removed: employees.removed_fields(&read),
+            }
+        }))
     }
 
     /// A record's name, read once per path within one preview (Peneira N-2);
@@ -913,10 +941,13 @@ impl Assistant {
             if let Some(refusal) = enrichers::refused_early(&operation.id, &item.body) {
                 return Err(at(ToolFailure::new(refusal)));
             }
-            let before = if enrichers::reads_before(&operation.id) {
-                self.before(identity, item, &employees).await.map_err(at)?
+            let (before, removed) = if enrichers::reads_before(&operation.id) {
+                match self.before(identity, item, &employees).await.map_err(at)? {
+                    Some(before) => (Some(before.record), before.removed),
+                    None => (None, Vec::new()),
+                }
             } else {
-                None
+                (None, Vec::new())
             };
             if operation.id == "finance_title_update"
                 && !full
@@ -1001,7 +1032,12 @@ impl Assistant {
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
                         .map(|(key, _)| {
-                            (key.clone(), record.get(key).cloned().unwrap_or(Value::Null))
+                            let value = if removed.contains(key) {
+                                json!(privacy::MARK)
+                            } else {
+                                record.get(key).cloned().unwrap_or(Value::Null)
+                            };
+                            (key.clone(), value)
                         })
                         .collect(),
                 )),
@@ -1626,5 +1662,34 @@ mod tests {
         let assistant = assistant_over("widgets_register closed - Cadastrar widget\n");
         let result = assistant.write_operation(&full_identity(), "widgets_register");
         assert_eq!(result.err(), Some(UNKNOWN));
+    }
+
+    #[test]
+    fn every_change_reads_the_record_it_changes_but_the_callers_own_name() {
+        let catalog = crate::catalog::Catalog::embedded().unwrap();
+        let unread: Vec<&str> = catalog
+            .reachable("full")
+            .filter(|operation| {
+                operation.is_write() && matches!(operation.method.as_str(), "patch" | "put")
+            })
+            .filter(|operation| {
+                let mut templates = read_templates(operation);
+                templates.extend(
+                    operation
+                        .path
+                        .rsplit_once('/')
+                        .filter(|(_, last)| last.starts_with('{'))
+                        .and_then(|(rest, _)| rest.rsplit_once('/'))
+                        .filter(|(parent, _)| parent.ends_with('}'))
+                        .map(|(parent, _)| parent.to_owned()),
+                );
+                !enrichers::reads_before(&operation.id)
+                    || templates
+                        .iter()
+                        .all(|template| catalog.read_at(template, "full").is_none())
+            })
+            .map(|operation| operation.id.as_str())
+            .collect();
+        assert_eq!(unread, ["party_user_update"]);
     }
 }
