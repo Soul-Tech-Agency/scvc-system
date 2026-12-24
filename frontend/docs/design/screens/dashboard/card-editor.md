@@ -2,7 +2,7 @@
 
 **Routes:** `/painel/novo` (new card) and `/painel/{id}` (edit; `{id}` is the card's id in the member's layout) · **Layout:** App · **Users:** any member (their own dashboard only) · **Permission:** none; the catalog offers only what the member may read · **Company kinds:** every kind; the catalog follows the kind (AC-17) · **Backlog:** #80 S1 (AC-4, AC-5, AC-8b, AC-9 to AC-13)
 
-Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `design-system.md` 6.3 (forms), 6.12 (pickers), 7 (inputs), 6.8 (messages), 9 (errors), 10, 11. The "O que mostrar" block is its own file: `formula-builder.md`. The card shown in the preview is `card.md`.
+Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `design-system.md` 6.3 (forms), 6.12 (pickers), 7 (inputs), 6.8 (messages), 9 (errors), 10, 11. The "O que mostrar" block is its own file: `formula-builder.md`. The card shown in the preview is `card.md`. This file describes the "Número" tab; the "Gráfico" tab and the form of a chart are in `charts.md`.
 
 ## Purpose
 

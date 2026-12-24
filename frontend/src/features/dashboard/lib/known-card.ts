@@ -1,5 +1,5 @@
 import type { Card, LayoutCard, MetricParam } from "../api/types";
-import { isObject } from "./known-value";
+import { hasOnly, isObject, type Fields } from "./known-value";
 import { FORMATS, OPERATIONS, SIZES, UNTITLED } from "./texts";
 
 const CARD_FIELDS = ["id", "kind", "title", "width", "format", "formula"];
@@ -12,12 +12,6 @@ const PARAMS: Record<MetricParam, true> = {
   owner: true,
   unit: true,
 };
-
-type Fields = Record<string, unknown>;
-
-function hasOnly(value: Fields, names: readonly string[]): boolean {
-  return Object.keys(value).every((name) => names.includes(name));
-}
 
 function isKnownFormula(formula: unknown): boolean {
   if (!isObject(formula)) return false;

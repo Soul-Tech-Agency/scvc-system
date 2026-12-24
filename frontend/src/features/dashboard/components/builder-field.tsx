@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 
 import { FieldErrorMessage, FieldLabelText } from "@/components/shared/form-field";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -61,6 +61,7 @@ export function OptionSelect({
   placeholder,
   onChange,
   onClose,
+  ref,
   ...props
 }: Partial<BuilderControlProps> & {
   value: string | null;
@@ -68,6 +69,7 @@ export function OptionSelect({
   placeholder?: string;
   onChange: (value: string) => void;
   onClose?: () => void;
+  ref?: Ref<HTMLButtonElement>;
   "aria-label"?: string;
 }) {
   const chosen = options.find((option) => option.value === value);
@@ -81,7 +83,7 @@ export function OptionSelect({
         if (!open) onClose?.();
       }}
     >
-      <SelectTrigger className="w-full min-w-0" {...props}>
+      <SelectTrigger ref={ref} className="w-full min-w-0" {...props}>
         <SelectValue placeholder={placeholder}>
           <span className="truncate">{chosen?.label ?? placeholder}</span>
         </SelectValue>

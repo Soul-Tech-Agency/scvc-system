@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { Card as CardBox, CardAction, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -11,27 +11,40 @@ export function CardFrame({
   menu,
   busy = false,
   dimmed = false,
+  large = false,
   className,
   children,
+  ref,
 }: {
   id: string;
   title: string;
   menu?: ReactNode;
   busy?: boolean;
   dimmed?: boolean;
+  large?: boolean;
   className?: string;
   children: ReactNode;
+  ref?: Ref<HTMLElement>;
 }) {
   const titleId = cardTitleId(id);
   return (
-    <section aria-labelledby={titleId} aria-busy={busy || undefined} className={cn("min-w-0", className)}>
+    <section
+      ref={ref}
+      data-chart={large ? id : undefined}
+      aria-labelledby={titleId}
+      aria-busy={busy || undefined}
+      className={cn("min-w-0", className)}
+    >
       <CardBox size="sm" className="h-full border shadow-none ring-0">
         <CardHeader>
           <h3
             id={titleId}
             tabIndex={-1}
             title={title}
-            className="line-clamp-2 rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "line-clamp-2 rounded-sm wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              large ? "text-base font-semibold" : "text-sm font-medium",
+            )}
           >
             {title}
           </h3>

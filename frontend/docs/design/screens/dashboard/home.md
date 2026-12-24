@@ -12,6 +12,7 @@ The files of this folder:
 | `card.md` | one card on the page: its anatomy, formats, units warning, one line per harvest, and every card state |
 | `card-editor.md` | the page that creates and edits a card: title, size, format, preview, saving, conflict |
 | `formula-builder.md` | the "O que mostrar" block: the measure picker, the filters (product, safra, tipo, account, date), fixed numbers, operations, groups, and how it becomes the formula tree |
+| `charts.md` | the money charts of S2a: the card, its states, when each one is read, choosing and customizing |
 | `suggestions.md` | "Começar com sugestões" |
 | `texts.md` | every pt-BR text of #80 in one table, with the ones that need the user's approval marked |
 
@@ -85,7 +86,7 @@ Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the coun
 
 ### The grid
 
-A 3-column grid on 1024 px and wider; 2 columns from 640 to 1023 px (a card of width 3 spans both); one column below 640 px. Each card's `width` (1, 2, 3) is how many columns it spans; the order of the layout is the reading order, left to right and then down. `gap-4`. The card itself is specified in `card.md`.
+A 3-column grid on 1024 px and wider; 2 columns from 640 to 1023 px (a card of width 3 spans both); one column below 640 px. Each card's `width` (1, 2, 3) is how many columns it spans (a Médio chart may take the whole line, `charts.md`); the order of the layout is the reading order, left to right and then down. `gap-4`. The card itself is specified in `card.md`.
 
 ## Empty states (AC-2)
 
@@ -129,7 +130,7 @@ Meu painel
 | **Dashboard too heavy** | the API refuses a save or a preview that needs more than 48 source reads with 422 `invalid`. The text is shown in an `Alert` `destructive` at the place of the action (the editor, the layout save): "O painel tem dados demais para calcular de uma vez. Remova alguns cards." with no retry button; the member removes a card |
 | **No permission for a card** | per card, `card.md`. The page itself never shows a "no permission" screen |
 
-Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 asks the user.
+Values are read when the page opens and on "Atualizar" only; charts are read one by one as they come near the screen (`charts.md`). **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 asks the user.
 
 ## Card menu: edit and remove
 

@@ -5,13 +5,24 @@ import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 
 import { dashboardKeys, type CompanyId } from "./keys";
-import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
+import type {
+  Card,
+  CardFormat,
+  CardValue,
+  Catalog,
+  ChartAnswer,
+  ChartCard,
+  Dashboard,
+  DashboardValues,
+  Formula,
+  LayoutInput,
+} from "./types";
 
 export const BUSY_RETRY_MS = 2_000;
 export const NOT_EMPTY_CODE = "dashboard_not_empty";
 
-const PREVIEW_CARD_ID = "00000000-0000-4000-8000-000000000000";
-const PREVIEW_TITLE = "Prévia";
+export const PREVIEW_CARD_ID = "00000000-0000-4000-8000-000000000000";
+export const PREVIEW_TITLE = "Prévia";
 
 export function isBusy(error: unknown): boolean {
   return isApiError(error) && error.code === BUSY_CODE;
@@ -25,21 +36,21 @@ export function isNotEmpty(error: unknown): boolean {
   return isApiError(error) && error.code === NOT_EMPTY_CODE;
 }
 
-const evaluation = {
+export const evaluation = {
   retry: (failures: number, error: unknown) => failures < 1 && isBusy(error),
   retryDelay: BUSY_RETRY_MS,
 } as const;
 
-const readOnce = {
+export const readOnce = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
 
-function companyHeaders(companyId: CompanyId) {
+export function companyHeaders(companyId: CompanyId) {
   return companyId ? { [COMPANY_HEADER]: companyId } : undefined;
 }
 
-function useCompanyId(): CompanyId {
+export function useCompanyId(): CompanyId {
   return useActiveCompany()?.company.id;
 }
 
@@ -129,6 +140,9 @@ export function useDashboardCache() {
   return {
     storeLayout(dashboard: Dashboard) {
       queryClient.setQueryData(dashboardKeys.layout(companyId), dashboard);
+    },
+    storeChart(card: ChartCard, answer: ChartAnswer) {
+      queryClient.setQueryData<ChartAnswer>(dashboardKeys.chart(companyId, card), answer);
     },
     storeValue(cardId: string, value: CardValue | null) {
       queryClient.setQueryData<DashboardValues>(dashboardKeys.values(companyId), (values) =>

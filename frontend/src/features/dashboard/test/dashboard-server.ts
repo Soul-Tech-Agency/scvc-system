@@ -5,8 +5,18 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { paths } from "@/lib/api/schema";
-import type { Card, CardValue, Catalog, Dashboard, LayoutCard, LayoutInput } from "../api/types";
+import type {
+  Card,
+  CardValue,
+  Catalog,
+  ChartCard,
+  ChartValue,
+  Dashboard,
+  LayoutCard,
+  LayoutInput,
+} from "../api/types";
 import { MAX_CARDS } from "../lib/limits";
+import { aChartValue, SAMPLE_CHARTS } from "./chart-factories";
 import { aCatalog, aValue } from "./dashboard-factories";
 
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
@@ -15,7 +25,7 @@ export const EVALUATED_AT = "2026-12-24T17:32:00Z";
 export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue para ver a versão atual.";
 export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
 
-type Route = "layout" | "values" | "catalog" | "preview" | "save" | "reset" | "suggest";
+type Route = "layout" | "values" | "chart" | "catalog" | "preview" | "save" | "reset" | "suggest";
 type Failure = { status: number; code: string; message: string; field?: string; times?: number };
 type Call = { route: Route; body?: unknown };
 
@@ -25,6 +35,7 @@ export type FakeDashboard = {
   catalog: Catalog;
   suggested: { cards: Card[]; truncated: boolean };
   preview: (card: Card | null, cardId: string | null) => Partial<CardValue>;
+  chart: (card: ChartCard) => ChartValue;
   calls: Call[];
   fail: (route: Route, failure: Failure) => void;
   recover: (route: Route) => void;
@@ -72,6 +83,7 @@ export function fakeDashboard(
     catalog: aCatalog(),
     suggested: { cards: [], truncated: false },
     preview: () => ({}),
+    chart: (card) => aChartValue(SAMPLE_CHARTS[card.ready.chart]),
     calls: [],
     fail: (route, failure) => void failures.set(route, failure),
     recover: (route) => void failures.delete(route),
@@ -120,7 +132,9 @@ export function fakeDashboard(
           data: {
             version: fake.dashboard.version,
             evaluated_at: EVALUATED_AT,
-            cards: fake.dashboard.cards.map((card) => ({ ...aValue(fake.values[card.id]), id: card.id })),
+            cards: fake.dashboard.cards
+              .filter((card) => card.kind !== "chart")
+              .map((card) => ({ ...aValue(fake.values[card.id]), id: card.id })),
           },
         })
       );
@@ -136,6 +150,17 @@ export function fakeDashboard(
         refused ??
         response(200).json({ data: { ...aValue(fake.preview(body.card ?? null, body.card_id ?? null)), id } })
       );
+    }),
+    http.post("/dashboard/charts/preview", async ({ request, response }) => {
+      const body = (await request.json()) as { card?: ChartCard; card_id?: string };
+      const refused = await enter("chart", body);
+      if (refused) return refused;
+      const card = body.card ?? fake.dashboard.cards.find((item) => item.id === body.card_id);
+      if (!card) return refuse({ status: 404, code: "not_found", message: "Card não encontrado." });
+      return response(200).json({
+        data: { ...fake.chart(card as ChartCard), id: card.id },
+        meta: { version: fake.dashboard.version, evaluated_at: EVALUATED_AT },
+      });
     }),
     http.put("/dashboard", async ({ request, response }) => {
       const body = await request.json();

@@ -1,3 +1,4 @@
+import type { CategoryKind, ChartId, ChartNote, SeriesKey } from "../api/types";
 import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from "./limits";
 
 export const RETRY = "Tentar de novo";
@@ -127,6 +128,7 @@ export const CARD = {
   divisionByZero: "Divisão por zero.",
   tooLarge: "Valor grande demais para mostrar.",
   mixedUnits: (units: string) => `Atenção: este card combina unidades diferentes (${units}).`,
+  recordGone: "Este registro não existe mais. Edite o card.",
   exactValue: (value: string) =>
     `O valor passa do que a tela mostra com exatidão. Valor exato: ${value}.`,
 };
@@ -301,3 +303,138 @@ export const ROW = {
   remove: (position: number, group: number | null) => `Remover ${rowName(position, group)}`,
   moved: (from: number, to: number, total: number) => `Número ${from} movido para a posição ${to} de ${total}.`,
 };
+
+export const KIND_OF_CARD = { label: "Tipo de card", number: "Número", chart: "Gráfico" };
+
+export const CHARTS = {
+  description: "Escolha o que o card mostra.",
+  title: "Gráficos prontos",
+  help: "Toque em um gráfico para adicionar ao seu painel.",
+  money: "Dinheiro",
+  customize: "Personalizar",
+  customizeName: (chart: string) => `Personalizar ${chart}`,
+  none: "Não há gráficos para o que você pode ver agora.",
+  added: "Gráfico adicionado.",
+  adding: "Adicionando…",
+  addFailed: "Não foi possível adicionar o gráfico. Tente de novo.",
+};
+
+export const CHART_NAMES: Record<ChartId, string> = {
+  money_in_and_out: "Entradas e saídas por mês",
+  account_balance_by_month: "Saldo das contas por mês",
+  open_by_due_month: "A receber e a pagar por vencimento",
+  expenses_by_category: "Despesas por categoria",
+  money_left_by_month: "Sobra do mês",
+  expected_cash: "Caixa previsto por mês",
+  balance_by_account: "Saldo por conta",
+  overdue_by_delay: "Contas vencidas por atraso",
+  income_by_category: "Receitas por categoria",
+  expenses_by_month: "Despesas por mês",
+  category_by_month: "Uma categoria por mês",
+};
+
+const NO_MONEY_MOVED = "Nenhuma entrada ou saída neste período.";
+const NO_ACCOUNT = "Nenhuma conta cadastrada.";
+const NO_EXPENSE = "Nenhuma despesa paga neste período.";
+const NOTHING = "Nada neste período.";
+
+export const EMPTY_CHARTS: Record<ChartId, string> = {
+  money_in_and_out: NO_MONEY_MOVED,
+  account_balance_by_month: NO_ACCOUNT,
+  open_by_due_month: "Nada em aberto para receber ou pagar.",
+  expenses_by_category: NO_EXPENSE,
+  money_left_by_month: NO_MONEY_MOVED,
+  expected_cash: NOTHING,
+  balance_by_account: NO_ACCOUNT,
+  overdue_by_delay: "Nenhuma conta vencida.",
+  income_by_category: "Nenhuma receita neste período.",
+  expenses_by_month: NO_EXPENSE,
+  category_by_month: NOTHING,
+};
+
+export const SERIES: Record<SeriesKey, string> = {
+  money_in: "Entradas",
+  money_out: "Saídas",
+  balance: "Saldo no fim do mês",
+  to_receive: "A receber",
+  to_pay: "A pagar",
+  left: "Sobra",
+  expected: "Caixa previsto",
+  expenses: "Despesas pagas",
+  category: "Valor",
+};
+
+export const CHART = {
+  loading: "Carregando gráfico…",
+  months: (count: number) => `Últimos ${count} meses`,
+  period: {
+    this_month: (month: string) => `Este mês: ${month}`,
+    last_month: (month: string) => `Mês passado: ${month}`,
+    this_year: (year: string) => `Este ano: ${year}`,
+  },
+  month: "Mês",
+  due: "Vencimento",
+  delay: "Atraso",
+  inProgress: "(em andamento)",
+  overdue: "Vencidos",
+  later: "Depois",
+  delays: { "30": "Até 30 dias", "60": "31 a 60 dias", "90": "61 a 90 dias", over_90: "Mais de 90 dias" },
+  noAccount: "Sem conta neste mês",
+  personnel: "Pessoal",
+  total: "Total",
+  totalWithoutPersonnel: "Total sem pessoal",
+  otherCategories: (count: number) => (count === 1 ? "Outros (1 categoria)" : `Outros (${count} categorias)`),
+  otherAccounts: (count: number) => (count === 1 ? "Outras (1 conta)" : `Outras (${count} contas)`),
+  received: "Recebido",
+  paid: "Pago",
+  byMonth: (title: string, from: string, to: string) =>
+    `${title}, de ${from} a ${to}. Os valores estão na tabela abaixo.`,
+  byDue: (title: string) => `${title}, por mês de vencimento. Os valores estão na tabela abaixo.`,
+  byDelay: (title: string) => `${title}, por dias de atraso. Os valores estão na tabela abaixo.`,
+  byPeriod: (title: string, period: string) => `${title}, ${period}. Os valores estão na lista abaixo.`,
+  today: (title: string) => `${title}, hoje. Os valores estão na lista abaixo.`,
+};
+
+const PAID_WITHOUT_MONEY = "Inclui contas quitadas sem sair dinheiro, como na troca por grão.";
+const RECEIVED_WITHOUT_MONEY = "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.";
+
+export const OFFSETS: Record<CategoryKind, string> = {
+  expense: PAID_WITHOUT_MONEY,
+  income: RECEIVED_WITHOUT_MONEY,
+};
+
+export const NOTES: Record<Exclude<ChartNote, "offsets_included">, string> = {
+  transfers_left_out: "Transferências entre as suas contas não entram.",
+  one_account: "Com uma conta só, as transferências contam como entrada ou saída.",
+  not_profit: "É o que entrou menos o que saiu das contas. Não é o lucro.",
+  expected_cash:
+    "Saldo de hoje mais o que há para receber, menos o que há para pagar. O que está vencido entra neste mês.",
+  payroll_hidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
+  payroll_left_out: "Contas de pessoal não entram neste gráfico.",
+  grain_and_withheld_left_out: "Compra de grão e impostos retidos não entram neste gráfico.",
+  money_dated_ahead:
+    "Há lançamento ou abertura de conta com data depois deste mês. Isso não entra neste gráfico.",
+};
+
+export const CHART_EDITOR = {
+  kind: "Gráfico",
+  period: "Período",
+  category: "Categoria",
+  chooseCategory: "Escolha a categoria.",
+  categoryGone: "Esta categoria não existe mais. Escolha outra.",
+  sizeHelp: "Gráficos ocupam 2 colunas ou a linha toda.",
+  fixed: "A conta deste gráfico é fixa. Você pode mudar o título, as opções e o tamanho.",
+};
+
+export const MONTHS = [
+  { value: "6", label: CHART.months(6) },
+  { value: "12", label: CHART.months(12) },
+] as const;
+
+export const PERIODS = [
+  { value: "this_month", label: "Este mês" },
+  { value: "last_month", label: "Mês passado" },
+  { value: "this_year", label: "Este ano" },
+] as const;
+
+export const CATEGORY_KINDS: Record<CategoryKind, string> = { income: "Receita", expense: "Despesa" };

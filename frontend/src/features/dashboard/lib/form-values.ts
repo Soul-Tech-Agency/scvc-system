@@ -42,13 +42,15 @@ export function formToCard(id: string, form: CardForm, catalog: Catalog): Card {
   };
 }
 
+export const titleSchema = z
+  .string()
+  .trim()
+  .min(1, EDITOR.titleRequired)
+  .refine((title) => titleLength(title) <= MAX_TITLE, EDITOR.titleTooLong);
+
 export function cardFormSchema(errorsOf: (rows: Row[]) => RowErrors) {
   return z.object({
-    title: z
-      .string()
-      .trim()
-      .min(1, EDITOR.titleRequired)
-      .refine((title) => titleLength(title) <= MAX_TITLE, EDITOR.titleTooLong),
+    title: titleSchema,
     width: z.enum(["1", "2", "3"]),
     format: z.enum(["auto", "number", "integer", "percent"]),
     rows: z.custom<Row[]>(Array.isArray).superRefine((rows, context) => {
