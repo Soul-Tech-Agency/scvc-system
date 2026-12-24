@@ -8760,8 +8760,11 @@ export interface components {
             /**
              * Format: binary
              * @description The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)
+             *     Required without `upload_id`; never both
              */
-            file: string;
+            file?: string | null;
+            /** @description The original name of the file sent in parts */
+            file_name?: string | null;
             link_existing?: boolean | null;
             /**
              * @description JSON `[ { "target": "title" | "settlement", "id" } ]`, 1 to 50
@@ -8774,6 +8777,11 @@ export interface components {
              */
             type: string;
             upgrade_existing?: boolean | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts, in place of `file`; `file_name` goes with it
+             */
+            upload_id?: string | null;
         };
         CreateStatementMatchBody: {
             line_ids: string[];
@@ -15080,8 +15088,18 @@ export interface components {
         ReplaceDocumentForm: {
             captured_at?: string | null;
             confirm_unverified_signature?: boolean | null;
-            /** Format: binary */
-            file: string;
+            /**
+             * Format: binary
+             * @description Required without `upload_id`; never both
+             */
+            file?: string | null;
+            /** @description The original name of the file sent in parts */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts, in place of `file`; `file_name` goes with it
+             */
+            upload_id?: string | null;
         };
         ReplacedCompany: {
             /** Format: uuid */
@@ -16028,8 +16046,18 @@ export interface components {
             file: string;
         };
         SendContractAttachmentForm: {
-            /** Format: binary */
-            file: string;
+            /**
+             * Format: binary
+             * @description Required without `upload_id`; never both
+             */
+            file?: string | null;
+            /** @description The original name of the file sent in parts */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts, in place of `file`; `file_name` goes with it
+             */
+            upload_id?: string | null;
         };
         SendPartnerContractAttachmentForm: {
             /** Format: binary */
@@ -26702,7 +26730,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request */
+        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file` */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["SendContractAttachmentForm"];
@@ -26754,7 +26782,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such contract in the company, or it was removed (`not_found`) */
+            /** @description No such contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -26763,7 +26791,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`) */
+            /** @description The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -28057,7 +28103,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header */
+        /** @description Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last, or `upload_id` and `file_name` in its place for a file sent in parts (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["CreateDocumentForm"];
@@ -28109,7 +28155,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A target doesn't exist in the company or was removed (`not_found`) */
+            /** @description A target doesn't exist in the company or was removed, or no such upload of the caller (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -28118,7 +28164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict` */
+            /** @description `possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, `conflict`, or, for `upload_id`, `upload_incomplete` or `upload_in_use` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28127,7 +28173,16 @@ export interface operations {
                     "application/json": components["schemas"]["PossibleDuplicateBody"];
                 };
             };
-            /** @description `invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused` */
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -28794,7 +28849,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `captured_at` and `confirm_unverified_signature` optional, then `file`. An XML re-reads a nota fiscal's fields */
+        /** @description `captured_at` and `confirm_unverified_signature` optional, then `file`, or `upload_id` and `file_name` in its place for a file sent in parts. An XML re-reads a nota fiscal's fields */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["ReplaceDocumentForm"];
@@ -28837,7 +28892,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such document the caller may see (`not_found`) */
+            /** @description No such document the caller may see, or no such upload of the caller (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -28846,7 +28901,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Changed at the same time (`conflict`) */
+            /** @description Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28855,7 +28910,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `file`, `signature_not_verified`, or `idempotency_key_reused` */
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43866,7 +43930,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner contract in the company, or it was removed (`not_found`) */
+            /** @description No such partner contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -43875,7 +43939,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`) */
+            /** @description The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58980,7 +59062,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send` */
+        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file` */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["SendContractAttachmentForm"];
@@ -59032,7 +59114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such service contract in the company, removed, or a farm (`not_found`) */
+            /** @description No such service contract in the company, removed, or a farm (`not_found`), or no such upload of the caller (`not_found` on `upload_id`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -59041,7 +59123,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`) */
+            /** @description The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;

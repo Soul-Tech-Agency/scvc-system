@@ -10,7 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_kernel::http::{ErrorBody, error_response};
-use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
+use shared_kernel::storage::{StagedUploads, UploadPurpose};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -289,13 +289,6 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .collect()
 }
 
-fn upload_prechecks(pool: &PgPool) -> uploads::UploadPrechecks {
-    let payroll: Arc<dyn UploadPrecheck> = Arc::new(payroll::run_document_precheck(pool.clone()));
-    [(UploadPurpose::PayrollRunDocument, payroll)]
-        .into_iter()
-        .collect()
-}
-
 fn api_routes(
     pool: PgPool,
     config: &Config,
@@ -312,6 +305,26 @@ fn api_routes(
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
     let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
+    let staged: Arc<dyn StagedUploads> = Arc::new(staged_uploads.clone());
+    let mut prechecks: uploads::UploadPrechecks = finance::upload_prechecks(
+        pool.clone(),
+        partners.clone(),
+        products.clone(),
+        harvests.clone(),
+        Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(PartyMemberDirectory::new(pool.clone())),
+        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        gateways.file_storage.clone(),
+        Arc::new(FiscalNoteDirectory::new(pool.clone())),
+        fiscal::signature_anchors()?,
+    )
+    .into_iter()
+    .collect();
+    prechecks.insert(
+        UploadPurpose::PayrollRunDocument,
+        Arc::new(payroll::run_document_precheck(pool.clone())),
+    );
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -377,16 +390,19 @@ fn api_routes(
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
+            finance::with_staged_uploads(
+                finance::router(
+                    pool.clone(),
+                    partners.clone(),
+                    products.clone(),
+                    harvests.clone(),
+                    Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    Arc::new(InventoryStockDirectory::new(pool.clone())),
+                    Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    gateways.file_storage.clone(),
+                ),
+                staged.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -406,18 +422,21 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::documents_router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
-                Arc::new(FiscalNoteDirectory::new(pool.clone())),
-                fiscal::signature_anchors()?,
+            finance::with_staged_uploads(
+                finance::documents_router(
+                    pool.clone(),
+                    partners.clone(),
+                    products.clone(),
+                    harvests.clone(),
+                    Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    Arc::new(InventoryStockDirectory::new(pool.clone())),
+                    Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    gateways.file_storage.clone(),
+                    Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                    fiscal::signature_anchors()?,
+                ),
+                staged.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -511,11 +530,11 @@ fn api_routes(
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
                 },
-                Arc::new(staged_uploads.clone()),
+                staged.clone(),
             ),
             payroll::COMPANY_KINDS,
         ))
-        .merge(uploads::router(staged_uploads, upload_prechecks(&pool)))
+        .merge(uploads::router(staged_uploads, prechecks))
         .merge(company_kind::serving(
             middleware::printable_forms::guarded(printable_forms::router(
                 pool.clone(),
@@ -538,16 +557,19 @@ fn api_routes(
         ));
 
     let routes = routes.merge(company_kind::serving(
-        finance::service_contracts_router(
-            pool.clone(),
-            partners.clone(),
-            products.clone(),
-            harvests.clone(),
-            Arc::new(WeighingTicketDirectory::new(pool.clone())),
-            Arc::new(InventoryStockDirectory::new(pool.clone())),
-            Arc::new(PartyMemberDirectory::new(pool.clone())),
-            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-            gateways.file_storage.clone(),
+        finance::with_staged_uploads(
+            finance::service_contracts_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+            ),
+            staged.clone(),
         ),
         finance::SERVICE_COMPANY_KINDS,
     ));

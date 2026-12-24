@@ -9887,7 +9887,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file`",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -9949,7 +9949,27 @@
             }
           },
           "404": {
-            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "description": "No such contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9959,7 +9979,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11701,7 +11721,7 @@
           }
         ],
         "requestBody": {
-          "description": "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header",
+          "description": "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last, or `upload_id` and `file_name` in its place for a file sent in parts (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -11763,7 +11783,7 @@
             }
           },
           "404": {
-            "description": "A target doesn't exist in the company or was removed (`not_found`)",
+            "description": "A target doesn't exist in the company or was removed, or no such upload of the caller (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11773,7 +11793,7 @@
             }
           },
           "409": {
-            "description": "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict`",
+            "description": "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, `conflict`, or, for `upload_id`, `upload_incomplete` or `upload_in_use`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11782,8 +11802,18 @@
               }
             }
           },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "`invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`",
+            "description": "`invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -12670,7 +12700,7 @@
           }
         ],
         "requestBody": {
-          "description": "`captured_at` and `confirm_unverified_signature` optional, then `file`. An XML re-reads a nota fiscal's fields",
+          "description": "`captured_at` and `confirm_unverified_signature` optional, then `file`, or `upload_id` and `file_name` in its place for a file sent in parts. An XML re-reads a nota fiscal's fields",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -12722,7 +12752,7 @@
             }
           },
           "404": {
-            "description": "No such document the caller may see (`not_found`)",
+            "description": "No such document the caller may see, or no such upload of the caller (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12732,7 +12762,17 @@
             }
           },
           "409": {
-            "description": "Changed at the same time (`conflict`)",
+            "description": "Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12742,7 +12782,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `file`, `signature_not_verified`, or `idempotency_key_reused`",
+            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -33397,7 +33437,27 @@
             }
           },
           "404": {
-            "description": "No such partner contract in the company, or it was removed (`not_found`)",
+            "description": "No such partner contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -33407,7 +33467,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -53857,7 +53917,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file`",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -53919,7 +53979,27 @@
             }
           },
           "404": {
-            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "description": "No such service contract in the company, removed, or a farm (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -53929,7 +54009,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74009,8 +74089,7 @@
         "description": "The parts before `file` of `POST /documents` and `POST /documents/{id}/replace`.",
         "required": [
           "type",
-          "links",
-          "file"
+          "links"
         ],
         "properties": {
           "captured_at": {
@@ -74040,9 +74119,20 @@
             "description": "Contrato, pedido and outro only (up to 200)"
           },
           "file": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "binary",
-            "description": "The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)"
+            "description": "The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)\nRequired without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
           },
           "link_existing": {
             "type": [
@@ -74065,6 +74155,14 @@
               "boolean",
               "null"
             ]
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
@@ -93182,9 +93280,6 @@
       },
       "ReplaceDocumentForm": {
         "type": "object",
-        "required": [
-          "file"
-        ],
         "properties": {
           "captured_at": {
             "type": [
@@ -93199,8 +93294,28 @@
             ]
           },
           "file": {
-            "type": "string",
-            "format": "binary"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary",
+            "description": "Required without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
@@ -96243,13 +96358,30 @@
       },
       "SendContractAttachmentForm": {
         "type": "object",
-        "required": [
-          "file"
-        ],
         "properties": {
           "file": {
-            "type": "string",
-            "format": "binary"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary",
+            "description": "Required without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
