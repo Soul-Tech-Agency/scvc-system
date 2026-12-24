@@ -1,0 +1,174 @@
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use axum::response::Response;
+use chrono::{DateTime, Utc};
+use chrono_tz::America::Sao_Paulo;
+use shared_kernel::http::error_response;
+use shared_kernel::typeset::{Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter};
+use uuid::Uuid;
+
+use super::tree_json::{meta_json, tree_json};
+use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::template_limits::TemplateLimits;
+
+pub const DOCUMENT_PROGRAM: Program =
+    Program::new("printable_forms.document", include_str!("document.typ"));
+pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
+pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
+pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderWait {
+    Preview,
+    Issue,
+}
+
+impl RenderWait {
+    pub fn duration(self) -> Duration {
+        match self {
+            RenderWait::Preview => PREVIEW_WAIT,
+            RenderWait::Issue => ISSUE_WAIT,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderFailure {
+    Busy,
+    Failed {
+        errors: Option<usize>,
+        line: Option<usize>,
+    },
+}
+
+impl From<TypesetError> for RenderFailure {
+    fn from(error: TypesetError) -> Self {
+        match error {
+            TypesetError::Busy | TypesetError::Abandoned => RenderFailure::Busy,
+            TypesetError::Compile { errors, line } => RenderFailure::Failed {
+                errors: Some(errors),
+                line,
+            },
+            _ => RenderFailure::Failed {
+                errors: None,
+                line: None,
+            },
+        }
+    }
+}
+
+impl RenderFailure {
+    pub fn into_response(self) -> Response {
+        match self {
+            RenderFailure::Busy => error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "render_busy",
+                RENDER_BUSY_MESSAGE,
+            ),
+            RenderFailure::Failed { .. } => error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Erro interno. Tente novamente.",
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewPages {
+    pub pages: Vec<String>,
+    pub page_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IssueRender {
+    Pdf { pdf: Vec<u8>, page_count: usize },
+    TooLong { page_count: usize },
+}
+
+#[derive(Clone)]
+pub struct DocumentRenderer {
+    typesetter: Typesetter,
+}
+
+fn max_pages() -> usize {
+    TemplateLimits::CURRENT.document.pages as usize
+}
+
+pub fn document_job(tree: &RenderTree, number_text: &str, preview: bool) -> Job {
+    job_with_markers(tree, number_text, preview, false)
+}
+
+pub(crate) fn job_with_markers(
+    tree: &RenderTree,
+    number_text: &str,
+    preview: bool,
+    markers: bool,
+) -> Job {
+    Job::new(DOCUMENT_PROGRAM)
+        .input("tree", tree_json(tree).to_string().into_bytes())
+        .input(
+            "meta",
+            meta_json(number_text, preview, markers)
+                .to_string()
+                .into_bytes(),
+        )
+}
+
+impl DocumentRenderer {
+    pub fn new(typesetter: Typesetter) -> Self {
+        DocumentRenderer { typesetter }
+    }
+
+    pub async fn permit(
+        &self,
+        company_id: Uuid,
+        wait: RenderWait,
+    ) -> Result<RenderPermit, RenderFailure> {
+        let permit = self.typesetter.permit(company_id, wait.duration()).await?;
+        super::attempts::record_render_slot();
+        Ok(permit)
+    }
+
+    pub async fn preview(
+        &self,
+        permit: RenderPermit,
+        tree: &RenderTree,
+        number_text: &str,
+    ) -> Result<PreviewPages, RenderFailure> {
+        let mut job = document_job(tree, number_text, true);
+        job.svg_pages = max_pages();
+        let rendered = self.typesetter.render(permit, job).await?;
+        Ok(PreviewPages {
+            pages: rendered.svg_pages,
+            page_count: rendered.page_count,
+        })
+    }
+
+    pub async fn issue(
+        &self,
+        permit: RenderPermit,
+        tree: &RenderTree,
+        number_text: &str,
+        issued_form_id: Uuid,
+        issued_at: DateTime<Utc>,
+    ) -> Result<IssueRender, RenderFailure> {
+        let mut job = document_job(tree, number_text, false);
+        job.pdf = Some(PdfMeta {
+            ident: issued_form_id.to_string(),
+            timestamp: issued_at.with_timezone(&Sao_Paulo).fixed_offset(),
+        });
+        job.pdf_page_limit = Some(max_pages());
+        let rendered = self.typesetter.render(permit, job).await?;
+        match rendered.pdf {
+            Some(pdf) if rendered.page_count <= max_pages() => Ok(IssueRender::Pdf {
+                pdf,
+                page_count: rendered.page_count,
+            }),
+            _ => Ok(IssueRender::TooLong {
+                page_count: rendered.page_count,
+            }),
+        }
+    }
+}

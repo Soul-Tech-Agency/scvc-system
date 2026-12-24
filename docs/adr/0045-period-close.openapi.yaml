@@ -458,7 +458,7 @@ components:
         account:
           type: object
           required: [id, name, kind, removed]
-          properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [bank, cash, card] }, removed: { type: boolean } }
+          properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [bank, cash, card] }, removed: { type: boolean, description: "always false: a removed account is never listed (R14); kept in the contract but unused" } }
         statement_mode: { $ref: '#/components/schemas/StatementMode' }
         required: { type: boolean }
         first_close_month: { type: [string, 'null'] }

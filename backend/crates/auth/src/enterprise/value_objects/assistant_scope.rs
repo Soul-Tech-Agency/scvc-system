@@ -78,6 +78,8 @@ pub const NEVER_GRANTED: &[&str] = &[
     "change_record:",
     "payroll:",
     "shareholder_account:",
+    "printable_form:",
+    "printable_form_template:",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

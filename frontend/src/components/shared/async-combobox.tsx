@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 
 export const COMBOBOX_LOAD_ERROR = "Não foi possível carregar. Tentar de novo.";
 export const COMBOBOX_MORE_RESULTS = "Digite para encontrar outros.";
+export const COMBOBOX_LOAD_MORE = "Mostrar mais";
 export const COMBOBOX_LOADING = "Carregando…";
 export const COMBOBOX_SHEET_DESCRIPTION = "Digite para buscar e escolha uma opção.";
 
@@ -78,6 +79,8 @@ export type AsyncComboboxProps = {
   isError?: boolean;
   onRetry?: () => void;
   hasMore?: boolean;
+  onLoadMore?: () => void;
+  loadMoreLabel?: string;
   placeholder: string;
   searchLabel: string;
   sheetTitle?: string;
@@ -121,6 +124,8 @@ export function AsyncCombobox({
   isError = false,
   onRetry,
   hasMore = false,
+  onLoadMore,
+  loadMoreLabel = COMBOBOX_LOAD_MORE,
   placeholder,
   searchLabel,
   sheetTitle,
@@ -346,7 +351,13 @@ export function AsyncCombobox({
           {emptyAction}
         </div>
       ) : null}
-      {hasMore && settled ? (
+      {hasMore && settled && onLoadMore ? (
+        <div className="px-2 py-1">
+          <Button type="button" variant="ghost" size="sm" className="w-full max-md:h-11" onClick={onLoadMore}>
+            {loadMoreLabel}
+          </Button>
+        </div>
+      ) : hasMore && settled ? (
         <p className="px-3 py-2 text-sm text-muted-foreground">{COMBOBOX_MORE_RESULTS}</p>
       ) : null}
       {footer ? (

@@ -54,6 +54,10 @@ impl World {
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,
+            typesetter: shared_kernel::typeset::Typesetter::new(
+                shared_kernel::typeset::DEFAULT_CONCURRENCY,
+            )
+            .unwrap(),
         };
         let router = build(
             api.pool.clone(),

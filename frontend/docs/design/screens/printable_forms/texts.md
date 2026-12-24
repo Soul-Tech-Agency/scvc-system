@@ -172,7 +172,7 @@ New texts for the document screens, for the user's review. Texts that come from 
 | Where | Text |
 |---|---|
 | Issue screen, contract source without `partner:read` (title is the API's) | "Você não tem permissão para ver parceiros."; "Este documento usa dados do parceiro do contrato. Para emitir, é preciso poder ver parceiros. Peça a um dono da companhia."; "Voltar para Modelos" |
-| Permissions screen, resource "Formulários", hint line of "Ver" (M-26) | "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles." |
+| Permissions screen, resource "Formulários", hint line of "Ver" (M-26) | "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu." |
 
 ### Texts of ADR 0035 Amendment 2 (A2.11, A2.14, A2.15), used verbatim
 

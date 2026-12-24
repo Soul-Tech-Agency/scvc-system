@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 8] = [
+const ACTIONS: [&str; 10] = [
     "create",
     "read",
     "update",
@@ -11,6 +11,8 @@ const ACTIONS: [&str; 8] = [
     "watch",
     "post",
     "reconcile",
+    "manage",
+    "issue",
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
@@ -27,6 +29,8 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
+const NO_PRINTABLE_FORMS: &str =
+    "Chaves de integração não acessam modelos nem documentos para impressão.";
 
 /// Permission prefixes an integration key never holds, each with the text that refuses it (ADR
 /// 0033 D8.1, ADR 0049 D5, ADR 0045 R2.9 F9, B11): cameras and their recordings, the manual
@@ -38,6 +42,8 @@ pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
         "manual_ticket:",
         "Chaves de integração não criam ticket manual.",
     ),
+    ("printable_form:", NO_PRINTABLE_FORMS),
+    ("printable_form_template:", NO_PRINTABLE_FORMS),
     (
         "bank_statement:",
         "Chaves de integração não enviam nem conciliam extratos.",
@@ -271,6 +277,17 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_manage_and_issue_actions_of_the_printable_forms_only_from_the_catalog() {
+        let catalog = ["printable_form_template:manage", "printable_form:issue"];
+
+        for value in catalog {
+            assert_eq!(Permission::new(value, &catalog).unwrap().as_str(), value);
+        }
+        assert_invalid("printable_form:issue", "Permissão desconhecida.");
+        assert_invalid("printable_form:Issue", "Permissão inválida.");
+    }
+
+    #[test]
     fn the_watch_action_is_only_valid_for_what_the_catalog_lists() {
         assert_invalid("camera:watch", "Permissão desconhecida.");
         assert_invalid("camera: watch", "Permissão inválida.");
@@ -337,6 +354,22 @@ mod tests {
             Some("Chaves de integração não acessam câmeras nem gravações.")
         );
         assert_eq!(key_forbidden_message("ticket:create"), None);
+    }
+
+    #[test]
+    fn a_key_never_holds_a_printable_forms_permission() {
+        for permission in [
+            "printable_form_template:manage",
+            "printable_form:issue",
+            "printable_form:read",
+        ] {
+            assert_eq!(
+                key_forbidden_message(permission),
+                Some("Chaves de integração não acessam modelos nem documentos para impressão."),
+                "{permission}"
+            );
+        }
+        assert_eq!(key_forbidden_message("printable_formats:read"), None);
     }
 
     #[test]

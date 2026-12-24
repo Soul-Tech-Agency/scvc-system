@@ -19,7 +19,11 @@ async fn check(
 ) -> Response {
     match request.extensions().get::<ActiveCompanyKind>() {
         Some(ActiveCompanyKind(kind)) if !kinds.contains(kind) => {
-            UseCaseError::NotFound("route").into_response()
+            let mut response = UseCaseError::NotFound("route").into_response();
+            response
+                .extensions_mut()
+                .insert(super::user_rate_limit::NoRender);
+            response
         }
         _ => next.run(request).await,
     }
@@ -60,6 +64,23 @@ mod tests {
     #[tokio::test]
     async fn a_company_of_another_kind_gets_not_found() {
         assert_eq!(status(Some(CompanyKind::Farm)).await, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_not_found_of_another_kind_is_marked_as_no_render() {
+        let mut request = Request::get("/scales").body(Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(ActiveCompanyKind(CompanyKind::Farm));
+
+        let response = router().oneshot(request).await.unwrap();
+
+        assert!(
+            response
+                .extensions()
+                .get::<super::super::user_rate_limit::NoRender>()
+                .is_some()
+        );
     }
 
     #[tokio::test]

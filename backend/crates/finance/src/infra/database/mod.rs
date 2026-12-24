@@ -9,6 +9,7 @@ pub mod company_data_repository;
 pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
+pub mod contract_print;
 pub mod contract_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
