@@ -5,6 +5,7 @@ use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::unsaved::{Record, Unsaved};
 use super::{NewReport, attachable_run, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
@@ -66,17 +67,35 @@ impl AttachRunDocumentUseCase {
             self.clock.now(),
         )?;
 
-        let key = document.storage_key();
-        self.storage.put(&key, single_chunk(request.bytes)).await?;
+        let unsaved = Unsaved::new(
+            Record::RunDocument {
+                repository: self.document_repository.clone(),
+                run_id: run.id(),
+            },
+            self.storage.clone(),
+            &document,
+            None,
+        );
+        let body = single_chunk(request.bytes);
+        if let Err(error) = self.storage.put(&document.storage_key(), body).await {
+            unsaved.discard().await;
+            return Err(error);
+        }
         if let Err(error) = self
             .document_repository
             .attach(&document, &link, &action)
             .await
         {
-            if let Err(cleanup) = self.storage.delete(&key).await {
-                tracing::warn!(error = %cleanup, "payroll document left in storage after a failed attach");
+            if !unsaved.confirm().await {
+                return Err(error.into());
             }
-            return Err(error.into());
+            tracing::warn!(
+                document_id = %document.id(),
+                %error,
+                "payroll document attached by a commit that answered an error"
+            );
+        } else {
+            unsaved.saved();
         }
         Ok(AttachRunDocumentResponse {
             data: (link, document),
@@ -89,9 +108,10 @@ mod tests {
     use shared_kernel::storage::InMemoryFileStorage;
 
     use super::*;
-    use crate::application::usecases::fixtures::october::{record_request, seed};
+    use crate::application::repositories::fakes::store::AttachFailure;
+    use crate::application::usecases::fixtures::october::{october_run, record_request, seed};
     use crate::application::usecases::fixtures::{
-        World, folha, forbidden, invalid_field, member, minimal_pdf,
+        World, folha, forbidden, interrupted, invalid_field, member, minimal_pdf,
     };
     use crate::application::usecases::run::record::RecordRunUseCase;
     use crate::farm_2026_10::REPORTED_NET;
@@ -188,5 +208,94 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("payroll_run"))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_attach_that_answers_an_error_is_a_success_only_when_its_record_is_there() {
+        for (failure, recorded) in [
+            (AttachFailure::BeforeCommit, false),
+            (AttachFailure::AfterCommit, true),
+            (AttachFailure::Unreachable, true),
+        ] {
+            let mut world = World::farm();
+            let run_id = october_run(&mut world).await;
+            let storage = Arc::new(InMemoryFileStorage::default());
+            let usecase = AttachRunDocumentUseCase::new(
+                world.store.clone(),
+                world.store.clone(),
+                storage.clone(),
+                Arc::new(crate::application::ports::clock::FixedClock(
+                    "2026-11-06T12:00:00Z".parse().unwrap(),
+                )),
+            );
+            *world.store.attach_failure.lock().unwrap() = Some(failure);
+
+            let answer = usecase
+                .handle(
+                    &folha(world.company_id),
+                    AttachRunDocumentRequest {
+                        run_id,
+                        document_date: None,
+                        bytes: minimal_pdf(),
+                    },
+                )
+                .await;
+
+            match answer {
+                Ok(response) => {
+                    assert!(failure == AttachFailure::AfterCommit);
+                    assert_eq!(
+                        world.store.documents.lock().unwrap().as_slice(),
+                        [response.data.1]
+                    );
+                }
+                Err(error) => {
+                    assert!(failure != AttachFailure::AfterCommit);
+                    assert!(matches!(error, UseCaseError::Repository(_)));
+                }
+            }
+            let records: Vec<String> = world
+                .store
+                .documents
+                .lock()
+                .unwrap()
+                .iter()
+                .map(Document::storage_key)
+                .collect();
+            assert_eq!(records.len(), usize::from(recorded));
+            assert_eq!(storage.keys(), records);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_request_leaves_only_a_file_with_a_record() {
+        for (failure, recorded) in [
+            (AttachFailure::HangsBeforeCommit, 0),
+            (AttachFailure::HangsAfterCommit, 1),
+        ] {
+            let mut world = World::farm();
+            let run_id = october_run(&mut world).await;
+            let storage = Arc::new(InMemoryFileStorage::default());
+            let usecase = AttachRunDocumentUseCase::new(
+                world.store.clone(),
+                world.store.clone(),
+                storage.clone(),
+                Arc::new(crate::application::ports::clock::FixedClock(
+                    "2026-11-06T12:00:00Z".parse().unwrap(),
+                )),
+            );
+            *world.store.attach_failure.lock().unwrap() = Some(failure);
+            let actor = folha(world.company_id);
+            let request = AttachRunDocumentRequest {
+                run_id,
+                document_date: None,
+                bytes: minimal_pdf(),
+            };
+
+            interrupted(usecase.handle(&actor, request)).await;
+
+            assert_eq!(world.store.documents.lock().unwrap().len(), recorded);
+            assert_eq!(storage.keys().len(), recorded);
+        }
     }
 }

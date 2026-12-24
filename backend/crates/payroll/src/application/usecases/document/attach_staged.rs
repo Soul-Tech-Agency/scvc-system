@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::claimed::Claimed;
 use super::precheck::{RUN_DOCUMENT, run_document_key};
-use super::unsaved::Unsaved;
+use super::unsaved::{Record, Unsaved};
 use super::{ACCOUNTANT_REPORT, attachable_run, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
@@ -74,8 +74,8 @@ impl AttachStagedRunDocumentUseCase {
         let answer = self
             .attach(actor, &run, document_date, staged.body, &claimed)
             .await;
-        match answer {
-            Ok(_) => claimed.settle().await,
+        match &answer {
+            Ok(response) => claimed.settle(response.data.1.id()).await,
             Err(_) => claimed.release().await,
         }
         answer
@@ -98,10 +98,13 @@ impl AttachStagedRunDocumentUseCase {
             });
         }
         let report = new_report(actor, run, media, &bytes, document_date, self.clock.now())?;
+        claimed.attaching(report.document.id());
         let unsaved = Unsaved::new(
-            self.document_repository.clone(),
+            Record::RunDocument {
+                repository: self.document_repository.clone(),
+                run_id: run.id(),
+            },
             self.storage.clone(),
-            run.id(),
             &report.document,
             Some(claimed.clone()),
         );

@@ -280,7 +280,7 @@ mod tests {
     use sqlx::{Postgres, Transaction};
 
     use super::*;
-    use crate::application::usecases::document::unsaved::Unsaved;
+    use crate::application::usecases::document::unsaved::{Record, Unsaved};
     use crate::enterprise::entities::document::NewDocument;
     use crate::enterprise::value_objects::kinds::DocumentPurpose;
     use crate::infra::database::testing::migrate;
@@ -331,9 +331,11 @@ mod tests {
         InFlight {
             attach,
             unsaved: Unsaved::new(
-                Arc::new(PgDocumentRepository::new(pool.clone())),
+                Record::RunDocument {
+                    repository: Arc::new(PgDocumentRepository::new(pool.clone())),
+                    run_id,
+                },
                 files,
-                run_id,
                 &document,
                 None,
             ),
