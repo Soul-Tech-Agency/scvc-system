@@ -179,7 +179,7 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 **Checks again at the claim** (spec AC-6). The route's own checks run again in step 1 and inside its transaction, as today: a permission lost, a record removed, or a limit reached by another member's upload after the opening answers the route's usual message, and `release` leaves the parts for the 24 h.
 
 **Replay order** (revised at the build of S1-F, 2026-12-24). With an `Idempotency-Key` already used, the route still tries the claim before answering, because the key alone doesn't say which file came:
-- the upload has ended (410): it is the retry after a settle, answered by the module's replay;
+- the upload has ended (410): it is the retry after a settle, answered by the module's replay. The 410 doesn't say how the upload ended: a client that reuses the key for a different file whose upload expired, was canceled or failed also gets the first record, because the bytes are gone and can't be compared. Our screens don't reach this: the key follows the file. A client must use a new key for each file;
 - the claim succeeds: the bytes are read and the request's hash compared, as the single request does today: equal is the replay (and settles), different is the key-reused refusal (and releases). Another file is never answered in silence with the old document.
 
 A request that saved no key (the same bytes already attached, a note only linked, the contract attachments, the payroll report) and lost its answer gets 410 on the retry. Nothing is lost: the member sends the file again and gets 200 with the existing record.
