@@ -11,6 +11,8 @@ async function rightEdgeOf(page: Page, selector: string): Promise<number> {
   return page.locator(selector).first().evaluate((element) => element.getBoundingClientRect().right);
 }
 
+const DRAWN_EDGE = /rgba?\((?!0, 0, 0, 0\))|color\(|oklch\(|oklab\(/;
+
 test.describe("Public screens at every width", () => {
   test("keeps the six slots of the code at 44 by 44 px and inside the card", async ({ page }) => {
     await mockApi(page, signedOut);
@@ -43,9 +45,9 @@ test.describe("Public screens at every width", () => {
 
     if (width < 640) {
       expect(card.background).toBe("rgba(0, 0, 0, 0)");
-      expect(card.edge).not.toMatch(/rgba?\((?!0, 0, 0, 0\))/);
+      expect(card.edge).not.toMatch(DRAWN_EDGE);
     } else {
-      expect(card.edge).toMatch(/rgba?\((?!0, 0, 0, 0\))|color\(|oklch\(|oklab\(/);
+      expect(card.edge).toMatch(DRAWN_EDGE);
     }
   });
 
