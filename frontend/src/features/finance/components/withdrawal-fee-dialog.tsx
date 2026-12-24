@@ -9,7 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
+import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -213,12 +213,11 @@ function FeeForm({
         label={WITHDRAWAL_FEE_TEXTS.fee}
         description={help}
         render={({ field, controlProps }) => (
-          <PrefilledMoneyInput
+          <MoneyInput
             {...controlProps}
             ref={field.ref}
             name={field.name}
             value={field.value}
-            replaceable={!typed}
             onChange={(next) => {
               setTyped(true);
               field.onChange(next);

@@ -253,7 +253,7 @@ describe("FinanceSettingsPage: failures", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
-    expect(markup).toHaveValue("100,05");
+    expect(markup).toHaveValue("0,05");
     expect(screen.getByRole("button", { name: "Salvar retirada" })).toBeEnabled();
   });
 

@@ -16,6 +16,7 @@ import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -181,11 +182,11 @@ function SectorFields({
         description={SECTOR_TEXTS.frequencyHelp}
         render={({ field, controlProps }) => (
           <div className="flex items-center gap-2">
-            <Input
+            <NumberTextInput
               {...controlProps}
               {...field}
+              sanitize={(text) => text}
               inputMode="numeric"
-              autoComplete="off"
               maxLength={3}
               className="max-w-32 text-right tabular-nums max-md:h-11"
             />

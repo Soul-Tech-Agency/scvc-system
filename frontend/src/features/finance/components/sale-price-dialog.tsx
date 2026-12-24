@@ -9,8 +9,8 @@ import { useForm, useWatch } from "react-hook-form";
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -123,7 +123,6 @@ function SalePriceForm({
   const [buyer, mode, price, contract] = useWatch({ control: form.control, name: ["buyer", "mode", "price", "contract"] });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const [priceTyped, setPriceTyped] = useState(false);
   const [buyerName, setBuyerName] = useState<string | null>(sale.buyer_name);
   const canReadContracts = useCan("contract:read");
   const withoutHarvest = sale.harvest_id === null;
@@ -246,16 +245,12 @@ function SalePriceForm({
           name="price"
           label={SALE_PRICE_TEXTS.price}
           render={({ field, controlProps }) => (
-            <PrefilledMoneyInput
+            <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              replaceable={!priceTyped}
-              onChange={(next) => {
-                setPriceTyped(true);
-                field.onChange(next);
-              }}
+              onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={SALE_PRICE_TEXTS.perSack}
               className="sm:max-w-60"

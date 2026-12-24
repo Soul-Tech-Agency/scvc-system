@@ -18,13 +18,14 @@ import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
-import { PrefilledMoneyInput, PrefilledQuantityInput } from "@/components/shared/prefilled-inputs";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { QuantityInput } from "@/components/shared/quantity-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -214,7 +215,6 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
   const seller = values.seller ?? null;
   const [chosenHarvestName, setChosenHarvestName] = useState<string | null>(null);
   const [today] = useState(() => todayInBrasilia());
-  const [typed, setTyped] = useState({ quantity: false, price: false });
   const productId = values.product ?? null;
   const productQuery = useQuery({
     ...productQueryOptions(productId ?? ""),
@@ -407,16 +407,12 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
             name="quantity"
             label={PARTNER_FORM_TEXTS.quantity}
             render={({ field, controlProps }) => (
-              <PrefilledQuantityInput
+              <QuantityInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={editing && !typed.quantity}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, quantity: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 unit={values.unit ?? "sc"}
                 units={QUANTITY_UNITS}
@@ -429,16 +425,12 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
             name="price"
             label={PARTNER_FORM_TEXTS.price}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={editing && !typed.price}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, price: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 suffix={PARTNER_FORM_TEXTS.per}
                 className="md:max-w-60"

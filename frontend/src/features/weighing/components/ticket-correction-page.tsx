@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Controller,
   useFieldArray,
@@ -24,6 +24,7 @@ import { Form } from "@/components/shared/form";
 import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -35,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
@@ -49,8 +50,6 @@ import { partnerKeys } from "@/lib/records/partners";
 import { productKeys } from "@/lib/records/products";
 import { notify } from "@/lib/notify";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
-import { useReplaceablePrefill } from "@/lib/use-replaceable-prefill";
-import { decimalOverZero, isZero } from "@/lib/zero-input";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
@@ -498,40 +497,8 @@ function DateTimeField({
   );
 }
 
-function DiscountNumberInput({
-  ref,
-  value,
-  onValueChange,
-  suffix,
-  ...props
-}: Omit<ComponentProps<"input">, "value" | "onChange"> & {
-  value: string;
-  onValueChange: (value: string) => void;
-  suffix?: string;
-}) {
-  const [typed, setTyped] = useState(false);
-  const prefill = useReplaceablePrefill({ ref, value, replaceable: !typed });
-  const input = {
-    ...props,
-    ...prefill,
-    value,
-    onChange: ({ target }: { target: HTMLInputElement }) => {
-      setTyped(true);
-      onValueChange(isZero(value.replace(",", ".")) ? decimalOverZero(target, value) : target.value);
-    },
-    inputMode: "decimal" as const,
-    autoComplete: "off",
-  };
-
-  if (!suffix) return <Input {...input} className="tabular-nums max-md:h-11 max-md:text-base" />;
-  return (
-    <InputGroup className="max-md:h-11">
-      <InputGroupInput {...input} className="tabular-nums max-md:text-base" />
-      <InputGroupAddon align="inline-end">
-        <InputGroupText>{suffix}</InputGroupText>
-      </InputGroupAddon>
-    </InputGroup>
-  );
+function keepText(text: string): string {
+  return text;
 }
 
 function DiscountRows({
@@ -595,8 +562,14 @@ function DiscountRows({
                 name={`discounts.${index}.measured_value`}
                 label="Medido"
                 optional
-                render={({ field: { onChange, ...field }, controlProps }) => (
-                  <DiscountNumberInput {...controlProps} {...field} onValueChange={onChange} />
+                render={({ field, controlProps }) => (
+                  <NumberTextInput
+                    {...controlProps}
+                    {...field}
+                    sanitize={keepText}
+                    inputMode="decimal"
+                    className="tabular-nums max-md:h-11 max-md:text-base"
+                  />
                 )}
               />
               <FormField
@@ -604,8 +577,20 @@ function DiscountRows({
                 name={`discounts.${index}.discount_percentage`}
                 label="Percentual"
                 optional
-                render={({ field: { onChange, ...field }, controlProps }) => (
-                  <DiscountNumberInput {...controlProps} {...field} onValueChange={onChange} suffix="%" />
+                render={({ field, controlProps }) => (
+                  <InputGroup className="max-md:h-11">
+                    <NumberTextInput
+                      grouped
+                      {...controlProps}
+                      {...field}
+                    sanitize={keepText}
+                      inputMode="decimal"
+                      className="tabular-nums max-md:text-base"
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupText>%</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
                 )}
               />
               <FormField
