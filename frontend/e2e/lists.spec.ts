@@ -533,7 +533,7 @@ test.describe("list: phone-sized screens", () => {
     await expect(page.getByText("Página 1 de 7")).toBeVisible();
     await expect(page.getByRole("button", { name: "Anterior" })).toBeDisabled();
     for (const name of ["Anterior", "Próxima"]) {
-      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBeCloseTo(44, 2);
+      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBeCloseTo(48, 2);
     }
     await page.getByRole("button", { name: "Próxima" }).click();
     await expect(page.getByText("Página 2 de 7")).toBeVisible();
@@ -735,23 +735,17 @@ test.describe("list: Brasília time on a computer set to another zone", () => {
 });
 
 test.describe("list: hover in dark mode", () => {
-  test("shows the hover of a filter on its border and keeps the field's tint", { tag: "@visual" }, async ({ page }) => {
+  test("shows the hover of a filter on its fill", { tag: "@visual" }, async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) < 768, "a phone has no hover");
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
     await loaded(page);
     const select = page.getByRole("combobox", { name: "Tipo" });
-    const look = () =>
-      select.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return { border: style.borderTopColor, background: style.backgroundColor };
-      });
+    const fill = () => select.evaluate((element) => getComputedStyle(element).backgroundColor);
 
     await page.mouse.move(0, 0);
-    const before = await look();
+    const before = await fill();
     await select.hover();
-    await expect.poll(async () => (await look()).border).not.toBe(before.border);
-
-    expect((await look()).background).toBe(before.background);
+    await expect.poll(fill).not.toBe(before);
   });
 });

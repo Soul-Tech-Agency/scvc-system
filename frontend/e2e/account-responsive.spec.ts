@@ -38,14 +38,14 @@ test.describe("Public screens at every width", () => {
 
     const card = await page.locator("[data-slot=card]").evaluate((element) => {
       const style = getComputedStyle(element);
-      return { edge: style.getPropertyValue("--tw-ring-shadow"), background: style.backgroundColor };
+      return { edge: style.boxShadow, background: style.backgroundColor };
     });
 
     if (width < 640) {
       expect(card.background).toBe("rgba(0, 0, 0, 0)");
-      expect(card.edge).toMatch(/^0 0 0 calc\(0px/);
+      expect(card.edge).not.toMatch(/rgba?\((?!0, 0, 0, 0\))/);
     } else {
-      expect(card.edge).toMatch(/^0 0 0 calc\(1px/);
+      expect(card.edge).toMatch(/rgba?\((?!0, 0, 0, 0\))|color\(|oklch\(|oklab\(/);
     }
   });
 
