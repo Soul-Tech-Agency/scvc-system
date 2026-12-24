@@ -504,6 +504,12 @@ impl Assistant {
             }
             answer
         };
+        if self.state.work.stopping.is_cancelled() {
+            return Ok(answer(crate::stock::every(
+                count,
+                &json!({ "status": "pending", "message": RESTARTING }),
+            )));
+        }
         let permits = u32::try_from(count).unwrap_or(u32::MAX);
         if !self
             .state
@@ -669,6 +675,11 @@ impl Assistant {
                     "O lote mudou depois da prévia. Gere uma nova prévia.",
                 ));
             }
+            if self.state.work.stopping.is_cancelled() {
+                results.push(json!({ "index": index, "status": "pending", "message": RESTARTING }));
+                stopped = Some(RESTARTING.to_owned());
+                continue;
+            }
             if !self
                 .state
                 .writes
@@ -799,6 +810,7 @@ impl Assistant {
     }
 }
 
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
     "O cancelamento foi enviado. Consulte a nota para ver a resposta da SEFAZ.";
