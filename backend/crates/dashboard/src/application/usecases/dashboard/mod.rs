@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod delete_of_member;
 pub mod get;
 pub mod preview;
 pub mod product_rules;

@@ -44,5 +44,4 @@ None of its own: `pub const PERMISSIONS` is empty. Editing one's own dashboard n
 
 ## Pending (do not implement until defined)
 
-1. Deleting the dashboard of a member who leaves a company: decided (ADR 0030 D8), but it waits for the `MemberRemoved` event of `shared_kernel` and `party`.
-2. Charts, dashboards built by the assistant, and dashboards the owner offers to members (ADR 0030 S2 to S5).
+1. Charts, dashboards built by the assistant, and dashboards the owner offers to members (ADR 0030 S2 to S5).
