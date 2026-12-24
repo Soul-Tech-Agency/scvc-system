@@ -6,6 +6,7 @@ use shared_kernel::{Caller, UseCaseError};
 use super::{PERSONAL_FIELDS, user_json};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
+use crate::application::usecases::member::member_removed;
 use crate::enterprise::entities::user::User;
 
 pub struct RemoveUserRequest;
@@ -45,8 +46,17 @@ impl RemoveUserUseCase {
         let before = user_json(&user);
 
         let mut changed = Vec::new();
+        let mut events = vec![EventEnvelope::new(
+            caller,
+            &UserRemoved { user_id: user.id() },
+        )];
         for mut company in self.company_repository.list_with_user(user_id).await? {
-            if company.remove_member_of(user_id)?.is_some() {
+            if let Some(member) = company.remove_member_of(user_id)? {
+                events.extend(
+                    member
+                        .deleted_at()
+                        .map(|removed_at| member_removed(caller, member, removed_at)),
+                );
                 changed.push(company);
             }
         }
@@ -57,9 +67,8 @@ impl RemoveUserUseCase {
             .after(user_json(&user))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([user.id()]);
-        let event = EventEnvelope::new(caller, &UserRemoved { user_id: user.id() });
         self.user_repository
-            .remove(&user, &changed, &action, &[event])
+            .remove(&user, &changed, &action, &events)
             .await?;
 
         Ok(RemoveUserResponse { data: user })
@@ -71,6 +80,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use shared_kernel::DomainError;
+    use shared_kernel::events::MemberRemoved;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
@@ -131,11 +141,63 @@ mod tests {
             decode::<UserRemoved>(&users.events()[0]),
             UserRemoved { user_id: ana.id() }
         );
+        assert_eq!(users.events().len(), 1);
         let actions = users.actions();
         assert_eq!(actions[0].action, "party.user.remove");
         assert!(actions[0].before.as_ref().unwrap()["deleted_at"].is_null());
         assert!(!actions[0].after.as_ref().unwrap()["deleted_at"].is_null());
         assert_eq!(actions[0].subject_ids, [ana.id()]);
+    }
+
+    #[tokio::test]
+    async fn publishes_one_member_removed_per_company_beside_user_removed() {
+        let (owner, ana) = (bruno(), ana());
+        let first = company_with(&owner, &ana, Role::Restricted);
+        let second = company_with(&owner, &ana, Role::Owner);
+        let mut left = company_with(&owner, &ana, Role::Restricted);
+        left.remove_member_of(ana.id()).unwrap();
+        let users = Arc::new(FakeUserRepository::with(vec![ana.clone(), owner]));
+        let companies = Arc::new(FakeCompanyRepository::with(vec![
+            first.clone(),
+            second.clone(),
+            left,
+        ]));
+
+        usecase(&users, &companies)
+            .handle(&user_caller(ana.id()), RemoveUserRequest)
+            .await
+            .unwrap();
+
+        let events = users.events();
+        assert_eq!(events.len(), 3);
+        assert_eq!(
+            decode::<UserRemoved>(&events[0]),
+            UserRemoved { user_id: ana.id() }
+        );
+        let written = users.companies();
+        for company in [first, second] {
+            let removed: Vec<MemberRemoved> = events[1..]
+                .iter()
+                .map(decode::<MemberRemoved>)
+                .filter(|event| event.company_id == company.id())
+                .collect();
+            let member = written
+                .iter()
+                .find(|written| written.id() == company.id())
+                .unwrap()
+                .members()
+                .iter()
+                .find(|member| member.user_id() == ana.id())
+                .unwrap();
+            assert_eq!(
+                removed,
+                [MemberRemoved {
+                    company_id: company.id(),
+                    user_id: ana.id(),
+                    removed_at: member.deleted_at().unwrap(),
+                }]
+            );
+        }
     }
 
     #[tokio::test]

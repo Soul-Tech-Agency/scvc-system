@@ -528,7 +528,19 @@ mod tests {
         let purged = company.purge_member(member_id).unwrap();
 
         assert_eq!(purged.id(), member_id);
+        assert!(!purged.is_active());
         assert!(company.member(member_id).is_none());
+    }
+
+    #[test]
+    fn an_active_member_is_purged_as_still_active() {
+        let mut company = company(Uuid::now_v7());
+        let member_id = company
+            .add_member(Uuid::now_v7(), Role::Restricted, BTreeSet::new())
+            .unwrap()
+            .id();
+
+        assert!(company.purge_member(member_id).unwrap().is_active());
     }
 
     #[test]
@@ -595,6 +607,7 @@ mod tests {
         let purged = company.purge_members_of(user_id).unwrap();
 
         assert_eq!(purged.len(), 2);
+        assert_eq!(purged.iter().filter(|member| member.is_active()).count(), 1);
         assert_eq!(company.members().len(), 1);
     }
 
