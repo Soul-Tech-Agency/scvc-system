@@ -1,6 +1,6 @@
 # Um funcionário
 
-**Route:** `/funcionarios/{id}` · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission to open:** owner or `employee:read`; the actions need `employee:update` (edit, terminate, link or unlink an account; linking or unlinking also needs `time_punch:update`), `employee:delete` (remove), `member:create` (give access), `member:read` and `member:delete` (take the access away) · **Company kinds:** farm and grain merchant · Desktop first
+**Route:** `/funcionarios/{id}` · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission to open:** owner or `employee:read`; the actions need `employee:update` (edit, terminate, link or unlink an account; linking or unlinking also needs `time_punch:update`), `employee:delete` (remove), `member:create` (give access), `member:read` (the link to the permissions) · **Company kinds:** farm and grain merchant · Desktop first
 
 Rules: `backend/crates/staff/docs/employees.md` (Employee, Current employee, Terminating, Usecases, Routes, Errors, Audit), `backend/crates/party/docs/companies-and-members.md` (Member register, remove), `backend/crates/party/docs/users.md` (Unconfirmed users). Feature: `docs/product/features/employees.md` (AC-5, AC-6, AC-9, AC-11, AC-12, AC-14). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 8, 9.
 
@@ -72,11 +72,13 @@ Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with th
 | No account linked (`user_id` is `null`) | "Sem acesso. Este funcionário não usa o sistema." and the `default` button "Dar acesso" (owner or `employee:update`, `time_punch:update`, and `member:create`). A line under it: "Para dar acesso, a pessoa se cadastra primeiro no celular dela." For a diarista, a second line: "Sem acesso, ele não bate o ponto no sistema: os dias dele ficam nas diárias pagas." and, for a member with `employee_payment:read`, the link "Ver as diárias" (goes to `/financeiro/pagamentos-a-funcionarios?funcionario={partner_id}&tipo=daily_wage&periodo=todos`) |
 | Account linked and still a member | "Acesso pelo celular (14) 99999-9999" and the line "Ele abre o sistema no celular e vê só o que é dele." Links: "Ver as permissões" (goes to `/membros/{member_id}`, needs `member:read`; the member is found in `GET /members` by `user_id`), buttons `outline` "Trocar a conta" (owner, or `employee:update`, `time_punch:update`, and `member:create`) and "Desfazer o vínculo" (owner, or `employee:update` and `time_punch:update`) |
 | Account linked, no longer a member (`user_is_member` is `false`) | `Alert` `warning`: "A conta ligada a este funcionário não é mais membro da companhia, então ele não entra." and the button "Dar acesso de novo" (the same dialog, with the celular of the linked account) |
-| Terminated, with account and still a member | the first row, plus the line "Ele foi desligado e ainda tem acesso à companhia." and the button `outline` "Remover o acesso" (owner or `member:read` and `member:delete`; never for an owner) |
+| Terminated (`status` `terminated`), with account and still a member (an owner, added back, or rehired) | the first row, plus the line "Ele foi desligado e ainda tem acesso à companhia."; for an owner (`user_is_owner`), the same paragraph goes on: "Ele é dono da companhia." **(AC-19 text; approve)**. No button: the manager removes him in Membros ("Ver as permissões"), and an owner is never removed by the system |
 
 **Desfazer o vínculo** (`simple` `ConfirmDialog`): title "Desfazer o vínculo de {nome} com a conta?"; text "A conta continua sendo membro da companhia. Para tirar o acesso dele, remova-o em Membros."; buttons "Cancelar" and "Desfazer o vínculo". Success: toast "Vínculo desfeito." It calls `PATCH /employees/{id}` with `user_id: null` and the `version`.
 
-**Remover o acesso** (`simple` `ConfirmDialog`): title "Remover o acesso de {nome} à companhia?"; text "Ele deixa de abrir o sistema. A conta dele continua existindo."; buttons "Cancelar" and "Remover o acesso". It calls `DELETE /members/{member_id}`; success: toast "Acesso removido."; 403 or 422 `last_owner` show the API's message in an `Alert` inside the dialog.
+**The access ends by itself** (#88): the day after `terminated_on`. The page has no "Remover o acesso" button or confirmation. Once removed, the section shows the "no longer a member" row, with "Dar acesso de novo" (the only way back). Just after a termination with a past date, the answer may still say `user_is_member` while the removal is being processed; the next read shows the current state.
+
+**#88 S2, what changes in `employee-page.tsx`:** remove the "Remover o acesso" button, its `ConfirmDialog`, `useRemoveMember`, and the `member:delete` check (also from the read-only test, so a person who could only remove members now sees the read-only `Alert`); add the owner sentence; change the undo's text.
 
 ## Actions
 
@@ -86,7 +88,7 @@ Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with th
 | Editar | goes to `/funcionarios/{id}/editar` | none |
 | Dar acesso; Trocar a conta; Dar acesso de novo | `EmployeeAccessDialog` | `employee-access-dialog.md` |
 | Desligar | `EmployeeTerminateDialog` | `employee-terminate-dialog.md` |
-| Desfazer o desligamento | `simple` `ConfirmDialog`: title "Desfazer o desligamento de {nome}?"; text "Ele volta a aparecer como Ativo. O acesso que foi removido não volta sozinho: dê o acesso de novo, se precisar."; buttons "Voltar" and "Desfazer o desligamento". Toast "Desligamento desfeito." | `PATCH /employees/{id}` `{ terminated_on: null, version }` (`staff_employee_update`). 409 `employee_exists` ("Esta pessoa já é funcionário ativo desta companhia."): the API's message in an `Alert` inside the dialog |
+| Desfazer o desligamento | `simple` `ConfirmDialog`: title "Desfazer o desligamento de {nome}?"; text "Ele volta a aparecer como Ativo.", and, only when the access was removed (`status` `terminated`, with `user_id`, `user_is_member` `false`), it goes on: "Desfazer o desligamento não devolve o acesso. Para {nome} voltar a usar o sistema, adicione-o de novo como membro." **(AC-18 text; approve;** `{nome}` is the first name). No account, still a member, or before the effect day: only the first sentence; buttons "Voltar" and "Desfazer o desligamento". Toast "Desligamento desfeito." | `PATCH /employees/{id}` `{ terminated_on: null, version }` (`staff_employee_update`). 409 `employee_exists` ("Esta pessoa já é funcionário ativo desta companhia."): the API's message in an `Alert` inside the dialog |
 | Remover funcionário | the confirmation of `employees.md`; success: toast "Funcionário removido." and back to `/funcionarios` | `DELETE /employees/{id}` |
 | Ver ponto; Ver pagamentos; Ver histórico; the links | navigate | none |
 
@@ -110,7 +112,7 @@ Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with th
 
 - `h1` is the person's name (`<title>` "{nome} · Funcionários · {APP_NAME}"); the sections are `h2`; the pairs are `dl`.
 - The access state is a sentence and an icon (`Smartphone`, `TriangleAlert`), never color alone. The buttons keep their words ("Dar acesso", "Trocar a conta") in their names.
-- Focus returns to the button that opened a dialog; after "Desfazer o vínculo" or "Remover o acesso", to the section's `h2`.
+- Focus returns to the button that opened a dialog; after "Desfazer o vínculo", to the section's `h2`.
 
 ## Acceptance criteria covered
 
@@ -119,12 +121,14 @@ Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with th
 | employees AC-5 (the page shows "Acesso pelo celular (14) 99999-9999") | "Acesso ao sistema" |
 | AC-6 (`not_a_member`, `employee_account_in_use`) | in the access dialog |
 | AC-2a (a diarista: `Diarista`, `Ativo` between the days he works; the kind never changes; "Início" and "Fim") | the kind badge, the labels, and the lines under the header and the "Tipo" row |
-| AC-9 (terminate; "Desligado em 30/09/2026"; the question about the access) | the badge, the situation line, and the termination dialog |
+| AC-9 (terminate; "Desligado em 30/09/2026") | the badge, the situation line, and the termination dialog |
+| #88 AC-18 (page: no "Remover o acesso"; the undo's text) | "Acesso ao sistema" and "Actions" |
+| #88 AC-19 (who still has access; the owner sentence) | "Acesso ao sistema" |
 | AC-11 (a rehire is a new record: the old one stays) | the old record stays in the list under "Desligados"; the new one is registered in `employee-form.md` |
 | AC-12 (remove only while there are no punches) | "Remover funcionário" and its `Alert` |
 | AC-14 (a purged partner's name is absent) | "Pessoa removida" |
 
 ## Open points
 
-- The member's id (to open its permissions or to remove it) is found by `user_id` in `GET /members`, which needs `member:read`. Without it the two links are not drawn; the page never guesses a member.
-- Slice 2 of the employees (the access is removed by itself the day after the termination) makes the "Remover o acesso" button and the question of the termination dialog disappear; they are slice 1 only.
+- The member's id (to open its permissions) is found by `user_id` in `GET /members`, which needs `member:read`. Without it the link is not drawn; the page never guesses a member.
+- The owner sentence reads `user_is_owner` from the employee answer (`employee-terminate-dialog.md`, API fields), so it needs no `member:read`.

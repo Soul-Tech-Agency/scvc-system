@@ -86,7 +86,7 @@ The menu button is named "Ações de {nome}".
 | Remover | the confirmation above | `DELETE /employees/{id}` (`staff_employee_remove`); 404 `not_found` (already gone: the list is read again); 409 `conflict` (a toast) |
 | Limpar filtros | puts the situation back on Ativos and drops the chip | same list call |
 
-`EmployeeData` is `id`, `partner_id`, `partner_name`, `partner_document`, `kind`, `user_id`, `user_phone`, `user_is_member`, `job_title`, `admitted_on`, `terminated_on`, `notes`, `status`, `version`, `created_at`, `deleted_at`. The list does not show the CPF: it is not needed to choose a row, and the detail has it.
+`EmployeeData` is `id`, `partner_id`, `partner_name`, `partner_document`, `kind`, `user_id`, `user_phone`, `user_is_member`, `user_is_owner`, `user_member_since` (both for the termination dialog, `employee-terminate-dialog.md`), `job_title`, `admitted_on`, `terminated_on`, `notes`, `status`, `version`, `created_at`, `deleted_at`. The list does not show the CPF: it is not needed to choose a row, and the detail has it.
 
 ## States and texts
 
