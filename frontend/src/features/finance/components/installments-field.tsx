@@ -16,12 +16,12 @@ import { DateInput } from "@/components/shared/date-input";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { DateTime, Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -151,13 +151,14 @@ function Generator({
     <div className="flex flex-col gap-3 md:flex-row md:items-start" onKeyDown={divideOnEnter}>
       {field("count", INSTALLMENTS_TEXTS.count, (props) => (
         <InputGroup className="md:w-40">
-          <InputGroupInput
+          <NumberTextInput
             {...props}
             inputMode="numeric"
-            autoComplete="off"
             value={count}
-            onChange={(event) => setCount(event.target.value.replace(/\D/g, ""))}
+            sanitize={(text) => text.replace(/\D/g, "")}
+            onChange={setCount}
             className="max-md:h-11"
+            grouped
           />
           <InputGroupAddon align="inline-end">
             <InputGroupText>{INSTALLMENTS_TEXTS.countUnit}</InputGroupText>
@@ -166,13 +167,14 @@ function Generator({
       ))}
       {field("interval", INSTALLMENTS_TEXTS.interval, (props) => (
         <InputGroup className="md:w-32">
-          <InputGroupInput
+          <NumberTextInput
             {...props}
             inputMode="numeric"
-            autoComplete="off"
             value={interval}
-            onChange={(event) => setInterval(event.target.value.replace(/\D/g, ""))}
+            sanitize={(text) => text.replace(/\D/g, "")}
+            onChange={setInterval}
             className="max-md:h-11"
+            grouped
           />
           <InputGroupAddon align="inline-end">
             <InputGroupText>{INSTALLMENTS_TEXTS.intervalUnit}</InputGroupText>

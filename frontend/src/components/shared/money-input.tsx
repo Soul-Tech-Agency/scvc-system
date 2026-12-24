@@ -18,7 +18,7 @@ import {
   parseMoneyDigits,
   significantDigits,
 } from "@/lib/money";
-import { digitsOverZero, isZero, useSelectZero } from "@/lib/zero-input";
+import { digitsOverZero, isZero, useFilledInput } from "@/lib/filled-input";
 
 export type MoneyInputProps = Omit<
   ComponentProps<"input">,
@@ -39,7 +39,7 @@ export function MoneyInput({
   ...props
 }: MoneyInputProps) {
   const [tooLarge, setTooLarge] = useState<string | null>(null);
-  const zeroHandlers = useSelectZero(isZero(value), props);
+  const filled = useFilledInput(value, props);
   const display =
     isInvalidNumber(value) && tooLarge !== null
       ? formatCentsDigits(tooLarge)
@@ -76,7 +76,9 @@ export function MoneyInput({
     if (event.defaultPrevented) return;
     event.preventDefault();
     const digits = parseMoneyDigits(event.clipboardData.getData("text"));
-    if (digits !== null) emit(digits);
+    if (digits === null) return;
+    filled.markTyped();
+    emit(digits);
   };
 
   return (
@@ -86,7 +88,7 @@ export function MoneyInput({
       </InputGroupAddon>
       <InputGroupInput
         {...props}
-        {...zeroHandlers}
+        {...filled.handlers}
         type="text"
         inputMode="numeric"
         autoComplete="off"

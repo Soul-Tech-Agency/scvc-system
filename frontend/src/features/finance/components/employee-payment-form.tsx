@@ -13,13 +13,13 @@ import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
 import { MonthInput } from "@/components/shared/month-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
@@ -229,14 +229,14 @@ export function DaysInput({
       >
         <Minus aria-hidden="true" />
       </Button>
-      <Input
+      <NumberTextInput
         {...props}
         ref={ref}
         inputMode="decimal"
-        autoComplete="off"
         className="w-24 text-right tabular-nums"
         value={value}
-        onChange={(event) => onChange(event.target.value.replace(/[^\d,.]/g, ""))}
+        sanitize={(text) => text.replace(/[^\d,.]/g, "")}
+        onChange={onChange}
       />
       <Button
         type="button"

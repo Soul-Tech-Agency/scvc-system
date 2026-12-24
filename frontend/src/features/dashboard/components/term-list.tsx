@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronUp, Plus, Trash2, type LucideIcon } from "lucide-react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,7 +11,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -126,15 +126,15 @@ function TermFields({ row, position }: { row: Row; position: number }) {
         help={BUILDER.fixedHelp}
       >
         {(control) => (
-          <Input
+          <NumberTextInput
             {...control}
             inputMode="decimal"
-            autoComplete="off"
             placeholder="0,00"
             className="text-right tabular-nums"
             aria-required
             value={term.text}
-            onChange={(event) => changeTerm(key, { kind: "const", text: event.target.value })}
+            sanitize={(text) => text}
+            onChange={(text) => changeTerm(key, { kind: "const", text })}
             onBlur={() => touch(key, "fixed")}
           />
         )}

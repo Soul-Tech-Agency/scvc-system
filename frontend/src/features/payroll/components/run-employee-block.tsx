@@ -7,6 +7,7 @@ import { useFieldArray, useWatch, type Control, type UseFormReturn } from "react
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { OptionCombobox } from "@/components/shared/option-combobox";
 import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
@@ -138,13 +139,13 @@ function Lines({
                 label={`Referência ${line + 1}`}
                 optional
                 render={({ field, controlProps }) => (
-                  <Input
+                  <NumberTextInput
                     {...controlProps}
                     {...field}
                     inputMode="decimal"
-                    autoComplete="off"
                     className="text-right tabular-nums"
-                    onChange={(event) => field.onChange(event.target.value.replace(/[^\d.,]/g, ""))}
+                    sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+                    onChange={field.onChange}
                   />
                 )}
               />
@@ -317,13 +318,13 @@ export function RunEmployeeBlock({
           name={`employees.${index}.monthly_hours`}
           label="Horas/mês"
           render={({ field, controlProps }) => (
-            <Input
+            <NumberTextInput
               {...controlProps}
               {...field}
               inputMode="decimal"
-              autoComplete="off"
               className="text-right tabular-nums"
-              onChange={(event) => field.onChange(event.target.value.replace(/[^\d.,]/g, ""))}
+              sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+              onChange={field.onChange}
             />
           )}
         />
