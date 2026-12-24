@@ -89,6 +89,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         payroll::ApiDoc::openapi(),
         data_export::ApiDoc::openapi(),
         monitoring::ApiDoc::openapi(),
+        printable_forms::ApiDoc::openapi(),
     ]
 }
 
@@ -742,6 +743,7 @@ mod tests {
                 "monitoring",
                 "party",
                 "payroll",
+                "printable_forms",
                 "procurement",
                 "staff",
                 "tasks",

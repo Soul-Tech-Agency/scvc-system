@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "purchase_contract",
+  "partner_role": "seller",
+  "free_fields": [],
+  "body": [
+    { "type": "heading", "level": 1, "align": "center", "content": [
+      { "type": "text", "text": "CONTRATO DE COMPRA E VENDA DE GRÃOS Nº " },
+      { "type": "variable", "key": "contract.number" } ] },
+    { "type": "paragraph", "align": "justify", "content": [
+      { "type": "text", "text": "VENDEDOR: ", "marks": ["bold"] },
+      { "type": "variable", "key": "partner.name", "marks": ["bold"] },
+      { "type": "text", "text": ", CPF/CNPJ " },
+      { "type": "variable", "key": "partner.document" },
+      { "type": "text", "text": ", inscrição estadual " },
+      { "type": "variable", "key": "partner.state_registration" },
+      { "type": "text", "text": ", com endereço em " },
+      { "type": "variable", "key": "partner.address" },
+      { "type": "text", "text": "." } ] },
+    { "type": "paragraph", "align": "justify", "content": [
+      { "type": "text", "text": "COMPRADORA: ", "marks": ["bold"] },
+      { "type": "variable", "key": "company.legal_name", "marks": ["bold"] },
+      { "type": "text", "text": ", CNPJ " },
+      { "type": "variable", "key": "company.document" },
+      { "type": "text", "text": ", inscrição estadual " },
+      { "type": "variable", "key": "company.state_registration" },
+      { "type": "text", "text": ", com sede em " },
+      { "type": "variable", "key": "company.address" },
+      { "type": "text", "text": "." } ] },
+    { "type": "heading", "level": 2, "align": "left", "content": [
+      { "type": "text", "text": "Cláusulas" } ] },
+    { "type": "paragraph", "align": "justify", "content": [
+      { "type": "text", "text": "CLÁUSULA PRIMEIRA — O VENDEDOR vende " },
+      { "type": "variable", "key": "contract.quantity_sacks" },
+      { "type": "text", "text": " (" },
+      { "type": "variable", "key": "contract.quantity_kg" },
+      { "type": "text", "text": ") de " },
+      { "type": "variable", "key": "contract.product" },
+      { "type": "text", "text": ", safra " },
+      { "type": "variable", "key": "contract.harvest" },
+      { "type": "text", "text": ", ao preço de " },
+      { "type": "variable", "key": "contract.price_per_sack" },
+      { "type": "text", "text": " (" },
+      { "type": "variable", "key": "contract.price_per_sack_words" },
+      { "type": "text", "text": ") por saca de 60 kg, no total de " },
+      { "type": "variable", "key": "contract.total" },
+      { "type": "text", "text": " (" },
+      { "type": "variable", "key": "contract.total_words" },
+      { "type": "text", "text": ")." } ] },
+    { "type": "paragraph", "align": "justify", "content": [
+      { "type": "text", "text": "CLÁUSULA SEGUNDA — Entrega " },
+      { "type": "variable", "key": "contract.delivery_period" },
+      { "type": "text", "text": ". Pagamento: " },
+      { "type": "variable", "key": "contract.payment_condition" },
+      { "type": "text", "text": "." } ] },
+    { "type": "list", "style": "numbered", "align": "justify", "items": [
+      { "content": [ { "type": "text", "text": "O produto é entregue limpo e seco, no padrão de classificação vigente." } ] },
+      { "content": [ { "type": "text", "text": "As partes elegem o foro da comarca de " },
+                     { "type": "variable", "key": "company.city" },
+                     { "type": "text", "text": "/" },
+                     { "type": "variable", "key": "company.state" },
+                     { "type": "text", "text": "." } ] } ] },
+    { "type": "paragraph", "align": "right", "content": [
+      { "type": "variable", "key": "company.city" },
+      { "type": "text", "text": ", " },
+      { "type": "variable", "key": "date.today_words" },
+      { "type": "text", "text": "." } ] }
+  ],
+  "signatures": { "lines": [
+    { "label": [ { "type": "text", "text": "VENDEDOR" } ],
+      "caption": [ { "type": "variable", "key": "partner.name" } ] },
+    { "label": [ { "type": "text", "text": "COMPRADORA" } ],
+      "caption": [ { "type": "variable", "key": "company.legal_name" } ] } ] }
+}

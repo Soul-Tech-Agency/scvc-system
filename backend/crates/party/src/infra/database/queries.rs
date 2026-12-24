@@ -12,7 +12,7 @@ use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{
-    EmployeePartner, PartnerDetails, PartnerDocument, PartnerRef, PartnerSummary,
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
@@ -255,6 +255,69 @@ pub async fn find_partner_details(
             })
         })
         .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct PartnerPrintRow {
+    id: Uuid,
+    name: String,
+    document: Option<String>,
+    state_registration: Option<String>,
+    phone: String,
+    removed: bool,
+    fiscal_documents: i64,
+    #[sqlx(flatten)]
+    address: AddressRow,
+}
+
+pub async fn find_partners_for_print(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<PartnerPrint>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<PartnerPrintRow> = sqlx::query_as(
+        "SELECT p.id, p.name, p.document, p.state_registration, p.phone,
+                p.deleted_at IS NOT NULL AS removed,
+                (SELECT count(*) FROM party.partner_documents d
+                 WHERE d.company_id = p.company_id AND d.partner_id = p.id
+                   AND d.removed_at IS NULL) AS fiscal_documents,
+                a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
+         FROM party.partners p
+         LEFT JOIN party.partner_addresses a ON a.partner_id = p.id
+         WHERE p.company_id = $1 AND p.id = ANY($2)
+         ORDER BY p.id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let single = row.fiscal_documents <= 1;
+            PartnerPrint {
+                id: row.id,
+                name: row.name,
+                document: row
+                    .document
+                    .filter(|_| single)
+                    .and_then(|document| Document::new(&document).ok()),
+                state_registration: row.state_registration.filter(|_| single),
+                address: if single {
+                    row.address.into_address().ok().flatten()
+                } else {
+                    None
+                },
+                phone: Some(row.phone)
+                    .filter(|phone| !phone.is_empty())
+                    .and_then(|phone| Phone::new(&phone).ok()),
+                removed: row.removed,
+            }
+        })
+        .collect())
 }
 
 pub async fn find_membership(
@@ -1588,5 +1651,325 @@ mod tests {
             .unwrap();
 
         assert_eq!(found, [low, high]);
+    }
+
+    async fn registered(pool: &PgPool, company_id: Uuid, name: &str, document: &str) -> Uuid {
+        let stored = partner(company_id, name, document);
+        PgPartnerRepository::new(pool.clone())
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        stored.id()
+    }
+
+    async fn fiscal_document(pool: &PgPool, company_id: Uuid, partner_id: Uuid, document: &str) {
+        sqlx::query(
+            "INSERT INTO party.partner_documents (id, company_id, partner_id, document, created_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(document)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_print_partners_include_removed_ones_and_never_another_company_s(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let live = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let removed = registered(&pool, f.company.id(), "Maria", "12345678909").await;
+        sqlx::query("UPDATE party.partners SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let other = Company::new(
+            "Fazenda Outra",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            f.owner.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let stranger = registered(&pool, other.id(), "Outro", "52998224725").await;
+
+        let found = find_partners_for_print(
+            &pool,
+            f.company.id(),
+            &[live, removed, stranger, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        let by_id: Vec<(Uuid, bool)> = found.iter().map(|p| (p.id, p.removed)).collect();
+        let mut expected = vec![(live, false), (removed, true)];
+        expected.sort();
+        assert_eq!(by_id, expected);
+        assert!(
+            find_partners_for_print(&pool, f.company.id(), &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_phoneless_partner_and_an_invalid_document_print_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let before = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+        assert!(before[0].phone.is_some());
+        assert!(before[0].document.is_some());
+        sqlx::query("UPDATE party.partners SET phone = '', document = '123' WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+
+        assert_eq!(found[0].phone, None);
+        assert_eq!(found[0].document, None);
+        assert_eq!(found[0].name, "João");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_with_several_active_fiscal_documents_prints_no_document_ie_or_address(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let single = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let several = registered(&pool, f.company.id(), "Maria", "12345678909").await;
+        sqlx::query("UPDATE party.partners SET state_registration = '123456' WHERE id = ANY($1)")
+            .bind(vec![single, several])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let documents = |partner: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM party.partner_documents
+                     WHERE partner_id = $1 AND removed_at IS NULL",
+                )
+                .bind(partner)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        assert!(documents(single).await <= 1);
+        fiscal_document(&pool, f.company.id(), several, "11444777000161").await;
+        assert!(documents(several).await > 1);
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[single, several])
+            .await
+            .unwrap();
+
+        let one = found.iter().find(|p| p.id == single).unwrap();
+        assert!(one.document.is_some());
+        assert_eq!(one.state_registration.as_deref(), Some("123456"));
+        let many = found.iter().find(|p| p.id == several).unwrap();
+        assert_eq!(many.document, None);
+        assert_eq!(many.state_registration, None);
+        assert_eq!(many.address, None);
+        assert!(many.phone.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_stored_address_prints_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        sqlx::query(
+            "INSERT INTO party.partner_addresses
+               (partner_id, street, number, complement, district, city, city_code, state, zip)
+             VALUES ($1, 'Rua A', '1', NULL, 'Centro', 'Curitiba', '4106902', 'PR', '123')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+
+        assert_eq!(found[0].address, None);
+        assert_eq!(found[0].name, "João");
+    }
+
+    async fn address_row(pool: &PgPool, partner: Uuid, zip: &str, state: &str) {
+        sqlx::query(
+            "INSERT INTO party.partner_addresses
+               (partner_id, street, number, complement, district, city, city_code, state, zip)
+             VALUES ($1, 'Rua das Palmeiras', '100', 'Sala 2', 'Centro', 'Rio Verde', '5218805', $2, $3)",
+        )
+        .bind(partner)
+        .bind(state)
+        .bind(zip)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stored_address_comes_back_whole_and_a_partner_without_one_has_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let with = registered(&pool, f.company.id(), "Com endereço", "52998224725").await;
+        let without = registered(&pool, f.company.id(), "Sem endereço", "12345678909").await;
+        address_row(&pool, with, "75901000", "GO").await;
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[with, without])
+            .await
+            .unwrap();
+
+        let address = found
+            .iter()
+            .find(|partner| partner.id == with)
+            .unwrap()
+            .address
+            .clone()
+            .unwrap();
+        assert_eq!(address.street(), "Rua das Palmeiras");
+        assert_eq!(address.complement(), Some("Sala 2"));
+        assert_eq!(address.zip(), "75901000");
+        assert_eq!(
+            found
+                .iter()
+                .find(|partner| partner.id == without)
+                .unwrap()
+                .address,
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_corrupt_stored_address_is_none_and_never_an_error(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let good = registered(&pool, f.company.id(), "Boa", "52998224725").await;
+        let corrupt = registered(&pool, f.company.id(), "Corrompida", "12345678909").await;
+        address_row(&pool, good, "75901000", "GO").await;
+        address_row(&pool, corrupt, "ABC", "XX").await;
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[good, corrupt])
+            .await
+            .expect("one corrupt address must not fail the print query");
+
+        assert!(
+            found
+                .iter()
+                .find(|p| p.id == good)
+                .unwrap()
+                .address
+                .is_some()
+        );
+        let bad = found.iter().find(|p| p.id == corrupt).unwrap();
+        assert_eq!(bad.address, None);
+        assert_eq!(bad.name, "Corrompida");
+        assert!(bad.document.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_invalid_stored_phone_is_none_and_a_valid_one_is_the_stored_number(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let phone_of = |phone: &'static str| {
+            let pool = pool.clone();
+            let company = f.company.id();
+            async move {
+                sqlx::query("UPDATE party.partners SET phone = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(phone)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                find_partners_for_print(&pool, company, &[id])
+                    .await
+                    .unwrap()
+                    .remove(0)
+                    .phone
+            }
+        };
+        assert_eq!(phone_of("").await, None);
+        assert_eq!(phone_of("abc").await, None);
+        assert_eq!(
+            phone_of("64999991234")
+                .await
+                .map(|phone| phone.as_str().to_string()),
+            Some("+5564999991234".to_string()),
+            "a national number is normalised, not dropped"
+        );
+        assert_eq!(phone_of("12").await, None);
+        assert_eq!(
+            phone_of("+5564999991234")
+                .await
+                .map(|phone| phone.as_str().to_string()),
+            Some("+5564999991234".to_string())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_partner_keeps_every_field_and_a_removed_fiscal_document_does_not_count(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "Maria", "12345678909").await;
+        address_row(&pool, id, "75901000", "GO").await;
+        fiscal_document(&pool, f.company.id(), id, "11444777000161").await;
+        sqlx::query("UPDATE party.partner_documents SET removed_at = now() WHERE partner_id = $1 AND document = '11444777000161'")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.partners SET deleted_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_partners_for_print(&pool, f.company.id(), &[id])
+            .await
+            .unwrap();
+
+        assert!(found[0].removed);
+        assert_eq!(found[0].name, "Maria");
+        assert!(
+            found[0].document.is_some(),
+            "a removed document row is not ambiguity"
+        );
+        assert!(found[0].address.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn duplicated_ids_and_a_foreign_company_answer_each_partner_once(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let id = registered(&pool, f.company.id(), "João", "52998224725").await;
+        let found = find_partners_for_print(&pool, f.company.id(), &[id, id, id])
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        let foreign = find_partners_for_print(&pool, Uuid::now_v7(), &[id])
+            .await
+            .unwrap();
+        assert!(foreign.is_empty());
     }
 }

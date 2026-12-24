@@ -15,6 +15,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `crates/shared_kernel/docs/outbox-and-inbox.md` | The outbox and inbox functions and their SQL | changing the outbox or the inbox, or a repository that writes events |
 | `crates/shared_kernel/docs/data-export.md` | `ExportEntry`, `CsvWriter`, and `CsvField` for the company data export | writing or changing a module's `export_company` |
 | `crates/shared_kernel/docs/nfe.md` | The NF-e/CT-e XML reader (`nfe::read`, `read_verified`), `AccessKey` with the alphanumeric CNPJ, the H2 locator, the hostile-input pre-scan, signature verdicts, `TrustAnchors`, `company_role` | reading an NF-e or CT-e XML, an access key, or a signature verdict |
+| `crates/shared_kernel/docs/typeset.md` | The embedded Typst renderer: the sandboxed `World`, the embedded fonts and `covers`, `Typesetter` with its per-company and process permits, `Job` and `Rendered`, the time cap and `comemo` eviction | rendering a document or form with Typst, or changing the renderer |
 | `crates/shared_kernel/docs/file-storage.md` | The `FileStorage` gateway, the bucket's keys, `S3FileStorage` and the development folder, and the rules for users' files (types, limits, sending, viewing, removal, export, purge, personal data, `OriginalName`) | storing, serving, or removing a file, or changing the storage or its configuration |
 
 ## Features
@@ -28,6 +29,8 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
 | `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
 | `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
+| `typeset` | the embedded Typst renderer `typeset` (ADR 0035 D1, D8, D10); see `crates/shared_kernel/docs/typeset.md` | `printable_forms` |
+| `typeset-testing` | `typeset` plus `typeset::testing::render_png` (PNG pages through `typst-render`) and `page_texts` (each page's text), for golden tests only | dev-dependencies |
 
 The crate's own tests enable every feature (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
 
@@ -48,6 +51,7 @@ src/
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs, period_lock.rs
 ├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
 ├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
+├── typeset/            # feature typeset: mod.rs (Typesetter, Job), world.rs, fonts.rs and fonts/ (DejaVu Sans, NOTICE)
 ├── text.rs             # normalize_for_search
 ├── retention.rs        # FISCAL_DOCUMENT_YEARS, COUNTING, retained_until, purgeable_through
 └── value_objects/      # one file per value object

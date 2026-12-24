@@ -45,6 +45,8 @@ export type PeriodFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  error?: string;
+  errorField?: "from" | "to";
   className?: string;
 };
 
@@ -154,6 +156,8 @@ export function PeriodFilter({
   allowAll = false,
   label = PERIOD_LABEL,
   description,
+  error,
+  errorField = "to",
   className,
 }: PeriodFilterProps) {
   const fromId = useId();
@@ -213,9 +217,17 @@ export function PeriodFilter({
     apply();
   };
 
+  const fromApiError = errorField === "from" ? error : undefined;
+  const toApiError = errorField === "to" ? error : undefined;
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("w-full font-normal md:w-auto", className)}>
+    <Button
+      type="button"
+      variant="outline"
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? `${toId}-api-error` : undefined}
+      className={cn("w-full font-normal md:w-auto", className)}
+    >
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}
@@ -244,30 +256,30 @@ export function PeriodFilter({
       />
       {custom ? (
         <div className="flex flex-col gap-4" onKeyDown={applyOnEnter}>
-          <Field data-invalid={errors.from ? true : undefined}>
+          <Field data-invalid={errors.from || fromApiError ? true : undefined}>
             <FieldLabel htmlFor={fromId}>{FROM_LABEL}</FieldLabel>
             <DateInput
               id={fromId}
               value={from}
               onChange={setFrom}
               autoFocus={focusFrom}
-              aria-invalid={errors.from ? true : undefined}
-              aria-describedby={errors.from ? `${fromId}-error` : undefined}
+              aria-invalid={errors.from || fromApiError ? true : undefined}
+              aria-describedby={errors.from || fromApiError ? `${fromId}-error` : undefined}
             />
-            {errors.from ? (
-              <FieldErrorMessage id={`${fromId}-error`} message={errors.from} />
+            {errors.from || fromApiError ? (
+              <FieldErrorMessage id={`${fromId}-error`} message={errors.from ?? fromApiError} />
             ) : null}
           </Field>
-          <Field data-invalid={errors.to ? true : undefined}>
+          <Field data-invalid={errors.to || toApiError ? true : undefined}>
             <FieldLabel htmlFor={toId}>{TO_LABEL}</FieldLabel>
             <DateInput
               id={toId}
               value={to}
               onChange={setTo}
-              aria-invalid={errors.to ? true : undefined}
-              aria-describedby={errors.to ? `${toId}-error` : undefined}
+              aria-invalid={errors.to || toApiError ? true : undefined}
+              aria-describedby={errors.to || toApiError ? `${toId}-error` : undefined}
             />
-            {errors.to ? <FieldErrorMessage id={`${toId}-error`} message={errors.to} /> : null}
+            {errors.to || toApiError ? <FieldErrorMessage id={`${toId}-error`} message={errors.to ?? toApiError} /> : null}
           </Field>
           <Button type="button" onClick={apply}>
             {APPLY_PERIOD_LABEL}
@@ -276,6 +288,8 @@ export function PeriodFilter({
       ) : null}
     </div>
   );
+
+  const apiError = error ? <FieldErrorMessage id={`${toId}-api-error`} message={error} /> : null;
 
   if (!isDesktop && !insideSheet) {
     return (
@@ -292,6 +306,7 @@ export function PeriodFilter({
           </SheetHeader>
           <div className="px-4 pb-4">{content}</div>
         </SheetContent>
+        {apiError}
       </Sheet>
     );
   }
@@ -308,6 +323,7 @@ export function PeriodFilter({
       >
         {content}
       </PopoverContent>
+      {apiError}
     </Popover>
   );
 }

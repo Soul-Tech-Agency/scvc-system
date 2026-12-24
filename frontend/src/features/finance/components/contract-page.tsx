@@ -38,6 +38,7 @@ import {
   CONTRACT_KIND_TEXTS,
   NO_NUMBER_TEXT,
   contractBarterSentence,
+  contractShortName,
   contractTitle,
   kindOfContract,
   otherKind,
@@ -58,6 +59,7 @@ import {
   productPath,
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
+import { PrintContractButton } from "./print-contract-button";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { BrokerageSection } from "./contract-brokerage-section";
 import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, RemoveLinkDialog } from "./contract-dialogs";
@@ -701,6 +703,7 @@ function ContractView({ contract }: { contract: Contract }) {
                 <Link href={contractEditPath(contract.id)}>{CONTRACT_PAGE_TEXTS.edit}</Link>
               </Button>
             ) : null}
+            <PrintContractButton contractId={contract.id} contractKind={kind} contractName={contractShortName(contract)} />
             <RowActions label={CONTRACT_PAGE_TEXTS.more} actions={menu} visibleLabel />
           </div>
         }

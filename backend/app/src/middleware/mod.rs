@@ -9,6 +9,7 @@ pub mod company_kind;
 mod cors;
 mod csrf;
 mod media_auth_rate;
+pub mod printable_forms;
 mod rate_limit;
 mod request_id;
 mod response_headers;
@@ -35,6 +36,8 @@ pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
+#[cfg(test)]
+pub use user_rate_limit::NoRender;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
     apply_with(router, config, pool, timeout::Timeouts::new())
@@ -245,6 +248,7 @@ mod tests {
             inventory_batch: inventory::BatchLimits::default(),
             cameras_enabled: false,
             media: None,
+            typeset_concurrency: shared_kernel::typeset::DEFAULT_CONCURRENCY,
         }
     }
 

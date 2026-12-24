@@ -20,6 +20,7 @@ ENV RUST_LOG=info
 
 FROM runtime-base AS api
 COPY --from=builder /out/app /usr/local/bin/app
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/scvc/THIRD_PARTY_NOTICES.md
 EXPOSE 8080
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/app"]

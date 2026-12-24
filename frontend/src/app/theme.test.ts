@@ -48,6 +48,7 @@ const PAIRS: readonly Pair[] = [
   ["success", "success-soft", TEXT],
   ["warning", "warning-soft", TEXT],
   ["info", "info-soft", TEXT],
+  ["paper-foreground", "paper", TEXT],
   ["destructive", "background", TEXT],
   ["destructive", "card", TEXT],
   ["destructive", "muted", TEXT],

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "mcp", "crates/audit", "crates/auth", "crates/dashboard", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/monitoring", "crates/notification", "crates/party", "crates/payroll", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
+members = ["app", "mcp", "crates/audit", "crates/auth", "crates/dashboard", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/monitoring", "crates/notification", "crates/party", "crates/payroll", "crates/printable_forms", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
 
 [workspace.package]
 edition = "2024"
@@ -21,6 +21,7 @@ monitoring = { path = "crates/monitoring" }
 notification = { path = "crates/notification" }
 party = { path = "crates/party" }
 payroll = { path = "crates/payroll" }
+printable_forms = { path = "crates/printable_forms" }
 procurement = { path = "crates/procurement" }
 shared_kernel = { path = "crates/shared_kernel" }
 staff = { path = "crates/staff" }
@@ -58,6 +59,7 @@ num-traits = { version = "0.2", default-features = false }
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
 rand_core = "0.6"
+rayon = "1"
 rc2 = "0.9"
 rmcp = { version = "3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rsa = "0.9"
@@ -80,6 +82,11 @@ tokio-util = "0.7"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["catch-panic", "cors"] }
 tracing = "0.1"
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-render = "=0.15.1"
+typst-svg = "=0.15.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }

@@ -18,8 +18,9 @@ monitoring.workspace = true
 notification.workspace = true
 party.workspace = true
 payroll.workspace = true
+printable_forms.workspace = true
 procurement.workspace = true
-shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage"] }
+shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage", "typeset"] }
 staff.workspace = true
 tasks.workspace = true
 weighing.workspace = true
