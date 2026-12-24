@@ -212,7 +212,7 @@ export function DataTable<TData extends RowData>({
           className="w-full caption-bottom text-sm"
         >
           <caption className="sr-only">{caption}</caption>
-          <TableHeader>
+          <TableHeader className="[&_tr]:border-b-0 print:[&_tr]:border-b">
             {table.getHeaderGroups().map((group) => (
               <TableRow key={group.id} className="hover:bg-transparent">
                 {group.headers.map((header) => {
@@ -222,7 +222,7 @@ export function DataTable<TData extends RowData>({
                       key={header.id}
                       scope="col"
                       className={cn(
-                        "bg-card px-3 text-muted-foreground",
+                        "bg-card px-3 text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
                         !scrolls && "sticky top-14 z-10",
                         alignClass(meta),
                         meta?.className,

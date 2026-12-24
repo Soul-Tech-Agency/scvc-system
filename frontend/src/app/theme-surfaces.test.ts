@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -137,5 +137,15 @@ describe("the shape of the surfaces", () => {
 
   it("draws the dark card with a line, not with a shadow that cannot be seen", () => {
     expect(css).toMatch(/--elevation-card: 0 0 0 1px color-mix\(in oklch, var\(--border\)/);
+  });
+});
+
+describe("dialogs on the phone", () => {
+  it("lets every dialog reach both edges: no screen narrows its own", () => {
+    const source = join(import.meta.dirname, "..");
+    const narrowed = readdirSync(source, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".tsx") && !path.endsWith(".test.tsx"))
+      .filter((path) => /<DialogContent[^>]*max-sm:(max-)?w-\[/.test(readFileSync(join(source, path), "utf8")));
+    expect(narrowed).toEqual([]);
   });
 });
