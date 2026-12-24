@@ -356,6 +356,24 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     await waitFor(() => expect(served.bodies).toEqual([{ version: 1, description: "Energia" }]));
   });
 
+  it("selects the refilled value after a conflict, so what is typed replaces it", async () => {
+    let saved = tx();
+    setup(() => saved);
+    serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
+    renderPage(<TransactionEditPage id={TX_ID} />);
+    await ready();
+    await retype("Valor", "1000");
+    await save();
+    const alert = await screen.findByRole("alert");
+    saved = tx({ amount: 90_000, version: 1 });
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    const value = screen.getByRole("textbox", { name: "Valor" });
+    await waitFor(() => expect(value).toHaveValue("900,00"));
+    await userEvent.click(value);
+    await userEvent.keyboard("5000");
+    expect(value).toHaveValue("50,00");
+  });
+
   it("a transfer's conflict names the transfer", async () => {
     setup(() => transferIn);
     serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));

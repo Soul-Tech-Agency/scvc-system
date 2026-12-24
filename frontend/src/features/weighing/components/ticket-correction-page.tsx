@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import {
   Controller,
   useFieldArray,
@@ -49,6 +49,8 @@ import { partnerKeys } from "@/lib/records/partners";
 import { productKeys } from "@/lib/records/products";
 import { notify } from "@/lib/notify";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
+import { useReplaceablePrefill } from "@/lib/use-replaceable-prefill";
+import { decimalOverZero, isZero } from "@/lib/zero-input";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
@@ -496,6 +498,42 @@ function DateTimeField({
   );
 }
 
+function DiscountNumberInput({
+  ref,
+  value,
+  onValueChange,
+  suffix,
+  ...props
+}: Omit<ComponentProps<"input">, "value" | "onChange"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+  suffix?: string;
+}) {
+  const [typed, setTyped] = useState(false);
+  const prefill = useReplaceablePrefill({ ref, value, replaceable: !typed });
+  const input = {
+    ...props,
+    ...prefill,
+    value,
+    onChange: ({ target }: { target: HTMLInputElement }) => {
+      setTyped(true);
+      onValueChange(isZero(value.replace(",", ".")) ? decimalOverZero(target, value) : target.value);
+    },
+    inputMode: "decimal" as const,
+    autoComplete: "off",
+  };
+
+  if (!suffix) return <Input {...input} className="tabular-nums max-md:h-11 max-md:text-base" />;
+  return (
+    <InputGroup className="max-md:h-11">
+      <InputGroupInput {...input} className="tabular-nums max-md:text-base" />
+      <InputGroupAddon align="inline-end">
+        <InputGroupText>{suffix}</InputGroupText>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}
+
 function DiscountRows({
   form,
   scaleId,
@@ -557,14 +595,8 @@ function DiscountRows({
                 name={`discounts.${index}.measured_value`}
                 label="Medido"
                 optional
-                render={({ field, controlProps }) => (
-                  <Input
-                    {...controlProps}
-                    {...field}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    className="tabular-nums max-md:h-11 max-md:text-base"
-                  />
+                render={({ field: { onChange, ...field }, controlProps }) => (
+                  <DiscountNumberInput {...controlProps} {...field} onValueChange={onChange} />
                 )}
               />
               <FormField
@@ -572,19 +604,8 @@ function DiscountRows({
                 name={`discounts.${index}.discount_percentage`}
                 label="Percentual"
                 optional
-                render={({ field, controlProps }) => (
-                  <InputGroup className="max-md:h-11">
-                    <InputGroupInput
-                      {...controlProps}
-                      {...field}
-                      inputMode="decimal"
-                      autoComplete="off"
-                      className="tabular-nums max-md:text-base"
-                    />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupText>%</InputGroupText>
-                    </InputGroupAddon>
-                  </InputGroup>
+                render={({ field: { onChange, ...field }, controlProps }) => (
+                  <DiscountNumberInput {...controlProps} {...field} onValueChange={onChange} suffix="%" />
                 )}
               />
               <FormField

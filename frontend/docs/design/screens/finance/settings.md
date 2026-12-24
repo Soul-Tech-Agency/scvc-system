@@ -85,8 +85,8 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Taxa de secagem e limpeza (por saca) | `MoneyInput` with the addon "por saca", zero allowed | no | the current value; empty when not set, with the placeholder "Não definida" | "Informe um valor de R$ 0,00 em diante." | `drying_cleaning_fee_per_sack` (cents) |
-| Acréscimo na compra para retirada (por saca) | `MoneyInput` with the addon "por saca", zero allowed | yes | the current value (R$ 10,00 at first) | "Informe o acréscimo. Use R$ 0,00 se não houver." | `withdrawal_markup_per_sack` (cents) |
+| Taxa de secagem e limpeza (por saca) | `MoneyInput` with the addon "por saca", zero allowed; the saved value is selected on the first click or tap, so what is typed replaces it (2026-12-24) | no | the current value; empty when not set, with the placeholder "Não definida" | "Informe um valor de R$ 0,00 em diante." | `drying_cleaning_fee_per_sack` (cents) |
+| Acréscimo na compra para retirada (por saca) | `MoneyInput` with the addon "por saca", zero allowed; the saved value is selected on the first click or tap, so what is typed replaces it (2026-12-24) | yes | the current value (R$ 10,00 at first) | "Informe o acréscimo. Use R$ 0,00 se não houver." | `withdrawal_markup_per_sack` (cents) |
 
 ### Sócios
 

@@ -211,7 +211,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 |---|---|---|---|---|---|
 | Comprador | `PartnerCombobox` | yes | the sale's buyer, when it has one | "Escolha o comprador." | `buyer_id` |
 | Como cobrar | `RadioGroup`: "Preço digitado", "Contrato de venda" | yes | "Preço digitado"; "Contrato de venda" when the sale already has a contract | "Escolha como cobrar." | the shape of the price (below) |
-| Preço por saca | `MoneyInput` with the addon "por saca" | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
+| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
 | Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
 
 - **One contract only (#121):** "Contrato de venda" here puts the **whole** ticket on one contract (the `PATCH` shortcut, only while Pendente). Under the radio, the line "Para dividir o ticket entre contratos, use «Dividir entre contratos»." with that link. A sale that already has two or more allocations opens the dialog with "Contrato de venda" disabled and the line "Esta venda está dividida entre contratos. Mude a divisão em «Dividir entre contratos»."
