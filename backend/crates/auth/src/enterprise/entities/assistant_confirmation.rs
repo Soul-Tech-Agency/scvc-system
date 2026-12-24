@@ -368,7 +368,15 @@ impl AssistantConfirmation {
         if self.owner != owner {
             return Err(Refusal::NotFound);
         }
-        if now >= self.expires_at {
+        let item = self
+            .items
+            .iter()
+            .find(|item| item.index == request.index)
+            .filter(|item| {
+                request.batch_sha256 == self.batch_sha256 && request.item_sha256 == item.item_sha256
+            });
+        let running = item.is_some_and(|item| matches!(item.state, ItemState::Running { .. }));
+        if now >= self.expires_at && !running {
             return Err(Refusal::Expired);
         }
         if self.approval == Some(Approval::Refused) {
@@ -377,14 +385,7 @@ impl AssistantConfirmation {
         if self.used() {
             return Err(Refusal::Used);
         }
-        let item = self
-            .items
-            .iter()
-            .find(|item| item.index == request.index)
-            .filter(|item| {
-                request.batch_sha256 == self.batch_sha256 && request.item_sha256 == item.item_sha256
-            })
-            .ok_or(Refusal::Changed)?;
+        let item = item.ok_or(Refusal::Changed)?;
         if self.approval == Some(Approval::Required) {
             return Err(Refusal::AwaitingApproval);
         }
@@ -670,6 +671,29 @@ mod tests {
             confirmation.claim(owner(), &claim_of(&confirmation, 0), now() + LIFETIME),
             Err(Refusal::Expired)
         );
+    }
+
+    #[test]
+    fn a_running_item_keeps_its_answer_after_the_token_expires() {
+        let mut confirmation = issued(&[item("Ana"), item("Bia")]);
+        let started_at = now() + LIFETIME - TimeDelta::minutes(1);
+        confirmation.items[0].state = ItemState::Running { started_at };
+        for (at, refusal) in [
+            (now() + LIFETIME, Refusal::Running),
+            (started_at + RUNNING_LEASE, Refusal::Unconfirmed),
+            (now() + TimeDelta::hours(23), Refusal::Unconfirmed),
+        ] {
+            assert_eq!(
+                confirmation.claim(owner(), &claim_of(&confirmation, 0), at),
+                Err(refusal),
+                "{at}"
+            );
+            assert_eq!(
+                confirmation.claim(owner(), &claim_of(&confirmation, 1), at),
+                Err(Refusal::Expired),
+                "{at}"
+            );
+        }
     }
 
     #[test]

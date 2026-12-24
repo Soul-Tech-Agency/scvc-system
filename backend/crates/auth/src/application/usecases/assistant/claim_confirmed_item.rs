@@ -185,7 +185,7 @@ mod tests {
         IssueConfirmationRequest, IssueConfirmationUseCase, IssuedConfirmation,
     };
     use crate::application::usecases::fixtures::restricted;
-    use crate::enterprise::entities::assistant_confirmation::{ItemInput, ItemState};
+    use crate::enterprise::entities::assistant_confirmation::{ItemInput, ItemState, LIFETIME};
 
     struct Setup {
         repository: Arc<FakeAssistantConfirmationRepository>,
@@ -293,6 +293,29 @@ mod tests {
         ));
         let repeat = setup.claim(&setup.actor, setup.header(1), "Bia").await;
         assert_eq!(code(repeat.err().unwrap()), "confirmation_running");
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_item_stays_unconfirmed_after_the_token_expires() {
+        let setup = setup().await;
+        setup
+            .claim(&setup.actor, setup.header(0), "Ana")
+            .await
+            .unwrap();
+        {
+            let mut confirmations = setup.repository.confirmations.lock().unwrap();
+            let past = Utc::now() - LIFETIME;
+            confirmations[0].expires_at = past;
+            confirmations[0].items[0].state = ItemState::Running { started_at: past };
+        }
+
+        let interrupted = setup.claim(&setup.actor, setup.header(0), "Ana").await;
+        let pending = setup.claim(&setup.actor, setup.header(1), "Bia").await;
+        let changed = setup.claim(&setup.actor, setup.header(0), "Carla").await;
+
+        assert_eq!(code(interrupted.err().unwrap()), "confirmation_unconfirmed");
+        assert_eq!(code(pending.err().unwrap()), "confirmation_expired");
+        assert_eq!(code(changed.err().unwrap()), "confirmation_expired");
     }
 
     #[tokio::test]
