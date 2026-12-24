@@ -6,6 +6,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::figure_rules::{account_balance, counted_accounts};
 use super::title_repository::filtered_sql;
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
@@ -65,12 +66,15 @@ pub struct ReceivingCapacityTotals {
     pub missing_board_prices: Vec<Uuid>,
 }
 
-const ACCOUNT_BALANCE_TOTAL: &str = "SELECT count(*), COALESCE(SUM(a.opening_balance + COALESCE((
-              SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-              FROM finance.transactions t
-              WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)::bigint
-     FROM finance.accounts a
-     WHERE a.company_id = $1 AND a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)";
+const ACCOUNT_BALANCE_TOTAL: &str = concat!(
+    "SELECT count(*), COALESCE(SUM(",
+    account_balance!(),
+    "), 0)::bigint
+     FROM (",
+    counted_accounts!(),
+    ") a
+     WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)"
+);
 
 const TITLE_TOTALS_TAIL: &str =
     " SELECT t.kind, SUM(f.open_amount)::bigint, SUM(f.overdue_amount)::bigint

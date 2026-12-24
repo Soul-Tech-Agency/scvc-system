@@ -211,7 +211,7 @@ const SEED: &str = "
            :today + 10, CASE WHEN n = 2 THEN now() END, now(), CASE WHEN n = 3 THEN now() END
     FROM generate_series(1, 4) n;";
 
-async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
+pub(super) async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
     let sql = SEED
         .replace(":company", &format!("'{company_id}'::uuid"))
         .replace(":today", &format!("DATE '{}'", calendar::today()))
@@ -234,7 +234,7 @@ async fn seed(pool: &PgPool, company_id: Uuid, kit: &Kit, rows: i64) {
         .unwrap();
 }
 
-async fn prepare(pool: &PgPool) -> Kit {
+pub(super) async fn prepare(pool: &PgPool) -> Kit {
     migrate(pool).await;
     sqlx::raw_sql(HELPERS).execute(pool).await.unwrap();
     let kit = Kit::new();

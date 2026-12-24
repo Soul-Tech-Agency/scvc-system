@@ -1,0 +1,1130 @@
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{Months, NaiveDate};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::dashboard_chart_queries::{
+    AccountBalance, AccountMonth, AccountMonths, CategoryMonths, OpenByDue, OpenSchedule,
+    find_account_balances, find_account_months, find_categories_by_month, find_category_by_month,
+    find_open_by_due,
+};
+use super::dashboard_queries::{find_account_balance_total, find_title_totals};
+use super::dashboard_queries_tests::{prepare, seed};
+use super::expense_report_tests::{answer, mirror, rich};
+use super::repositories;
+use super::testing::migrate;
+use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
+use crate::application::usecases::category::report::{
+    CategoryReportRequest, CategoryReportUseCase,
+};
+use crate::application::usecases::fixtures::{Kit, date};
+use crate::enterprise::value_objects::calendar;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+
+fn next_month(month: NaiveDate) -> NaiveDate {
+    month.checked_add_months(Months::new(1)).unwrap()
+}
+
+fn month_of(day: NaiveDate) -> NaiveDate {
+    use chrono::Datelike;
+    day.with_day(1).unwrap()
+}
+
+fn window(months: u32) -> (NaiveDate, NaiveDate) {
+    let until = next_month(month_of(calendar::today()));
+    (
+        until.checked_sub_months(Months::new(months)).unwrap(),
+        until,
+    )
+}
+
+async fn run(pool: &PgPool, sql: &str) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn number(pool: &PgPool, sql: String) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn account_months(
+    pool: &PgPool,
+    company_id: Uuid,
+    account_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Option<AccountMonths> {
+    let mut conn = pool.acquire().await.unwrap();
+    find_account_months(&mut conn, company_id, account_id, from, until)
+        .await
+        .unwrap()
+}
+
+async fn categories(
+    pool: &PgPool,
+    company_id: Uuid,
+    kind: CategoryKind,
+    from: &str,
+    until: &str,
+) -> Vec<CategoryMonths> {
+    let mut conn = pool.acquire().await.unwrap();
+    find_categories_by_month(&mut conn, company_id, kind, date(from), date(until))
+        .await
+        .unwrap()
+}
+
+async fn category(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_id: Uuid,
+    from: &str,
+    until: &str,
+) -> Option<CategoryMonths> {
+    let mut conn = pool.acquire().await.unwrap();
+    find_category_by_month(&mut conn, company_id, category_id, date(from), date(until))
+        .await
+        .unwrap()
+}
+
+fn paid(category: &CategoryMonths, payroll: bool) -> i64 {
+    category
+        .amounts
+        .iter()
+        .filter(|amount| amount.payroll == payroll)
+        .map(|amount| amount.amount)
+        .sum()
+}
+
+async fn account(pool: &PgPool, company_id: Uuid, name: &str, opening: i64, on: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.accounts
+           (id, company_id, name, kind, opening_balance, opening_on, created_at)
+         VALUES ($1, $2, $3, 'cash', $4, $5, now())",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(name)
+    .bind(opening)
+    .bind(date(on))
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn new_category(pool: &PgPool, company_id: Uuid, name: &str, kind: CategoryKind) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(name)
+    .bind(kind.as_str())
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn entry(
+    pool: &PgPool,
+    account: (Uuid, Uuid),
+    direction: &str,
+    amount: i64,
+    on: &str,
+    category_id: Uuid,
+) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            category_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'Lançamento', 'manual', $7, now())",
+    )
+    .bind(id)
+    .bind(account.0)
+    .bind(account.1)
+    .bind(direction)
+    .bind(amount)
+    .bind(date(on))
+    .bind(category_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn transfer(pool: &PgPool, company_id: Uuid, from: Uuid, to: Uuid, amount: i64, on: &str) {
+    let transfer_id = Uuid::now_v7();
+    for (account_id, direction) in [(from, "out"), (to, "in")] {
+        sqlx::query(
+            "INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                origin_id, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, 'Transferência', 'transfer', $7, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(account_id)
+        .bind(direction)
+        .bind(amount)
+        .bind(date(on))
+        .bind(transfer_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn title(
+    pool: &PgPool,
+    company_id: Uuid,
+    kind: &str,
+    category_id: Uuid,
+    installments: &[(&str, i64, i64)],
+) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.titles
+           (id, company_id, kind, partner_id, description, category_id, origin, created_at)
+         VALUES ($1, $2, $3, $4, 'Conta', $5, 'manual', now())",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(kind)
+    .bind(Uuid::now_v7())
+    .bind(category_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (number, (due_on, amount, settled)) in (1_i16..).zip(installments) {
+        sqlx::query(
+            "INSERT INTO finance.installments
+               (title_id, company_id, number, due_on, amount, settled)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(number)
+        .bind(date(due_on))
+        .bind(amount)
+        .bind(settled)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    id
+}
+
+struct Boa {
+    company_id: Uuid,
+    bank: Uuid,
+    cash: Uuid,
+    expense: Uuid,
+}
+
+async fn boa_safra(pool: &PgPool) -> Boa {
+    migrate(pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(pool, company_id, "Banco", 9_800_000, "2026-06-01").await;
+    let cash = account(pool, company_id, "Caixa", 200_000, "2026-06-01").await;
+    let income = new_category(pool, company_id, "Receita", CategoryKind::Income).await;
+    let expense = new_category(pool, company_id, "Despesa", CategoryKind::Expense).await;
+    for (day, money_in, money_out) in [
+        ("2026-06-01", 8_000_000, 5_000_000),
+        ("2026-07-31", 6_000_000, 9_000_000),
+        ("2026-09-01", 4_000_000, 15_500_000),
+        ("2026-10-31", 12_000_000, 4_500_000),
+        ("2026-11-26", 3_000_000, 2_000_000),
+    ] {
+        entry(pool, (company_id, bank), "in", money_in, day, income).await;
+        entry(pool, (company_id, bank), "out", money_out, day, expense).await;
+    }
+    transfer(pool, company_id, bank, cash, 1_000_000, "2026-10-15").await;
+    Boa {
+        company_id,
+        bank,
+        cash,
+        expense,
+    }
+}
+
+fn figures(found: &AccountMonths) -> Vec<(i64, i64, Option<i64>)> {
+    found
+        .months
+        .iter()
+        .map(|month| (month.money_in, month.money_out, month.balance))
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_months_show_the_money_and_the_balances_of_ac_30_and_ac_31(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    let (from, until) = (date("2026-06-01"), date("2026-12-01"));
+
+    let found = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    assert_eq!(
+        figures(&found),
+        [
+            (8_000_000, 5_000_000, Some(13_000_000)),
+            (6_000_000, 9_000_000, Some(10_000_000)),
+            (0, 0, Some(10_000_000)),
+            (4_000_000, 15_500_000, Some(-1_500_000)),
+            (12_000_000, 4_500_000, Some(6_000_000)),
+            (3_000_000, 2_000_000, Some(7_000_000)),
+        ]
+    );
+    assert_eq!(found.months[0].month, from);
+    assert_eq!(found.months[5].month, date("2026-11-01"));
+    assert!(!found.dated_ahead);
+
+    let expense = entry(
+        &pool,
+        (boa.company_id, boa.bank),
+        "out",
+        500_000,
+        "2026-10-10",
+        boa.expense,
+    )
+    .await;
+    let with_expense = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    assert_eq!(
+        figures(&with_expense)[4..],
+        [
+            (12_000_000, 5_000_000, Some(5_500_000)),
+            (3_000_000, 2_000_000, Some(6_500_000)),
+        ]
+    );
+    sqlx::query("UPDATE finance.transactions SET deleted_at = now() WHERE id = $1")
+        .bind(expense)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        account_months(&pool, boa.company_id, None, from, until).await,
+        Some(found)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn one_account_sees_its_transfers_and_a_month_before_it_has_no_balance(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+
+    let cash = account_months(
+        &pool,
+        boa.company_id,
+        Some(boa.cash),
+        date("2026-04-01"),
+        date("2026-12-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        figures(&cash),
+        [
+            (0, 0, None),
+            (0, 0, None),
+            (0, 0, Some(200_000)),
+            (0, 0, Some(200_000)),
+            (0, 0, Some(200_000)),
+            (0, 0, Some(200_000)),
+            (1_000_000, 0, Some(1_200_000)),
+            (0, 0, Some(1_200_000)),
+        ]
+    );
+    let bank = account_months(
+        &pool,
+        boa.company_id,
+        Some(boa.bank),
+        date("2026-10-01"),
+        date("2026-12-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        figures(&bank),
+        [
+            (12_000_000, 5_500_000, Some(4_800_000)),
+            (3_000_000, 2_000_000, Some(5_800_000)),
+        ]
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        find_account_balances(&mut conn, boa.company_id)
+            .await
+            .unwrap(),
+        [
+            AccountBalance {
+                id: boa.bank,
+                name: "Banco".to_string(),
+                balance: 5_800_000,
+            },
+            AccountBalance {
+                id: boa.cash,
+                name: "Caixa".to_string(),
+                balance: 1_200_000,
+            },
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_account_removed_or_of_another_company_has_no_months(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    let (from, until) = (date("2026-06-01"), date("2026-12-01"));
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(boa.cash)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for (company_id, account_id) in [(boa.company_id, boa.cash), (Uuid::now_v7(), boa.bank)] {
+        assert_eq!(
+            account_months(&pool, company_id, Some(account_id), from, until).await,
+            None
+        );
+    }
+    let all = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    assert_eq!(all.months[4].balance, Some(6_000_000));
+    assert_eq!(all.months[4].money_out, 4_500_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_transfer_to_an_account_that_left_the_set_is_money_out(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    sqlx::query("UPDATE finance.accounts SET company_id = $2 WHERE id = $1")
+        .bind(boa.cash)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let october = account_months(
+        &pool,
+        boa.company_id,
+        None,
+        date("2026-10-01"),
+        date("2026-11-01"),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        figures(&october),
+        [(12_000_000, 5_500_000, Some(4_800_000))]
+    );
+    assert!(october.dated_ahead);
+}
+
+#[sqlx::test(migrations = false)]
+async fn money_or_an_opening_dated_after_the_window_is_told(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    let (from, until) = (date("2026-06-01"), date("2026-12-01"));
+    let before = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    let ahead = entry(
+        &pool,
+        (boa.company_id, boa.bank),
+        "out",
+        700,
+        "2026-12-01",
+        boa.expense,
+    )
+    .await;
+
+    let found = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    assert!(found.dated_ahead);
+    assert_eq!(found.months, before.months);
+    let cash = account_months(&pool, boa.company_id, Some(boa.cash), from, until).await;
+    assert!(!cash.unwrap().dated_ahead);
+
+    sqlx::query("UPDATE finance.transactions SET deleted_at = now() WHERE id = $1")
+        .bind(ahead)
+        .execute(&pool)
+        .await
+        .unwrap();
+    account(&pool, boa.company_id, "Nova", 5_000, "2026-12-01").await;
+    let found = account_months(&pool, boa.company_id, None, from, until)
+        .await
+        .unwrap();
+    assert!(found.dated_ahead);
+    assert_eq!(found.months, before.months);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_edges_of_the_month_hold_in_february_and_at_the_turn_of_the_year(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(&pool, company_id, "Banco", 0, "2027-12-31").await;
+    let income = new_category(&pool, company_id, "Receita", CategoryKind::Income).await;
+    for (day, amount) in [
+        ("2027-12-31", 1),
+        ("2028-01-01", 20),
+        ("2028-02-29", 300),
+        ("2028-03-01", 4_000),
+    ] {
+        entry(&pool, (company_id, bank), "in", amount, day, income).await;
+    }
+
+    let found = account_months(
+        &pool,
+        company_id,
+        None,
+        date("2027-12-01"),
+        date("2028-04-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        figures(&found),
+        [
+            (1, 0, Some(1)),
+            (20, 0, Some(21)),
+            (300, 0, Some(321)),
+            (4_000, 0, Some(4_321)),
+        ]
+    );
+    let months = categories(
+        &pool,
+        company_id,
+        CategoryKind::Income,
+        "2027-12-01",
+        "2028-04-01",
+    )
+    .await;
+    let by_month: Vec<i64> = months[0]
+        .amounts
+        .iter()
+        .map(|amount| amount.amount)
+        .collect();
+    assert_eq!(by_month, [1, 20, 300, 4_000]);
+}
+
+async fn balance_of(pool: &PgPool, company_id: Uuid, accounts: &str) -> i64 {
+    number(
+        pool,
+        format!(
+            "SELECT COALESCE(SUM(a.opening_balance + COALESCE((
+                      SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                      FROM finance.transactions t
+                      WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)::bigint
+             FROM finance.accounts a WHERE a.company_id = '{company_id}' AND {accounts}"
+        ),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_months_close_and_reach_the_balance_of_the_number_card(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let company_id = kit.company_id;
+    let (from, until) = window(12);
+    let id = |n: i64| format!("public.uid('{company_id}', 'account', {n})");
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.accounts SET opening_on = DATE '{until}' - 100 WHERE id = {};
+             DELETE FROM finance.transactions
+             WHERE account_id = {} AND occurred_on < DATE '{until}' - 100;
+             INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ({}, '{company_id}', 'Futura', 'cash', 54321, '{until}', now());
+             INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                origin_id, created_at)
+             SELECT gen_random_uuid(), '{company_id}',
+                    public.uid('{company_id}', 'account',
+                               CASE d WHEN 'out' THEN 1 + n % 6 ELSE 1 + (n + 1) % 6 END),
+                    d, 1000 + n, DATE '{until}' - n, 'Transferência', 'transfer',
+                    public.uid('{company_id}', 'transfer', n), now()
+             FROM generate_series(1, 90) n, unnest(ARRAY['in', 'out']) d;
+             UPDATE finance.transactions SET occurred_on = DATE '{until}' + 3
+             WHERE id = public.uid('{company_id}', 'transaction', 5);
+             UPDATE finance.transactions SET deleted_at = NULL
+             WHERE id = public.uid('{company_id}', 'transaction', 5);",
+            id(2),
+            id(2),
+            id(9),
+        ),
+    )
+    .await;
+    let found = account_months(&pool, company_id, None, from, until)
+        .await
+        .unwrap();
+    assert!(found.dated_ahead);
+    assert_eq!(found.months.len(), 12);
+
+    let mut previous: Option<AccountMonth> = None;
+    for month in &found.months {
+        let next = next_month(month.month);
+        let openings = number(
+            &pool,
+            format!(
+                "SELECT COALESCE(SUM(opening_balance), 0)::bigint FROM finance.accounts
+                 WHERE company_id = '{company_id}' AND opening_on >= '{}' AND opening_on < '{next}'",
+                month.month
+            ),
+        )
+        .await;
+        if let Some(previous) = previous {
+            assert_eq!(
+                month.balance.unwrap(),
+                previous.balance.unwrap() + month.money_in - month.money_out + openings,
+                "{}",
+                month.month
+            );
+        }
+        previous = Some(*month);
+    }
+
+    let later = number(
+        &pool,
+        format!(
+            "SELECT ((SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0)
+                      FROM finance.transactions WHERE company_id = '{company_id}'
+                        AND deleted_at IS NULL AND occurred_on >= '{until}')
+                     + (SELECT SUM(opening_balance) FROM finance.accounts
+                        WHERE company_id = '{company_id}' AND opening_on >= '{until}'))::bigint"
+        ),
+    )
+    .await;
+    let removed = balance_of(&pool, company_id, "a.deleted_at IS NOT NULL").await;
+    assert!(removed != 0 && later != 0);
+    let mut conn = pool.acquire().await.unwrap();
+    let card = find_account_balance_total(&mut conn, company_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.months[11].balance.unwrap() + later - removed, card);
+
+    let listed: Vec<AccountBalance> = ListAccountsUseCase::new(repositories(&pool))
+        .handle(
+            &kit.owner(),
+            ListAccountsRequest {
+                page: Some(1),
+                per_page: Some(100),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .into_iter()
+        .map(|view| AccountBalance {
+            id: view.account.id(),
+            name: view.account.name().to_string(),
+            balance: view.balance,
+        })
+        .collect();
+    let balances = find_account_balances(&mut conn, company_id).await.unwrap();
+    assert_eq!(balances, listed);
+    assert_eq!(balances.len(), 6);
+    assert_eq!(
+        balances.iter().map(|account| account.balance).sum::<i64>(),
+        card
+    );
+}
+
+fn overdue(schedule: &OpenSchedule) -> i64 {
+    schedule.overdue_to_30_days
+        + schedule.overdue_31_to_60_days
+        + schedule.overdue_61_to_90_days
+        + schedule.overdue_over_90_days
+}
+
+fn open(schedule: &OpenSchedule) -> i64 {
+    overdue(schedule) + schedule.by_month.values().sum::<i64>() + schedule.later
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_due_columns_add_up_to_the_number_cards(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let today = calendar::today();
+    let until = month_of(today).checked_add_months(Months::new(2)).unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let columns = find_open_by_due(&mut conn, kit.company_id, today, until)
+        .await
+        .unwrap();
+    let cards = find_title_totals(&mut conn, kit.company_id, None, today)
+        .await
+        .unwrap();
+
+    for (schedule, card) in [
+        (&columns.receivable, cards.receivable),
+        (&columns.payable, cards.payable),
+    ] {
+        assert_eq!(open(schedule), card.open_amount);
+        assert_eq!(overdue(schedule), card.overdue_amount);
+        assert!(schedule.later > 0 && !schedule.by_month.is_empty());
+        assert!(
+            schedule
+                .by_month
+                .keys()
+                .all(|month| *month >= month_of(today) && *month < until)
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_installment_counts_in_its_own_month_and_delay_ac_32_and_ac_48(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let income = new_category(&pool, company_id, "Receita", CategoryKind::Income).await;
+    let expense = new_category(&pool, company_id, "Despesa", CategoryKind::Expense).await;
+    title(
+        &pool,
+        company_id,
+        "receivable",
+        income,
+        &[
+            ("2026-11-10", 700_000, 200_000),
+            ("2026-09-01", 300_000, 0),
+            ("2026-11-30", 1_200_000, 0),
+            ("2026-12-15", 3_000_000, 0),
+            ("2027-02-28", 1_000_000, 0),
+            ("2026-12-20", 900_000, 900_000),
+        ],
+    )
+    .await;
+    title(
+        &pool,
+        company_id,
+        "payable",
+        expense,
+        &[
+            ("2026-08-20", 500_000, 0),
+            ("2026-11-28", 300_000, 0),
+            ("2026-12-01", 2_000_000, 0),
+            ("2027-01-31", 1_500_000, 0),
+            ("2027-08-10", 4_000_000, 0),
+        ],
+    )
+    .await;
+    let gone = title(
+        &pool,
+        company_id,
+        "payable",
+        expense,
+        &[("2026-11-28", 77, 0)],
+    )
+    .await;
+    sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let found = find_open_by_due(
+        &mut conn,
+        company_id,
+        date("2026-11-26"),
+        date("2027-05-01"),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        found,
+        OpenByDue {
+            receivable: OpenSchedule {
+                overdue_to_30_days: 500_000,
+                overdue_61_to_90_days: 300_000,
+                by_month: BTreeMap::from([
+                    (date("2026-11-01"), 1_200_000),
+                    (date("2026-12-01"), 3_000_000),
+                    (date("2027-02-01"), 1_000_000),
+                ]),
+                ..OpenSchedule::default()
+            },
+            payable: OpenSchedule {
+                overdue_over_90_days: 500_000,
+                by_month: BTreeMap::from([
+                    (date("2026-11-01"), 300_000),
+                    (date("2026-12-01"), 2_000_000),
+                    (date("2027-01-01"), 1_500_000),
+                ]),
+                later: 4_000_000,
+                ..OpenSchedule::default()
+            },
+        }
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_delay_bands_and_the_window_start_and_end_on_their_days(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let income = new_category(&pool, company_id, "Receita", CategoryKind::Income).await;
+    let today = date("2026-12-24");
+    let days = |late: i64| (today - chrono::Duration::days(late)).to_string();
+    let dues = [0, 1, 30, 31, 60, 61, 90, 91].map(days);
+    let mut installments: Vec<(&str, i64, i64)> = dues
+        .iter()
+        .zip([1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000])
+        .map(|(due_on, amount)| (due_on.as_str(), amount, 0))
+        .collect();
+    installments.push(("2027-05-31", 5, 0));
+    installments.push(("2027-06-01", 7, 0));
+    title(&pool, company_id, "receivable", income, &installments).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let found = find_open_by_due(&mut conn, company_id, today, date("2027-06-01"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found.receivable,
+        OpenSchedule {
+            overdue_to_30_days: 110,
+            overdue_31_to_60_days: 11_000,
+            overdue_61_to_90_days: 1_100_000,
+            overdue_over_90_days: 10_000_000,
+            by_month: BTreeMap::from([(date("2026-12-01"), 1), (date("2027-05-01"), 5)]),
+            later: 7,
+        }
+    );
+    assert_eq!(found.payable, OpenSchedule::default());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_expenses_equal_the_expense_report_of_each_month(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    rich(&kit);
+    let pg = repositories(&pool);
+    mirror(&pool, &pg, &kit).await;
+    let whole = categories(
+        &pool,
+        kit.company_id,
+        CategoryKind::Expense,
+        "2025-04-01",
+        "2026-04-01",
+    )
+    .await;
+    assert!(whole.iter().any(|line| line.name == "Arrendamento antigo"));
+
+    for (from, to, until) in [
+        ("2025-03-01", "2025-03-31", "2025-04-01"),
+        ("2026-02-01", "2026-02-28", "2026-03-01"),
+        ("2026-03-01", "2026-03-31", "2026-04-01"),
+        ("2026-04-01", "2026-04-30", "2026-05-01"),
+    ] {
+        let found = categories(&pool, kit.company_id, CategoryKind::Expense, from, until).await;
+        let report = answer(&pg, &kit, &kit.owner(), from, to).await;
+        let expected: HashMap<Uuid, (String, i64)> = report
+            .categories
+            .iter()
+            .filter(|line| line.amounts.paid != 0)
+            .map(|line| {
+                (
+                    line.category_id,
+                    (line.category_name.clone(), line.amounts.paid),
+                )
+            })
+            .collect();
+        let drawn: HashMap<Uuid, (String, i64)> = found
+            .iter()
+            .filter(|line| !line.outside && paid(line, false) != 0)
+            .map(|line| (line.id, (line.name.clone(), paid(line, false))))
+            .collect();
+        assert_eq!(drawn, expected, "{from}");
+        assert_eq!(
+            found.iter().map(|line| paid(line, true)).sum::<i64>(),
+            report.personnel.unwrap().paid,
+            "{from}"
+        );
+        let outside = report.outside;
+        assert_eq!(
+            found
+                .iter()
+                .filter(|line| line.outside)
+                .map(|line| paid(line, false))
+                .sum::<i64>(),
+            outside.grain_purchase.map_or(0, |line| line.paid)
+                + outside.withheld_taxes.map_or(0, |line| line.paid),
+            "{from}"
+        );
+        for line in &found {
+            let removed = ["Arrendamento antigo", "Salários antigos"].contains(&&*line.name);
+            let alone = category(&pool, kit.company_id, line.id, from, until).await;
+            assert_eq!(alone, (!removed).then(|| line.clone()), "{}", line.name);
+        }
+        let total: i64 = whole
+            .iter()
+            .flat_map(|line| &line.amounts)
+            .filter(|amount| amount.month == date(from))
+            .map(|amount| amount.amount)
+            .sum();
+        if from.starts_with("2026-0") && from < "2026-04" {
+            assert_eq!(
+                total,
+                found
+                    .iter()
+                    .flat_map(|line| &line.amounts)
+                    .map(|amount| amount.amount)
+                    .sum::<i64>()
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_income_equals_the_category_report(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    let company_id = boa.company_id;
+    let sales = new_category(&pool, company_id, "Vendas", CategoryKind::Income).await;
+    let own = new_category(&pool, company_id, "Acerto", CategoryKind::Income).await;
+    sqlx::query(
+        "UPDATE finance.categories SET system_key = 'intercompany_receivable' WHERE id = $1",
+    )
+    .bind(own)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (category_id, amount) in [(sales, 90_000), (own, 40_000)] {
+        let sold = title(
+            &pool,
+            company_id,
+            "receivable",
+            category_id,
+            &[("2026-10-10", amount, amount)],
+        )
+        .await;
+        run(
+            &pool,
+            &format!(
+                "INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, account_id, amount, interest,
+                    discount, settled_on, created_at)
+                 VALUES (gen_random_uuid(), '{company_id}', '{sold}', 1, '{}', {amount}, 700, 50,
+                         '2026-10-31', now());",
+                boa.bank
+            ),
+        )
+        .await;
+    }
+    let idle = new_category(&pool, company_id, "Sem uso", CategoryKind::Income).await;
+
+    let found = categories(
+        &pool,
+        company_id,
+        CategoryKind::Income,
+        "2026-10-01",
+        "2026-11-01",
+    )
+    .await;
+    let owner = crate::application::usecases::fixtures::owner(company_id);
+    let report: HashMap<Uuid, i64> = CategoryReportUseCase::new(repositories(&pool))
+        .handle(
+            &owner,
+            CategoryReportRequest {
+                from: date("2026-10-01"),
+                to: date("2026-10-31"),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .into_iter()
+        .filter(|line| line.category.kind() == CategoryKind::Income && line.done != 0)
+        .map(|line| (line.category.id(), line.done))
+        .collect();
+    let drawn: HashMap<Uuid, i64> = found
+        .iter()
+        .map(|line| (line.id, paid(line, false)))
+        .collect();
+    assert_eq!(drawn, report);
+    assert_eq!(drawn[&sales], 90_650);
+    assert!(!drawn.contains_key(&own));
+
+    let of = |id| category(&pool, company_id, id, "2026-10-01", "2026-11-01");
+    assert_eq!(
+        of(sales).await.as_ref(),
+        found.iter().find(|line| line.id == sales)
+    );
+    assert_eq!(of(own).await, None);
+    assert_eq!(of(Uuid::now_v7()).await, None);
+    let idle = of(idle).await.unwrap();
+    assert_eq!((idle.name.as_str(), idle.amounts.len()), ("Sem uso", 0));
+    assert_eq!(
+        category(&pool, Uuid::now_v7(), sales, "2026-10-01", "2026-11-01").await,
+        None
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    rich(&kit);
+    let pg = repositories(&pool);
+    mirror(&pool, &pg, &kit).await;
+    let company_id = kit.company_id;
+    let repairs = new_category(&pool, company_id, "Reparos", CategoryKind::Expense).await;
+    let amount = 111_111;
+    let bill = title(
+        &pool,
+        company_id,
+        "payable",
+        repairs,
+        &[("2026-03-10", amount, amount)],
+    )
+    .await;
+    run(
+        &pool,
+        "DO $$ DECLARE name text; BEGIN
+           FOR name IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'finance.offsets'::regclass AND contype = 'c'
+           LOOP EXECUTE format('ALTER TABLE finance.offsets DROP CONSTRAINT %I', name);
+           END LOOP; END $$",
+    )
+    .await;
+    for (purpose, amount) in [
+        ("barter", 1),
+        ("not_charged", 10),
+        ("creditor_forgave", 100),
+        ("intercompany_not_charged", 1_000),
+    ] {
+        run(
+            &pool,
+            &format!(
+                "SET session_replication_role = replica;
+                 WITH offset_row AS (
+                   INSERT INTO finance.offsets
+                     (id, company_id, contract_id, sale_id, amount, settled_on, created_at, purpose)
+                   VALUES (gen_random_uuid(), '{company_id}',
+                           CASE WHEN '{purpose}' = 'barter' THEN gen_random_uuid() END,
+                           CASE WHEN '{purpose}' = 'barter' THEN gen_random_uuid() END,
+                           {amount}, '2026-03-20', now(), '{purpose}')
+                   RETURNING id)
+                 INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, amount, interest, discount,
+                    settled_on, created_at, kind, offset_id)
+                 SELECT gen_random_uuid(), '{company_id}', '{bill}', 1, {amount}, 0, 0,
+                        '2026-03-20', now(), 'offset', id FROM offset_row;
+                 SET session_replication_role = origin;"
+            ),
+        )
+        .await;
+    }
+
+    let found = category(&pool, company_id, repairs, "2026-03-01", "2026-04-01")
+        .await
+        .unwrap();
+    assert_eq!(paid(&found, false), 1);
+    let report = CategoryReportUseCase::new(pg)
+        .handle(
+            &kit.owner(),
+            CategoryReportRequest {
+                from: date("2026-03-01"),
+                to: date("2026-03-31"),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let line = report
+        .iter()
+        .find(|line| line.category.id() == repairs)
+        .unwrap();
+    assert_eq!(line.done, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_never_enters_the_charts(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let today = calendar::today();
+    let (from, until) = window(12);
+    let read = async |company_id: Uuid| {
+        let mut conn = pool.acquire().await.unwrap();
+        (
+            find_account_months(&mut conn, company_id, None, from, until)
+                .await
+                .unwrap(),
+            find_account_balances(&mut conn, company_id).await.unwrap(),
+            find_open_by_due(&mut conn, company_id, today, until)
+                .await
+                .unwrap(),
+            find_categories_by_month(&mut conn, company_id, CategoryKind::Expense, from, until)
+                .await
+                .unwrap(),
+        )
+    };
+    let before = read(kit.company_id).await;
+    let other = Uuid::now_v7();
+    seed(&pool, other, &kit, 120).await;
+
+    assert_eq!(read(kit.company_id).await, before);
+    let others = read(other).await;
+    assert_ne!(others.0, before.0);
+    assert_ne!(others.2, before.2);
+    assert_ne!(others.3, before.3);
+    let nobody = read(Uuid::now_v7()).await;
+    assert!(nobody.0.unwrap().months.iter().all(|month| (
+        month.money_in,
+        month.money_out,
+        month.balance
+    ) == (0, 0, None)));
+    assert_eq!(nobody.1, []);
+    assert_eq!(nobody.2, OpenByDue::default());
+    assert_eq!(nobody.3, []);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let (from, until) = window(12);
+    let mut transaction = pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await
+        .unwrap();
+    let conn = &mut *transaction;
+    sqlx::query("SET LOCAL statement_timeout = 4321")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    find_account_months(conn, kit.company_id, None, from, until)
+        .await
+        .unwrap();
+    find_account_balances(conn, kit.company_id).await.unwrap();
+    find_open_by_due(conn, kit.company_id, calendar::today(), until)
+        .await
+        .unwrap();
+    find_categories_by_month(conn, kit.company_id, CategoryKind::Expense, from, until)
+        .await
+        .unwrap();
+
+    let timeout: String = sqlx::query_scalar("SELECT current_setting('statement_timeout')")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(timeout, "4321ms");
+    let kept: Vec<String> = sqlx::query_scalar("SELECT statement FROM pg_prepared_statements")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    assert!(
+        kept.iter()
+            .all(|statement| !statement.contains("moved") && !statement.contains("sums"))
+    );
+}
