@@ -1,6 +1,6 @@
 # Designed document templates (modelos de documento com visual)
 
-**Status:** specified, **v2 (2026-12-24)**, for review (v2 folds the Maestro's five corrections; no criterion was removed). Whoever wrote it does not approve it. No code starts before the review of this spec and of ADR 0035 Amendment 3; the image upload and the assistant part also wait for QA [Security] (see "Gates") · **Track:** Full · **Backlog:** #87, item 7 of the [improvement round of 2026-12-24](improvement-round-2026-12-24.md) · **Modules:** `printable_forms`; `shared_kernel` (`typeset`); `party` (the company logo, ADR 0035 D14); `backend/mcp`; `app`; frontend.
+**Status:** specified, **v3 (2026-12-24)**, for review (v3 folds the three reviews of v2 and the user's four answers; no criterion was removed). Whoever wrote it does not approve it. No code starts before the review of this spec and of ADR 0035 Amendment 3; the image upload and the assistant part also wait for QA [Security] (see "Gates") · **Track:** Full · **Backlog:** #87, item 7 of the [improvement round of 2026-12-24](improvement-round-2026-12-24.md) · **Modules:** `printable_forms`; `shared_kernel` (`typeset`); `party` (the company logo, ADR 0035 D14); `backend/mcp`; `app`; frontend.
 
 **Base:** [printable-forms](printable-forms.md) v6. Its criteria apply as written unless this spec says otherwise. The numbering continues from AC-77. **Design:** [ADR 0035](../../adr/0035-printable-forms.md), Amendment 3.
 
@@ -16,6 +16,10 @@ A document template today is plain text: headings, paragraphs, lists, variables 
 | T-2 | Claude reads templates and creates and edits **drafts**, with preview and confirmation. Publishing and issuing stay with the user on the screen | D-13's "the assistant is out", for document templates only |
 | T-3 | The content stays structured data, never HTML. Issued documents are immutable. Published versions render as they did | nothing: kept |
 | T-4 | A template is not an uploaded PDF with fields on top: in a fixed PDF a long name covers the text and the clauses don't move down | nothing |
+| T-5 | The three fonts of AC-87 are enough | nothing |
+| T-6 | The company's register gains no phone field; the typed line in the footer is enough | nothing |
+| T-7 | Whoever edits templates may delete for good, after a confirmation, an image that no version uses, published or draft | D-35, which kept every logo sent |
+| T-8 | Claude may change a draft another person was editing, showing who and when before the confirmation | nothing |
 
 ## Read by the PO, for review
 
@@ -51,7 +55,7 @@ Ana has `printable_form_template:manage` in Cerealista Rio Verde, a fictitious c
 
 - **AC-80** **Insert:** "Inserir imagem" puts an image between two blocks, from a new file or from "Imagens já enviadas". Ana sets the width (10 to 160 mm, the text's width) and the alignment (Esquerda, Centro, Direita). The proportions never change. An image taller than the page's text area is printed smaller, to fit. An image that doesn't fit the rest of a page goes whole to the next one. Text doesn't flow beside an image.
 - **AC-81** **Upload:** PNG or JPEG, checked by content, up to 5 MB and 4096 × 4096 pixels. The hidden data (place, date, camera) is removed. Any other file, SVG, WebP and PDF included, is refused. The logo keeps AC-46's 1 MB. A photo larger than needed is reduced before it is kept.
-- **AC-82** **Library:** a sent image has a name ("Nome da imagem", up to 60 characters, filled from the file's name) and stays in the company's library, seen only by that company's members with `printable_form_template:manage`. A document holds up to 10 images besides the logo. The company keeps up to 200 images and logos of templates in all (this replaces D-35's 50). An image a published version uses is never deleted. See question 3 for one that nothing uses.
+- **AC-82** **Library:** a sent image has a name ("Nome da imagem", up to 60 characters, filled from the file's name) and stays in the company's library, seen only by that company's members with `printable_form_template:manage`. A document holds up to 10 images besides the logo. The company keeps up to 200 images and logos of templates in all (this replaces D-35's 50). Ana may delete for good, after a confirmation, an image or logo that no version of any template uses, published or draft (T-7); one in use is refused, and an image someone is putting in a draft at that moment is never deleted. Claude and integration keys can't delete. A logo is offered only in the header and an image only in the text.
 
 ### Tables
 
@@ -66,18 +70,18 @@ Ana has `printable_form_template:manage` in Cerealista Rio Verde, a fictitious c
 
 ### Editing on the page
 
-- **AC-88** **The page is the editor:** Ana types on an A4 page with the template's own font, sizes, colors, header, footer, images and tables. Variables and free fields are highlighted and show their names. The place where each page ends is drawn from the last render of the printing engine. "Ver como imprime" shows the engine's pages in the same place, without leaving the screen. What the engine shows is what prints; when the editor and the engine break a line at a different word, the engine is right. A draft still in the old layout (AC-99) opens on the same page, in the old layout's look, with "Cabeçalho", "Rodapé", "Estilo", images and tables offered as actions that ask AC-99's question first. There the ends of pages are not drawn while she types; "Ver como imprime" shows them, from the old layout's engine.
+- **AC-88** **The page is the editor:** Ana types on an A4 page with the template's own font, sizes, colors, header, footer, images and tables. Variables and free fields are highlighted and show their names. The place where each page ends is drawn from the last render of the printing engine: between two blocks, or beside the block that crosses the page. "Ver como imprime" shows the engine's pages in the same place, without leaving the screen. What the engine shows is what prints; when the editor and the engine break a line at a different word, the engine is right. A draft still in the old layout (AC-99) opens on the same page, in the old layout's look, with "Cabeçalho", "Rodapé", "Estilo", images and tables offered as actions that ask AC-99's question first. "Ver como imprime" shows the pages of the old layout's engine.
 - **AC-89** **Keyboard and phone:** every action on images and tables works by keyboard and has a name for screen readers. On a phone, the page fits the width and the settings open in a sheet. Text, style and the size of an image can be edited; column widths can be changed by typing the number.
 - **AC-90** **Paste:** pasting keeps cleaning (M-19). A pasted table now becomes a table, up to AC-83's limits, with only the text; pasted images, colors and fonts are left out, with a notice.
 
 ### Claude
 
-- **AC-91** **What Claude can do:** with a connection of a user who has `printable_form_template:manage`, Claude lists and reads document templates, versions, variables, limits and the library's image names; creates a document template; opens a draft; and changes a draft. It can't publish, issue, preview an issue, archive, reactivate, rename, copy, delete or discard, and can't read issued documents or their PDFs. The API refuses these itself, not only the assistant's tools.
-- **AC-92** **Preview and confirmation:** every change shows, in pt-BR, what enters, what leaves and what changes, block by block, with the text of what leaves. Nothing is saved before Ana confirms. A change whose list doesn't fit the preview whole is refused with "São mudanças demais para conferir de uma vez. Peça em partes.", never shortened. When the draft was last changed by another person, the preview says who and when.
+- **AC-91** **What Claude can do:** with a connection of a user who has `printable_form_template:manage`, Claude lists and reads document templates, versions, variables, limits and the library's image names; creates a document template, with its data source; opens a draft; moves it to the new layout (AC-99, with the same sentence in the preview); and changes it. A connection of "Somente consultar" sees only the list, the variables and the limits. It can't publish, issue, preview an issue, archive, reactivate, rename, copy, delete or discard, can't delete an image, and can't read issued documents or their PDFs. The API refuses these itself, not only the assistant's tools.
+- **AC-92** **Preview and confirmation:** every change shows, in pt-BR, what enters, what leaves and what changes, block by block, with the whole text of what enters and of what leaves. Nothing is saved before Ana confirms. A change whose list doesn't fit the preview whole is refused with "São mudanças demais para conferir de uma vez. Peça em partes.", never shortened; a single text too long for the preview is changed on the screen. When the draft was last changed by another person, the preview says who and when.
 - **AC-93** **No lost work:** if the draft changed after the preview, the confirmation is refused and nothing is saved; Claude reads it again and shows a new preview. If Ana has the editor open when Claude saves, her next save gets AC-1's "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual.", and her text stays on the screen until she reloads.
-- **AC-94** **Marked:** a draft Claude changed shows "Este rascunho tem mudanças feitas pelo Claude. Confira as páginas antes de publicar." in the editor and in the publish dialog, until it is published. The change appears in the audit "via assistente".
+- **AC-94** **Marked:** a draft Claude changed shows "Este rascunho tem mudanças feitas pelo Claude. Confira as páginas antes de publicar." in the editor and in the publish dialog, until it is published. A copy of that draft shows it too. The change appears in the audit "via assistente".
 - **AC-95** **Sending an image to Claude:** asked to use an image that isn't in the library, Claude answers with a link to a page of the system. The page asks for the login, shows the company and the template, and receives the image (AC-81). The link stores nothing, holds no secret and gives no access by itself. Afterwards Claude finds the image by its name in the library and proposes where to put it. The file never passes through the chat.
-- **AC-96** **Content is data:** an instruction written inside a template, a cell or an image's name is never followed by Claude as an order. An image's content is never sent to Claude.
+- **AC-96** **Content is data:** an instruction written inside a template, a cell or an image's name is never followed by Claude as an order. An image's content is never sent to Claude. A template with an employee's name or CPF typed in it isn't available to Claude at all; the screen still works.
 
 ### What doesn't change
 
@@ -95,16 +99,17 @@ Ana has `printable_form_template:manage` in Cerealista Rio Verde, a fictitious c
 
 ## Going back to the previous release
 
-If the system has to return to the release before the designed documents, a template whose newest published version is designed **can't issue a document until the newer release is back**; the user would have to use a template in the old layout or wait. Templates in the old layout keep issuing, and every document already issued, designed ones included, can still be opened and reprinted. The deploy note tells the user this before the deploy (ADR 0035 A3.10).
+If the system has to return to an earlier release, a template **published** in the new layout may be unable to issue until the newer release is back; the user would use a template in the old layout or wait. A template published in the old layout keeps issuing, even with a designed draft, which can't be opened meanwhile. Every document already issued can still be opened and reprinted. The first of these releases changes the database and can't be undone; it changes nothing on the screen. The deploy note tells the user all this before each deploy (ADR 0035 A3.10).
 
 ## Limits
 
-Initial values, changeable without a new ADR (D-19). They never apply to a published version.
+Initial values, changeable without a new ADR (D-19). The limits of the template never apply to a published version. The page limit applies at issue, with the values of the version's own layout, which never get lower.
 
 | Item | Limit |
 |---|---|
 | Images per document | 10, besides the logo |
-| Images and logos of templates per company | 200 |
+| Images and logos of templates per company | 200 that exist (a deleted one frees its place) |
+| Documents issued | 60 per company in 10 minutes |
 | Image upload | 5 MB, 4096 × 4096 px, 20 per hour per user (AC-46's count) |
 | Images of one document, after reduction | 6 MB in all, logo included |
 | Tables | 6 columns, 60 rows, 200 cells per table; 400 cells per document |
@@ -115,8 +120,8 @@ Initial values, changeable without a new ADR (D-19). They never apply to a publi
 
 - Images, style, header, footer and tables: `printable_form_template:manage`. The company logo: owner or `company:update` (D-27). No new permission.
 - A variable in a cell needs the same permissions as in the text (AC-67).
-- An image may show a person or a signature. The upload page and the editor say who sees it. Hidden data is removed (AC-81). It leaves with the company's purge.
-- Claude reads templates, not issued values. A template may hold a person's data typed by hand in its text; the connection's user already sees it on the screen. Names of employees keep the rule of the assistant (they are never sent to it).
+- An image may show a person or a signature. The upload page and the editor say who sees it. Hidden data is removed (AC-81). It leaves when someone deletes it unused (T-7) or with the company's purge; backups keep it until they expire.
+- Claude reads templates, not issued values. A template may hold a person's data typed by hand in its text; the connection's user already sees it on the screen. Names and CPF of employees are never sent to it (AC-96).
 
 ## Screen texts, for the user's approval
 
@@ -132,7 +137,7 @@ One list, all in pt-BR. Texts that exist today and don't change are not repeated
 8. Este rascunho tem mudanças feitas pelo Claude. Confira as páginas antes de publicar.
 9. Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora.
 10. A imagem deve ter no máximo 5 MB.
-11. A companhia já enviou o máximo de {n} imagens de modelos. Use uma das imagens já enviadas.
+11. A companhia já tem o máximo de {n} imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa.
 12. Imagem não encontrada. Envie a imagem de novo.
 13. O documento pode ter no máximo {n} imagens.
 14. A tabela pode ter no máximo {n} colunas. · A tabela pode ter no máximo {n} linhas. · O documento pode ter no máximo {n} células de tabela.
@@ -146,24 +151,28 @@ One list, all in pt-BR. Texts that exist today and don't change are not repeated
 22. Rascunho alterado por {nome} em {data}. (Claude's preview)
 23. As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor.
 24. Coluna estreita demais para {campo}. Aumente a largura.
-25. O assistente não publica nem emite documentos. Faça isso na tela do modelo. (Claude's answer)
+25. Excluir imagem · Excluir esta imagem para sempre? Nenhum modelo usa esta imagem. As cópias de segurança guardam o arquivo até vencerem. · Imagem excluída.
+26. Esta imagem está em um modelo e não pode ser excluída.
+27. O Claude pode ler os textos dos modelos e os nomes das imagens. (editor and the link's page)
+28. Este texto é grande demais para conferir aqui. Mude na tela do modelo. (Claude's answer)
+29. O assistente não publica nem emite documentos. Faça isso na tela do modelo. (Claude's answer)
 
 ## Gates
 
-1. The user approves the texts and answers the questions below.
-2. The designer specifies the editor, the style panel and the link's page. The user approves the four ready-made styles from rendered PDF pages, not from drawings.
+1. The user approves the texts, shown together with the designed screens. The four questions are answered.
+2. After the user approves the pilot of item 8, the designer specifies, in its style, the editor, the style panel and the link's page. The user approves the four ready-made styles from rendered PDF pages, not from drawings.
 3. **QA [Security] reviews the image upload and the assistant part of Amendment 3 before any of their code** (A3.13).
 4. The old-layout reference files of A3.11 are merged before any change to the renderer.
 
 ## Slices
 
-A3.12 of the ADR has the build order. Each delivers alone, and none is offered on the screen before it is whole.
+A3.12 of the ADR has the build order. Slices 1 and 2 prepare the API and appear on the screen with slice 3.
 
 | # | Delivers | AC |
 |---|---|---|
-| 1 | proof of the old layout; the new layout with style, tables, header (without the logo) and footer | 78, 79, 83 to 87, 97 to 99 |
+| 1 | proof of the old layout; the new layout with style, tables, header (without the logo) and footer | the API's part of 78, 79, 83 to 87, 99; 97 and 98 whole |
 | 2 | images, the library and the logos | 78 (logo), 80 to 82, 100 |
-| 3 | editing on the page | 88 to 90 |
+| 3 | editing on the page | 88 to 90, and the screens of 78 to 87 and 99 |
 | 4 | Claude | 91 to 96 |
 | 5 | the whole acceptance test | 101 |
 
@@ -179,9 +188,4 @@ A3.12 of the ADR has the build order. Each delivers alone, and none is offered o
 
 ## Questions for the user
 
-Each has a recommendation. None stops slice 1 except question 1.
-
-1. **Fonts.** Are these three enough: the current one, one like Arial (Liberation Sans) and one like Times New Roman (Liberation Serif)? *Recommended: yes. Arial and Times themselves need a paid license.*
-2. **Footer.** The register has no company phone or e-mail. Is a typed line in the template enough? *Recommended: yes. A phone field in the company's register would be another task.*
-3. **Image sent by mistake.** May a member who edits templates delete an image that no version, published or draft, uses? *Recommended: yes, with a confirmation. It changes D-35, which kept every logo sent, and it is a permanent deletion, so it needs an explicit yes. Until then nothing is deleted.*
-4. **Claude and another person's draft.** May Claude change a draft that another person was editing, showing who and when before the confirmation? *Recommended: yes. Refusing would force the other person to publish or discard first.*
+None open. The four of v1 were answered on 2026-12-24, all as recommended: T-5 to T-8.
