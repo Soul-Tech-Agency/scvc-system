@@ -35,7 +35,7 @@ paths:
       tags: [dashboard]
       description: >-
         Replaces the layout. version is the one read (0 for the first save); stale is 409 conflict. Validates ADR 0030 D2:
-        at most 24 cards, titles 1..60 characters, formula depth 5 and 12 leaves, body 32 KB. A metric the member cannot
+        at most 24 cards, titles 1..60 characters, 12 leaves and depth 12 per formula (the leaf counted; ADR Delta 4), body 32 KB. A metric the member cannot
         read is accepted (the card shows no_permission). Audited with titles as personal fields.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
@@ -208,7 +208,7 @@ components:
       enum: [brl, kg, sc, t, product_unit, count, brl_per_sc, brl_per_kg, brl_per_t, none]
       description: product_unit is a non-grain product's own unit; its label comes with the catalog's product.
     Formula:
-      description: A leaf (metric or const) or a node (op with args). Depth at most 5, at most 12 leaves; add and mul take 2..8 args, sub and div exactly 2.
+      description: A leaf (metric or const) or a node (op with args). At most 12 leaves and depth at most 12 counting the leaf (ADR 0030 Delta 4; the editor's 5 levels of groups is a screen limit); add and mul take 2..8 args, sub and div exactly 2.
       oneOf:
         - type: object
           additionalProperties: false

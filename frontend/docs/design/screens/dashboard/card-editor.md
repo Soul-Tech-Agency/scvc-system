@@ -8,7 +8,7 @@ Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `desi
 
 Create a card or change one, with the live result in front of the member. One job: say what the card shows, in the member's words, and save it. A one-measure card is the common case and takes **two decisions** (pick the measure, confirm its filters) before "Salvar".
 
-**Why a page and not a dialog** (ADR 0030 D11 says "a dialog"): the editor has a title, the formula with its filters (up to 4 or 5 fields per measure, several measures), a size, a format, and a preview. `design-system.md` 6.4 keeps `Dialog` for one short task with at most 4 fields and sends everything else to a page; a dialog would also have pickers (popovers and bottom sheets) open on top of it on a phone, which 6.4 forbids for dialogs. Q-H2 asks the user to confirm.
+**Why a page and not a dialog** (ADR 0030 D11 makes the editor a page since Delta 3, Q-H2): the editor has a title, the formula with its filters (up to 4 or 5 fields per measure, several measures), a size, a format, and a preview. `design-system.md` 6.4 keeps `Dialog` for one short task with at most 4 fields and sends everything else to a page; a dialog would also have pickers (popovers and bottom sheets) open on top of it on a phone, which 6.4 forbids for dialogs. Q-H2 is settled: the routes are `/painel/novo` and `/painel/{card_id}`.
 
 ## Layout
 
