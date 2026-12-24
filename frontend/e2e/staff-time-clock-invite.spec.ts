@@ -82,6 +82,28 @@ test.describe("Inviting an employee to the time clock", () => {
     await expect.poll(() => context.pages().length).toBe(1);
   });
 
+  test("moves the focus to the link when the browser blocks the tab", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+    await open(page, { state: "not_invited", phone: null, invited_at: null, ready_from: null });
+    await page.getByRole("button", { name: "Convidar para bater o ponto" }).click();
+    await expect(page.getByLabel("Celular do funcionário")).toHaveValue("(14) 99999-9999");
+    await page.getByRole("button", { name: "Abrir o WhatsApp" }).click();
+    await expect(page.getByText("O navegador bloqueou o WhatsApp. Toque no botão para abrir.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Abrir o WhatsApp" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("gives the focus back to the button when the confirmation is closed", async ({ page }) => {
+    await open(page, { ...INVITED, state: "registered" });
+    await page.getByRole("button", { name: "Liberar o ponto" }).click();
+    await page.getByRole("button", { name: "Voltar" }).click();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Liberar o ponto" })).toBeFocused();
+  });
+
   test("shows the name, releases, and moves the focus to the section", { tag: "@visual" }, async ({ page }) => {
     await open(page, { ...INVITED, state: "registered" });
     await page.getByRole("button", { name: "Liberar o ponto" }).click();

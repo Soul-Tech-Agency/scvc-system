@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { FormField } from "@/components/shared/form-field";
@@ -30,11 +30,13 @@ import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 const OPEN_WHATSAPP = "Abrir o WhatsApp";
 
 function InviteForm({
+  invite,
   employee,
   invitedPhone,
   onClose,
   onRefresh,
 }: {
+  invite: ReturnType<typeof useInviteToTimeClock>;
   employee: Employee;
   invitedPhone: string | null;
   onClose: () => void;
@@ -42,9 +44,12 @@ function InviteForm({
 }) {
   const company = useActiveCompany()?.company.name ?? "";
   const partner = usePartnerOf(employee.partner_id, { enabled: useCan("partner:read") });
-  const invite = useInviteToTimeClock(employee.id);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [blockedHref, setBlockedHref] = useState<string | null>(null);
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (blockedHref) link.current?.focus();
+  }, [blockedHref]);
   const name = nameOf(employee);
   const registered = partner.data?.phone ?? null;
   const form = useForm<AccessInput, unknown, AccessValues>({
@@ -119,13 +124,18 @@ function InviteForm({
           />
         ) : null}
       </fieldset>
+      {blockedHref ? (
+        <ProblemAlert
+          problem={{ variant: "warning", message: "O navegador bloqueou o WhatsApp. Toque no botão para abrir." }}
+        />
+      ) : null}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={invite.isPending} className="max-sm:h-11" onClick={onClose}>
           Cancelar
         </Button>
         {blockedHref ? (
           <Button asChild className="max-sm:h-11">
-            <a href={blockedHref} target="_blank" rel="noopener noreferrer" autoFocus onClick={onClose}>
+            <a ref={link} href={blockedHref} target="_blank" rel="noopener noreferrer" onClick={onClose}>
               {OPEN_WHATSAPP}
             </a>
           </Button>
@@ -151,14 +161,18 @@ export function TimeClockInviteDialog({
   onRefresh: () => void;
 }) {
   const returnFocus = useReturnFocus();
+  const invite = useInviteToTimeClock(form.employee.id);
+  const changeOpen = (next: boolean) => {
+    if (!invite.isPending) onOpenChange(next);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
-        <InviteForm {...form} onClose={() => onOpenChange(false)} />
+        <InviteForm {...form} invite={invite} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

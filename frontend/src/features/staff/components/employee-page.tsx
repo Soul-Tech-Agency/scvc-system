@@ -176,6 +176,7 @@ function AccessSection({
       </TimeClockAccessSection>
     );
   }
+  if (released?.state === "not_a_member") return <Skeleton className="h-24" />;
   if (employee.user_is_member === false && !released) {
     return (
       <div className="flex flex-col items-start gap-3">

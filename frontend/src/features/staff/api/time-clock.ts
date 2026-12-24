@@ -107,22 +107,28 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
   });
 }
 
-const PUNCH_TIMEOUT = 15_000;
+const WRITE_TIMEOUT = 15_000;
 
-type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined };
-
-async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap): Promise<RegisteredPunch> {
+export async function withinWriteTimeout<T>(write: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
+  const timer = setTimeout(() => controller.abort(), WRITE_TIMEOUT);
   try {
-    const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
-    return dataOf(await api.POST("/time-punches", { body, headers: companyHeaders(companyId), signal: controller.signal })).data;
+    return await write(controller.signal);
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
     throw error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined };
+
+async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap): Promise<RegisteredPunch> {
+  const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
+  return withinWriteTimeout(
+    async (signal) => dataOf(await api.POST("/time-punches", { body, headers: companyHeaders(companyId), signal })).data,
+  );
 }
 
 export function useRegisterPunch() {

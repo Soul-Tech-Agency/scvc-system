@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -190,6 +190,34 @@ describe("the time clock invitation on the employee's page", () => {
     const link = await screen.findByRole("link", { name: "Abrir o WhatsApp" });
     expect(link).toHaveAttribute("href", expect.stringContaining("https://wa.me/5514999999999?text="));
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText("O navegador bloqueou o WhatsApp. Toque no botão para abrir.")).toBeInTheDocument();
+    await waitFor(() => expect(link).toHaveFocus());
+  });
+
+  it("stays open while the invitation is being saved, and gives up after 15 seconds closing the tab", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveEmployee(anEmployee());
+    serveAccess(NOT_INVITED);
+    server.use(http.post("/employees/{id}/time-clock/invitation", () => new Promise<never>(() => undefined)));
+    const tab = aTab();
+    openTabs(tab);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    await waitFor(() => expect(screen.getByLabelText("Celular do funcionário")).toHaveValue("(14) 99999-9999"));
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Fechar" }));
+    await user.click(document.querySelector("[data-slot='dialog-overlay']")!);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(tab.close).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(await screen.findByText("A requisição demorou demais. Tente novamente em instantes.")).toBeInTheDocument();
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("reads the state again when the manager comes back to the page", async () => {
@@ -260,6 +288,204 @@ describe("the time clock invitation on the employee's page", () => {
     expect(within(dialog).queryByRole("button", { name: "É esta pessoa, liberar" })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Fechar" }));
     expect(await screen.findByText(/^Convidado em 16\/10\/2026/)).toBeInTheDocument();
+  });
+
+  it("counts a release whose answer was lost as done", async () => {
+    let employee = anEmployee();
+    serveEmployee(() => employee);
+    serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.post("/employees/{id}/time-clock/release", ({ response }) => {
+        employee = { ...employee, user_id: "u1", user_is_member: true, user_phone: PHONE };
+        return response.untyped(Response.error());
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={employee.id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("Sem conexão com o servidor.")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Acesso ao sistema" })).toHaveFocus());
+  });
+
+  it("doesn't read the second tap after a lost answer as a refusal", async () => {
+    let employee = anEmployee();
+    let offline = false;
+    let releases = 0;
+    server.use(
+      http.get("/employees/{id}", ({ response }) => {
+        if (offline) return response.untyped(Response.error());
+        return response(200).json({ data: employee });
+      }),
+    );
+    serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.get("/employees/{id}/time-clock", ({ response }) =>
+        offline ? response.untyped(Response.error()) : response(200).json({ data: REGISTERED }),
+      ),
+      http.post("/employees/{id}/time-clock/release", ({ response }) => {
+        releases += 1;
+        if (releases > 1) {
+          offline = false;
+          return response(409).json(CONFLICT);
+        }
+        offline = true;
+        employee = { ...employee, user_id: "u1", user_is_member: true, user_phone: PHONE };
+        return response.untyped(Response.error());
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={employee.id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    const confirm = await screen.findByRole("button", { name: "É esta pessoa, liberar" });
+    await user.click(confirm);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(releases).toBe(1);
+    await user.click(confirm);
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(releases).toBe(2);
+    expect(screen.queryByText("Este registro mudou.")).toBeNull();
+  });
+
+  it("closes the confirmation when the employee is gone", async () => {
+    let gone = false;
+    const missing = errorBody("not_found", "Registro não encontrado.");
+    serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.get("/employees/{id}", ({ response }) =>
+        gone ? response(404).json(missing) : response(200).json({ data: anEmployee() }),
+      ),
+      http.post("/employees/{id}/time-clock/release", ({ response }) => {
+        gone = true;
+        return response(404).json(missing);
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("reads the employee again when another manager released first", async () => {
+    let reads = 0;
+    serveEmployee(() => {
+      reads += 1;
+      if (reads === 1) return anEmployee();
+      return anEmployee({ user_id: "u1", user_is_member: reads > 2, user_phone: reads > 2 ? PHONE : null });
+    });
+    serveAccess({ state: "not_a_member" });
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByText(/^Sem acesso/)).toBeNull();
+    expect(screen.queryByText(/não é mais membro/)).toBeNull();
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dar acesso" })).toBeNull();
+  });
+
+  it("offers the retry when the employee released by another manager can't be read", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/employees/{id}", ({ response }) => {
+        reads += 1;
+        if (reads === 2) return response.untyped(Response.error());
+        return response(200).json({
+          data: reads === 1 ? anEmployee() : anEmployee({ user_id: "u1", user_is_member: true, user_phone: PHONE }),
+        });
+      }),
+    );
+    serveAccess({ state: "ready", phone: PHONE });
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const section = await screen.findByRole("region", { name: "Acesso ao sistema" });
+    await user.click(await within(section).findByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+  });
+
+  it("warns that the account isn't a member only after the 10 reads", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    serveEmployee(() => {
+      reads += 1;
+      return reads === 1 ? anEmployee() : anEmployee({ user_id: "u1", user_is_member: false });
+    });
+    serveAccess({ state: "not_a_member" });
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await waitFor(() => expect(reads).toBe(2));
+    for (let check = 0; check < 9; check += 1) await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.queryByText(/não é mais membro da companhia/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(await screen.findByText(/não é mais membro da companhia/)).toBeInTheDocument();
+    const last = reads;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(reads).toBe(last);
+    expect(last).toBeLessThanOrEqual(12);
+  });
+
+  it("forgets the name when the confirmation closes, and closes it after 10 minutes", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveEmployee(anEmployee());
+    serveAccess(REGISTERED);
+    const names = serveName();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Liberar o ponto" })).toHaveFocus());
+
+    await user.click(screen.getByRole("button", { name: "Liberar o ponto" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(names.asked).toBe(2);
+    await act(() => vi.advanceTimersByTimeAsync(9 * 60_000));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByText(/José S\. P\./)).toBeNull();
+  });
+
+  it("offers the retry and the old way when the state can't be read", async () => {
+    serveEmployee(anEmployee());
+    let fails = true;
+    server.use(
+      http.get("/employees/{id}/time-clock", ({ response }) =>
+        fails
+          ? response(403).json(errorBody("forbidden", "Você não tem permissão."))
+          : response(200).json({ data: REGISTERED }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const section = await screen.findByRole("region", { name: "Acesso ao sistema" });
+    const retry = await within(section).findByRole("button", { name: "Tentar de novo" });
+    expect(screen.getByRole("button", { name: "Dar acesso" })).toBeInTheDocument();
+    fails = false;
+    await user.click(retry);
+    expect(await screen.findByText("Cadastrado. Falta você liberar o ponto.")).toBeInTheDocument();
+  });
+
+  it("keeps the phone in one piece", async () => {
+    serveEmployee(anEmployee());
+    serveAccess(INVITED);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const text = await screen.findByText(/^Convidado em/);
+    expect(text.textContent).toContain("(14)\u00a099999-9999");
+  });
+
+  it("shows only the phone to who can't add members", async () => {
+    serveEmployee(anEmployee({ user_id: "u1", user_phone: PHONE, user_is_member: true }));
+    renderPage(<EmployeePage id={anEmployee().id} />, {
+      membership: restrictedTo("employee:read", "employee:update", "time_punch:update"),
+    });
+    expect(await screen.findByText(/^Acesso pelo celular/)).toHaveTextContent("Acesso pelo celular (14) 99999-9999");
+    expect(screen.queryByText(/Pronto para bater ponto/)).toBeNull();
   });
 
   it("says from when an employee admitted later can punch", async () => {
