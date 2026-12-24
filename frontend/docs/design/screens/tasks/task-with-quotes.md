@@ -23,7 +23,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 
 - **One green button.** While a chosen quote waits for its next step, that step is the green one and "Concluir" is neutral. Otherwise "Iniciar" or "Concluir" is green.
 - **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação"; then "Marcar compra" once approved; then "Lançar despesa"; then the expense's state, "Despesa lançada", "Pago em parte" or "Pago", with the link to the account (proposed for this screen and Pedidos de compra; spec AC-14c). Each is shown only to who may do it; the others see the state.
-- **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. "{valor} a mais" compares with the lowest of the item, also while filtered by model.
+- **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. The comparison is inside the model (spec AC-4): with a model in the filter, "Menor preço" and "{valor} a mais" look only at it; with "Todos os modelos" and more than one model, the lowest of each has "Menor preço do modelo". The confirmation of the choice and the purchase compare with the lowest of the item, any model, because that is what asks for the reason, and they name the cheaper quote. **The pilot still compares across models;** this is to be built from this text, not from the pilot.
 - **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
 - **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
 - **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
@@ -49,6 +49,8 @@ For the user's approval with the design. What is not here already exists in the 
 | Todos os modelos | Tarefa | Filtro das cotações |
 | Escolher · Escolher esta · Escolher a {loja}? | Cotação | Marca a cotação escolhida |
 | Escolhida: {loja}, {total} · Motivo: {motivo} · É o menor preço. · {valor} a mais que o menor preço. | Tarefa | Resumo da escolha |
+| Menor preço do modelo | Cotação | Selo da mais barata de cada modelo, quando há mais de um |
+| Há uma mais barata: {loja}, {modelo}, {total}. | Escolher e Compra | Explica por que o motivo é pedido |
 | Diferença para o menor preço | Escolher | Linha da confirmação |
 | Escolher não compra nada. Dá para mudar até a compra. | Escolher | Explica que nada é gasto |
 | Tirar a escolha | Cotação | Desfaz a marca |
@@ -61,6 +63,7 @@ For the user's approval with the design. What is not here already exists in the 
 | Da tarefa nº {n} | Pedido de compra | Link de volta para a tarefa |
 | Despesa lançada: {valor} · Pago em parte · Pago: {valor} | Tarefa e Pedidos de compra | Situação da despesa: em aberto, paga em parte, paga por inteiro |
 | Cotação corrigida. Como a loja ou o valor mudou, escolha de novo. | Aviso rápido | A cotação escolhida mudou de loja ou de valor |
+| Item corrigido. Como o total da escolhida mudou, escolha de novo. | Aviso rápido | A quantidade do item mudou |
 | Esta tarefa já tem 20 itens para comprar. / Este item já tem 30 cotações. | Cotação | Limite de quem não tem permissão de compras |
 | Já preenchido com a cotação escolhida. | Lançar despesa | Aviso no alto do formulário |
 | Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |

@@ -1,6 +1,6 @@
 # ADR 0054: A task linked to purchase requests, and what a task gains
 
-**Status:** **proposed** (2026-12-24), revision 2. Number confirmed by the Maestro. The user answered Q-1 to Q-3 of the spec on 2026-12-24, all as recommended. Code Review, QA [Security] and the Database Architect each answered "approved with changes" on revision 1 (40be5555); this revision takes their changes (see Reviews) and waits for their check. No code before that and before the user approves the screen.
+**Status:** **proposed** (2026-12-24), revision 3. Number confirmed by the Maestro. The user answered Q-1 to Q-3 of the spec on 2026-12-24, all as recommended. Code Review, QA [Security] and the Database Architect each answered "approved with changes" on revisions 1 and 2, and all the changes asked are here (see Reviews). No code before that and before the user approves the screen.
 **Backlog:** #147. **Spec:** [tasks-with-quotes](../product/features/tasks-with-quotes.md). **Related:** [ADR 0016](0016-document-attachments.md) (file names, viewing), [ADR 0021](0021-tasks-employee-responsibles.md) (who is a responsible), [ADR 0029](0029-chunked-resumable-upload.md) (upload in parts), [procurement](../../backend/crates/procurement/CLAUDE.md), [tasks](../../backend/crates/tasks/CLAUDE.md), [file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [production data](../../backend/docs/production-data.md).
 **Base:** `main` at e8d151a7.
 
@@ -22,7 +22,7 @@
 - `procurement` checks it through a new port, `TaskDirectory` (D4), implemented by `app`. `tasks` does not know `procurement`, so there is no cycle. `procurement` checks the string `task:read`; an `app` test proves it is in `tasks::PERMISSIONS`.
 - **The list by task.** The task's screen reads `GET /purchase-requests?task_id=` with `per_page=100`. With `task_id`, each item also carries `quotes` (as in `get`) and `mark`, and the order is year and sequence, ascending. Without it the list is unchanged. The request answers `task: { id, number, title } | null`; whoever can't open the task gets its `title` as `null`.
 - Index: `purchase_requests_task_idx ON procurement.purchase_requests (company_id, task_id) WHERE task_id IS NOT NULL`. The list by task is its own statement, so a generic plan still uses it.
-- **`register` with a first quote.** It takes an optional `quote`, saved in the same transaction, so a refused quote leaves no empty request and no spent number. It needs `purchase_request:create` and `quote:create`, or the right of D4 on `task_id`; without a `task_id` that right never applies. The port and every validation run before the transaction, so the number's lock is never held during a port call. The audit is one `procurement.purchase_request.register`, whose `after` holds the quote.
+- **`register` with a first quote.** It takes an optional `quote`, saved in the same transaction, so a refused quote leaves no empty request and no spent number. It needs `purchase_request:create` and `quote:create`, or the right of D4 on `task_id`; without a `task_id` that right never applies. The port and every validation but D4's limit run before the transaction, so the number's lock is never held during a port call. The audit is one `procurement.purchase_request.register`, whose `after` holds the quote.
 - **A repeated submit.** The route has no idempotency today and gains none: after an answer that never came, the screen reloads the task's items before it lets the form be sent again. A duplicate that still happens is visible in the task and can be canceled. `POST .../quotes` is protected by `version`, which the screen always sends.
 
 | Rejected | Why |
@@ -43,7 +43,7 @@
 | `freight` | `BIGINT NOT NULL DEFAULT 0`, `CHECK (>= 0)` | cents for the whole quote, with the limit of a unit price |
 | `notes` | `TEXT NULL` | up to 2,000 characters, line breaks allowed |
 
-`total() = round_half_up(quantity × (product + service)) + freight`, the quantity being the quote's own when it has one. The zero check is on the rounded goods and labor, before the freight, so freight alone is not a quote; the fit check is on the sum, with checked arithmetic. `lowest`, the choice, the approval and the notices already work on the total and do not change. In a `PATCH`, `null` clears `link`, `model`, `quantity` and `notes`. A quote that exists gets freight 0 and `NULL`s: its total is the same, and a test proves it on a copy of the old rows.
+`total() = round_half_up(quantity × (product + service)) + freight`, the quantity being the quote's own when it has one. The zero check is on the rounded goods and labor, before the freight, so freight alone is not a quote; the fit check is on the sum, with checked arithmetic. `lowest`, the choice, the approval and the notices already work on the total and do not change: `lowest` stays the lowest of the item, any model, and it is what makes the reason required. The comparison inside a model is only on the screen, from the same totals (spec AC-4). In a `PATCH`, `null` clears `link`, `model`, `quantity` and `notes`. A quote that exists gets freight 0 and `NULL`s: its total is the same, and a test proves it on a copy of the old rows.
 
 **S1 is forward-fix only from the first quote saved with a freight or its own quantity.** The version before S1 would ignore both, compute a wrong total, lower or higher, and pick the wrong lowest quote; a purchase chosen there would keep the wrong amount. The publish guide of S1 says so, and releases the API before the frontend, because the older API ignores `task_id` and `quote` without an error.
 
@@ -68,10 +68,10 @@ Rejected: a new status `chosen` (every filter, export and transition of #40 woul
 `procurement` grants, only on a request whose `task_id` names a task the caller is responsible for **now**, whatever the task's status: read with prices; register the linked request; register and update a quote; mark and unmark; send a file to a quote, and remove the files he sent. Everything else keeps its permission: removing a quote, `choose`, `approve`, `buy`, `cancel`, the undos, the expense.
 
 - The right comes from `TaskDirectory` on each call, never from the client or a stored copy, with ADR 0021's meaning of responsible (a member, or the employee whose current record is linked to the account). An integration key never has it.
-- **Prices are decided per request**, no longer by one flag per answer. The general list uses only `quote:read`, also for his own tasks' requests, and keeps requiring `purchase_request:read`. `get`, the list with `task_id` and the answer of every write use `quote:read` or the right. Whoever does not see prices gets `quotes`, `lowest_total`, `mark`, `choice`, `approval` and `expense` as `null`, and 403 on a quote's files. The right opens nothing in `finance`.
+- **Prices are decided per request**, no longer by one flag per answer. The general list uses only `quote:read`, also for his own tasks' requests, and keeps requiring `purchase_request:read`. `get`, the list with `task_id` and the answer of every write use `quote:read` or the right. Whoever does not see prices gets `quotes`, `quotes_count`, `lowest_total`, `mark`, `choice`, `approval` and `expense` as `null`, and 403 on a quote's files. The right opens nothing in `finance` but the word of D10, if approved.
 - **Order of the checks:** the permission; without it, load the request and check the right (403 `forbidden`, also when it does not exist); only then the version (409) and the status (422).
 - `store-names` and `person-names` stay behind their permissions: they would show the company's other purchases.
-- Under the right alone, a task takes at most 20 linked requests and a request at most 30 quotes, so an account without permissions can't fill the module. Who has the permissions has no limit, as today.
+- Under the right alone, a task takes at most 20 linked requests and a request at most 30 quotes, so an account without permissions can't fill the module. Who has the permissions has no limit, as today. The 20 are counted, canceled ones included, inside `register`'s transaction, after an advisory lock per company and task, taken after the number's; the 30 are checked by the aggregate, under its `version`. Test: two registers at the same time with 19 already there.
 
 **Who can open the prices.** The user was told that whoever can edit a task can open its prices to someone by naming them a responsible, and accepted it (2026-12-24). The ways, all audited:
 
@@ -80,10 +80,11 @@ Rejected: a new status `chosen` (every filter, export and transition of #40 woul
 | naming a responsible on a task that exists, themself too | `task:update`, an integration key included | `tasks.task.update`, before and after |
 | choosing the first responsibles | `task:create`, `observation:create`, or being the responsible who records a finding | `tasks.task.register`; a new task has no request yet, so no existing price opens |
 | linking an account to the current record of an employee who is a responsible | `employee:create` or `employee:update`, plus `time_punch:update` | `staff.employee.register` or `.update`, with the linked user; nothing is written in `tasks` |
+| making an already linked record current again (undoing a termination, moving the admission) | `employee:update`, plus the salary permissions when the employee has a salary; the account must still be a member | `staff.employee.update`, with the dates and the linked user |
 
 The right ends, with no write in `tasks`, when that record ends or the account is unlinked. What bounds it: it opens one task's requests at a time, never the general list; and buying, approving and recording the expense never come from it.
 
-**The assistant follows the same rule.** For a narrowed connection the actor holds only the member's permissions cut to the scope, so the usecase could not tell what the scope lacks from what the member lacks. The kernel's `Actor` gains `scope_allows(permission)`: true for a person's session and for a `full` connection, otherwise whether the scope lists the code, and false when unknown. `app` fills it. The right counts only when `scope_allows` is true for the permission the act would need. The 403 texts of the routes open to a responsible are worded as in `POST /tasks/{id}/status` ("Without `quote:create`: …"), because the MCP catalog and the confirmation gate read the required permission from them and would hide or refuse the operation. Tests: a responsible without permissions, on `read` and on `full`, reading and writing; a scope without `quote:read`; the operations offered to him.
+**The assistant follows the same rule.** For a narrowed connection the actor holds only the member's permissions cut to the scope, so the usecase could not tell what the scope lacks from what the member lacks. The kernel's `Actor` gains `scope_allows(permission)`: true for a person's session and for a `full` connection, otherwise whether the scope lists the code, and false when unknown. `app` fills it. The right counts only when `scope_allows` is true for the permission the act would need. The 403 texts of the routes open to a responsible are worded as in `POST /tasks/{id}/status` ("Without `quote:create`: …"), because the confirmation gate leaves such a text to the usecase. The MCP catalog does not: it takes the first permission named in any text and hides the operation. S1 changes `permission()` in `mcp/src/catalog.rs` to the gate's rule (`Requirement::of`): only an unconditional "Missing `x`" or "Neither the owner nor `x`" is a requirement. A test compares both readings over the whole `openapi.json`. Tests: a responsible without permissions, on `read` and on `full`, reading and writing; a scope without `quote:read`; the operations offered to him.
 
 **The export too.** Only owners download the company's export, and they have `quote:read`. A list exported from a screen shows a price only to who could read it there.
 
@@ -104,9 +105,9 @@ pub trait TaskDirectory: Send + Sync {
 - `tasks.task_files` (up to 20 per task) and `procurement.quote_files` (up to 5 per quote). A quote's file belongs to `procurement`, because the quote also lives without a task.
 - Columns: `id`, `company_id`, the parent's id, `kind` (`photo`, `pdf`, `word`, `excel`), `content_type`, `size_bytes`, `sha256`, `original_name` (`OriginalName`), `uploaded_by`, `uploaded_at`, `removed_by`, `removed_at`. The checks are those of `tasks.attachments`: size above zero, SHA-256 format, kind matching the content type, removal columns together. Indexes: the parent's id, and `company_id`. Keys: `tasks/<company_id>/<id>` and `procurement/<company_id>/<id>`, with `.preview` for a photo.
 - **Sending** goes in parts (ADR 0029); there is no new single-request route, and **S2 waits for #81 on `main`**. Two new purposes, `tasks_task_file` with the target `{ task_id }` and `procurement_quote_file` with `{ request_id, quote_id }`. Each module implements `UploadPrecheck` with the route's own checks (the right, the status, the limit), when the upload opens and again when it is attached.
-- **The first part.** Today it is sniffed and any ZIP is an archive of up to 50 MB. The two purposes accept photo, PDF and ZIP there, with 20 MB as the limit of the ZIP, which needs a limit per purpose. The session keeps `application/zip`; the route decides between `Docx` and `Xlsx`. S2 has a migration in `app` that widens the checks of `upload.sessions` on the purpose, and on the media type if it needs it.
+- **The first part.** Today it is sniffed and any ZIP is an archive of up to 50 MB. The two purposes accept photo, PDF and ZIP there, with 20 MB as the limit of the ZIP, which needs a limit per purpose. The session keeps `application/zip`; the route decides between `Docx` and `Xlsx`. S2 has a migration in `app` that widens the check of `upload.sessions` on the purpose; the one on the media type already has `application/zip`.
 - **Limits under concurrency:** the insert locks the parent `FOR UPDATE`, counts the files not removed and inserts, in one transaction, as `tasks.attachments` does. The parent of a quote's file is the request's row, locked before the quote, with the status and the quote checked again. The parent's `version` does not change.
-- **The same bytes** already on the same task or quote answer 200 with the file that exists and settle the upload, so a lost answer never attaches twice.
+- **The same bytes** already on the same task or quote answer 200 with the file that exists and settle the upload, so a lost answer never attaches twice. The comparison runs in the insert's transaction, after the parent's lock and before the count, among the files not removed; the object just stored is then deleted.
 - The file's name is kept through `OriginalName`, as ADR 0016 does, because a list of "PDF 1, PDF 2" does not tell quotes apart. It is personal data in the audit and is never in a key, a header or a log.
 - Files of a quote may be added in any status but `Canceled`: the store's invoice comes after the purchase.
 - **Removing a file** deletes the object, keeps the row and sets `original_name` to `NULL`. Who sent it removes it only while he can still open the task or, for a quote's file, while he has the right of D4 or `quote:update`. From `AwaitingApproval` on, only `quote:update` removes a quote's file, because it supported the decision.
@@ -115,10 +116,10 @@ pub trait TaskDirectory: Send + Sync {
 
 **Word and Excel in the kernel.** `MediaType` gains `Docx` and `Xlsx`, in a new `MediaKind::Office` (20 MB), so no policy that exists starts to accept them. Both are ZIP files, and the first bytes don't tell them apart. The file is read whole into memory, at most 2 at a time in the process, and checked before it is stored:
 
-1. Before the archive is opened, the check of the declared directory that `fiscal`'s import has, moved to the kernel: at most 2,000 entries and 1 MB of central directory; ZIP64 refused. The archive starts at the first byte and ends at its end record, with nothing after.
-2. The central directory is walked by our own code, and the names are compared there, without case and with `\` read as `/`: the `zip` crate merges identical names and would never show a duplicate. Two entries with one name, an absolute name, a `..` segment, an encrypted entry, a method other than stored or deflate, or local and central headers that disagree are refused.
+1. Before the archive is opened, the check of the declared directory that `fiscal`'s import has, moved to the kernel with its limits as parameters. Office uses 2,000 entries, 1 MB of central directory and no ZIP64; `fiscal` keeps its own (100 entries, 64 KiB, ZIP64 accepted), and its tests do not change. The archive starts at the first byte and ends at its end record, with nothing after.
+2. The central directory is walked by our own code, and the names are compared there, without case and with `\` read as `/`: the `zip` crate merges identical names and would never show a duplicate. Two entries with one name, an absolute name, a `..` segment, an encrypted entry, a method other than stored or deflate, or local and central headers that disagree are refused. Name, method and flags must always agree; sizes and CRC only when bit 3 (written as a stream) is not set.
 3. Only `[Content_Types].xml` is expanded, capped at 1 MB counted on the bytes that come out, never on the declared size. It is read without DTD or external entities, with the depth and element limits of the NF-e reader.
-4. It has exactly one main part, of the plain document or workbook type. Any type, `Default` or `Override`, that names `macroEnabled`, `vbaProject`, `macrosheet` or `activeX` is refused, whatever the part is called.
+4. It has exactly one main part, of the plain document or workbook type. Any type, `Default` or `Override`, that names `macroEnabled`, `vbaProject`, `macrosheet` or `activeX` is refused, whatever the part is called. Types are compared without case, after the XML's character references are decoded.
 
 Nothing is rendered or converted. The check proves the type, not that the file is harmless: external references and embedded objects are not inspected, which is one more reason to only download them. DOC and XLS are refused: the old format carries macros and needs another parser. `PHOTO_OR_VIDEO_REFUSED` does not change.
 
@@ -130,7 +131,7 @@ S2 carries a test for each hostile file, built by the test itself, with a bound 
 |---|---|
 | `tasks.task_steps` | `id`, `company_id`, `task_id`, `text` (200), `position`, `done_by` and `done_at` (set together), `created_by`, `created_at`; at most 50 per task |
 | `tasks.task_comments` | `id`, `company_id`, `task_id`, `text` (2,000), `author_id`, `created_at`, `edited_at`, `version` |
-| `tasks.task_events` | `id`, `company_id`, `task_id`, `from_status` (`NULL` on the creation), `to_status`, `changed_by` (`NULL` for an integration key, shown as "Integração"), `changed_at`; written in the transaction of `register` and `change_status`, only inserted; both statuses with the `CHECK` of `tasks.status` |
+| `tasks.task_events` | `id`, `company_id`, `task_id`, `from_status` (`NULL` on the creation), `to_status`, `changed_by` (`NULL` for an integration key, shown as "Integração"), `changed_at`; written in the transaction that inserts a task (`register`, and the task a finding opens, with a test) or changes its status (`change_status`), only inserted; both statuses with the `CHECK` of `tasks.status` |
 
 - **Steps** have their own routes and lock nothing of the task's `version`, so ticking one never conflicts with an edit. The 50 are counted under `FOR UPDATE` on the task's row. Adding and ticking: a responsible or `task:update`. `text`, `position` and `DELETE`: `task:update`, or the requester while he can open the task; `PATCH` checks per field sent. The requester's is a new right that comes from being someone: the module's docs record it with S3.
 - **Comments, steps and files** need a logged-in person, never an integration key. The author corrects a comment only while he can still open the task.
@@ -166,8 +167,8 @@ The down migration locks the table, and refuses while a task has no area. The up
 - **New:** `assigned_at` is set, `seen_at` is not, `assigned_by IS DISTINCT FROM` the caller, and the task is open. `assigned_at IS NULL` means "assigned before this release": never new.
 - **Due:** the open tasks of the caller with the situation `due_today` or `overdue`, as today.
 - `GET /tasks/mine/notice` answers `{ new, due_today, overdue, total }`, each task once in `total`. `POST /tasks/{id}/seen` marks it; a `GET` never writes. It changes only the caller's own row, not the task's `version`, and records `tasks.task.seen`. `seen_at` is never answered to anyone else nor exported.
-- **Every write of a task** (`register`, the task a finding opens, `update`, `change_status`) goes through one function that compares the people and never deletes all rows, as today's does on each of them. It deletes who left, inserts who came (`assigned_at` now, `assigned_by` the actor's user, `NULL` for an integration key) and changes only `position` for who stays. People are compared after ADR 0021's normalization: a row that goes from `user_id` to `partner_id` for the same person is updated in place and keeps the three columns.
-- Tests: `change_status` and an edit of the title keep the three columns; a member who became a linked employee does not become "Nova"; an assignment by an integration key is "Nova".
+- **Every write of a task** (`register`, the task a finding opens, `update`, `change_status`) goes through one function that compares the people and never deletes all rows, as today's does on each of them. It deletes who left, inserts who came (`assigned_at` now, `assigned_by` the actor's user, `NULL` for an integration key) and changes only `position` for who stays. People are compared after ADR 0021's normalization: a row that goes from `user_id` to `partner_id` for the same person is updated in place and keeps the three columns. The use case normalizes the stored people before the transaction and passes the pairs `user_id` → `partner_id`; the repository never calls the port. When the person has both rows, the employee's stays with its three columns and the member's is deleted. The order is delete, update, insert.
+- Tests: `change_status` and an edit of the title keep the three columns; a member who became a linked employee does not become "Nova"; an assignment by an integration key is "Nova"; a task with a member and an employee, linked afterwards, is edited without an error and keeps one row.
 - The version before S4 deletes and inserts these rows, so a task it writes loses its notice: one more reason for S4's rule in D7.
 
 No event, job, message or notification center: the counts are always right, even after a deadline moves. Rejected: a stored notification per event (needs a job at midnight, reading state and cleanup, for three numbers).
@@ -181,7 +182,7 @@ No event, job, message or notification center: the counts are always right, even
 - **Purge:** each module deletes its folder first, then its rows. `tasks`: `task_files`, `task_steps`, `task_comments` and `task_events` before `tasks`. `procurement`: `quote_files` and `request_marks` before `quotes`. The counts in the audit gain the new tables.
 - **Assistant:** new operations for marks, steps, comments and the notice, classed as their neighbours and with the `tasks_` prefix the employee filter covers; the file routes are `closed`. The employee privacy rule of ADR 0021 applies to the timeline's names and to steps.
 - **Migrations:** all additive, except the dropped `NOT NULL` of D7, which widens. Each starts with the 5 s lock timeout, and the migration gate runs for each slice. Production only rolls forward, in every slice: once a slice's migration ran, the previous binary should refuse to start, because sqlx finds an applied migration it does not know (to confirm once, starting the previous binary on a migrated copy). S1 (D2) and S4 (D7) also forbid the previous version running beside the new one: stop it before the new one takes requests. Going back means restoring the dump of that Deploy, which loses what was written after it.
-- **Shared changes:** S1, `Actor::scope_allows` (kernel, `app`, `mcp`) and `TaskDirectory`'s wiring; S2, the media types with every exhaustive match on them, the ZIP check, the limit per purpose and the migration of `upload`.
+- **Shared changes:** S1, `Actor::scope_allows` (kernel, `app`, `mcp`) the MCP catalog's reading of permissions, and `TaskDirectory`'s wiring; S2, the media types with every exhaustive match on them, the ZIP check, the limit per purpose and the migration of `upload`.
 
 **Docs that change with the code**
 
@@ -189,13 +190,19 @@ No event, job, message or notification center: the counts are always right, even
 |---|---|---|
 | S1 | `procurement/CLAUDE.md`, `docs/requests-and-quotes.md`, `docs/choosing-and-buying.md` | the total, the routes, the mark, prices per request, a note longer than 200 characters |
 | S1 | [purchase-requests-and-quotes](../product/features/purchase-requests-and-quotes.md) AC-17 | the exception of D4 |
-| S1 | `finance/docs/purchase-request-expenses.md`, the frontend's expense prefill | the description with the model (AC-11); D10 if approved |
+| S1 | `procurement/docs/integration.md` | `TaskDirectory`, the audit, the export; D10's port if approved |
+| S1 | `shared_kernel/docs/caller-and-actor.md` | `scope_allows` |
+| S1 | `finance/docs/purchase-request-expenses.md` | the description with the model (AC-11) |
+| S1, if D10 is approved | `procurement/docs/choosing-and-buying.md`, `finance/docs/integration.md`, #40's spec (AC-20, AC-21a, AC-22, AC-22a), and the screens `procurement/purchase-request.md`, `purchase-requests.md` and `expense-from-request.md` | the state in place of "Pago"; the list's column named "Pago" becomes "Despesa" |
+| S2 | `procurement/docs/integration.md`, `tasks/docs/integration.md` | files, export, purge |
 | S2 | `shared_kernel/docs/file-storage.md` | the media types; a file's name in the audit |
-| S3, S4 | `tasks/CLAUDE.md` (the only right from being someone; Pending 2), `docs/tasks.md` | the requester's right, the notice, area and responsibles no longer required |
+| S3, S4 | `tasks/CLAUDE.md` (the only right from being someone; Pending 2), `docs/tasks.md`, `docs/integration.md`, `docs/observations.md` | the requester's right, the notice, area and responsibles no longer required; the new tables; the action on a task without area |
+
+**S1 is larger than its backend.** "Lançar despesa" from a bought request, with the form filled, is specified in #40 (its slice 2) and the API has it, but no screen has it yet: `purchase_request_id` is only in the frontend's generated `schema.ts`. S1 builds it once, for the task and for Pedidos de compra.
 
 ## D10. The state of the expense (proposed, waits for the user with the screen)
 
-Today both screens show "Pago R$ …" as soon as the expense is recorded, even with the account open. Proposed by the Maestro, for the task and for Pedidos de compra:
+The rule written today (`choosing-and-buying.md`, The expense) says "Pago R$ …" as soon as the expense is recorded, even with the account open; no screen shows it yet. Proposed by the Maestro, for the task and for Pedidos de compra:
 
 | The account | Text |
 |---|---|
@@ -203,9 +210,11 @@ Today both screens show "Pago R$ …" as soon as the expense is recorded, even w
 | paid in part | "Pago em parte" |
 | settled in full | "Pago: {valor}" |
 
-- `expense` gains `payment: open | partial | paid`, read from `finance` on each answer and never stored in the request. `procurement` gets a port, `ExpensePaymentDirectory`, that `app` implements with a new public query of `finance` over a list of expenses. An input purchase answers for its payable.
-- Only payments count: an account closed with a "Não cobrado" part is not "Pago" and keeps "Despesa lançada", and the link shows the rest. If `finance` does not find the account, `payment` is `null` and the text is "Despesa lançada".
-- It is seen by who sees the request's `expense`.
+- `expense` gains `payment: open | partial | paid`, read from `finance` on each answer and never stored in the request. `procurement` gets a port, `ExpensePaymentDirectory`, that `app` implements with a new public query of `finance` over a list of expenses: one statement, filtered by `company_id`, `kind = 'payable'` and `deleted_at IS NULL`, the titles by id `UNION ALL` the titles by `origin = 'input_purchase'` and `origin_id`, with the settlements aggregated per title. One call per answer, and none when the caller does not see prices. An input purchase answers for its payable.
+- `payment` comes from the title's `settled_amount`, which is everything settled (money, between companies, troca) without what was "Não cobrado" or "Perdoado pelo credor": zero is `open`, equal to the title's amount is `paid`, anything between is `partial`. It is never the title's `status`, which is settled also when part was not charged. So R$ 900,00 paid and R$ 100,00 not charged is "Pago em parte", an account only forgiven is "Despesa lançada", and the link shows the rest.
+- With `recorded: false`, `payment` is `null` and the text stays "Despesa desfeita". With `recorded: true` and no live account found, which lasts until the event arrives, `payment` is `null` and the text is "Despesa lançada". `{valor}` is `expense.amount`, as today.
+- It is seen by who sees the request's `expense`: `quote:read`, or the right of D4, without `title:read`. It is the only thing from `finance` they gain: one of three words, never what was paid, when, or the account itself; the link still needs `title:read`. The user is told so with the screen.
+- Tests: troca, part forgiven, wholly forgiven, a reverted purchase, a removed title, another company.
 - No migration. Nothing changes in today's Pedidos de compra before the user approves it.
 
 ## Routes
@@ -232,7 +241,9 @@ The contract fragment (`.openapi.yaml`) is written once the reviewers and the us
 
 ## Reviews
 
-Revision 1 (40be5555), 2026-12-24, by three reviewers who did not write it. Each: **approved with changes**.
+Two rounds on 2026-12-24, on revisions 1 (40be5555) and 2 (7fe9b4ce), by Code Review, QA [Security] and the Database Architect, none of whom wrote it. Each round, each reviewer: **approved with changes**. The second found round 1 resolved and asked only for text; its changes are in this revision: the MCP catalog's reading of permissions, the limits counted under the lock, `fiscal`'s own ZIP limits, a person with two rows (D8), the event of a task opened by a finding (D6), D10's exact rule and who sees it, and the docs table. Two reviewers said no third round is needed; the Maestro checks this difference.
+
+Round 1:
 
 | Reviewer | Changes taken |
 |---|---|
