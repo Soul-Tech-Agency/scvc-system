@@ -734,6 +734,40 @@ describe("EmployeeHome", () => {
         expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
         expect(calls()).toBe(1);
       });
+
+      it("sends nothing when he comes back in the new month and it can't be read, and asks once it can", async () => {
+        serveOwnEmployee(anEmployee());
+        vi.setSystemTime(new Date("2026-11-01T02:59:00Z"));
+        serveSheet(aSheet({ days: [aDay("2026-10-31", [whole])] }), "2026-11-01T02:59:00Z");
+        const calls = servePunch(() => {
+          server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+          return HttpResponse.error();
+        });
+        const queryClient = createTestQueryClient();
+        const first = renderPage(<EmployeeHome />, { queryClient });
+        const user = userEvent.setup();
+        await screen.findByLabelText(/^Entrada às/);
+        await tap(user);
+        await screen.findByText("Não deu para confirmar o ponto.");
+        expect(calls()).toBe(1);
+        first.unmount();
+
+        vi.setSystemTime(new Date("2026-11-01T03:01:00Z"));
+        renderPage(<EmployeeHome />, { queryClient });
+        await screen.findByText("Não foi possível carregar o ponto de hoje.");
+        await tap(user);
+        await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+        expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+        expect(calls()).toBe(1);
+
+        const lost = aPair("2026-11-01T02:59:00Z", null, { in_progress: true });
+        serveMonths([whole, lost], [], lost.entrada.punch_id);
+        await tap(user);
+        expect(
+          await screen.findByRole("alertdialog", { name: "Você já registrou o ponto às 23:59. Registrar outro?" }),
+        ).toBeInTheDocument();
+        expect(calls()).toBe(1);
+      });
     });
   });
 
