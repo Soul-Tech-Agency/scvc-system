@@ -171,6 +171,11 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 
 **`settle`**: `UPDATE … SET state = 'settled', settled_at = now(), ended_at = now(), lease_id = NULL, leased_until = NULL WHERE id = $1 AND lease_id = $2`. **`release`**: back to `complete`, `lease_id` and `leased_until` cleared, same `lease_id` condition. Every transition is in D10's table (DBA M2). A settle that fails (database down after the module's commit) is logged and left: the lease runs out, the session goes back to `complete`, and it expires 24 h after its opening. A second use of it is harmless: `POST /documents` replays from its `Idempotency-Key`, and the contract attachments answer 200 with the existing attachment for the same bytes.
 
+**Reviews of S1-K (DBA and QA [Security], 2026-12-24), binding on the next slices:**
+- **S1-A:** the claim also checks `expires_at > now()` (else 410), so an expired session waiting for the sweep is not claimed. When the claim changes 0 rows and the reason read finds the session `complete` again, it retries once, then answers `upload_in_use`. The first migration's `CHECK` lists every value of `UploadPurpose::ALL`, with a test that inserts each. The lease id is never answered or logged.
+- **S1-F, S1-P:** `StagedFile.sha256` and `size_bytes` are only declared until the body ends without an error: compute the digest from the bytes read, and commit only after the end of the stream. One function builds the target key for the precheck and the route, with a test that changing each field changes it. `claim`, `settle` and `release` are called holding no connection or open transaction.
+- **S1-P:** the second use is **not** harmless for `payroll_run_document`, which has neither an `Idempotency-Key` nor a unique digest. The route recognises the same bytes on the same run, under the run's lock, and answers with the document already attached.
+
 **Checks again at the claim** (spec AC-6). The route's own checks run again in step 1 and inside its transaction, as today: a permission lost, a record removed, or a limit reached by another member's upload after the opening answers the route's usual message, and `release` leaves the parts for the 24 h.
 
 **Replay order.** A retry with the same `Idempotency-Key` after a settle is answered by the module's replay (step 1) without claiming, so it never meets the 410.
@@ -229,7 +234,7 @@ CREATE TABLE upload.sessions (
     id UUID PRIMARY KEY,
     company_id UUID NOT NULL,
     user_id UUID NOT NULL,
-    purpose TEXT NOT NULL CONSTRAINT sessions_purpose_known CHECK (purpose IN ('finance_document', 'finance_document_replace', 'finance_contract_attachment', 'finance_partner_contract_attachment', 'payroll_run_document')),
+    purpose TEXT NOT NULL CONSTRAINT sessions_purpose_known CHECK (purpose IN ('finance_document', 'finance_document_replace', 'finance_contract_attachment', 'finance_partner_contract_attachment', 'finance_service_contract_attachment', 'payroll_run_document')),
     target_key BYTEA NOT NULL CONSTRAINT sessions_target_key_length CHECK (octet_length(target_key) = 32),
     size_bytes BIGINT NOT NULL CONSTRAINT sessions_size_range CHECK (size_bytes BETWEEN 1 AND 62914560),
     sha256 BYTEA NOT NULL CONSTRAINT sessions_sha256_length CHECK (octet_length(sha256) = 32),
