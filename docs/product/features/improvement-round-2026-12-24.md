@@ -49,7 +49,7 @@ Remove the menu entry, the page, and every link to it, for both company kinds. A
 |---|---|---|
 | The whole **Secagem** menu group (Turnos, Custo da secagem, Secadores e silos) | `/secagem/*` | See the note below |
 | **Capacidade de recebimento** | `/comercial/capacidade-de-recebimento` | Also remove the "Ver capacidade de recebimento" button on Tickets. The editable dashboard ("Meu painel", #80) replaces it: keep the backend calculation and the settings its cards use. Release this removal together with or after #80, never before |
-| **Posição da safra** | `/comercial/posicao-da-safra` | "Fechamento de safra" is reached only through this screen. Move its entry to Estoque > Safras (list and detail) **before** removing it. Links from stock movements to a closing must keep working |
+| **Posição da safra** | `/comercial/posicao-da-safra` | "Fechamento de safra" is reached only through this screen. Move its entry to Estoque > Safras (list and detail) **before** removing it. Links from stock movements to a closing must keep working. **Changed (user, 2026-12-24):** it leaves only the grain merchant; the farm keeps it until "Produzido", "A vender" and "Saldo na cerealista" exist on another screen |
 | **Padrões de classificação** | `/comercial/padroes-de-classificacao` | Remove only the registry screen. The quality items on each sale contract stay as they are, typed on the contract. Contracts already registered don't change. New contracts stop copying a standard the user can no longer see or edit **[default]** |
 | **Resumo por categoria** | `/financeiro/resumo-por-categoria` | The categories themselves stay |
 | **Relatório de gastos** (and its print page) | `/financeiro/relatorio-de-gastos` | — |

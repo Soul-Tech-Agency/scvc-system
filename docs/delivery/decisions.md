@@ -1580,3 +1580,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - The invitation leaves from the manager's own WhatsApp.
   - One new table keeps the invitations; nothing existing changes or is erased.
   - The other new texts are shown to the user before they go live.
+- **Five answers (user, 2026-12-24, "faça o que você recomenda"):**
+  - **Salary paid by another company of the same owner** stays allowed, with its account and, when credit cards exist (#146), with its card. The assistant's rule on payroll stays.
+  - **"Posição da safra" stays on the farm** and leaves only the grain merchant, until "Produzido", "A vender" and "Saldo na cerealista" exist on another screen. Changes item 2 of the [improvement round](../product/features/improvement-round-2026-12-24.md).
+  - **Charts with names** of people and companies: only to who already sees them on their own screens (C-6 of [custom-dashboard](../product/features/custom-dashboard.md#s2-charts)).
+  - **"Monte o seu gráfico"** comes after the money and the grain charts (C-7).
+  - **Text approved** for the assistant: "O texto tem "[funcionário]", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema."
