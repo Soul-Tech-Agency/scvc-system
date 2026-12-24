@@ -1,6 +1,7 @@
 # ADR 0035: Printable forms: Typst engine, user-built block templates, issued-form record
 
 **Status:** **accepted (user approval 2026-11-26)**, revision 7 (at b24fe489), together with spec #87 v5; **Amendment 2 (2026-12-21), proposed, round 2**, for spec v6 (documents with variables): its open choices were decided by the Architect, and one by the Maestro (A2.12 item 9), under the user's delegation of 2026-12-21, for the user's review. Round 1 (at 4ae56d9c): Code Reviewer and Database Architect changes required, QA [Security] approve with changes; all folded in round 2 (A2.16). Database Architect, QA [Security] and Code Reviewer approved it (revision 6, plus revision 7's final DBA review). Not built. **Amendment 1 (2026-11-26, after acceptance, additive, no user decision changed):** answers to the designer's requests (#87 screens), see "Amendment 1" before Slices.
+- **Amendment 3 (2026-12-24), designed document templates (proposed, not built):** header, footer, images, tables and style in a `format: 2` definition with a separate layout revision 2, the old one frozen; image upload; the editor on the page; the assistant on drafts only. See "Amendment 3" before Slices.
 - **Amendment 2 (2026-12-21), documents with variables (spec v6, AC-51..AC-77, M-1..M-24):** template kind; the document definition (structured nodes, variables, free fields, data source, partner role, signatures); the multi-page document renderer with its footer and the AC-71 golden test; additive `issued_forms` columns and the frozen snapshot in a create migration; ports and public queries over `finance`, `party`, `fiscal`, `inventory`; the record permission inside the module; pt-BR formatting and money por extenso; the slices re-cut (documents first, the company logo to slice 2, fichas to slice 3); `document_too_long`, `record_unavailable`. See "Amendment 2" before Slices.
 - **Revision 7 (2026-11-26, night), the user's answers and spec v5:** (amended for AC-50: `issued_forms.template_name` stores the name at issue; reprint file names, the issued list and the export read it, D5, D12, D13.) U-a (a) the only draft of a never-published template can't be discarded (D5, D12); U-b (a) `PATCH /printable-forms/templates/{id}` renames a template, also the way out of the reactivate conflict (D5, D12, D13); U-c (a) the 50 template logos per company kept, with a picker served by the new `GET /printable-forms/logos` (D5, D12); spec v5's cap message, `payload_too_large` (413), and an issue's lock-wait timeout answered with the spec's `render_busy` instead of a new `busy` text (D12).
 - **Revision 6 (2026-11-26, evening), round 2 of the reviews folded:** the issued-forms CSV carries `id`, issuer id and `field_values` (CR-N1, D13); a foreign or unknown `logo_id` is a hard 422 everywhere, previews included (CR-N2, Sec-N5, D4); line feeds allowed in text-box values only (CR-N3, D4); `lock_timeout` aligned with the bounded hold and its expiry answered 503 `busy` (CR-N4, D12); export folder suffix from the UUID's random tail (Sec-N1, D13); PNG chunks kept by allow-list (Sec-N2, D10); print rendition built under a render slot with bounded memory, resize/encoder crates pinned (Sec-N3, DBA, D10); `LIKE` escaping (Sec-N4, D5); `definition ? 'format'`, `copied_from_id` frozen except to `NULL`, the permit-while-waiting note (DBA lows, D5, D8); font coverage of system-list labels noted for the PO (CR-N5). U-a and U-b stay pending.
@@ -788,6 +789,199 @@ Round 3 (the envelope and the build fixes) is A2.17.
 - **`issued_forms.page_count`** (A2.4), in the same create migration (1-M1a has not shipped); `IssuedForm.page_count` in the fragment.
 - **`printable_forms.inbox`** in the same create migration (A2.4), for the `CompanyPurged` subscriber. Maestro's ruling.
 - **A repeated free-field label is incompleteness** (A2.3), not a hard 422. Maestro's ruling.
+
+## Amendment 3 (2026-12-24): designed document templates
+
+**Status:** proposed, for the reviews of the Code Reviewer, the Database Architect and QA [Security]. Nothing is built. **Spec:** [designed-document-templates](../product/features/designed-document-templates.md) (AC-78 to AC-101). **Supersedes, for documents:** M-3's closed formatting, D-13's "assistant out" (D12), the header rule of A2.3's slice 2 note (it moves to `format: 2`), D-35's cap. Everything else of D1 to D14 and Amendment 2 stays.
+
+Facts below marked *(measured)* come from a throwaway program run on `main` at e8d151a7 against the real `shared_kernel::typeset`, in a debug build. The program is not in the repository.
+
+### A3.1 The old layout is frozen, the new one is another program
+
+- **Today** the renderer has one program, `document.typ`, and `LAYOUT_REVISION = 1` is stored at publish but never read when rendering. A change to that file would change every published version. So:
+- **Revision 1** is `document.typ`, its render tree JSON (`tree_json.rs`) and its four DejaVu faces. **None of the three is edited again.** Its known defects stay in it: a word longer than the line runs past the margin, and a line may break between "R$" and the amount.
+- **Revision 2** is a new embedded program, `document_v2.typ`, with its own tree serializer and its own font set.
+- **The definition's `format` chooses the revision:** `format: 1` renders with revision 1, `format: 2` with revision 2, in the builder preview, publish, issue preview and issue. For a published version, the stored `layout_revision` is used and must match the format; a mismatch is an internal error (500), never a fallback. An unknown revision is the same error.
+- **Fonts belong to the program.** `typeset`'s `Program` declares its faces, and the `World` gives each program only those. Revision 1 keeps the same four faces in the same order, so new fonts can't change its fallback. *(Measured: an extra input the program doesn't read leaves revision 1's PDF bytes unchanged.)*
+- **Later fixes** to revision 2, once a version is published with it, are a revision 3 (D-26).
+
+Rejected: editing `document.typ` with "if there is a header" branches (each later change would put old versions at risk); converting published versions to the new format (D-3, D-7); choosing by date.
+
+### A3.2 The definition, `format: 2`
+
+`format: 1` definitions are never rewritten: their parser, their strict key list and their stored JSON stay. `format: 2` has all of A2.3 plus:
+
+```json
+{
+  "format": 2,
+  "kind": "document",
+  "style": { "preset": "campo", "accent": "#1F6B3A", "font": "dejavu_sans",
+             "section": "boxed", "spacing": "normal" },
+  "header": { "logo": { "source": "company" }, "title": "Contrato de compra", "subtitle": null },
+  "footer": { "company": ["name", "document"], "text": null },
+  "body": [
+    { "type": "image", "image_id": "…", "width_mm": 60, "align": "center" },
+    { "type": "table", "look": "bands", "header_row": true,
+      "columns": [ { "width": 1, "align": "left" }, { "width": 2, "align": "left" } ],
+      "rows": [ [ { "content": [] }, { "content": [] } ] ] }
+  ]
+}
+```
+
+- `style` is required; `header` and `footer` are optional, and absent means none. `preset` is a label for the screen: the renderer reads only the other fields, so changing a ready-made style later changes no template (AC-86).
+- `accent` is `#RRGGBB`, upper case. `font` is one of `dejavu_sans`, `liberation_sans`, `liberation_serif`. `section` is `plain`, `ruled`, `boxed`. `spacing` is `compact`, `normal`, `wide`. `look` is `lines`, `grid`, `bands`.
+- `header.logo` keeps D2's shape (`company`, `template` with `logo_id`, `none`). `footer.company` is a set of `name`, `document`, `state_registration`, `address`, printed in this order.
+- A cell's `content` holds A2.3's inline nodes. Column `width` is a whole number from 1 to 12, a share of the text's width. Every row has as many cells as there are columns.
+- **Paths** extend A2.3: `body.<i>.rows.<r>.<c>.content.<j>`, `body.<i>.image_id`, `header.title`, `footer.text`, `style.accent`.
+- **Every walk over the content includes the cells:** `chips()`, the required permissions (AC-67), the removal guard (AC-55), the character check, the limits and the render budget. A test puts `partner.document` only inside a cell and expects `partner:read` to be required. The footer's company data needs no permission, as `company.*` today.
+- **Level 1 (hard 422):** closed enums, unknown keys, limits, the shape of the table, an image or logo that isn't the company's ("Imagem não encontrada. Envie a imagem de novo."), an accent with contrast below 4,5:1 on white. **Incompleteness:** a header with no title ("Escreva o título do cabeçalho.").
+- **From 1 to 2:** the screen builds the `format: 2` definition with preset `classico` when the first design item is added (AC-99). Draft save accepts either format on a draft; `format: 2` can go back to 1 only when the sent definition is a valid `format: 1`. New templates start in `format: 2`, preset `classico`, from the release that offers the design on the screen.
+
+### A3.3 The renderer, revision 2
+
+Same engine, same rules as A2.7: one fixed program, JSON inputs only, text placed as content, `hyphenate: false`, footer number and page, sticky headings, unbreakable signatures, determinism.
+
+- **"Clássico" keeps A2.7's metrics**, so an old contract moved to the new layout looks the same. It is not promised to be the same bytes.
+- **Long words (AC-85).** *(Measured: in a table cell, a word with no space wider than the column prints over the next column and off the page.)* Revision 2 measures each word against the width it has. A wider one gets break opportunities between its grapheme clusters; other words are untouched. *(Measured: with zero-width spaces, a 66-letter word wraps inside its cell.)* The cost: text copied from the PDF carries those invisible characters in these words only. The build looks first for a way that leaves none.
+- **Rows.** The header row repeats on each page *(measured)*. A row that fits on a page is kept whole; the program measures it, and a taller one may break. *(Measured: an unbreakable row taller than the page is cut at its foot, so "never break" is not an option.)*
+- **Images.** Rust computes width and height in millimetres from the stored pixel size, scaled down to the text area's height, and sends both. The program never measures the file.
+- **Section frames** are built by Rust: a frame opens at a Título and closes before the next Título, a `page_break`, or the signatures, because the engine refuses a page break inside a container. A frame may continue on the next page. The signature block stays outside.
+- **Header:** D3's logo box at the left, title and subtitle at the right, wrapping; it is part of the first page's flow.
+- **Footer:** Rust sends the lines; the program measures the block and sets the bottom margin from it, up to 45 mm. The limits of AC-79 keep it below that; a test proves it with every item at its longest.
+- **"R$" and amounts, "CEP" and numbers** are joined with a no-break space, in revision 2's tree only.
+- **Page starts.** The compile also returns the path of the block at the top of each page, through the metadata query the kernel has. Both previews answer it as `page_starts`, for AC-88.
+- **Render budget (A2.7):** a cell weighs 60 plus its text, an image 500, the header 200. Initial values; the worst-case test (every limit at once, under 3 s in release, flat memory) lowers them if needed.
+
+### A3.4 Fonts
+
+Liberation Sans and Liberation Serif, four faces each, embedded from a pinned release with its hash. License OFL-1.1, already in `deny.toml`'s allow-list; `NOTICE` and the licenses page (ADR 0033 A14) gain them. Text falls back to DejaVu Sans, so the characters accepted stay exactly today's and no register value starts to be refused. The browser gets the same files from our own origin for AC-88. The binary's growth is measured and reported.
+
+Rejected: Arial and Times New Roman (license); fonts sent by users (font parsing of untrusted files); a font service (network).
+
+### A3.5 Images: storage and upload
+
+**Why Security comes first.** The engine's advisories were accepted on 2026-12-24 on the ground that it handles only fonts and templates the system controls. An image sent by a user changes that ground. The rule here keeps it nearly true: **the engine only ever reads image files that our own code wrote**, never the bytes a user sent.
+
+- **One library.** Template logos and images share `printable_forms.logos`, which exists and is empty of use today. Additive columns: `name TEXT NULL`, `preview_file_id UUID NULL`. Its guards stay: rows are never updated, and deleted only by the purge (question 3 of the spec would add a second, narrow path, only after the user's yes).
+- **Route:** `POST /printable-forms/images` (multipart: file, `name`, `use: logo | image`), `GET /printable-forms/images` (list), `GET /printable-forms/images/{id}/thumbnail`. They replace D12's three logo routes, never built. Permission `printable_form_template:manage`. Upload refused to assistants and integration keys.
+- **Checks, in order:** permission; size while reading (5 MB; 1 MB for `logo`); hourly limit (20 per user, D10); the company's cap; type by content, PNG or JPEG only; dimensions from the header, before decoding; decode with memory limits (D10) under a render slot; orientation applied; **re-encoded by us**, which drops every metadata block and anything after the image's end. A failure at any point answers its text and keeps nothing.
+- **What is kept:** the print file (longest side up to 1.600 px, 600 px for a logo; JPEG for photos, PNG when there is transparency; reduced again until it is under 1 MB) and a preview file (longest side up to 400 px). The original is not kept.
+- **Unsupported on purpose:** SVG, WebP, GIF, TIFF, PDF, and any address of an image on the web. The server never fetches an image.
+- **Reading:** always by `(company_id, id)`; another company's id answers as an unknown one. Thumbnails are served as the stored files are (`nosniff`, private).
+- **Orphans:** file first, row after, as `file-storage.md` says; a failed row removes the file.
+- **Purge and export:** the company's purge deletes rows and both files; the export carries the print file and a CSV with id, name, date and size.
+
+### A3.6 Images inside the engine
+
+- `typeset`'s safety test forbids `image` in every program. It gains one named permission, held only by `document_v2.typ`: `image` may be called in **one** place, over bytes from the job's inputs, with a fixed `format` of `png` or `jpg` sent by Rust. A path stays impossible: `World::file` still refuses every id. *(Measured: `image` over input bytes works with `World::file` closed, gives the same bytes on each run, and a path fails to compile.)*
+- **Separate allowance for files.** The kernel's 1 MiB cap on inputs stays for the JSON. Files get their own: 11 files and 6 MiB per job. *(Measured: a 1.000 × 1.000 image of noise goes over the present cap and is refused.)* A definition whose images go over 6 MiB together is a level 1 refusal, "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor.", so an issue never meets it; the company logo has its 1 MiB share reserved.
+- *(Measured: a damaged PNG fails the whole document.)* The re-encoding of A3.5 prevents it. If a stored file can't be read, the preview and the issue answer an error and log ids only; a document is never issued with a hole.
+- **Previews use the preview file, issue uses the print file.** Sizes in millimetres are the same, so lines and pages are the same; only the sharpness differs. A test compares `page_starts` and the text of each page for both. This keeps an answer small: *(measured)* an image embeds in the page's SVG at almost twice its PDF size. The answer is capped at 8 MB.
+- An issued document records the company logo's hash in `issued_forms.logo_sha256` (D5). The other images are fixed by the version.
+
+### A3.7 The company logo
+
+D14 is a prerequisite of `header.logo.source = company` and isn't on `main` yet. Slice 3a of the ADR delivers it, under A3.5's checks. Until then the header offers the template's own logo and "Sem logotipo".
+
+### A3.8 The editor
+
+- **The page is an A4 surface in the present ProseMirror editor**, with the template's fonts, sizes and colors in CSS, plus node types for image, table and frame. It is not HTML storage: the document converts to the definition, as today, and the definition is the only thing sent.
+- **The engine is the judge.** The browser doesn't break lines exactly as the engine does. So page ends are drawn from `page_starts` of the last builder preview, and "Ver como imprime" shows the engine's own pages (SVG in `<img>`, never inline, A2.7). The present preview budget and one-at-a-time rule stay.
+- **Paste (A2.13's rules stay):** still parsed in an inert document. Tables are accepted as text cells; images, links, styles and any HTML node are dropped.
+- **Tables** use `prosemirror-tables` (MIT) if QA [Security] approves the exact version, as 1-F0 did; merged cells turned off.
+
+Rejected: editing over the server's SVG pages (every letter would need a render); an editor that stores HTML; a separate visual tool.
+
+### A3.9 The assistant
+
+**Enforced in the API.** Today one guard refuses assistants in every use case (D12). It becomes two: `guard` stays on everything, and `guard_draft` is used only by the operations below. A test lists every route of the module and expects 403 for an assistant on each one not in this table, so a new route is closed by default.
+
+| Operation | Class | Note |
+|---|---|---|
+| `limits`, `document_catalog`, `template_list`, `template_get`, `template_version_get` | read | documents only; answers as the screen's |
+| `image_list` (new) | read | id, name, date, size in pixels; never the picture |
+| `template_create` | write | kind `document` only |
+| `template_draft_start` | write | |
+| `template_draft_edit` (new) | write_s | the only way it changes content |
+
+Everything else stays `closed`: publish, issue, both previews, the contract picker, archive, reactivate, rename, copy, delete, discard, whole-draft save, image upload, and every issued-document read.
+
+- **`PATCH /printable-forms/templates/{id}/draft`** takes `row_version` and up to 30 changes, applied in order, all or nothing: `insert_block`, `replace_block`, `remove_block`, `set_style`, `set_header`, `set_footer`, `set_signatures`, `set_free_field`, `remove_free_field`. Blocks are named by position in the version read. The result goes through the same validation as a save. It never publishes and has no option to.
+  Rejected: opening the whole-draft save. The model would have to send back the whole contract for each change, and a clause lost on the way is easy to miss.
+- **The preview is complete or refused.** The enricher builds the list of what enters, leaves and changes from the stored draft, not from what the model says about it. Removed and replaced text is shown whole. When it doesn't fit the preview's 40 lines and 8 KiB, the change is refused with "São mudanças demais para conferir de uma vez. Peça em partes.": this operation doesn't use the generic shortened summary. The confirmation is bound to the exact changes and to `row_version`; a draft changed meanwhile answers 409 (AC-93).
+- **Mark:** `template_versions.edited_by_assistant BOOLEAN NOT NULL DEFAULT false`, additive, set by `draft_edit`, returned as a field and kept through later human saves; the screen shows it only on a draft, and a new draft starts with `false`. The audit records ids, version and the number of changes, "via assistente", never text. This adds to AC-41, which doesn't audit a person's draft saves.
+- **Image link:** `attachment_upload_link` gains the target `template_image`, answering `{APP_URL}/formularios/modelos/{id}/imagens/enviar?empresa={company_id}`. As in ADR 0023, the link holds ids only and is worth nothing without login and permission. Opening it changes nothing; the page shows the company and the template before the file is chosen, and never switches company silently.
+- **Injection (P-7):** template text, cell text and image names are data. The tool descriptions say so, and the limits above hold even if the model is fooled: the worst outcome is a proposed draft change that the user sees whole and may refuse.
+- **Employees' names** follow the assistant's present rule on bodies and answers (AC-8c of the MCP spec). A template with an employee's name typed in its free text is an edge that Security decides in the review.
+
+### A3.10 Data
+
+One additive migration in `printable_forms`: the three columns of A3.5 and A3.9. No table or column is dropped, narrowed or rewritten, and no stored definition is touched. The Database Architect confirms that the guards of published versions and logos accept the new columns.
+
+**Going back a release:** the previous binary doesn't know `format: 2`. Old templates and every stored PDF keep working with it; designed templates wouldn't open until the newer release returns. The build tests what the lists do in this case and the deploy note says it.
+
+### A3.11 Proof that nothing old changes
+
+Reprints are safe by construction: the PDF is served from storage and nothing renders it again. What renders again is a **published version**, in the issue preview and in a new issue. Six proofs:
+
+1. **More reference files, pinned first.** Today one document is pinned (AC-71, one page). Before any change to the renderer, a branch with tests only pins, from `main`'s code: numbered and bulleted lists; page breaks and a 10-page document; every blank value; bold, italic, underline and bold italic together; the four alignments; 1 and 4 signatures; each data source; a word longer than the line. For each: the definition, the render tree JSON, the PDF's SHA-256, each page's SVG SHA-256, and the page count.
+2. **Frozen sources.** A test holds the SHA-256 of `document.typ` and of the four DejaVu files, and the list and order of revision 1's faces.
+3. **Same bytes after.** The same tests run unchanged in every later branch. The switch that rewrites the reference files (`PRINTABLE_FORMS_UPDATE_GOLDEN`) refuses to rewrite revision 1's. A change to one of them needs the user's decision, an engine upgrade included.
+4. **Definitions.** Each pinned `format: 1` definition is parsed and written back as the same JSON, and the API's answer for it gains no field inside `definition`.
+5. **Real versions, before the deploy.** `check-printable-templates` (D1) prints, for each published version, ids, page count and the SHA-256 of its PDF with the catalog's sample values, a fixed number and a fixed moment. It only reads, and prints no name and no text. It is built twice, on the release in production plus this command alone and on the new release, and run on the same restored copy of the database. The two lists must be equal. One different line stops the deploy.
+6. **Issued documents.** On the same copy, before and after the migration: the count and the `sha256` column of `issued_forms` are equal, and each stored file still has its recorded hash.
+
+A negative test shows the net works: one changed value in a copy of `document.typ` must make proof 1 fail.
+
+**New layout:** its own reference files, among them AC-85's long name and address and AC-101's contract. A geometric check reads the position of every piece of text and fails if any is outside its cell or the margins. The user approves the four styles' pages once (as AC-71's).
+
+### A3.12 Build order
+
+Each branch is at most one day, one owner per module at a time (A2.13's rules). "S" waits for A3.13.
+
+| # | Build | Content | Needs |
+|---|---|---|---|
+| V-0 | tests only | A3.11's proofs 1, 2, 4 | this amendment approved |
+| V-1 | `typeset` (Integration) | fonts per program; the new faces and notices | V-0 |
+| V-2 | definition | `format: 2`, both validation levels, limits, budget | V-0 |
+| V-3 | program | `document_v2.typ`, tree, revision chosen by format, long words, tables, style, footer, `page_starts` | V-1, V-2 |
+| V-4 | routes and command | builder preview, publish and issue with revision 2; `check-printable-templates` | V-3 |
+| V-5 **S** | images | A3.5, migration, purge, export | V-2 |
+| V-6 **S** | images in the engine | A3.6 | V-3, V-5 |
+| V-7 **S** | company logo | D14 in `party` | A3.13 |
+| V-8 | editor | page surface, style, header, footer, tables; then images; then paste | the designer's specs; V-4, V-6 |
+| V-9 **S** | assistant, API | `guard_draft`, `draft_edit`, `image_list`, the mark | V-4 |
+| V-10 **S** | assistant, MCP | classes, enricher, link, the link's page | V-9, V-5 |
+| V-11 | acceptance | AC-101 end to end; A3.11's proofs 5 and 6 | all |
+
+The fragment `0035-printable-forms.openapi.yaml` is updated in V-4, V-5 and V-9, each with its routes; today it still says that every route refuses assistants.
+
+### A3.13 Security review, before the code of the "S" builds
+
+QA [Security] answers approve or change on each point:
+
+1. **The engine's accepted advisories** (decisions of 2026-12-24) with images from users: does "the engine reads only files we re-encoded" hold their ground? If not, the user decides again.
+2. Decoding: pinned decoder versions, memory and time limits, an image that expands hugely, files valid as two types, animated PNG, color profiles, CMYK JPEG.
+3. Metadata gone from the kept files, proven by a test with place and camera data.
+4. The single `image` call of A3.6 and its test; `World::file` still closed.
+5. Company isolation of images in the list, thumbnail, draft save, preview, issue, `draft_edit` and purge.
+6. Cost: uploads, 6 MiB jobs, 8 MB answers, the budgets per user and company.
+7. The assistant: the closed-by-default route test, the complete preview, the binding to `row_version`, the mark, and that no path publishes or issues.
+8. The upload link: no secret, no state change on open, no silent change of company, the notice of who sees the image.
+9. Injection through text, cells and image names, with tests of hostile content.
+10. Personal data: images of people, a name typed in a template that the assistant reads, employees.
+11. The table package of A3.8, exact version.
+
+### A3.14 Decided by the Architect, for review **[Arch-24]**
+
+`format` chooses the revision (A3.1); new templates in `format: 2` (A3.2); three fonts (A3.4); one library in the existing table, cap 200 (A3.5); the original file not kept (A3.5); the preview uses smaller files (A3.6); `draft_edit` instead of the whole save (A3.9); the preview refused when it doesn't fit (A3.9); the numeric limits and weights. The spec's four questions are the user's.
+
+### A3.15 Consequences
+
+- Two programs to keep. The old one is only tested, never edited.
+- The render takes more memory and time with images; the worst-case test gives the numbers before V-8.
+- A document gets larger: up to 6 MiB with images, against tens of KiB today. Storage and backups grow with each issue.
+- Claude can prepare a contract's template but a person always publishes it.
 
 ## Slices
 
