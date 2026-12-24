@@ -1143,6 +1143,53 @@ async fn the_export_of_a_company_carries_only_its_documents_and_its_pdfs(pool: P
     assert!(!empty.has_more);
 }
 
+#[sqlx::test]
+async fn the_export_of_a_removed_company_names_who_issued_and_leaves_a_former_member_blank(
+    pool: PgPool,
+) {
+    use data_export::CompanyDataSource;
+
+    let api = Running::start(pool).await;
+    let (owner, desk, template, contract, _) = seeded(&api).await;
+    let issuer = restricted(
+        &desk,
+        &owner,
+        1,
+        "emissor@example.com",
+        &["printable_form:issue", "contract:read", "partner:read"],
+    )
+    .await;
+    let (status, issued) = issuer.issue(&template, &contract).await;
+    assert_eq!(status, StatusCode::CREATED, "{issued}");
+    let former = issuer_user(&api).await;
+    let member = member_id(&api, &owner, &desk.company, former).await;
+    let (status, _) = desk
+        .call("DELETE", &format!("/members/{member}"), None)
+        .await;
+    assert!(status.is_success(), "{status}");
+    let (status, _) = desk.call("DELETE", "/company", None).await;
+    assert!(status.is_success(), "{status}");
+
+    let batch = PrintableFormsCompanyData::new(api.pool.clone())
+        .files(desk.company_id(), data_export::FIRST_PAGE)
+        .await
+        .unwrap();
+
+    let csv = crate::adapters::testing::text_of(&batch, "formularios/emitidos.csv");
+    let issuers: Vec<(&str, &str)> = csv
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let mut fields = line.split(';').skip(6);
+            (fields.next().unwrap(), fields.next().unwrap())
+        })
+        .collect();
+    let former = former.to_string();
+    assert_eq!(issuers.len(), 2, "{csv}");
+    assert_eq!(issuers[0].1, "Dora", "{csv}");
+    assert_eq!(issuers[1], (former.as_str(), ""), "{csv}");
+}
+
 async fn purge(api: &Running, desk: &Desk<'_>) {
     let (status, requested) = desk
         .call(

@@ -353,6 +353,8 @@ describe("Um contrato de serviço (QA)", () => {
         "Este ticket já foi cobrado em uma medição. Para desvinculá-lo ou cobrá-lo de novo, estorne a medição.",
       ),
     ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 });
 

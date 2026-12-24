@@ -10,6 +10,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `h1` | Resumo | system |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
 | Section | Meu painel | spec |
+| Loading · loading again | Carregando o painel… · Recarregando… | user, 2026-12-24 |
 | Count | 5 de 24 cards | approve |
 | Refresh time | Atualizado às 14:32 | system / spec |
 | Button | Atualizar · pending: Atualizando… | system |
@@ -58,7 +59,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `no_permission`, formula | Sem permissão para ver um dos dados deste card. | spec (AC-14) |
 | `no_permission`, second line | Peça a um dono da companhia para liberar o acesso. | approve |
 | `unavailable` | Este dado não está disponível agora. | approve |
-| `unavailable`, second line | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (the API's own texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." are in ADR 0030 D3 and D4, but the answer carries no reason: Q-H6) |
+| `unavailable`, second line | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (the API's own texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." are in ADR 0030 D3 and D4, and the answer's `reason` says which one applies: Q-H6) |
+| `unavailable`, `no_priced_purchase` · `no_priced_sale` | Nenhuma compra com preço nesta safra. · Nenhuma venda com preço nesta safra. | user |
 | `unavailable` button | Editar card | approve |
 | `no_current_harvest` | Nenhuma safra em andamento | user |
 | `no_current_harvest`, second line | Quando uma safra começar, o valor aparece aqui. | approve |
@@ -102,16 +104,19 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approve |
 | Invalid fields (status) | Corrija os campos marcados. | system |
 | Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approve |
+| Remove dialog, last card | O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | user, 2026-12-24 |
 | Not found | Card não encontrado · Ele pode ter sido removido. Volte ao painel e tente de novo. · Voltar ao painel | system pattern (6.7) |
 | Editor conflict | O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
 | Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel. | approve |
 | Gone product / harvest | Este produto não existe mais. Escolha outro. · Esta safra não existe mais. Escolha outra. | approve |
+| Gone account | Esta conta não existe mais. Escolha outra. | user, 2026-12-24 |
 
 ## The formula builder
 
 | Where | Text | Source |
 |---|---|---|
 | Measure trigger | Escolha o número | approve |
+| Measure search · nothing found | Buscar número · Nenhum número encontrado. | user, 2026-12-24 |
 | Measure required | Escolha o número que o card mostra. | approve |
 | Groups | Dinheiro · Estoque · Contratos · Posição da safra · Recebimento e lousa | approve |
 | Combine menu | Combinar com… · Outro número do sistema · Valor fixo · Grupo entre parênteses | approve |
@@ -122,6 +127,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Row buttons | Subir o número 2 · Descer o número 2 · Remover o número 2 | system pattern |
 | Row status | Número 2 movido para a posição 1 de 3. | system pattern |
 | Account | Conta · Todas as contas | approve |
+| Account trigger | Escolha a conta | user, 2026-12-24 |
 | Due until | Vencimento até · Deixe em branco para somar tudo que está em aberto. | approve |
 | Product | Produto · Escolha o produto. | system / approve |
 | Capacity product | Produto (opcional) · Sem produto, mostra o total em reais. Com produto, mostra as sacas. | approve |
@@ -129,6 +135,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Type | Tipo da safra · Todas as safras em andamento · 1ª safra (verão) · 2ª safra (safrinha) · 3ª safra · Sem tipo | spec / approve |
 | Type, today | Hoje: Soja 2026/27. · Hoje: nenhuma safra em andamento. | approve |
 | Type required | Escolha o tipo de safra para {produto}. | user |
+| Type trigger | Escolha o tipo | user, 2026-12-24 |
 | "Sem tipo" help | Para a safra cadastrada sem tipo. O card continua lendo essa safra mesmo quando começar outra do mesmo produto. | approve |
 | Owner | De quem é o estoque · Da companhia · De terceiros | approve |
 | Unit | Unidade · Sacas (sc) · Quilos (kg) · Toneladas (t) | approve |
@@ -137,6 +144,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | No product permission | Você não tem permissão para escolher produtos. | approve |
 | Stored measure, no permission | Você não pode ver este dado agora. | approve |
 | Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approve |
+| Fixed number with a dot | Use vírgula para as casas decimais. | user |
 | Fixed number errors | Digite o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approve |
 | Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
 | Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. O máximo é 5 níveis. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional) |

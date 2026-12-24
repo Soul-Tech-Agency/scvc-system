@@ -1,0 +1,428 @@
+mod data;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use serde::Deserialize;
+use shared_kernel::http::{ApiJson, ErrorBody, error_response};
+use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi, ToSchema};
+use uuid::Uuid;
+
+use crate::application::evaluation::timings::EvaluationTimings;
+use crate::application::ports::catalog_options::CatalogOptions;
+use crate::application::ports::evaluation_sources::EvaluationSources;
+use crate::application::usecases::dashboard::catalog::{
+    GetDashboardCatalogRequest, GetDashboardCatalogUseCase,
+};
+use crate::application::usecases::dashboard::get::GetDashboardUseCase;
+use crate::application::usecases::dashboard::preview::{
+    PreviewCardRequest, PreviewCardUseCase, PreviewedCard,
+};
+use crate::application::usecases::dashboard::reset::{
+    ResetDashboardRequest, ResetDashboardUseCase,
+};
+use crate::application::usecases::dashboard::suggest::{
+    SuggestDashboardRequest, SuggestDashboardUseCase,
+};
+use crate::application::usecases::dashboard::update::{
+    UpdateDashboardRequest, UpdateDashboardUseCase,
+};
+use crate::application::usecases::dashboard::values::{
+    GetDashboardValuesRequest, GetDashboardValuesUseCase,
+};
+use crate::enterprise::value_objects::card_field::PREVIEW;
+use crate::enterprise::value_objects::formula::invalid;
+use crate::infra::database::dashboard_repository::PgDashboardRepository;
+use crate::infra::layout_json::{self, CardJson, LayoutError};
+use data::{
+    DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
+    DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
+};
+
+const LAYOUT_BODY_LIMIT: usize = 32 * 1024;
+
+struct UseCases {
+    get: GetDashboardUseCase,
+    update: UpdateDashboardUseCase,
+    reset: ResetDashboardUseCase,
+    suggest: SuggestDashboardUseCase,
+    catalog: GetDashboardCatalogUseCase,
+    values: GetDashboardValuesUseCase,
+    preview: PreviewCardUseCase,
+}
+
+type DashboardState = State<Arc<UseCases>>;
+type ActiveKind = Option<Extension<CompanyKind>>;
+
+pub fn router(
+    pool: PgPool,
+    sources: Arc<dyn EvaluationSources>,
+    options: Arc<dyn CatalogOptions>,
+) -> Router {
+    let dashboards = Arc::new(PgDashboardRepository::new(pool));
+    let timings = Arc::new(EvaluationTimings::default());
+    let usecases = UseCases {
+        get: GetDashboardUseCase::new(dashboards.clone()),
+        update: UpdateDashboardUseCase::new(dashboards.clone(), sources.clone()),
+        reset: ResetDashboardUseCase::new(dashboards.clone()),
+        suggest: SuggestDashboardUseCase::new(dashboards.clone(), sources.clone()),
+        catalog: GetDashboardCatalogUseCase::new(options),
+        values: GetDashboardValuesUseCase::new(
+            dashboards.clone(),
+            sources.clone(),
+            timings.clone(),
+        ),
+        preview: PreviewCardUseCase::new(dashboards, sources, timings),
+    };
+    Router::new()
+        .route("/dashboard", get(read).put(update).delete(reset))
+        .route("/dashboard/suggestions", post(suggest))
+        .route("/dashboard/catalog", get(catalog))
+        .route("/dashboard/values", get(values))
+        .route("/dashboard/preview", post(preview))
+        .layer(DefaultBodyLimit::max(LAYOUT_BODY_LIMIT))
+        .with_state(Arc::new(usecases))
+}
+
+fn active_company_kind(kind: ActiveKind) -> Result<CompanyKind, UseCaseError> {
+    kind.map(|Extension(kind)| kind)
+        .ok_or_else(|| RepositoryError::Unexpected("the active company kind is missing".into()))
+        .map_err(UseCaseError::from)
+}
+
+enum Refusal {
+    Malformed,
+    UseCase(UseCaseError),
+}
+
+impl From<LayoutError> for Refusal {
+    fn from(error: LayoutError) -> Self {
+        match error {
+            LayoutError::Malformed => Self::Malformed,
+            LayoutError::Refused(error) => Self::UseCase(error.into()),
+        }
+    }
+}
+
+impl From<UseCaseError> for Refusal {
+    fn from(error: UseCaseError) -> Self {
+        Self::UseCase(error)
+    }
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Malformed => error_response(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Requisição inválida.",
+            ),
+            Self::UseCase(error) => error.into_response(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardInput {
+    /// The version read; 0 for the first save.
+    #[schema(minimum = 0)]
+    version: i32,
+    #[schema(value_type = Vec<DashboardCardInput>, max_items = 24)]
+    cards: Vec<CardJson>,
+}
+
+/// Exactly one of the two.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardPreviewInput {
+    /// An unsaved card.
+    #[schema(value_type = DashboardCardInput, required = false)]
+    card: Option<CardJson>,
+    /// A stored card of the member's layout.
+    #[schema(nullable = false)]
+    card_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/dashboard",
+    operation_id = "dashboard_get",
+    tag = "dashboard",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The member's own layout and version in the active company; `version` 0 and no cards without a stored one", body = DashboardBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+async fn read(
+    State(usecases): DashboardState,
+    actor: Actor,
+) -> Result<Json<DashboardBody>, UseCaseError> {
+    let response = usecases.get.handle(&actor).await?;
+    Ok(Json(DashboardBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/dashboard",
+    operation_id = "dashboard_put",
+    tag = "dashboard",
+    security(("session" = [])),
+    request_body = DashboardInput,
+    responses(
+        (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted", body = DashboardBody),
+        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
+    )
+)]
+async fn update(
+    State(usecases): DashboardState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DashboardInput>,
+) -> Result<Json<DashboardBody>, Refusal> {
+    actor.caller().require_user()?;
+    let layout = layout_json::layout(body.cards)?;
+    let response = usecases
+        .update
+        .handle(
+            &actor,
+            UpdateDashboardRequest {
+                version: body.version,
+                layout,
+            },
+        )
+        .await?;
+    Ok(Json(DashboardBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/dashboard",
+    operation_id = "dashboard_reset",
+    tag = "dashboard",
+    security(("session" = [])),
+    request_body = DashboardVersionInput,
+    responses(
+        (status = 200, description = "The layout emptied, with its new version; `version` 0 without a stored one", body = DashboardBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+async fn reset(
+    State(usecases): DashboardState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DashboardVersionInput>,
+) -> Result<Json<DashboardBody>, UseCaseError> {
+    let response = usecases
+        .reset
+        .handle(
+            &actor,
+            ResetDashboardRequest {
+                version: body.version,
+            },
+        )
+        .await?;
+    Ok(Json(DashboardBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/dashboard/suggestions",
+    operation_id = "dashboard_suggest",
+    tag = "dashboard",
+    security(("session" = [])),
+    request_body = DashboardVersionInput,
+    responses(
+        (status = 200, description = "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies", body = DashboardSuggestionsBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 409, description = "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error, or a source that could not be read (`internal`); nothing is stored", body = ErrorBody),
+        (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
+    )
+)]
+async fn suggest(
+    State(usecases): DashboardState,
+    actor: Actor,
+    company_kind: ActiveKind,
+    ApiJson(body): ApiJson<DashboardVersionInput>,
+) -> Result<Json<DashboardSuggestionsBody>, UseCaseError> {
+    let response = usecases
+        .suggest
+        .handle(
+            &actor,
+            SuggestDashboardRequest {
+                version: body.version,
+                company_kind: active_company_kind(company_kind)?,
+            },
+        )
+        .await?;
+    Ok(Json(DashboardSuggestionsBody::new(
+        &response.data,
+        response.truncated,
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/dashboard/catalog",
+    operation_id = "dashboard_catalog",
+    tag = "dashboard",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty", body = DashboardCatalogBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+async fn catalog(
+    State(usecases): DashboardState,
+    actor: Actor,
+    company_kind: ActiveKind,
+) -> Result<Json<DashboardCatalogBody>, UseCaseError> {
+    let response = usecases
+        .catalog
+        .handle(
+            &actor,
+            GetDashboardCatalogRequest {
+                company_kind: active_company_kind(company_kind)?,
+            },
+        )
+        .await?;
+    Ok(Json(response.data.into()))
+}
+
+#[utoipa::path(
+    get,
+    path = "/dashboard/values",
+    operation_id = "dashboard_values",
+    tag = "dashboard",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
+    )
+)]
+async fn values(
+    State(usecases): DashboardState,
+    actor: Actor,
+    company_kind: ActiveKind,
+) -> Result<Json<DashboardValuesBody>, UseCaseError> {
+    let response = usecases
+        .values
+        .handle(
+            &actor,
+            GetDashboardValuesRequest {
+                company_kind: active_company_kind(company_kind)?,
+            },
+        )
+        .await?;
+    Ok(Json((&response.data).into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/dashboard/preview",
+    operation_id = "dashboard_preview",
+    tag = "dashboard",
+    security(("session" = [])),
+    request_body = DashboardPreviewInput,
+    responses(
+        (status = 200, description = "The value of one card, unsaved (`card`) or stored (`card_id`); nothing is stored", body = DashboardCardValueBody),
+        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A `card_id` not in the member's layout (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
+    )
+)]
+async fn preview(
+    State(usecases): DashboardState,
+    actor: Actor,
+    company_kind: ActiveKind,
+    ApiJson(body): ApiJson<DashboardPreviewInput>,
+) -> Result<Json<DashboardCardValueBody>, Refusal> {
+    actor.caller().require_user()?;
+    let card = match (body.card, body.card_id) {
+        (Some(card), None) => {
+            layout_json::card(card, PREVIEW).map(|card| PreviewedCard::Unsaved(Box::new(card)))?
+        }
+        (None, Some(id)) => PreviewedCard::Stored(id),
+        _ => {
+            return Err(UseCaseError::from(invalid(
+                "card",
+                "Informe um card novo ou o identificador de um card do painel.",
+            ))
+            .into());
+        }
+    };
+    let company_kind = active_company_kind(company_kind)?;
+    let response = usecases
+        .preview
+        .handle(&actor, PreviewCardRequest { company_kind, card })
+        .await?;
+    Ok(Json((&response.data).into()))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(read, update, reset, suggest, catalog, values, preview),
+    modifiers(&ActiveCompanyHeader)
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}

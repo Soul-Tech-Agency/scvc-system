@@ -85,7 +85,7 @@ export function AppSidebar({
             const labelId = `menu-${section.id}`;
             return (
               <SidebarGroup key={section.id}>
-                <SidebarGroupLabel id={labelId} className="text-muted-foreground">
+                <SidebarGroupLabel id={labelId} className="text-muted-foreground group-data-[collapsible=icon]:pointer-events-none">
                   {section.label}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>

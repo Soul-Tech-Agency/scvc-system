@@ -67,7 +67,7 @@ The business-day rule and the holiday list are the backend's; the form only desc
 
 | State | What the user sees |
 |---|---|
-| Employee with a salary | the three fields above, filled. The "Dia do pagamento" of a Registrado is the read-only line. Under "Salário mensal": "Mudar o salário vale só para os meses ainda não lançados. Os já lançados ficam como estão." **[Q-E3 default]** |
+| Employee with a salary | the three fields above, filled. The "Dia do pagamento" of a Registrado is the read-only line. A new amount also asks "Novo valor vale a partir de", the start reference month, with the current month as the default (user 2026-11-13, #74 P3, replaces Q-E3) |
 | **Employee registered before this change (no salary)** [AC-26, Q-E7 default] | an `Alert` (info) at the top of the section: "Este funcionário ainda não tem salário. Informe o salário para que os meses passem a ser lançados em Contas a pagar. Nada é lançado antes disso." The three fields are empty, **optional as a group**: all empty saves as today; if any is filled, all that apply are required (messages above). Saving with the group complete launches the current and the next month, and the page says so in the toast: "Alterações salvas. Salário de 10/2026 e 11/2026 lançado." |
 | Changing `pay_day` of a PJ | the same line as the salary: "Mudar o dia vale só para os meses ainda não lançados." |
 | Terminated employee | the section is read-only (`LabeledValue`s) with the line "Funcionário desligado: nenhum mês novo é lançado." |
@@ -155,4 +155,4 @@ Text is always in the badge (color is not the only signal); "Vencida" also has t
 - **Q-D2** Does the API give the first due dates as a preview (1.2)? Architect.
 - **Q-D3** If the launch fails after saving, is it retried by the daily job (1.3)? Backend.
 - **Q-D4** A way to stop launching without terminating (1.4)?
-- Defaults assumed and marked in the text: Q-E1, Q-E2, Q-E3, Q-E4, Q-E6, Q-E7, Q2.
+- Defaults assumed and marked in the text: Q-E1, Q-E2, Q-E4, Q-E6, Q-E7, Q2. Q-E3 was replaced on 2026-11-13 (#74 P3).

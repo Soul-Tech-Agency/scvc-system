@@ -124,6 +124,37 @@ pub async fn company_documents(
         .collect())
 }
 
+/// After a save that answered an error: deletes the stored objects the database has no record of.
+/// When that can't be confirmed, they are kept.
+async fn delete_unrecorded(
+    deps: &ImportDeps,
+    company_id: Uuid,
+    import_id: Uuid,
+    file_id: Uuid,
+    keys: &[String],
+) {
+    let unrecorded = match deps
+        .imports
+        .unrecorded_objects(company_id, import_id, keys)
+        .await
+    {
+        Ok(unrecorded) => unrecorded,
+        Err(_) => {
+            let kept: Vec<&str> = keys
+                .iter()
+                .filter_map(|key| key.rsplit('/').next())
+                .collect();
+            tracing::warn!(import_file_id = %file_id, kept_file_ids = ?kept, code = "import_object_unconfirmed", "could not tell whether an import was saved; its staged objects are kept");
+            return;
+        }
+    };
+    for key in &unrecorded {
+        if deps.storage.delete(key).await.is_err() {
+            tracing::warn!(import_file_id = %file_id, code = "import_object_orphan", "staged object left for the company purge");
+        }
+    }
+}
+
 pub async fn read_note(
     reader: Arc<dyn NoteReader>,
     bytes: Vec<u8>,

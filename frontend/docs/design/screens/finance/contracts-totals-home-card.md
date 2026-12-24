@@ -10,7 +10,7 @@ One look at the home tells the owner, per safra and product, whether there is st
 
 ## Layout
 
-The card goes in the grid of the "Precisa de atenção" section next to "Contratos sem via assinada" (`md:col-span-2` on a wide grid: it carries rows; the counter card stays one column). Heading `h2`-level inside the card is an `h3` "Contratos: compra e venda" (the page's `h1` is "Resumo", the section's `h2` "Precisa de atenção"; the card is a `section` with `aria-labelledby`).
+The card goes in the grid of the "Avisos" section next to "Contratos sem via assinada" (`md:col-span-2` on a wide grid: it carries rows; the counter card stays one column). Heading `h2`-level inside the card is an `h3` "Contratos: compra e venda" (the page's `h1` is "Resumo", the section's `h2` "Avisos"; the card is a `section` with `aria-labelledby`).
 
 Desktop (grain merchant), up to 6 rows, newest safra first, then product name:
 

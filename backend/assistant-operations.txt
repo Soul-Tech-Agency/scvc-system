@@ -39,6 +39,13 @@ auth_session_register                      closed     -        -
 auth_session_remove                        closed     soft     Encerrar sessão
 auth_session_remove_all                    closed     soft     Encerrar todas as sessões
 auth_session_remove_current                closed     soft     -
+dashboard_catalog                          closed     -        -
+dashboard_get                              closed     -        -
+dashboard_preview                          closed     -        -
+dashboard_put                              closed     -        -
+dashboard_reset                            closed     physical -
+dashboard_suggest                          closed     -        -
+dashboard_values                           closed     -        -
 data_export_company_export_download        closed     -        -
 data_export_company_export_list            full_read  -        Listar exportações da empresa
 drying_cost_items_get                      read       -        Consultar itens de custo da secagem

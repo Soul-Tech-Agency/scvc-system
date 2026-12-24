@@ -7,13 +7,13 @@ import { server } from "@/test/msw/server";
 import { aContract } from "../test/factories";
 import { aTotalsGroup, serveContractsTotals } from "../test/contracts-totals";
 import { renderPage, serveContracts } from "../test/helpers";
-import { ContractsSummaryHome } from "./unsigned-contracts-card";
+import { ContractsNotices } from "./unsigned-contracts-card";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 vi.setConfig({ testTimeout: 40_000 });
 
-describe("Resumo without the attention slot", () => {
+describe("Avisos without the attention slot", () => {
   beforeEach(() => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
   });
@@ -27,7 +27,7 @@ describe("Resumo without the attention slot", () => {
         return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
       }),
     );
-    renderPage(<ContractsSummaryHome fallback={<p>redirecionando</p>} />);
+    renderPage(<ContractsNotices />);
 
     expect(await screen.findByText("3 contratos abertos sem via assinada")).toBeInTheDocument();
     expect(screen.queryByText(/sem CPF\/CNPJ/)).not.toBeInTheDocument();

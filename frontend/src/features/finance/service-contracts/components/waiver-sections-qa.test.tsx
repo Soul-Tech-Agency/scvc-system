@@ -260,6 +260,8 @@ describe("QA: accessibility of the new sections", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     const description = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
     expect(description).toHaveTextContent(/O saldo de isenção ficará negativo em 30,00\ssc\./);
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 
   it("toasts the plain text when the unlink creates no charge", async () => {
@@ -278,5 +280,6 @@ describe("QA: accessibility of the new sections", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     await user.click(within(dialog).getByRole("button", { name: "Desvincular" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ticket desvinculado."));
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 });

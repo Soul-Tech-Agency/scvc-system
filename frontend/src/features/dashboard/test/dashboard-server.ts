@@ -1,0 +1,138 @@
+import { delay, HttpResponse } from "msw";
+import { createOpenApiHttp } from "openapi-msw";
+
+import { API_URL } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+
+import type { paths } from "@/lib/api/schema";
+import type { Card, CardValue, Catalog, Dashboard } from "../api/types";
+import { aCatalog, aValue } from "./dashboard-factories";
+
+const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
+
+export const EVALUATED_AT = "2026-12-24T17:32:00Z";
+export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue para ver a versão atual.";
+export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
+
+type Route = "layout" | "values" | "catalog" | "preview" | "save" | "reset" | "suggest";
+type Failure = { status: number; code: string; message: string; field?: string; times?: number };
+type Call = { route: Route; body?: unknown };
+
+export type FakeDashboard = {
+  dashboard: Dashboard;
+  values: Record<string, Partial<CardValue>>;
+  catalog: Catalog;
+  suggested: { cards: Card[]; truncated: boolean };
+  preview: (card: Card | null, cardId: string | null) => Partial<CardValue>;
+  calls: Call[];
+  fail: (route: Route, failure: Failure) => void;
+  recover: (route: Route) => void;
+  hold: (route: Route) => () => void;
+  callsTo: (route: Route) => Call[];
+};
+
+export function fakeDashboard(
+  cards: Card[] = [],
+  values: Record<string, Partial<CardValue>> = {},
+): FakeDashboard {
+  const failures = new Map<Route, Failure>();
+  const gates = new Map<Route, Promise<void>>();
+
+  const fake: FakeDashboard = {
+    dashboard: { version: cards.length > 0 ? 3 : 0, cards },
+    values,
+    catalog: aCatalog(),
+    suggested: { cards: [], truncated: false },
+    preview: () => ({}),
+    calls: [],
+    fail: (route, failure) => void failures.set(route, failure),
+    recover: (route) => void failures.delete(route),
+    hold(route) {
+      let open = () => {};
+      gates.set(route, new Promise<void>((resolve) => (open = resolve)));
+      return () => {
+        gates.delete(route);
+        open();
+      };
+    },
+    callsTo: (route) => fake.calls.filter((call) => call.route === route),
+  };
+
+  const refuse = ({ status, code, message, field }: Failure) =>
+    HttpResponse.json({ error: { code, message, ...(field ? { field } : {}) } }, { status }) as never;
+
+  const enter = async (route: Route, body?: unknown) => {
+    fake.calls.push({ route, body });
+    await gates.get(route);
+    await delay(0);
+    const failure = failures.get(route);
+    if (!failure) return null;
+    if (failure.times !== undefined) {
+      failure.times -= 1;
+      if (failure.times <= 0) failures.delete(route);
+    }
+    return refuse(failure);
+  };
+
+  const isStale = (version: number) => version !== fake.dashboard.version;
+  const conflict = () => refuse({ status: 409, code: "conflict", message: CONFLICT_TEXT });
+  const store = (next: Card[]) => {
+    fake.dashboard = { version: fake.dashboard.version + 1, cards: next };
+  };
+
+  server.use(
+    http.get("/dashboard", async ({ response }) => {
+      return (await enter("layout")) ?? response(200).json({ data: fake.dashboard });
+    }),
+    http.get("/dashboard/values", async ({ response }) => {
+      const refused = await enter("values");
+      return (
+        refused ??
+        response(200).json({
+          data: {
+            version: fake.dashboard.version,
+            evaluated_at: EVALUATED_AT,
+            cards: fake.dashboard.cards.map((card) => ({ ...aValue(fake.values[card.id]), id: card.id })),
+          },
+        })
+      );
+    }),
+    http.get("/dashboard/catalog", async ({ response }) => {
+      return (await enter("catalog")) ?? response(200).json({ data: fake.catalog });
+    }),
+    http.post("/dashboard/preview", async ({ request, response }) => {
+      const body = (await request.json()) as { card?: Card; card_id?: string };
+      const refused = await enter("preview", body);
+      const id = body.card?.id ?? body.card_id ?? "";
+      return (
+        refused ??
+        response(200).json({ data: { ...aValue(fake.preview(body.card ?? null, body.card_id ?? null)), id } })
+      );
+    }),
+    http.put("/dashboard", async ({ request, response }) => {
+      const body = await request.json();
+      const refused = await enter("save", body);
+      if (refused) return refused;
+      if (isStale(body.version)) return conflict();
+      store(body.cards);
+      return response(200).json({ data: fake.dashboard });
+    }),
+    http.delete("/dashboard", async ({ request, response }) => {
+      const body = await request.json();
+      const refused = await enter("reset", body);
+      if (refused) return refused;
+      if (isStale(body.version)) return conflict();
+      store([]);
+      return response(200).json({ data: fake.dashboard });
+    }),
+    http.post("/dashboard/suggestions", async ({ request, response }) => {
+      const body = await request.json();
+      const refused = await enter("suggest", body);
+      if (refused) return refused;
+      if (isStale(body.version)) return conflict();
+      if (fake.suggested.cards.length > 0) store(fake.suggested.cards);
+      return response(200).json({ data: fake.dashboard, meta: { truncated: fake.suggested.truncated } });
+    }),
+  );
+  return fake;
+}

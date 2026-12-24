@@ -4,7 +4,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::application::queries::balance::{
@@ -18,7 +18,7 @@ use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 
 pub async fn find_products(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<ProductSummary>, RepositoryError> {
@@ -28,7 +28,7 @@ pub async fn find_products(
     )
     .bind(company_id)
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     Ok(rows
@@ -44,7 +44,7 @@ pub async fn find_products(
 }
 
 pub async fn find_harvests(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<HarvestSummary>, RepositoryError> {
@@ -54,7 +54,7 @@ pub async fn find_harvests(
     )
     .bind(company_id)
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     Ok(rows
@@ -100,7 +100,7 @@ pub async fn find_entry_harvest_at(
 }
 
 pub async fn find_harvests_on(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     product_id: Uuid,
     on: NaiveDate,
@@ -116,7 +116,7 @@ pub async fn find_harvests_on(
     .bind(company_id)
     .bind(product_id)
     .bind(on)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     Ok(rows

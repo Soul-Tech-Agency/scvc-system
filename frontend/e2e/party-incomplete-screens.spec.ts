@@ -235,7 +235,7 @@ test.describe("Home card (AC-26)", () => {
 
   test("zero: no card and no gap", { tag: "@visual" }, async ({ page }) => {
     await home(page, 0);
-    await expect(page.getByRole("heading", { level: 2, name: "Precisa de atenção" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Avisos" })).toBeVisible();
     await expect(page.getByText(/cadastro incompleto/)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Cadastros incompletos" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
@@ -245,7 +245,7 @@ test.describe("Home card (AC-26)", () => {
     await home(page, "error");
     await expect(page.getByRole("region", { name: "Cadastros incompletos" })).toHaveCount(0);
     await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 2, name: "Precisa de atenção" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Avisos" })).toBeVisible();
   });
 
   test("hidden without partner:read, and no request for the count", async ({ page }) => {

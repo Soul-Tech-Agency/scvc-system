@@ -215,6 +215,15 @@ pub trait ImportRepository: Send + Sync {
         apply: BatchChange,
     ) -> Result<BatchChanges, UseCaseError>;
 
+    /// Which of these stored objects have neither a row nor a pending deletion. Waits, for a
+    /// limited time, for a change of the batch still being saved; an error means unknown.
+    async fn unrecorded_objects(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+        keys: &[String],
+    ) -> Result<Vec<String>, RepositoryError>;
+
     async fn notes_by_keys(
         &self,
         company_id: Uuid,

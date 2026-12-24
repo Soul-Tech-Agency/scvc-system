@@ -661,14 +661,14 @@ pub async fn find_scheduled_salary_payment_states(
 /// The company's sócios (Settings `shareholder_ids`), for `inventory`'s `ShareholderDirectory`
 /// (ADR 0046 D3.10).
 pub async fn find_shareholder_ids(
-    pool: &PgPool,
+    executor: impl sqlx::PgExecutor<'_>,
     company_id: Uuid,
 ) -> Result<HashSet<Uuid>, RepositoryError> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT partner_id FROM finance.settings_shareholders WHERE company_id = $1",
     )
     .bind(company_id)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
     Ok(ids.into_iter().collect())
 }
@@ -677,7 +677,7 @@ pub async fn find_shareholder_ids(
 /// `BoardPriceDirectory` (ADR 0046 D3.10): the latest entry with `effective_at <= at`, ties by
 /// id, as the sale's pricing reads it.
 pub async fn find_board_prices_in_effect(
-    pool: &PgPool,
+    executor: impl sqlx::PgExecutor<'_>,
     company_id: Uuid,
     product_ids: &[Uuid],
     at: chrono::DateTime<chrono::Utc>,
@@ -694,7 +694,7 @@ pub async fn find_board_prices_in_effect(
     .bind(company_id)
     .bind(product_ids)
     .bind(at)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
     Ok(rows
         .into_iter()

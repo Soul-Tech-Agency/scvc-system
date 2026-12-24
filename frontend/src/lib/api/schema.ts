@@ -1076,6 +1076,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dashboard_get"];
+        put: operations["dashboard_put"];
+        post?: never;
+        delete: operations["dashboard_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dashboard_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dashboard_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dashboard_suggest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dashboard_values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/discount-aliases": {
         parameters: {
             query?: never;
@@ -8661,6 +8741,247 @@ export interface components {
             date: string;
             inspected_by: components["schemas"]["PersonData"][];
             not_visited: components["schemas"]["NotVisitedData"][];
+        };
+        DashboardAccountOptionData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Banco do Brasil */
+            name: string;
+        };
+        DashboardBody: {
+            data: components["schemas"]["DashboardData"];
+        };
+        DashboardCardData: {
+            format: components["schemas"]["DashboardFormatData"];
+            formula: components["schemas"]["DashboardFormulaData"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardCardKindData"];
+            /** @example Caixa menos contas a pagar */
+            title: string;
+            /** Format: int32 */
+            width: number;
+        };
+        DashboardCardInput: {
+            format: components["schemas"]["DashboardFormatData"];
+            formula: components["schemas"]["DashboardFormulaData"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardCardKindData"];
+            title: string;
+            /** Format: int32 */
+            width: number;
+        };
+        /** @enum {string} */
+        DashboardCardKindData: "number";
+        /** @enum {string} */
+        DashboardCardStateData: "ok" | "no_permission" | "unavailable" | "division_by_zero" | "too_large" | "no_current_harvest" | "failed";
+        DashboardCardValueBody: {
+            data: components["schemas"]["DashboardCardValueData"];
+        };
+        DashboardCardValueData: {
+            harvests: components["schemas"]["DashboardHarvestRefData"][];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description One line per harvest in progress, for a one-leaf card with the current harvest and no
+             *     type; `null` otherwise.
+             */
+            lines: components["schemas"]["DashboardLineData"][] | null;
+            reason: components["schemas"]["DashboardReasonData"] | null;
+            state: components["schemas"]["DashboardCardStateData"];
+            unit: components["schemas"]["DashboardUnitData"] | null;
+            /**
+             * @description A decimal string already in the card's format, rounded once.
+             * @example 182340.55
+             */
+            value: string | null;
+            warnings: components["schemas"]["DashboardWarningData"][];
+        };
+        DashboardCatalogBody: {
+            data: components["schemas"]["DashboardCatalogData"];
+        };
+        DashboardCatalogData: {
+            accounts: components["schemas"]["DashboardAccountOptionData"][];
+            harvests: components["schemas"]["DashboardHarvestOptionData"][];
+            metrics: components["schemas"]["DashboardMetricData"][];
+            products: components["schemas"]["DashboardProductOptionData"][];
+        };
+        /** @enum {string} */
+        DashboardCatalogUnitData: "brl" | "quantity" | "count" | "brl_per_sc" | "brl_or_quantity";
+        DashboardConstantFormulaData: {
+            /** @example 0.10 */
+            const: string;
+        };
+        DashboardData: {
+            cards: components["schemas"]["DashboardCardData"][];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @enum {string} */
+        DashboardFormatData: "auto" | "number" | "percent" | "integer";
+        /**
+         * @description A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,
+         *     counting the leaf.
+         */
+        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"];
+        DashboardHarvestOptionData: {
+            /** @example soybean */
+            crop: string;
+            /** @description Its period contains today, in Brasília; several of a crop may be current. */
+            current: boolean;
+            /** Format: date */
+            ends_on: string;
+            /** Format: uuid */
+            id: string;
+            /** @example Soja 2026/27 */
+            name: string;
+            /**
+             * @description `first`, `second` or `third`; `null` for a harvest with no type.
+             * @example first
+             */
+            season: string | null;
+            /** Format: date */
+            starts_on: string;
+        };
+        DashboardHarvestRefData: {
+            /** @example soybean */
+            crop: string;
+            /** Format: uuid */
+            id: string;
+            /** @example Soja 2026/27 */
+            name: string;
+        };
+        DashboardInput: {
+            cards: components["schemas"]["DashboardCardInput"][];
+            /**
+             * Format: int32
+             * @description The version read; 0 for the first save.
+             */
+            version: number;
+        };
+        DashboardLineData: {
+            harvest: components["schemas"]["DashboardHarvestRefData"];
+            unit: components["schemas"]["DashboardUnitData"];
+            /** @example 3000.00 */
+            value: string;
+        };
+        DashboardMetricData: {
+            /** @example finance.account_balance */
+            id: string;
+            /** @example Saldo das contas */
+            name: string;
+            params: components["schemas"]["DashboardParamData"][];
+            unit: components["schemas"]["DashboardCatalogUnitData"];
+        };
+        DashboardMetricFormulaData: {
+            /** @example finance.account_balance */
+            metric: string;
+            params?: components["schemas"]["DashboardMetricParamsData"];
+        };
+        DashboardMetricParamsData: {
+            /** Format: uuid */
+            account_id?: string;
+            /** Format: date */
+            due_until?: string;
+            /**
+             * @description `current` (per crop and type of the product; the default) or a harvest id. Grain
+             *     products only.
+             * @example current
+             */
+            harvest?: string;
+            /** @description The company's own stock or third parties'; `inventory.stock` always names it. */
+            owner?: components["schemas"]["DashboardStockOwnerData"];
+            /** Format: uuid */
+            product_id?: string;
+            /**
+             * @description The type of the current harvest; `none` is the untyped one. A current-harvest leaf in
+             *     a formula always names it.
+             */
+            season?: components["schemas"]["DashboardSeasonData"];
+            /** @description Grain products only; `sc` by default. */
+            unit?: components["schemas"]["DashboardQuantityUnitData"];
+        };
+        DashboardOperationFormulaData: {
+            /** @description 2 to 8 for `add` and `mul`, exactly 2 for `sub` and `div`. */
+            args: components["schemas"]["DashboardFormulaData"][];
+            op: components["schemas"]["DashboardOperatorData"];
+        };
+        /** @enum {string} */
+        DashboardOperatorData: "add" | "sub" | "mul" | "div";
+        /** @enum {string} */
+        DashboardParamData: "account_id" | "due_until" | "product_id" | "harvest" | "season" | "owner" | "unit";
+        /** @description Exactly one of the two. */
+        DashboardPreviewInput: {
+            /** @description An unsaved card. */
+            card?: components["schemas"]["DashboardCardInput"];
+            /**
+             * Format: uuid
+             * @description A stored card of the member's layout.
+             */
+            card_id?: string;
+        };
+        DashboardProductOptionData: {
+            /**
+             * @description `null` for a product that is not grain.
+             * @example soybean
+             */
+            crop: string | null;
+            grain: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @example Soja */
+            name: string;
+            /** @example sc */
+            unit_label: string;
+        };
+        /** @enum {string} */
+        DashboardQuantityUnitData: "kg" | "sc" | "t";
+        /** @enum {string} */
+        DashboardReasonCodeData: "not_found" | "no_board_price" | "no_priced_purchase" | "no_priced_sale" | "not_served" | "source_failed" | "deadline";
+        DashboardReasonData: {
+            code: components["schemas"]["DashboardReasonCodeData"];
+            /**
+             * Format: uuid
+             * @description Only with `no_board_price`.
+             */
+            product_id?: string;
+        };
+        /** @enum {string} */
+        DashboardSeasonData: "first" | "second" | "third" | "none";
+        /** @enum {string} */
+        DashboardStockOwnerData: "company" | "third_parties";
+        DashboardSuggestionsBody: {
+            data: components["schemas"]["DashboardData"];
+            meta: components["schemas"]["DashboardSuggestionsMeta"];
+        };
+        DashboardSuggestionsMeta: {
+            truncated: boolean;
+        };
+        /** @enum {string} */
+        DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "none";
+        DashboardValuesBody: {
+            data: components["schemas"]["DashboardValuesData"];
+        };
+        DashboardValuesData: {
+            cards: components["schemas"]["DashboardCardValueData"][];
+            /** Format: date-time */
+            evaluated_at: string;
+            /** Format: int32 */
+            version: number;
+        };
+        DashboardVersionInput: {
+            /**
+             * Format: int32
+             * @description The version read; 0 without a stored dashboard.
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        DashboardWarningCodeData: "mixed_units";
+        DashboardWarningData: {
+            code: components["schemas"]["DashboardWarningCodeData"];
+            units: components["schemas"]["DashboardUnitData"][];
         };
         /** @enum {string} */
         DataSourceData: "none" | "partner" | "purchase_contract" | "sale_contract";
@@ -26761,6 +27082,528 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member's own layout and version in the active company; `version` 0 and no cards without a stored one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    dashboard_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardInput"];
+            };
+        };
+        responses: {
+            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardBody"];
+                };
+            };
+            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A stale `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_reset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardVersionInput"];
+            };
+        };
+        responses: {
+            /** @description The layout emptied, with its new version; `version` 0 without a stored one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A stale `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    dashboard_catalog: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCatalogBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    dashboard_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description The value of one card, unsaved (`card`) or stored (`card_id`); nothing is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCardValueBody"];
+                };
+            };
+            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A `card_id` not in the member's layout (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_suggest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardVersionInput"];
+            };
+        };
+        responses: {
+            /** @description An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardSuggestionsBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error, or a source that could not be read (`internal`); nothing is stored */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_values: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardValuesBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_discount_alias_list: {

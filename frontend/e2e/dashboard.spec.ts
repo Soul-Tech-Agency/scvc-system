@@ -1,0 +1,147 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import type { Formula } from "@/features/dashboard/api/types";
+import {
+  aCard,
+  aCatalog,
+  aValue,
+  BALANCE,
+  cardId,
+  IDS,
+  PAYABLE,
+  RECEIVABLE,
+} from "@/features/dashboard/test/dashboard-factories";
+import { aCompany } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+
+const NOTHING = { value: null, unit: null };
+const CORN = { id: IDS.cornHarvest, name: "Milho 2026/27", crop: "milho" };
+const SECOND_CORN = { id: IDS.cornSecond, name: "Milho safrinha 2027", crop: "milho" };
+const CORN_STOCK: Formula = { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } };
+const SOY_STOCK: Formula = {
+  metric: "inventory.stock",
+  params: { product_id: IDS.soy, harvest: "current", season: "first" },
+};
+
+const CARDS = [
+  aCard(1, { title: "Saldo das contas" }),
+  aCard(2, { title: "A pagar em aberto, com um título comprido o bastante", formula: PAYABLE }),
+  aCard(3, { title: "Estoque · Milho", width: 2, formula: CORN_STOCK }),
+  aCard(4, { title: "Contas e estoque", formula: { op: "add", args: [BALANCE, SOY_STOCK] } }),
+  aCard(5, { title: "Dado reservado" }),
+  aCard(6, { title: "Preço da soja" }),
+  aCard(7, { title: "Cálculo com falha" }),
+  aCard(8, { title: "Relação", formula: { op: "div", args: [BALANCE, RECEIVABLE] } }),
+];
+
+const VALUES = [
+  aValue({ id: cardId(1) }),
+  aValue({ id: cardId(2), value: "-9876543210.99" }),
+  aValue({
+    ...NOTHING,
+    id: cardId(3),
+    harvests: [CORN, SECOND_CORN],
+    lines: [
+      { harvest: CORN, value: "1200.00", unit: "sc" },
+      { harvest: SECOND_CORN, value: "800.00", unit: "sc" },
+    ],
+  }),
+  aValue({ id: cardId(4), unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "sc"] }] }),
+  aValue({ ...NOTHING, id: cardId(5), state: "no_permission" }),
+  aValue({
+    ...NOTHING,
+    id: cardId(6),
+    state: "unavailable",
+    reason: { code: "no_board_price", product_id: IDS.soy },
+  }),
+  aValue({ ...NOTHING, id: cardId(7), state: "failed" }),
+  aValue({ ...NOTHING, id: cardId(8), state: "division_by_zero" }),
+];
+
+const restricted = aCompany({
+  id: "c-panel",
+  membership: {
+    member_id: "m-panel",
+    role: "restricted",
+    permissions: ["account:read"],
+    effective_permissions: ["account:read"],
+  },
+});
+
+async function open(page: Page, path: string, cards = CARDS, company = owner) {
+  await mockApi(page, {
+    ...signedIn({ companies: [company] }),
+    "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
+    "GET /dashboard/values": () => ({
+      status: 200,
+      body: { data: { version: 1, evaluated_at: "2026-12-24T17:32:00Z", cards: VALUES } },
+    }),
+    "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
+    "POST /dashboard/preview": () => ({ status: 200, body: { data: aValue() } }),
+  });
+  await storeActiveCompany(page, company.id);
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+async function expectClean(page: Page) {
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  expect(await wcagViolations(page)).toEqual([]);
+}
+
+test.describe("#80 the custom dashboard", () => {
+  test("shows every kind of card and organizes them", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/painel");
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await expect(page.getByText("1.200,00 sc", { exact: true })).toBeVisible();
+    await expect(page.getByText("Falta a lousa de Soja.")).toBeVisible();
+    await expect(page.getByText("Divisão por zero.")).toBeVisible();
+    await expectClean(page);
+
+    await page.getByRole("button", { name: "Mais ações do painel" }).click();
+    await page.getByRole("menuitem", { name: "Organizar cards" }).click();
+    await expect(page.getByRole("heading", { name: "Meu painel · Organizando" })).toBeFocused();
+    await expectClean(page);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
+  });
+
+  test("lands a member with a card and no notice on the same page", async ({ page }) => {
+    await open(page, "/", CARDS, restricted);
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveTitle(/^Resumo · /);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Meu painel"]);
+  });
+
+  test("starts empty with two ways to begin", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/painel", []);
+    await expect(page.getByRole("button", { name: "Começar com sugestões" })).toBeEnabled();
+    await expect(page.getByRole("link", { name: "Adicionar card" })).toBeVisible();
+    await expectClean(page);
+  });
+
+  test("builds a new card from one choice", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/painel/novo");
+    const measure = page.getByRole("combobox", { name: "Número" });
+    await expect(measure).toBeFocused();
+    await measure.click();
+    await page.getByRole("option", { name: "Saldo das contas R$" }).click();
+    await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Saldo das contas");
+    await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("R$ 182.340,55", { exact: true })).toBeVisible();
+    await expectClean(page);
+  });
+
+  test("puts a group in a stored formula", { tag: "@visual" }, async ({ page }) => {
+    await open(page, `/painel/${cardId(4)}`);
+    await expect(page.getByRole("textbox", { name: "Título" })).toBeFocused();
+    await page.getByRole("button", { name: "Combinar com…" }).click();
+    await page.getByRole("menuitem", { name: "Grupo entre parênteses" }).click();
+    const inside = page.getByRole("listitem", { name: "Grupo 3, número 1" });
+    await expect(inside.getByRole("combobox", { name: "Número" })).toBeFocused();
+    await expectClean(page);
+  });
+});
