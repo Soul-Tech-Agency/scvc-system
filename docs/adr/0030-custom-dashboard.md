@@ -279,7 +279,7 @@ CREATE TABLE dashboard.inbox (
 - **The 32 KB rule is the route's body limit** (D2, D6). `jsonb::text` adds spacing the request body did not have, so the `CHECK` is a **backstop at 65 536** bytes that a body within 32 KB never reaches (DBA M1).
 - `dashboard.inbox` is the standard inbox (as `audit.inbox`) for `UserPurged`, `CompanyPurged` and `MemberRemoved` (DBA H3).
 - **A later `layout_schema`** (DBA L5) widens `dashboards_layout_schema_known` in its own migration under `SET LOCAL lock_timeout = '5s'`, in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT … CHECK (layout_schema IN (1, 2))`), wider only.
-- `PUT`: `INSERT … ON CONFLICT (company_id, user_id) DO UPDATE … WHERE dashboards.version = $sent` for `version ≥ 1`; `INSERT … ON CONFLICT DO NOTHING` for `version = 0`; no row changed is 409.
+- `PUT`: `UPDATE … WHERE id, company_id, user_id and version = $sent` for `version ≥ 1` (an upsert would bring back a dashboard purged meanwhile, with its titles); `INSERT … ON CONFLICT DO NOTHING` for `version = 0`; no row changed is 409.
 - The export and the company purge use `dashboards_member_key` (leading `company_id`); the user purge uses `dashboards_user_idx`.
 - The source modules' new total queries (D3) use their list routes' indexes. **Each one is checked with `EXPLAIN (ANALYZE, BUFFERS)` on production-shaped data** before S1-Q merges (DBA L4); the titles totals by `due_until` are the known risk, since `finance.installments` has only `installments_due_idx` on `due_on` alone, without `company_id`. The DBA reviews the plans and asks for an index in S1-Q's own migration if one is needed.
 
