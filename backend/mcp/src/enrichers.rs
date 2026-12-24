@@ -285,6 +285,39 @@ fn sacks(grams: i64) -> String {
 }
 
 pub const NEGATIVE_FLAG: &str = "confirm_negative_balance";
+const TICKET_UPDATE: &str = "weighing_ticket_update";
+const WEIGHT_FLAG: &str = "weight_confirmed";
+const GROSS_CONFIRM_FROM_KG: i64 = 60_000;
+const GROSS_MAX_KG: i64 = 100_000;
+
+/// P-085: a changed gross weight from 60.000 kg shows the screen's
+/// confirmation, and only then carries `weight_confirmed`; the model's flag
+/// is always dropped. Above 100.000 kg the API refuses it.
+fn ticket_gross(body: &Value, before: Option<&Value>) -> Enriched {
+    let Value::Object(fields) = body else {
+        return Enriched::default();
+    };
+    let mut sent = fields.clone();
+    sent.remove(WEIGHT_FLAG);
+    let current = before.and_then(|before| before["gross_weight_kg"].as_i64());
+    let heavy = body["gross_weight_kg"]
+        .as_i64()
+        .filter(|gross| Some(*gross) != current)
+        .filter(|gross| (GROSS_CONFIRM_FROM_KG..=GROSS_MAX_KG).contains(gross));
+    let lines = heavy.map(|gross| {
+        sent.insert(WEIGHT_FLAG.to_owned(), Value::Bool(true));
+        format!(
+            "Confirmar o peso bruto de {}? O peso bruto é de 60.000 kg ou mais. Confira se você não digitou um número a mais. O limite é 100.000 kg.",
+            kilograms(gross * 1000)
+        )
+    });
+    Enriched {
+        lines: lines.into_iter().collect(),
+        body: Some(Value::Object(sent)),
+        ..Enriched::default()
+    }
+}
+
 const MOVEMENT_REVERSE: &str = "inventory_movement_reverse";
 
 /// ADR 0032 D6: the assistant never confirms a negative reversal, so the
@@ -900,6 +933,7 @@ impl Assistant {
             PURCHASE_REGISTER => Ok(self
                 .purchase_balance(identity, employees, body, batch)
                 .await),
+            TICKET_UPDATE => Ok(ticket_gross(body, before)),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {

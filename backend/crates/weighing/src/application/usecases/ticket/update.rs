@@ -106,6 +106,7 @@ impl UpdateTicketUseCase {
             ticket.correct_manual(user_id, reason, changes, source_document)?
         } else {
             refuse_manual_fields(&request)?;
+            check_changed_gross(&ticket, &request)?;
             let changes = self.changes(&ticket, request).await?;
             ticket.correct(user_id, reason, changes)?
         };
@@ -166,19 +167,7 @@ impl UpdateTicketUseCase {
             .map(|document| SourceDocument::parse(document.as_deref()))
             .transpose()?;
         let now = Utc::now();
-        if let Some(gross) = request
-            .gross_weight_kg
-            .filter(|gross| *gross != ticket.gross_weight_kg())
-        {
-            check_manual_gross(gross)?;
-            if needs_weight_confirmation(gross, request.weight_confirmed.unwrap_or(false)) {
-                return Err(UseCaseError::FieldRule {
-                    code: WEIGHT_CONFIRMATION_REQUIRED,
-                    field: "gross_weight_kg",
-                    message: WEIGHT_CONFIRMATION_MESSAGE.to_string(),
-                });
-            }
-        }
+        check_changed_gross(ticket, &request)?;
         if let Some(at) = request.second_weighing_at {
             check_not_future("second_weighing_at", at, now)?;
         }
@@ -517,13 +506,30 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
     Ok(())
 }
 
+fn check_changed_gross(ticket: &Ticket, request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
+    let Some(gross) = request
+        .gross_weight_kg
+        .filter(|gross| *gross != ticket.gross_weight_kg())
+    else {
+        return Ok(());
+    };
+    check_manual_gross(gross)?;
+    if needs_weight_confirmation(gross, request.weight_confirmed.unwrap_or(false)) {
+        return Err(UseCaseError::FieldRule {
+            code: WEIGHT_CONFIRMATION_REQUIRED,
+            field: "gross_weight_kg",
+            message: WEIGHT_CONFIRMATION_MESSAGE.to_string(),
+        });
+    }
+    Ok(())
+}
+
 fn refuse_manual_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
     let fields = [
         ("product_id", request.product_id.is_some()),
         ("partners", request.partners.is_some()),
         ("own_stock", request.own_stock.is_some()),
         ("source_document", request.source_document.is_some()),
-        ("weight_confirmed", request.weight_confirmed.is_some()),
     ];
     match fields.into_iter().find(|(_, sent)| *sent) {
         Some((field, _)) => Err(invalid(field, MANUAL_ONLY)),
@@ -730,6 +736,83 @@ mod tests {
         assert_eq!(corrected.net_weight_kg(), 19_000);
         assert_eq!(corrected.stock().status(), StockStatus::Reverted);
         assert!(world.store.events().is_empty());
+    }
+
+    fn heavier(ticket: &Ticket, gross: i32, confirmed: Option<bool>) -> UpdateTicketRequest {
+        UpdateTicketRequest {
+            gross_weight_kg: Some(gross),
+            weight_confirmed: confirmed,
+            ..UpdateTicketRequest::new(ticket.id(), "Peso digitado errado")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_gross_weight_from_60_t_needs_the_confirmation() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+
+        for (gross, confirmed) in [(60_000, None), (60_000, Some(false)), (100_000, None)] {
+            match correct(&world, heavier(&ticket, gross, confirmed)).await {
+                Err(UseCaseError::FieldRule {
+                    code,
+                    field,
+                    message,
+                }) => {
+                    assert_eq!(code, "weight_confirmation_required");
+                    assert_eq!(field, "gross_weight_kg");
+                    assert_eq!(message, "Confirme o peso bruto: é de 60.000 kg ou mais.");
+                }
+                other => panic!("expected the confirmation, got {:?}", other.err()),
+            }
+        }
+        assert_unchanged(&world, &ticket);
+
+        for (gross, confirmed) in [(59_999, None), (60_000, Some(true)), (100_000, Some(true))] {
+            let corrected = correct(&world, heavier(&ticket, gross, confirmed))
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(corrected.gross_weight_kg(), gross);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_gross_weight_above_100_t_is_invalid_even_when_confirmed() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+
+        for confirmed in [None, Some(true)] {
+            match correct(&world, heavier(&ticket, 100_001, confirmed)).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "gross_weight_kg");
+                    assert_eq!(message, "O peso bruto não pode passar de 100.000 kg.");
+                }
+                other => panic!("expected invalid, got {:?}", other.err()),
+            }
+        }
+        assert_unchanged(&world, &ticket);
+    }
+
+    #[tokio::test]
+    async fn an_imported_ticket_above_the_limit_keeps_its_weight_and_takes_another_plate() {
+        let world = World::new().linked();
+        let mut request = world.request();
+        request.gross_weight_kg = 132_500;
+        let ticket = world.import_request(request).await;
+
+        let corrected = correct(
+            &world,
+            UpdateTicketRequest {
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
+                ..heavier(&ticket, 132_500, None)
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(corrected.gross_weight_kg(), 132_500);
+        assert_eq!(corrected.corrections()[0].fields(), ["tractor_plate"]);
     }
 
     #[tokio::test]
@@ -1953,13 +2036,6 @@ mod manual_tests {
                     ..UpdateTicketRequest::new(ticket.id(), "Documento")
                 },
                 "source_document",
-            ),
-            (
-                UpdateTicketRequest {
-                    weight_confirmed: Some(true),
-                    ..UpdateTicketRequest::new(ticket.id(), "Peso confirmado")
-                },
-                "weight_confirmed",
             ),
         ];
         for (request, field) in cases {

@@ -103,6 +103,7 @@ function scaleDefaults(
     scale_code: ticket.scale_code,
     direction: ticket.direction,
     gross_weight_kg: ticket.gross_weight_kg,
+    current_gross_weight_kg: ticket.gross_weight_kg,
     tare_weight_kg: ticket.tare_weight_kg,
     first_date: first.date,
     first_time: first.time,
@@ -140,6 +141,7 @@ export function stockFieldDefaults(ticket: Ticket) {
   return {
     direction: defaults.direction,
     gross_weight_kg: defaults.gross_weight_kg,
+    current_gross_weight_kg: defaults.current_gross_weight_kg,
     tare_weight_kg: defaults.tare_weight_kg,
     second_date: defaults.second_date,
     second_time: defaults.second_time,

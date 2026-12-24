@@ -204,7 +204,7 @@ A new raw query on `weighing.scales` either filters `kind = 'scale'` or says in 
 - Request field **`weight_confirmed: bool`**, optional, default `false`, on `POST /manual-tickets` and on `PATCH /tickets/{id}` of a manual ticket.
 - **Create:** when `gross_weight_kg >= 60000` (inclusive) and `weight_confirmed` is not `true`, the API answers **422 `weight_confirmation_required`**, `field` `gross_weight_kg`, message "Confirme o peso bruto: é de 60.000 kg ou mais." and writes nothing (Q-9). Below 60.000 kg the field is ignored. Above 100.000 kg it is `invalid` whatever the field says (check 3 comes first).
 - **Correct:** the same 422 only when `gross_weight_kg` is among the fields the correction changes and the new value is `>= 60000`; a correction that leaves the gross weight alone never needs it (the screens' Q-M6). The 100 t cap applies to a manual ticket's corrected gross weight too.
-- The code is generic on purpose (`weight_confirmation_required`): #117 will need the same confirmation (from 80 t) on the correction of scale tickets, and reuses the code and the field with its own threshold.
+- The code is generic on purpose (`weight_confirmation_required`): the correction of a scale ticket (#117) uses the same code, field, limits and check (P-085, 60 t and 100 t).
 - The constants `MANUAL_GROSS_CONFIRM_FROM_KG = 60000` and `MANUAL_GROSS_MAX_KG = 100000` live in the enterprise layer.
 - Not stored: the confirmation is a gate; the audit record of the create or correction holds the weight.
 

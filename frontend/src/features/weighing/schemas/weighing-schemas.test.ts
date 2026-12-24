@@ -69,6 +69,15 @@ describe("correction helpers", () => {
 });
 
 describe("correctionSchema", () => {
+  it("refuses a gross weight changed to more than 100.000 kg and accepts one that did not change", () => {
+    const input = correctionDefaults(aTicket({ gross_weight_kg: 132_500 }));
+    expect(issuesOf(input)).toEqual([]);
+    expect(issuesOf({ ...input, gross_weight_kg: 100_001 })).toEqual([
+      "gross_weight_kg: O peso bruto não pode passar de 100.000 kg.",
+    ]);
+    expect(issuesOf({ ...input, gross_weight_kg: 100_000 })).toEqual([]);
+  });
+
   it("mirrors the rules of a ticket", () => {
     const input = correctionDefaults(aTicket());
     input.tare_weight_kg = 0;

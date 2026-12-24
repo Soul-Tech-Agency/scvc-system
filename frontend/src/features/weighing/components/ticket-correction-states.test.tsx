@@ -77,6 +77,56 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("TicketCorrectionPage gross weight of a scale ticket", () => {
+  it("refuses more than 100.000 kg and confirms from 60.000 kg", async () => {
+    const bodies = capturePatch();
+    open(free());
+    await ready();
+    const gross = await replaceText("Peso bruto", "100001");
+    await typeReason("Peso digitado errado");
+    await save();
+    expect(await screen.findByText("O peso bruto não pode passar de 100.000 kg.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.clear(gross);
+    await userEvent.type(gross, "60000");
+    await save();
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirmar o peso bruto de 60\.000\skg\?/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([]);
+
+    await save();
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirmar e salvar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(bodies).toEqual([{ gross_weight_kg: 60000, weight_confirmed: true, reason: "Peso digitado errado" }]);
+  });
+
+  it("saves 59.999 kg without asking", async () => {
+    const bodies = capturePatch();
+    open(free());
+    await ready();
+    await replaceText("Peso bruto", "59999");
+    await typeReason("Peso digitado errado");
+    await save();
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(bodies).toEqual([{ gross_weight_kg: 59999, reason: "Peso digitado errado" }]);
+  });
+
+  it("corrects the plate of an old ticket above the limit without asking for its weight", async () => {
+    const bodies = capturePatch();
+    open(free({ gross_weight_kg: 132_500 }));
+    await ready();
+    const plate = screen.getByRole("textbox", { name: /^Placa do cavalo/ });
+    await userEvent.clear(plate);
+    await userEvent.type(plate, "XYZ9A87");
+    await typeReason("Placa errada");
+    await save();
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(bodies).toEqual([{ tractor_plate: "XYZ9A87", reason: "Placa errada" }]);
+  });
+});
+
 describe("TicketCorrectionPage situations", () => {
   it("frees every field of a ticket out of the stock or awaiting links, with no notice", async () => {
     for (const status of ["skipped", "awaiting_links"] as const) {

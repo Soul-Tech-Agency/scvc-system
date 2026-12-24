@@ -96,6 +96,7 @@ export type CorrectionInput = {
   scale_code: string;
   direction: string;
   gross_weight_kg: NumberFieldValue;
+  current_gross_weight_kg: number;
   tare_weight_kg: NumberFieldValue;
   first_date: string;
   first_time: string;
@@ -150,10 +151,6 @@ function manualIssues(values: CorrectionInput): Issue[] {
   const issues: Issue[] = [];
   if (!values.product) issues.push({ path: ["product"], message: CORRECTION_MESSAGES.manualProduct });
   if (!values.producer) issues.push({ path: ["producer"], message: CORRECTION_MESSAGES.manualProducer });
-  const gross = wholeNumber(values.gross_weight_kg);
-  if (gross !== null && gross > MANUAL_GROSS_MAX_KG) {
-    issues.push({ path: ["gross_weight_kg"], message: CORRECTION_MESSAGES.grossAboveMax });
-  }
   const plates = values.trailer_plates.filter((each) => normalizePlate(each.value) !== "").length;
   if (plates > MANUAL_MAX_TRAILER_PLATES) {
     issues.push({ path: ["trailer_plates"], message: CORRECTION_MESSAGES.trailerPlatesMax });
@@ -178,6 +175,9 @@ export function correctionIssues(values: CorrectionInput): Issue[] {
   const tareKg = wholeNumber(values.tare_weight_kg);
   if (!tare && tareKg !== null && tareKg <= 0) {
     issues.push({ path: ["tare_weight_kg"], message: CORRECTION_MESSAGES.tarePositive });
+  }
+  if (grossKg !== null && grossKg !== values.current_gross_weight_kg && grossKg > MANUAL_GROSS_MAX_KG) {
+    issues.push({ path: ["gross_weight_kg"], message: CORRECTION_MESSAGES.grossAboveMax });
   }
   if (!gross && grossKg !== null && tareKg !== null && grossKg < tareKg) {
     issues.push({ path: ["gross_weight_kg"], message: CORRECTION_MESSAGES.grossBelowTare });
@@ -218,6 +218,7 @@ export const correctionSchema = z
     scale_code: z.string(),
     direction: z.string(),
     gross_weight_kg: z.custom<NumberFieldValue>(),
+    current_gross_weight_kg: z.number(),
     tare_weight_kg: z.custom<NumberFieldValue>(),
     first_date: z.string(),
     first_time: z.string(),

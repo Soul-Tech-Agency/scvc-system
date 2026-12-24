@@ -166,6 +166,8 @@ The pickers never say "código", "Sem vínculo", or "Vincular": they pick record
 
 ### Limits and the date
 
+The two weight rows are the same on the correction of a scale ticket.
+
 | Rule | Behavior |
 |---|---|
 | Gross weight above 100.000 kg | error under Peso bruto: "O peso bruto não pode passar de 100.000 kg."; the save does not go |

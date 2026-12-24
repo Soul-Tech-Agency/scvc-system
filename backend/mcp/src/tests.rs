@@ -32,6 +32,7 @@ mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;
 mod service_contracts;
+mod ticket_gross;
 mod writes;
 
 const SECRET: &str = "introspection-secret";

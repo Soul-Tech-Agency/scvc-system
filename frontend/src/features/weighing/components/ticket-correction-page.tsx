@@ -837,6 +837,7 @@ function CorrectionForm({
     const stock = stockFieldDefaults(ticket);
     form.setValue("direction", stock.direction);
     form.setValue("gross_weight_kg", stock.gross_weight_kg);
+    form.setValue("current_gross_weight_kg", stock.current_gross_weight_kg);
     form.setValue("tare_weight_kg", stock.tare_weight_kg);
     form.setValue("second_date", stock.second_date);
     form.setValue("second_time", stock.second_time);
@@ -857,6 +858,7 @@ function CorrectionForm({
     const stock = stockFieldDefaults(fresh);
     form.setValue("direction", stock.direction);
     form.setValue("gross_weight_kg", stock.gross_weight_kg);
+    form.setValue("current_gross_weight_kg", stock.current_gross_weight_kg);
     form.setValue("tare_weight_kg", stock.tare_weight_kg);
     form.setValue("second_date", stock.second_date);
     form.setValue("second_time", stock.second_time);
@@ -890,13 +892,13 @@ function CorrectionForm({
     const send = (confirmed: boolean) =>
       update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });
     try {
-      let ask = isManual && gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
+      let ask = gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
       for (;;) {
         try {
           await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
           break;
         } catch (error) {
-          if (isManual && gross !== undefined && isWeightConfirmationRequired(error)) {
+          if (gross !== undefined && isWeightConfirmationRequired(error)) {
             ask = true;
             continue;
           }

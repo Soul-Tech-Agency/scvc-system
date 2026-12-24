@@ -3814,6 +3814,43 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_scale_ticket_s_corrected_gross_weight_has_the_confirmation_and_the_limit(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut heavy = api.ticket();
+        heavy["gross_weight_kg"] = json!(132_500);
+        let (status, created) = api.send(&scale["id"], heavy).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+
+        let patch = |gross: i32, confirmed: bool| {
+            let mut body = json!({ "reason": "Peso errado", "gross_weight_kg": gross });
+            if confirmed {
+                body["weight_confirmed"] = json!(true);
+            }
+            Some(body)
+        };
+        let (status, refused) = api.owner(Method::PATCH, &uri, patch(60_000, false)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "weight_confirmation_required");
+        assert_eq!(refused["error"]["field"], "gross_weight_kg");
+        let (status, refused) = api.owner(Method::PATCH, &uri, patch(100_001, true)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "invalid");
+        assert_eq!(refused["error"]["field"], "gross_weight_kg");
+
+        let plate = json!({ "reason": "Placa errada", "tractor_plate": "XYZ9A87" });
+        let (status, corrected) = api.owner(Method::PATCH, &uri, Some(plate)).await;
+        assert_eq!(status, StatusCode::OK, "{corrected}");
+        assert_eq!(corrected["data"]["gross_weight_kg"], 132_500);
+        let (status, corrected) = api.owner(Method::PATCH, &uri, patch(60_000, true)).await;
+        assert_eq!(status, StatusCode::OK, "{corrected}");
+        assert_eq!(corrected["data"]["gross_weight_kg"], 60_000);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_manual_fields_are_refused_on_a_scale_ticket_and_by_another_company(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;
@@ -3826,7 +3863,6 @@ mod tests {
             ("partners", json!({ "driver": null })),
             ("own_stock", json!(true)),
             ("source_document", json!("1")),
-            ("weight_confirmed", json!(true)),
         ] {
             let mut patch = json!({ "reason": "Tentativa" });
             patch[field] = value;

@@ -149,7 +149,7 @@ All fields start with the ticket's current value; "free" means by the table abov
 |---|---|---|---|---|---|
 | Código do ticket | text, `autocomplete="off"` | yes | `scale_code` | "Informe o código do ticket." | `scale_code` |
 | Sentido | `RadioGroup`: Entrada, Saída | yes | `direction` | "Escolha o sentido." | `direction` (`inbound`, `outbound`) |
-| Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"` | yes | `gross_weight_kg` | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." | `gross_weight_kg` |
+| Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"` | yes | `gross_weight_kg` | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." · changed to more than 100.000 kg: "O peso bruto não pode passar de 100.000 kg."; changed to 60.000 kg or more: the confirmation dialog of `ticket-manual.md`, "Limits and the date" | `gross_weight_kg` |
 | Tara | same | yes | `tare_weight_kg` | "Informe a tara." · "A tara deve ser maior que zero." | `tare_weight_kg` |
 | 1ª pesagem | `DateInput` and a time `Input` (`00:00`), Brasília time | yes | `first_weighing_at` | "Informe a data e a hora da 1ª pesagem." · "Data inválida. Use dd/mm/aaaa." · "Hora inválida. Use hh:mm." | `first_weighing_at` (ISO 8601 with offset) |
 | 2ª pesagem | same | yes | `second_weighing_at` | the same, and "A 2ª pesagem não pode ser antes da 1ª." | `second_weighing_at` |
