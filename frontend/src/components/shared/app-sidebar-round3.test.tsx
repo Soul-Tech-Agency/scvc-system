@@ -23,19 +23,19 @@ const ITEMS: readonly NavItem[] = [
   { group: "my_work", label: "Meu ponto", href: "/meu-ponto", icon: Clock, kinds: EVERY, requires: EMPLOYEE_ONLY },
   {
     group: "commercial",
-    label: "Capacidade de recebimento",
-    href: "/comercial/capacidade-de-recebimento",
+    label: "Lousa",
+    href: "/comercial/lousa",
     icon: ClipboardList,
     kinds: ["grain_merchant"],
-    requires: "receiving_capacity:read",
+    requires: "board_price:read",
   },
   {
-    group: "commercial",
-    label: "Posição da safra",
-    href: "/comercial/posicao-da-safra",
+    group: "inventory",
+    label: "Safras",
+    href: "/estoque/safras",
     icon: ClipboardList,
     kinds: EVERY,
-    requires: "finance_report:read",
+    requires: "harvest:read",
     alsoActiveFor: ["/comercial/fechamentos-de-safra"],
   },
 ];
@@ -81,7 +81,7 @@ describe("AppSidebar with the third round's mechanisms", () => {
     const calls = serveOwnEmployee(404);
     renderSidebar();
 
-    expect(await screen.findByRole("link", { name: "Posição da safra" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Safras" })).toBeInTheDocument();
     await vi.waitFor(() => expect(calls()).toBe(1));
     expect(screen.queryByRole("link", { name: "Início" })).not.toBeInTheDocument();
   });
@@ -90,24 +90,24 @@ describe("AppSidebar with the third round's mechanisms", () => {
     serveOwnEmployee(404);
     renderSidebar("farm");
 
-    expect(screen.queryByRole("link", { name: "Capacidade de recebimento" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Posição da safra" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Lousa" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Safras" })).toBeInTheDocument();
   });
 
-  it("keeps Posição da safra active on the closing pages", () => {
+  it("keeps Safras active on the closing pages", () => {
     serveOwnEmployee(404);
     setLocation("/comercial/fechamentos-de-safra/novo");
     renderSidebar();
 
-    expect(screen.getByRole("link", { name: "Posição da safra" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Safras" })).toHaveAttribute("aria-current", "page");
   });
 });
 
 describe("KindGate by a row's address", () => {
   it("shows the not available state without rendering the page", () => {
-    const Page = vi.fn(() => <h1>Capacidade de recebimento</h1>);
+    const Page = vi.fn(() => <h1>Lousa</h1>);
     renderInCompany(
-      <KindGate href="/comercial/capacidade-de-recebimento" items={ITEMS}>
+      <KindGate href="/comercial/lousa" items={ITEMS}>
         <Page />
       </KindGate>,
       { company: aCompany({ kind: "farm" }) },
@@ -121,12 +121,12 @@ describe("KindGate by a row's address", () => {
 
   it("shows the page to the kind the row serves", () => {
     renderInCompany(
-      <KindGate href="/comercial/capacidade-de-recebimento" items={ITEMS}>
-        <h1>Capacidade de recebimento</h1>
+      <KindGate href="/comercial/lousa" items={ITEMS}>
+        <h1>Lousa</h1>
       </KindGate>,
       { company: aCompany({ kind: "grain_merchant" }) },
     );
 
-    expect(screen.getByRole("heading", { level: 1, name: "Capacidade de recebimento" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Lousa" })).toBeInTheDocument();
   });
 });

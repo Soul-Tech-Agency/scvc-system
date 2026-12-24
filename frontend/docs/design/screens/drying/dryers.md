@@ -1,5 +1,7 @@
 # Secadores
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/secagem/secadores` · **Layout:** App · **Users:** the cerealista's owner or manager (sets up the dryers once), the office clerk · **Permission to open:** owner or `dryer:read` (the module covers dryers and silos with `dryer:*`); the actions need `dryer:create`, `dryer:update`, `dryer:delete` · **Company kind:** grain merchant only
 
 Rules: `backend/crates/drying/docs/drying-log.md` (Dryer, Usecases: dryer and silo, Routes, Errors). Feature: `docs/product/features/drying-cost.md` (D11, AC-12). Contract: `/dryers` (`drying_dryer_list`, `_register`, `_update`, `_remove`); confirmed against the API when the backend is built. Patterns: `design-system.md` 3.5 (`SectionNav`), 6.1, 6.4, 6.5, 6.6, 8. The page follows `screens/finance/categories.md` (a list with a dialog to create and edit).

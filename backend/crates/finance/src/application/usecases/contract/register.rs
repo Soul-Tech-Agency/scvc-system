@@ -20,7 +20,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::quality_standard::{
-    CONTRACT_FIELD, ContractQuality, QualityItems, QualityStandard,
+    CONTRACT_FIELD, ContractQuality, QualityItems,
 };
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -131,20 +131,6 @@ impl RegisterContractUseCase {
         }
     }
 
-    async fn product_standard(
-        &self,
-        actor: &Actor,
-        product_id: Uuid,
-    ) -> Result<QualityItems, UseCaseError> {
-        Ok(self
-            .repositories
-            .quality_standards
-            .find(actor.company_id(), product_id)
-            .await?
-            .map(QualityStandard::into_items)
-            .unwrap_or_default())
-    }
-
     async fn save_with_suggestion(
         &self,
         actor: &Actor,
@@ -242,10 +228,9 @@ impl RegisterContractUseCase {
         .await?;
         let quality = match typed_quality {
             Some(items) => Some(ContractQuality::new(&contract, items)?),
-            None if contract.kind() == ContractKind::Sale => Some(ContractQuality::new(
-                &contract,
-                self.product_standard(actor, contract.product_id()).await?,
-            )?),
+            None if contract.kind() == ContractKind::Sale => {
+                Some(ContractQuality::new(&contract, QualityItems::default())?)
+            }
             None => None,
         };
         let book = match &request.brokerage {
@@ -974,9 +959,6 @@ mod tests {
         use crate::application::usecases::quality_standard::testing::{
             maximum, seed_standard, soybean_standard, text,
         };
-        use crate::application::usecases::quality_standard::update::{
-            UpdateQualityStandardRequest, UpdateQualityStandardUseCase,
-        };
 
         fn usecase(kit: &Kit) -> RegisterContractUseCase {
             RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -1005,7 +987,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_new_sale_contract_starts_with_a_copy_of_its_product_standard() {
+        async fn a_new_sale_contract_without_items_never_copies_the_product_standard() {
             let kit = Kit::new();
             let standard = seed_standard(&kit, kit.soybean.id, &soybean_standard());
 
@@ -1014,11 +996,9 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(&response.data.quality_items, standard.items());
-            assert_eq!(
-                stored_items(&kit, response.data.contract.id()),
-                names(standard.items())
-            );
+            assert!(response.data.quality_items.is_empty());
+            assert!(kit.store.state().contract_qualities.is_empty());
+            assert_eq!(kit.store.state().quality_standards, [standard]);
         }
 
         #[tokio::test]
@@ -1042,87 +1022,6 @@ mod tests {
             assert_eq!(stored_items(&kit, typed.data.contract.id()), ["Umidade"]);
             assert!(empty.data.quality_items.is_empty());
             assert!(stored_items(&kit, empty.data.contract.id()).is_empty());
-        }
-
-        #[tokio::test]
-        async fn a_product_without_a_standard_starts_without_items_and_takes_typed_ones() {
-            let kit = Kit::new();
-            seed_standard(&kit, kit.corn.id, &soybean_standard());
-
-            let without = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-            let typed = usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    sale_with(
-                        &kit,
-                        Some(vec![text("Tipo de produto", "Declarado Intacta")]),
-                    ),
-                )
-                .await
-                .unwrap();
-
-            assert!(without.data.quality_items.is_empty());
-            assert_eq!(kit.store.state().contract_qualities.len(), 1);
-            assert_eq!(names(&typed.data.quality_items), ["Tipo de produto"]);
-        }
-
-        #[tokio::test]
-        async fn the_standard_of_another_company_is_never_copied() {
-            let kit = Kit::new();
-            let foreign = QualityStandard::new(
-                Uuid::now_v7(),
-                kit.soybean.id,
-                quality_items("items", &soybean_standard()).unwrap(),
-            );
-            kit.store
-                .seed(|state| state.quality_standards.push(foreign));
-
-            let response = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            assert!(response.data.quality_items.is_empty());
-        }
-
-        #[tokio::test]
-        async fn a_changed_standard_reaches_only_the_contracts_registered_after_it() {
-            let kit = Kit::new();
-            seed_standard(&kit, kit.soybean.id, &soybean_standard());
-            let before = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            UpdateQualityStandardUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    UpdateQualityStandardRequest {
-                        product_id: kit.soybean.id,
-                        items: vec![maximum("Umidade", "13", "percent")],
-                    },
-                )
-                .await
-                .unwrap();
-            let after = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            assert_eq!(
-                stored_items(&kit, before.data.contract.id()),
-                [
-                    "Umidade",
-                    "Matérias estranhas e impurezas",
-                    "Ardidos e avariados (total)",
-                    "Insetos vivos",
-                    "Tipo de produto"
-                ]
-            );
-            assert_eq!(stored_items(&kit, after.data.contract.id()), ["Umidade"]);
         }
 
         #[tokio::test]
@@ -1188,10 +1087,8 @@ mod tests {
         #[tokio::test]
         async fn the_audit_carries_the_items_and_marks_their_names_and_texts() {
             let kit = Kit::new();
-            seed_standard(&kit, kit.soybean.id, &soybean_standard());
-
             usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
+                .handle(&kit.owner(), sale_with(&kit, Some(soybean_standard())))
                 .await
                 .unwrap();
 

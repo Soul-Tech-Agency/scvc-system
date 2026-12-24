@@ -93,25 +93,3 @@ describe("tasks and staff entries", () => {
     );
   });
 });
-
-describe("drying entries", () => {
-  it("shows Secagem to a cerealista only, each entry behind its permission", () => {
-    expect(section(visibleNavigation("grain_merchant", owner), "drying")).toEqual([
-      "Turnos",
-      "Custo da secagem",
-      "Secadores e silos",
-    ]);
-    expect(section(visibleNavigation("farm", owner), "drying")).toBeUndefined();
-    expect(section(visibleNavigation("grain_merchant", restricted("dryer:read")), "drying")).toEqual([
-      "Secadores e silos",
-    ]);
-  });
-
-  it("opens the dryer operator's phone on Turnos and keeps Secadores e silos active on Silos", () => {
-    expect(homeHref("grain_merchant", restricted("drying_shift:read", "stock_balance:read"))).toBe(
-      "/secagem/turnos",
-    );
-    expect(activeNavHref("/secagem/silos", NAV_ITEMS)).toBe("/secagem/secadores");
-    expect(activeNavHref("/secagem/custo/o-que-entra", NAV_ITEMS)).toBe("/secagem/custo");
-  });
-});

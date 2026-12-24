@@ -19,11 +19,6 @@ const ID = "01960000-0000-7000-8000-000000000001";
 
 const NOT_REMEMBERED: Readonly<Record<string, string>> = {
   "/lavoura/propriedades": "has only the search",
-  "/financeiro/resumo-por-categoria": "leaves in item 2 of the round",
-  "/secagem/custo": "leaves in item 2 of the round",
-  "/secagem/secadores": "leaves in item 2 of the round",
-  "/secagem/silos": "leaves in item 2 of the round",
-  "/secagem/turnos": "leaves in item 2 of the round",
 };
 
 function filesUnder(directory: string): string[] {

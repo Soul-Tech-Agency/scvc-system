@@ -7,23 +7,17 @@ import {
   BookText,
   Boxes,
   Building2,
-  Calculator,
   CalendarCheck,
   Cctv,
   CalendarClock,
-  ClipboardCheck,
-  ClipboardList,
-  Clock,
-  ChartColumn,
   ChartNoAxesCombined,
+  Clock,
   Coins,
-  Cylinder,
   FileCheck2,
   FileSignature,
   FileText,
   LayoutDashboard,
   LayoutTemplate,
-  Gauge,
   GitCompareArrows,
   Grid3x3,
   HandCoins,
@@ -44,7 +38,6 @@ import {
   PackagePlus,
   PenLine,
   Percent,
-  Presentation,
   ReceiptText,
   Scale,
   ScanBarcode,
@@ -69,7 +62,6 @@ export type CompanyKind = "farm" | "grain_merchant";
 
 const EVERY_KIND: readonly CompanyKind[] = ["farm", "grain_merchant"];
 export const WEIGHING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
-export const DRYING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
 export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 
 export const OWNER_ONLY = "owner";
@@ -82,7 +74,6 @@ export const NAV_GROUPS = [
   { id: "my_work", label: "Meu trabalho", kinds: EVERY_KIND },
   { id: "farming", label: "Lavoura", kinds: FARMING_KINDS },
   { id: "weighing", label: "Balança", kinds: WEIGHING_KINDS },
-  { id: "drying", label: "Secagem", kinds: DRYING_KINDS },
   { id: "inventory", label: "Estoque", kinds: EVERY_KIND },
   { id: "commercial", label: "Comercial", kinds: EVERY_KIND },
   { id: "finance", label: "Financeiro", kinds: EVERY_KIND },
@@ -106,6 +97,7 @@ export type NavItem = {
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
   hiddenWith?: string;
+  landsWith?: string;
   catalog?: string;
   alsoActiveFor?: readonly string[];
 };
@@ -221,31 +213,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requires: "scale:read",
   },
   {
-    group: "drying",
-    label: "Turnos",
-    href: "/secagem/turnos",
-    icon: ClipboardList,
-    kinds: DRYING_KINDS,
-    requires: "drying_shift:read",
-  },
-  {
-    group: "drying",
-    label: "Custo da secagem",
-    href: "/secagem/custo",
-    icon: Calculator,
-    kinds: DRYING_KINDS,
-    requires: "drying_cost:read",
-  },
-  {
-    group: "drying",
-    label: "Secadores e silos",
-    href: "/secagem/secadores",
-    icon: Cylinder,
-    kinds: DRYING_KINDS,
-    requires: "dryer:read",
-    alsoActiveFor: ["/secagem/silos"],
-  },
-  {
     group: "inventory",
     label: "Saldos",
     href: "/estoque/saldos",
@@ -282,7 +249,17 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Safras",
     href: "/estoque/safras",
     icon: Sprout,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
+    requires: ["harvest:read", "finance_report:read"],
+    landsWith: "harvest:read",
+    alsoActiveFor: ["/comercial/fechamentos-de-safra"],
+  },
+  {
+    group: "inventory",
+    label: "Safras",
+    href: "/estoque/safras",
+    icon: Sprout,
+    kinds: FARMING_KINDS,
     requires: "harvest:read",
   },
   {
@@ -308,14 +285,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: TrendingUp,
     kinds: ["grain_merchant"],
     requires: "board_price:read",
-  },
-  {
-    group: "commercial",
-    label: "Capacidade de recebimento",
-    href: "/comercial/capacidade-de-recebimento",
-    icon: Gauge,
-    kinds: ["grain_merchant"],
-    requires: "receiving_capacity:read",
   },
   {
     group: "commercial",
@@ -354,25 +323,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Posição da safra",
     href: "/comercial/posicao-da-safra",
     icon: ChartNoAxesCombined,
-    kinds: ["grain_merchant"],
-    requires: "finance_report:read",
-    alsoActiveFor: ["/comercial/fechamentos-de-safra"],
-  },
-  {
-    group: "commercial",
-    label: "Posição da safra",
-    href: "/comercial/posicao-da-safra",
-    icon: ChartNoAxesCombined,
     kinds: FARMING_KINDS,
     requires: ["field_cost:read", "contract:read"],
-  },
-  {
-    group: "commercial",
-    label: "Padrões de classificação",
-    href: "/comercial/padroes-de-classificacao",
-    icon: ClipboardCheck,
-    kinds: EVERY_KIND,
-    requires: "quality_standard:read",
   },
   {
     group: "finance",
@@ -461,22 +413,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Tags,
     kinds: EVERY_KIND,
     requires: "category:read",
-  },
-  {
-    group: "finance",
-    label: "Resumo por categoria",
-    href: "/financeiro/resumo-por-categoria",
-    icon: ChartColumn,
-    kinds: EVERY_KIND,
-    requires: "finance_report:read",
-  },
-  {
-    group: "finance",
-    label: "Relatório de gastos",
-    href: "/financeiro/relatorio-de-gastos",
-    icon: Presentation,
-    kinds: EVERY_KIND,
-    requires: "finance_report:read",
   },
   {
     group: "finance",
@@ -719,6 +655,10 @@ export function needsEmployeeLink(items: readonly NavItem[] = NAV_ITEMS): boolea
   return items.some((item) => item.requires === EMPLOYEE_ONLY);
 }
 
+function isLanding(item: NavItem, membership: Membership): boolean {
+  return item.landsWith === undefined || hasPermission(membership, item.landsWith);
+}
+
 function isEveryMemberEntry(item: NavItem): boolean {
   return item.requires === undefined;
 }
@@ -731,7 +671,7 @@ export function homeHref(
 ): string | null {
   const visible = visibleNavigation(kind, membership, items, options)
     .flatMap((section) => section.items)
-    .filter((item) => item.href !== SUMMARY_HREF);
+    .filter((item) => item.href !== SUMMARY_HREF && isLanding(item, membership));
   const ownWork = visible.filter((item) => item.group === "my_work");
   const work = visible.filter((item) => item.group !== "my_work" && !isEveryMemberEntry(item));
   if (options.isEmployee && work.length === 0 && ownWork.length > 0) return ownWork[0].href;

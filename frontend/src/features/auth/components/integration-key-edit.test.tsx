@@ -74,6 +74,27 @@ const save = () => screen.getByRole("button", { name: "Salvar" });
 describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
+  it("shows a permission of a removed screen only when the key has it", async () => {
+    serveKey([anIntegrationKey({ permissions: [...scale.permissions, "quality_standard:read"] })]);
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({
+          data: [...KEY_CATALOG, "quality_standard:read", "quality_standard:update"],
+          implied: {},
+          not_configured: [],
+        }),
+      ),
+    );
+    const bodies = serveUpdate();
+    renderEdit();
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Ver Padrões de classificação" }));
+    expect(screen.queryByRole("checkbox", { name: "Editar Padrões de classificação" })).not.toBeInTheDocument();
+    await userEvent.click(save());
+
+    await waitFor(() => expect(bodies).toEqual([{ permissions: scale.permissions }]));
+  });
+
   it("shows a skeleton, then the key with its ending, date, name, and permissions", async () => {
     serveKey();
     renderEdit();

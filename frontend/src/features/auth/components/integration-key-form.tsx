@@ -119,15 +119,17 @@ function MatrixSkeleton() {
 
 function KeyFields({
   control,
+  held,
   autoFocus,
   disabled,
 }: {
   control: Control<IntegrationKeyFormInput, unknown, IntegrationKeyFormValues>;
+  held?: readonly string[];
   autoFocus: boolean;
   disabled: boolean;
 }) {
   const membership = useActiveCompany()?.membership;
-  const catalog = usePermissionCatalog();
+  const catalog = usePermissionCatalog(undefined, held);
   const grantable = membership?.role === "owner" ? "all" : (membership?.permissions ?? []);
   return (
     <>
@@ -345,7 +347,7 @@ function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
       <LabeledValueList>
         <IdentityRows integrationKey={base} />
       </LabeledValueList>
-      <KeyFields control={form.control} autoFocus={false} disabled={false} />
+      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} />
       <FormActions
         submitLabel="Salvar"
         pendingLabel="Salvando…"

@@ -7,7 +7,6 @@ import {
   qualityItemErrorPath,
   qualityItemsBody,
   qualityRowsIssues,
-  qualityStandardSchema,
   rowsOf,
   sameQualityItems,
 } from "./quality-items-schema";
@@ -174,21 +173,6 @@ describe("quality items", () => {
     expect(qualityItemErrorPath("items.2.limit.text", "items", "items")).toBe("items.2.text");
     expect(qualityItemErrorPath("quality_items", "quality_items", "qualityItems")).toBeNull();
     expect(qualityItemErrorPath("notes", "quality_items", "qualityItems")).toBeNull();
-  });
-
-  it("asks a product without a standard and at least one item", () => {
-    const schema = qualityStandardSchema({ takenProducts: ["soy"] });
-    expect(messages(schema.safeParse({ product: null, items: [] }))).toEqual({
-      product: "Escolha o produto.",
-      items: "Adicione pelo menos um item.",
-    });
-    expect(messages(schema.safeParse({ product: "soy", items: [blankRow({ name: "Umidade", value: "14" })] }))).toEqual({
-      product: "Este produto já tem padrão.",
-    });
-    expect(schema.parse({ product: "corn", items: [blankRow({ name: "Umidade", value: "14" })] })).toEqual({
-      product_id: "corn",
-      items: [{ name: "Umidade", limit: { kind: "maximum", value: "14.00", unit: "percent" } }],
-    });
   });
 
   it("checks the items only on a sale contract", () => {

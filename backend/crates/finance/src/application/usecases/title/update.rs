@@ -18,7 +18,7 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const FORGIVEN_MOVED_MESSAGE: &str =
-    "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos.";
+    "Categoria alterada. O valor perdoado pelo credor continua registrado.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleUpdateWarningCode {

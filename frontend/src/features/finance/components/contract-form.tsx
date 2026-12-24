@@ -1121,7 +1121,7 @@ function useContractSteps({
     <>
       <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
       {dateLocked ? <BrokerDateError form={form} /> : null}
-      {kind === "sale" ? <ContractQualityFields form={form} editing={editing} onAnnounce={onAnnounce} /> : null}
+      {kind === "sale" ? <ContractQualityFields form={form} /> : null}
     </>
   );
 

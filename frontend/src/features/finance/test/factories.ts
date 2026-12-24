@@ -4,7 +4,6 @@ import type { AccountDetailData, VersionedTransaction } from "../api/correction-
 
 type AccountData = components["schemas"]["AccountData"];
 type CategoryData = components["schemas"]["CategoryData"];
-type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
 type SettingsData = components["schemas"]["SettingsData"];
 type TitleDetailData = components["schemas"]["TitleWithPaymentAccountData"];
 type InstallmentData = components["schemas"]["InstallmentData"];
@@ -23,7 +22,6 @@ type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
 type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
 type CommissionData = components["schemas"]["CommissionData"];
-type QualityStandardData = components["schemas"]["QualityStandardData"];
 type QualityItemData = components["schemas"]["QualityItemData"];
 
 export const BROKER_ID = "01960000-0000-7000-8000-0000000000b9";
@@ -52,22 +50,6 @@ export function aQualityItem(overrides: Partial<QualityItemData> = {}): QualityI
     position: 1,
     name: "Umidade",
     limit: { kind: "maximum", value: "14", unit: "percent", allowed: null, text: null },
-    ...overrides,
-  };
-}
-
-export function aQualityStandard(overrides: Partial<QualityStandardData> = {}): QualityStandardData {
-  return {
-    product_id: "01960000-0000-7000-8000-0000000000d1",
-    product_name: "Soja",
-    items: [
-      aQualityItem(),
-      aQualityItem({
-        position: 2,
-        name: "Insetos vivos",
-        limit: { kind: "yes_no", value: null, unit: null, allowed: false, text: null },
-      }),
-    ],
     ...overrides,
   };
 }
@@ -193,19 +175,6 @@ export function aCategory(overrides: Partial<CategoryData> = {}): CategoryData {
     is_payroll: false,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
-    ...overrides,
-  };
-}
-
-export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): CategoryReportLineData {
-  return {
-    category_id: EXPENSE_ID,
-    category_name: "Energia",
-    kind: "expense",
-    system_key: null,
-    due: 184_000,
-    done: 0,
-    not_charged: 0,
     ...overrides,
   };
 }

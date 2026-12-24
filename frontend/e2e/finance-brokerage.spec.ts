@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { SOY_ID, aBrokerage } from "@/features/finance/test/factories";
+import { aBrokerage } from "@/features/finance/test/factories";
 
 import {
   BROKER_ID,
@@ -18,8 +18,7 @@ import {
 } from "./finance-brokerage-world";
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
-import { chooseFirstOption } from "./support/combobox";
-import { skipToContent, tabTo } from "./support/keyboard";
+import { tabTo } from "./support/keyboard";
 
 for (const dataset of DATASETS) {
   const broker = brokerNameOf(dataset);
@@ -218,7 +217,7 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
-    test("registers a sale contract with a typed number, a broker, and the company's standard, and keeps the broker step inside the screen", { tag: "@visual" }, async ({ page }) => {
+    test("registers a sale contract with a typed number, a broker, and its own classification items, and keeps the broker step inside the screen", { tag: "@visual" }, async ({ page }) => {
       test.slow();
       let body: Record<string, unknown> | null = null;
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
@@ -242,8 +241,17 @@ for (const dataset of DATASETS) {
       await expect(
         page.getByText(`O corretor ${broker} ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.`).first(),
       ).toBeVisible();
-      await expect(page.getByText("Padrão da companhia aplicado. Você pode mudar só neste contrato.")).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Nome do item 1" })).toHaveValue("Umidade");
+      await expect(page.getByText("Os itens valem só para este contrato.")).toBeVisible();
+      await page.getByRole("button", { name: "Adicionar do laudo" }).click();
+      await page.getByRole("option", { name: "Umidade" }).click();
+      await page.getByRole("option", { name: "Insetos (sim/não)" }).click();
+      await page.getByRole("button", { name: "Adicionar 2 itens" }).click();
+      await expect(page.getByRole("dialog", { name: "Adicionar do laudo" })).toBeHidden();
+      const limit = page.getByRole("textbox", { name: "Limite do item 1" });
+      await expect(limit).toBeFocused();
+      await page.keyboard.type("14");
+      await page.getByRole("combobox", { name: "Permitido no item 2" }).click();
+      await page.getByRole("option", { name: "Não" }).click();
       await expectAccessible(page);
 
       await page.getByRole("button", { name: "Cadastrar contrato" }).click();
@@ -257,7 +265,10 @@ for (const dataset of DATASETS) {
         payment_modality: "on_delivery",
         brokerage: { broker_id: BROKER_ID, rate: { kind: "per_sack", value: 10 }, due_on: "2026-06-30" },
       });
-      expect(body).not.toHaveProperty("quality_items");
+      expect(body).toHaveProperty("quality_items", [
+        { name: "Umidade", limit: { kind: "maximum", value: "14.00", unit: "percent" } },
+        { name: "Insetos (sim/não)", limit: { kind: "yes_no", allowed: false } },
+      ]);
     });
 
     test("leaves the number to the API when the suggestion is untouched, and offers no standard on a purchase contract", { tag: "@visual" }, async ({ page }) => {
@@ -430,87 +441,6 @@ for (const dataset of DATASETS) {
       await expect(page.getByText("4 comissões", { exact: true })).toBeVisible();
     });
   });
-
-  test.describe(`Padrões de classificação, with ${dataset.name}`, () => {
-    test("lists the standard of each product with a summary", { tag: "@visual" }, async ({ page }) => {
-      await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset);
-      await expect(page.getByRole("heading", { level: 1, name: "Padrões de classificação" })).toBeVisible();
-      await expect(page.getByRole("link", { name: dataset.product }).first()).toBeVisible();
-      await expect(page.getByText("2 itens").first()).toBeVisible();
-      await expect(page.getByText(/^Umidade: até 14,00 %; Insetos vivos: não permitido/).first()).toBeVisible();
-      await expectAccessible(page);
-    });
-
-    test("says there is no standard yet and offers to define one", { tag: "@visual" }, async ({ page }) => {
-      await openBrokerage(page, "/comercial/padroes-de-classificacao", dataset, {
-        extra: { "GET /quality-standards": () => ({ status: 200, body: pageOf([]) }) },
-      });
-      await expect(page.getByRole("heading", { name: "Nenhum padrão de classificação" })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Definir padrão" })).toBeVisible();
-      await expectAccessible(page);
-    });
-
-    test("defines the standard of a product from the laudo's items and saves it in order", { tag: "@visual" }, async ({ page }) => {
-      test.slow();
-      let body: unknown = null;
-      await openBrokerage(page, "/comercial/padroes-de-classificacao/novo", dataset, {
-        extra: {
-          "GET /quality-standards": () => ({ status: 200, body: pageOf([]) }),
-          "PATCH /quality-standards/*": (request) => {
-            body = request.postDataJSON();
-            return { status: 200, body: { data: { product_id: SOY_ID, product_name: dataset.product, items: [] } } };
-          },
-        },
-      });
-      await expect(page.getByRole("heading", { level: 1, name: "Novo padrão" })).toBeVisible();
-      await chooseFirstOption(page, page.getByRole("combobox", { name: "Produto" }));
-      await page.getByRole("button", { name: "Adicionar do laudo" }).click();
-      await page.getByRole("option", { name: "Umidade" }).click();
-      await page.getByRole("option", { name: "Insetos (sim/não)" }).click();
-      await page.getByRole("button", { name: "Adicionar 2 itens" }).click();
-      await expect(page.getByRole("dialog", { name: "Adicionar do laudo" })).toBeHidden();
-      const limit = page.getByRole("textbox", { name: "Limite do item 1" });
-      await expect(limit).toBeFocused();
-      await page.keyboard.type("14");
-      await expect(limit).toHaveValue("14");
-      await page.getByRole("combobox", { name: "Permitido no item 2" }).click();
-      await page.getByRole("option", { name: "Não" }).click();
-      await expectAccessible(page);
-      await page.getByRole("button", { name: "Salvar padrão" }).click();
-      await expect(page.getByText("Padrão salvo.")).toBeVisible();
-      await expect(page).toHaveURL(/\/comercial\/padroes-de-classificacao$/);
-      expect(body).toEqual({
-        items: [
-          { name: "Umidade", limit: { kind: "maximum", value: "14.00", unit: "percent" } },
-          { name: "Insetos (sim/não)", limit: { kind: "yes_no", allowed: false } },
-        ],
-      });
-    });
-
-    test("reorders the items of a standard with the keyboard alone, and the focus follows the item", { tag: "@visual" }, async ({ page }) => {
-      test.slow();
-      await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, dataset);
-      await expect(page.getByRole("textbox", { name: "Nome do item 2" })).toBeVisible();
-      const down = page.getByRole("button", { name: "Descer o item 1" });
-      await skipToContent(page);
-      await tabTo(page, down);
-      await page.keyboard.press("Enter");
-      await expect(page.getByText("Item 1 movido para a posição 2 de 2.")).toBeAttached();
-      await expect(page.getByRole("textbox", { name: "Nome do item 1" })).toHaveValue("Insetos vivos");
-      await expect(page.getByRole("button", { name: "Subir o item 2" })).toBeFocused();
-      await expectAccessible(page);
-    });
-
-    test("shows the standard as text to a member who may only read it", { tag: "@visual" }, async ({ page }) => {
-      await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, dataset, {
-        company: memberWith("quality_standard:read"),
-      });
-      await expect(page.getByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeVisible();
-      await expect(page.getByText("Umidade: até 14,00 %")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Salvar padrão" })).toHaveCount(0);
-      await expectAccessible(page);
-    });
-  });
 }
 
 test.describe("A long broker's name stays inside the screen", () => {
@@ -554,17 +484,13 @@ test.describe("A long broker's name stays inside the screen", () => {
 });
 
 test.describe("The editor of the standard's items is readable at every width", () => {
-  test("keeps the limit of an item wide enough to read what is typed, on the contract and on the standard", async ({ page }) => {
+  test("keeps the limit of an item wide enough to read what is typed", async ({ page }) => {
     const { world } = await openBrokerage(page, "/comercial/contratos/novo", SHORT);
     await walkToExtras(page, "Venda", world.harvest.name);
-    const onContract = page.getByRole("textbox", { name: "Limite do item 1" });
-    await expect(onContract).toBeVisible();
-    expect((await onContract.boundingBox())?.width ?? 0, "the limit on the contract form").toBeGreaterThanOrEqual(64);
-
-    await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, SHORT);
-    const onStandard = page.getByRole("textbox", { name: "Limite do item 1" });
-    await expect(onStandard).toBeVisible();
-    expect((await onStandard.boundingBox())?.width ?? 0, "the limit on the standard form").toBeGreaterThanOrEqual(64);
+    await page.getByRole("button", { name: "Adicionar item" }).click();
+    const limit = page.getByRole("textbox", { name: "Limite do item 1" });
+    await expect(limit).toBeVisible();
+    expect((await limit.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(64);
   });
 });
 
@@ -602,9 +528,6 @@ test.describe("The new screens reflow at 320 px (WCAG 1.4.10)", () => {
 
   const ROUTES: ReadonlyArray<readonly [string, string]> = [
     ["/financeiro/comissoes", "Comissões"],
-    ["/comercial/padroes-de-classificacao", "Padrões de classificação"],
-    ["/comercial/padroes-de-classificacao/novo", "Novo padrão"],
-    [`/comercial/padroes-de-classificacao/${SOY_ID}`, ""],
     [`/comercial/contratos/${SALE_CONTRACT_ID}`, ""],
     [`/comercial/contratos/${SALE_CONTRACT_ID}/editar`, ""],
     ["/comercial/contratos/novo?tipo=sale", "Novo contrato"],

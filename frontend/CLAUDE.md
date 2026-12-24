@@ -30,7 +30,7 @@ frontend/
     ├── components/
     │   ├── ui/             # shadcn/ui components, as generated; changed only for theming
     │   └── shared/         # app-wide components: DataTable, MoneyInput, DocumentInput, PageHeader...
-    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit, tasks, staff, procurement, farming, drying
+    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit, tasks, staff, procurement, farming (drying has no screens since 2026-12-24)
     │   ├── api/            # fetch functions over the typed client, query keys, query and mutation hooks
     │   ├── schemas/        # form schemas (Zod)
     │   └── components/     # the module's components and forms
@@ -76,7 +76,7 @@ Match the backend:
 - shadcn/ui components first: compose them, don't fork them. A component used by two modules goes to `components/shared/`.
 - Every view has loading (Skeleton), empty, and error states. Destructive actions are confirmed with an `AlertDialog`; success shows a toast.
 - Accessible (WCAG 2.2 AA): labels on every input, keyboard navigation, visible focus, enough contrast, and color never as the only signal.
-- Designed for desktop first, but every screen works at 360 px wide. The exception is the phone-first screens (design system 6.22), designed at 360 px first: the employee's Início and Meu ponto; Hoje, Minhas tarefas, a task, a new observation, the day's round, and a routine's run of tasks; and the drying log in its phone layout.
+- Designed for desktop first, but every screen works at 360 px wide. The exception is the phone-first screens (design system 6.22), designed at 360 px first: the employee's Início and Meu ponto; Hoje, Minhas tarefas, a task, a new observation, the day's round, and a routine's run of tasks.
 - Colors, fonts, spacing, and radius only from the theme tokens in `docs/design/system/tokens-color.md` and `tokens-type-spacing.md`; no hard-coded colors.
 - Texts users read are in pt-BR and come from the screen spec.
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Gauge, PenLine, Plus, ReceiptText, Scale as ScaleIcon } from "lucide-react";
+import { PenLine, Plus, ReceiptText, Scale as ScaleIcon } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
@@ -22,7 +22,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -293,8 +293,6 @@ function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
   const canCreateManual = useCan(MANUAL_PERMISSION);
-  const merchant = useActiveCompany()?.company.kind === "grain_merchant";
-  const canSeeCapacity = useCan("receiving_capacity:read") && merchant;
   const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
   const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -651,25 +649,13 @@ function TicketsList() {
           )
         }
         actions={
-          canCreateManual || canSeeCapacity ? (
-            <>
-              {canCreateManual ? (
-                <Button asChild className="max-md:h-11 max-md:w-full">
-                  <Link href={NEW_MANUAL_TICKET_PATH}>
-                    <Plus aria-hidden="true" />
-                    {NEW_MANUAL_TICKET_LABEL}
-                  </Link>
-                </Button>
-              ) : null}
-              {canSeeCapacity ? (
-                <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
-                  <Link href="/comercial/capacidade-de-recebimento">
-                    <Gauge aria-hidden="true" />
-                    Ver capacidade de recebimento
-                  </Link>
-                </Button>
-              ) : null}
-            </>
+          canCreateManual ? (
+            <Button asChild className="max-md:h-11 max-md:w-full">
+              <Link href={NEW_MANUAL_TICKET_PATH}>
+                <Plus aria-hidden="true" />
+                {NEW_MANUAL_TICKET_LABEL}
+              </Link>
+            </Button>
           ) : null
         }
       />

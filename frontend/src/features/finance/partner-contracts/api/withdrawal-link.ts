@@ -15,7 +15,6 @@ export function useRefreshAfterLink() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["finance", "withdrawals"] }),
       queryClient.invalidateQueries({ queryKey: partnerContractKeys.all }),
-      queryClient.invalidateQueries({ queryKey: ["finance", "harvest-position"] }),
     ]);
 }
 

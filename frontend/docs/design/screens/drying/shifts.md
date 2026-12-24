@@ -1,5 +1,7 @@
 # Turnos de secagem
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/secagem/turnos` · **Layout:** App · **Users:** the dryer's operator on the **phone**, outdoors, during the shift (opens the app to add the next reading); the owner or manager (follows the drying and finds problems); the office clerk typing a paper sheet · **Permission to open:** owner or `drying_shift:read`; "Abrir turno" and "Adicionar leitura" need `drying_shift:create`, removing needs `drying_shift:delete` · **Company kind:** grain merchant only
 
 Rules: `backend/crates/drying/docs/drying-log.md` (Shifts, Shift, Reading, Usecases: shift, Routes, Errors). Feature: `docs/product/features/drying-cost.md` (slice 2: D10, D11, AC-12 to AC-19). Contract: `/drying-shifts` (`drying_shift_list`, `_remove`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9, 7.2, 7.4, 8, 9.

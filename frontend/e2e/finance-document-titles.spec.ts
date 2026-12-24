@@ -74,7 +74,6 @@ const TITLES: ReadonlyArray<readonly [string, string, string]> = [
   ["/financeiro/fretes", "Fretes", "Fretes · SCVC Sistemas"],
   [`/financeiro/fretes/${FREIGHT_ID}`, "Frete de Transp. Alfa", "Frete de Transp. Alfa · SCVC Sistemas"],
   ["/financeiro/fretes/novo", "Registrar frete", "Registrar frete · SCVC Sistemas"],
-  ["/financeiro/resumo-por-categoria", "Resumo por categoria", "Resumo por categoria · SCVC Sistemas"],
   ["/financeiro/configuracoes", "Configurações do financeiro", "Configurações do financeiro · SCVC Sistemas"],
 ];
 

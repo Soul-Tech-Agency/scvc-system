@@ -29,7 +29,6 @@ The drying module is being removed (ADR 0007, `build/remove-drying-fe`): its scr
 | 6 | Fretes `/financeiro/fretes` · `freights-page.tsx` | 3: Período, Transportadora, Quem paga | all 3 | none | none |
 | 7 | Compras de insumos `/financeiro/compras-de-insumos` · `input-purchases-page.tsx` | 4: Período, Fornecedor, Produto, Situação | all 4 | none | none |
 | 8 | Lousa `/comercial/lousa` · `board-prices-page.tsx` | 2: Produto, Período | both | none | none |
-| 9 | Posição da safra `/comercial/posicao-da-safra` · `harvest-position-page.tsx` | 1: Safra (required) | it (natural width) | none | it |
 | 10 | Contas a pagar `/financeiro/contas-a-pagar` · `titles-page.tsx` | 5, 7 on a farm: Vencimento, Situação, Parceiro, Categoria, Origem, (Safra, Plantio) (+ chip Origem) | **Vencimento, Situação, Parceiro** | Categoria, Origem, (Safra, Plantio) | none |
 | 11 | Contas a receber `/financeiro/contas-a-receber` · same | same as 10 | same as 10 | same | none |
 | 12 | Lançamentos `/financeiro/lancamentos` · `transactions-page.tsx` | 4, 6 on a farm: Período, Sentido, Conta, Categoria, (Safra, Plantio) | **Período, Sentido, Conta, Categoria** (4) | (Safra, Plantio) on a farm only | none |
@@ -37,7 +36,7 @@ The drying module is being removed (ADR 0007, `build/remove-drying-fe`): its scr
 | 14 | Impostos retidos `/financeiro/impostos-retidos` · `withholdings-page.tsx` | 4: Período, Situação, Imposto², Produtor | all (3 without `tax:read`) | none | none |
 | 15 | Impostos (cadastro) `/financeiro/impostos-retidos/impostos` · `withholding-taxes-page.tsx` | 1: Situação | it | none | it |
 | 16 | Pagamentos a funcionários `/financeiro/pagamentos-a-funcionarios` · `employee-payments-page.tsx` | 4: Meses, Funcionário, Tipo, Situação | all 4 | none | none |
-| 17 | Resumos: `…/pagamentos-a-funcionarios/resumo` (Meses) and `/financeiro/resumo-por-categoria` (Período) · standalone controls | 1 each | it (natural width, no `w-full` from 768 px) | none | it |
+| 17 | Resumos: `…/pagamentos-a-funcionarios/resumo` (Meses) · standalone controls | 1 each | it (natural width, no `w-full` from 768 px) | none | it |
 
 ¹ only on a grain merchant. ² only with the permission to read taxes.
 
