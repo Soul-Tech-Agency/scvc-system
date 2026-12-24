@@ -435,7 +435,9 @@ async fn a_stored_card_is_previewed_by_its_id_without_the_permission_and_shows_n
     let mine = owner.ok("GET", "/dashboard", None).await;
 
     assert_eq!(previewed["data"]["state"], "no_permission", "{previewed}");
-    assert!(!previewed.to_string().contains("7391582"));
+    for value in ["7391582", "7.391.582"] {
+        assert!(!previewed.to_string().contains(value), "{value}");
+    }
     assert_eq!(unsaved, StatusCode::NOT_FOUND);
     assert_eq!(mine["data"], json!({ "version": 0, "cards": [] }));
 }
