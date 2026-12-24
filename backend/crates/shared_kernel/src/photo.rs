@@ -13,7 +13,7 @@ const MAX_SIDE: u32 = 6_000;
 const MAX_PIXELS: u64 = 24_000_000;
 const MAX_ALLOC: u64 = 96 * 1024 * 1024;
 
-static DECODES: Semaphore = Semaphore::const_new(2);
+static DECODES: Semaphore = Semaphore::const_new(1);
 
 fn unreadable() -> DomainError {
     DomainError::Invalid {
@@ -35,23 +35,39 @@ fn webp_chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     })
 }
 
-fn webp_frame_fits(name: &[u8], frame: &[u8], width: u32, height: u32) -> bool {
-    if name != b"VP8 " {
-        return true;
-    }
+fn webp_frame_is(frame: &[u8], width: u32, height: u32) -> bool {
     let side = |at: usize| {
         let bytes = frame.get(at..at + 2)?;
         Some(u32::from(u16::from_le_bytes([bytes[0], bytes[1]]) & 0x3FFF))
     };
-    side(6).is_some_and(|side| side <= width) && side(8).is_some_and(|side| side <= height)
+    side(6) == Some(width) && side(8) == Some(height)
 }
 
-fn webp_frames_fit(photo: &[u8], width: u32, height: u32) -> bool {
-    const FRAME_HEADER: usize = 16;
+fn webp_animation_frame_is_sound(data: &[u8]) -> bool {
+    let side = |at: usize| {
+        let bytes = data.get(at..at + 3)?;
+        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]) + 1)
+    };
+    let (Some(width), Some(height)) = (side(6), side(9)) else {
+        return false;
+    };
+    let mut chunks = webp_chunks(data.get(16..).unwrap_or_default());
+    match chunks.next() {
+        Some((b"VP8L", _)) => true,
+        Some((b"VP8 ", frame)) => webp_frame_is(frame, width, height),
+        Some((b"ALPH", _)) => matches!(
+            chunks.next(),
+            Some((b"VP8 ", frame)) if webp_frame_is(frame, width, height)
+        ),
+        _ => false,
+    }
+}
+
+fn webp_frames_are_sound(photo: &[u8], width: u32, height: u32) -> bool {
     webp_chunks(photo.get(12..).unwrap_or_default()).all(|(name, data)| match name {
-        b"ANMF" => webp_chunks(data.get(FRAME_HEADER..).unwrap_or_default())
-            .all(|(name, data)| webp_frame_fits(name, data, width, height)),
-        _ => webp_frame_fits(name, data, width, height),
+        b"ANMF" => webp_animation_frame_is_sound(data),
+        b"VP8 " => webp_frame_is(data, width, height),
+        _ => true,
     })
 }
 
@@ -70,7 +86,7 @@ fn open(photo: &[u8]) -> Result<impl ImageDecoder + '_, DomainError> {
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(unreadable());
     }
-    if webp && !webp_frames_fit(photo, width, height) {
+    if webp && !webp_frames_are_sound(photo, width, height) {
         return Err(unreadable());
     }
     limits
@@ -154,10 +170,22 @@ mod tests {
         extended_webp(0, &[frame])
     }
 
-    fn animated_webp(frame: Vec<u8>) -> Vec<u8> {
-        let place = [0, 0, 0, 0, 0, 0, 15, 0, 0, 15, 0, 0, 100, 0, 0, 2];
-        let frame = chunk(b"ANMF", &[place.as_slice(), &frame].concat());
-        extended_webp(2, &[chunk(b"ANIM", &[0; 6]), frame.clone(), frame])
+    fn animated_webp(side: u8, chunks: &[Vec<u8>]) -> Vec<u8> {
+        let last = side - 1;
+        let place = [0, 0, 0, 0, 0, 0, last, 0, 0, last, 0, 0, 100, 0, 0, 2];
+        let frame = chunk(b"ANMF", &[place.as_slice(), &chunks.concat()].concat());
+        extended_webp(0x12, &[chunk(b"ANIM", &[0; 6]), frame.clone(), frame])
+    }
+
+    fn alpha() -> Vec<u8> {
+        chunk(b"ALPH", &[&[0], [128; 256].as_slice()].concat())
+    }
+
+    fn assert_refused_by_open(webp: &[u8]) {
+        assert!(matches!(
+            open(webp).err(),
+            Some(DomainError::Invalid { field: "file", message }) if message == REFUSED
+        ));
     }
 
     fn photo(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
@@ -251,9 +279,11 @@ mod tests {
 
     #[test]
     fn an_extended_webp_previews_from_its_first_frame() {
+        let frame = || lossy_frame(16, 16);
         for webp in [
-            still_webp(lossy_frame(16, 16)),
-            animated_webp(lossy_frame(16, 16)),
+            still_webp(frame()),
+            animated_webp(16, &[frame()]),
+            animated_webp(16, &[alpha(), frame()]),
         ] {
             let image = image::load_from_memory(&preview_of(&webp).unwrap()).unwrap();
             assert_eq!(image.width(), image.height());
@@ -261,23 +291,41 @@ mod tests {
     }
 
     #[test]
-    fn a_webp_frame_larger_than_its_canvas_is_refused_from_its_header() {
-        for (width, height) in [(17, 16), (16, 17), (16_383, 16_383)] {
-            for webp in [
-                still_webp(lossy_frame(width, height)),
-                animated_webp(lossy_frame(width, height)),
-            ] {
-                assert!(matches!(
-                    open(&webp).err(),
-                    Some(DomainError::Invalid { field: "file", message }) if message == REFUSED
-                ));
-            }
-        }
+    fn an_animated_webp_without_loss_previews() {
+        let still = photo(16, 16, ImageFormat::WebP);
+        let frame = still[position(&still, b"VP8L")..].to_vec();
+
+        assert!(preview_of(&animated_webp(16, &[frame])).is_ok());
     }
 
     #[test]
-    fn a_webp_frame_smaller_than_its_canvas_is_refused() {
-        assert!(preview_of(&still_webp(lossy_frame(8, 8))).is_err());
+    fn a_webp_frame_of_another_size_is_refused_from_its_header() {
+        for (width, height) in [(17, 16), (16, 17), (8, 8), (16_383, 16_383)] {
+            let frame = || lossy_frame(width, height);
+            assert_refused_by_open(&still_webp(frame()));
+            assert_refused_by_open(&animated_webp(16, &[frame()]));
+            assert_refused_by_open(&animated_webp(16, &[alpha(), frame()]));
+        }
+        assert_refused_by_open(&animated_webp(1, &[lossy_frame(16, 16)]));
+    }
+
+    #[test]
+    fn a_webp_transparency_is_followed_by_its_frame() {
+        for name in [b"XXXX", b"VP8L"] {
+            let mut frame = lossy_frame(16, 16);
+            frame[..4].copy_from_slice(name);
+            assert_refused_by_open(&animated_webp(16, &[alpha(), frame]));
+        }
+        assert_refused_by_open(&animated_webp(16, &[alpha()]));
+    }
+
+    #[test]
+    fn a_webp_with_a_cut_frame_is_refused() {
+        let cut = || chunk(b"VP8 ", &LOSSY_FRAME_OF_16_PX[..9]);
+
+        assert_refused_by_open(&animated_webp(16, &[cut()]));
+        assert_refused_by_open(&animated_webp(16, &[alpha(), cut()]));
+        assert_refused_by_open(&animated_webp(16, &[]));
     }
 
     #[test]
@@ -307,8 +355,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_third_decode_waits_for_one_of_the_two_running() {
-        static PERMITS: Semaphore = Semaphore::const_new(2);
+    async fn a_second_decode_waits_for_the_one_running() {
+        static PERMITS: Semaphore = Semaphore::const_new(1);
+        assert_eq!(DECODES.available_permits(), PERMITS.available_permits());
         let started = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let gated = |release: std::sync::mpsc::Receiver<()>| {
             let started = started.clone();
@@ -319,26 +368,22 @@ mod tests {
         };
         let (first_tx, first_rx) = std::sync::mpsc::channel::<()>();
         let (second_tx, second_rx) = std::sync::mpsc::channel::<()>();
-        let (third_tx, third_rx) = std::sync::mpsc::channel::<()>();
         let first = tokio::spawn(gated(first_rx));
+        while started.load(std::sync::atomic::Ordering::SeqCst) < 1 {
+            tokio::task::yield_now().await;
+        }
         let second = tokio::spawn(gated(second_rx));
+
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!second.is_finished());
+        first_tx.send(()).unwrap();
+        first.await.unwrap().unwrap();
         while started.load(std::sync::atomic::Ordering::SeqCst) < 2 {
             tokio::task::yield_now().await;
         }
-        let third = tokio::spawn(gated(third_rx));
-
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert!(!third.is_finished());
-        first_tx.send(()).unwrap();
-        first.await.unwrap().unwrap();
-        while started.load(std::sync::atomic::Ordering::SeqCst) < 3 {
-            tokio::task::yield_now().await;
-        }
         second_tx.send(()).unwrap();
-        third_tx.send(()).unwrap();
         second.await.unwrap().unwrap();
-        third.await.unwrap().unwrap();
     }
 
     #[tokio::test]
