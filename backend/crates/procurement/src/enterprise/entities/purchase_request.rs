@@ -68,6 +68,14 @@ const HAS_EXPENSE: (&str, &str) = (
     "O pedido já tem despesa lançada. Desfaça a despesa antes.",
 );
 
+pub const TASK_REQUEST_LIMIT: i64 = 20;
+pub const TASK_REQUESTS_FULL: (&str, &str) = (
+    "task_request_limit",
+    "Esta tarefa já tem 20 itens para comprar.",
+);
+const REQUEST_QUOTE_LIMIT: usize = 30;
+const REQUEST_QUOTES_FULL: (&str, &str) = ("request_quote_limit", "Este item já tem 30 cotações.");
+
 pub fn rule((code, message): (&'static str, &str)) -> DomainError {
     DomainError::Rule {
         code,
@@ -115,6 +123,7 @@ fn unit(value: Option<&str>) -> Result<PurchaseUnit, DomainError> {
 }
 
 pub struct RequestInput {
+    pub task_id: Option<Uuid>,
     pub requested_on: Option<NaiveDate>,
     pub item: Option<String>,
     pub product_id: Option<Uuid>,
@@ -154,6 +163,7 @@ pub struct Purchase {
 pub struct RestoredPurchaseRequest {
     pub id: Uuid,
     pub company_id: Uuid,
+    pub task_id: Option<Uuid>,
     pub number: RequestNumber,
     pub requested_on: NaiveDate,
     pub item: String,
@@ -178,6 +188,7 @@ pub struct RestoredPurchaseRequest {
 pub struct PurchaseRequest {
     id: Uuid,
     company_id: Uuid,
+    task_id: Option<Uuid>,
     number: RequestNumber,
     requested_on: NaiveDate,
     item: String,
@@ -243,6 +254,7 @@ impl PurchaseRequest {
         Ok(Self {
             id: Uuid::now_v7(),
             company_id,
+            task_id: input.task_id,
             number,
             requested_on,
             item,
@@ -279,6 +291,7 @@ impl PurchaseRequest {
         let request = Self {
             id: data.id,
             company_id: data.company_id,
+            task_id: data.task_id,
             number: data.number,
             requested_on: data.requested_on,
             item: data.item,
@@ -342,6 +355,10 @@ impl PurchaseRequest {
 
     pub fn company_id(&self) -> Uuid {
         self.company_id
+    }
+
+    pub fn task_id(&self) -> Option<Uuid> {
+        self.task_id
     }
 
     pub fn number(&self) -> RequestNumber {
@@ -586,6 +603,13 @@ impl PurchaseRequest {
             ));
         }
         Ok(true)
+    }
+
+    pub fn check_room_for_quote(&self) -> Result<(), DomainError> {
+        if self.quotes.len() >= REQUEST_QUOTE_LIMIT {
+            return Err(rule(REQUEST_QUOTES_FULL));
+        }
+        Ok(())
     }
 
     pub fn add_quote(&mut self, quote: Quote) -> Result<(), DomainError> {

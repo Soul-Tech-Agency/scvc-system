@@ -8,6 +8,7 @@ use sqlx::{Acquire, Postgres};
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::task_directory::{TaskDirectory, TaskSummary};
 pub use application::queries::purchase_request::PurchaseRequestSummary;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::find_purchase_requests;

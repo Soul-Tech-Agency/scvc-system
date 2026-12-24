@@ -76,6 +76,7 @@ export function aRequest(overrides: Partial<PurchaseRequestData> = {}): Purchase
     pending_expense: false,
     quotes: [],
     lowest_total: null,
+    task: null,
     mark: null,
     choice: null,
     approval: null,

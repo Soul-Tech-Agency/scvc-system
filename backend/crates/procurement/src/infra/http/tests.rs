@@ -13,6 +13,7 @@ use super::*;
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::task_directory::FakeTaskDirectory;
 use crate::application::usecases::today;
 use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
@@ -25,6 +26,7 @@ struct Api {
     oil: Uuid,
     soybean: Uuid,
     members: Arc<FakeMemberDirectory>,
+    tasks: Arc<FakeTaskDirectory>,
 }
 
 fn year() -> i32 {
@@ -49,14 +51,22 @@ async fn api(pool: &PgPool) -> Api {
     members.named(owner_id, "Marco");
     let companies = Arc::new(FakeCompanyDirectory::default());
     companies.named(company_id, "Fazenda Boa Vista");
+    let tasks = Arc::new(FakeTaskDirectory::default());
     Api {
         pool: pool.clone(),
-        router: router(pool.clone(), products, members.clone(), companies),
+        router: router(
+            pool.clone(),
+            products,
+            members.clone(),
+            companies,
+            tasks.clone(),
+        ),
         company_id,
         owner_id,
         oil,
         soybean,
         members,
+        tasks,
     }
 }
 
@@ -2239,4 +2249,308 @@ async fn marking_needs_quote_update_and_hides_the_mark_without_quote_read(pool: 
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer["data"]["mark"], Value::Null);
     assert_eq!(answer["data"]["quotes"], Value::Null);
+}
+
+impl Api {
+    fn own_task(&self) -> (Actor, Uuid) {
+        let joao = Uuid::now_v7();
+        let task_id = self.tasks.task(self.company_id, "Cotação das câmeras");
+        self.tasks.give(task_id, joao);
+        (self.member(joao, &[]), task_id)
+    }
+
+    async fn register_for(
+        &self,
+        actor: &Actor,
+        task_id: Uuid,
+        quote: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.as_actor(
+            actor.clone(),
+            Method::POST,
+            "/purchase-requests",
+            Some(json!({
+                "task_id": task_id,
+                "item": "Câmera externa",
+                "quantity": "8",
+                "unit": "unit",
+                "requested_by": "João",
+                "quote": quote,
+            })),
+        )
+        .await
+    }
+}
+
+fn first_quote() -> Value {
+    json!({
+        "store_name": "Loja A",
+        "product_unit_price": 25_000,
+        "service_unit_price": 0,
+        "model": "Modelo 1",
+        "link": "https://loja-a.example/modelo-1",
+        "freight": 8_000,
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_responsible_quotes_in_his_task_through_the_routes(pool: PgPool) {
+    let api = api(&pool).await;
+    let (joao, task_id) = api.own_task();
+
+    let (status, body) = api.register_for(&joao, task_id, Some(first_quote())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let request = &body["data"];
+    let task = json!({ "id": task_id, "number": 1, "title": "Cotação das câmeras" });
+    assert_eq!(request["task"], task);
+    assert_eq!(request["quotes"][0]["total"], 208_000);
+    let uri = format!("/purchase-requests/{}", request["id"].as_str().unwrap());
+    let quote_id = request["quotes"][0]["id"].clone();
+    api.register_for(&joao, task_id, None).await;
+    api.register("Areia").await;
+
+    let mut second = first_quote();
+    second["store_name"] = json!("Loja B");
+    second["version"] = json!(0);
+    let quote_uri = format!("{uri}/quotes/{}", quote_id.as_str().unwrap());
+    for (method, uri, body, expected) in [
+        (
+            Method::POST,
+            format!("{uri}/quotes"),
+            second,
+            StatusCode::CREATED,
+        ),
+        (
+            Method::PATCH,
+            quote_uri.clone(),
+            json!({ "freight": 0 }),
+            StatusCode::OK,
+        ),
+        (
+            Method::POST,
+            format!("{uri}/mark"),
+            json!({ "quote_id": quote_id }),
+            StatusCode::OK,
+        ),
+    ] {
+        let (status, body) = api.as_actor(joao.clone(), method, &uri, Some(body)).await;
+        assert_eq!(status, expected, "{uri} {body}");
+    }
+
+    let of_task = format!("/purchase-requests?task_id={task_id}&per_page=100");
+    let (status, listed) = api
+        .as_actor(joao.clone(), Method::GET, &of_task, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["meta"]["total"], 2);
+    assert_eq!(listed["data"][0]["number"], number(1));
+    assert_eq!(listed["data"][1]["number"], number(2));
+    assert_eq!(listed["data"][0]["task"], task);
+    assert_eq!(listed["data"][0]["quotes"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["data"][0]["quotes_count"], 2);
+    assert_eq!(listed["data"][0]["mark"]["quote_id"], quote_id);
+    assert_eq!(listed["data"][1]["quotes"], json!([]));
+
+    let general = api
+        .owner_call(Method::GET, "/purchase-requests", None)
+        .await
+        .1;
+    let items = general["data"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["task"], Value::Null);
+    assert!(items.iter().all(|item| item.get("quotes").is_none()));
+
+    let (status, unmarked) = api
+        .as_actor(joao.clone(), Method::POST, &format!("{uri}/unmark"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(unmarked["data"]["mark"], Value::Null);
+    let (status, _) = api
+        .as_actor(joao.clone(), Method::DELETE, &quote_uri, None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = api
+        .as_actor(joao, Method::GET, "/purchase-requests", None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unknown_request_and_one_of_another_task_answer_the_same_403(pool: PgPool) {
+    let api = api(&pool).await;
+    let (_, task_id) = api.own_task();
+    let (bia, _) = api.own_task();
+    let (_, body) = api
+        .register_for(&api.owner(), task_id, Some(first_quote()))
+        .await;
+    let known = body["data"]["id"].as_str().unwrap().to_string();
+    let quote_id = body["data"]["quotes"][0]["id"].as_str().unwrap();
+    let unknown = Uuid::now_v7().to_string();
+
+    let mut answers = Vec::new();
+    for id in [&known, &unknown] {
+        let uri = format!("/purchase-requests/{id}");
+        for (method, uri, body) in [
+            (Method::GET, uri.clone(), None),
+            (Method::POST, format!("{uri}/quotes"), Some(first_quote())),
+            (
+                Method::PATCH,
+                format!("{uri}/quotes/{quote_id}"),
+                Some(json!({ "freight": 0 })),
+            ),
+            (
+                Method::POST,
+                format!("{uri}/mark"),
+                Some(json!({ "quote_id": quote_id })),
+            ),
+            (Method::POST, format!("{uri}/unmark"), None),
+        ] {
+            answers.push(api.as_actor(bia.clone(), method, &uri, body).await);
+        }
+    }
+    for task in [task_id, Uuid::now_v7()] {
+        let uri = format!("/purchase-requests?task_id={task}");
+        answers.push(api.as_actor(bia.clone(), Method::GET, &uri, None).await);
+        answers.push(api.register_for(&bia, task, None).await);
+    }
+
+    assert_eq!(answers.len(), 14);
+    for (status, body) in &answers {
+        assert_eq!(*status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body, &answers[0].1);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_task_of_another_company_is_not_found_for_who_opens_tasks(pool: PgPool) {
+    let api = api(&pool).await;
+    let foreign = api.tasks.task(Uuid::now_v7(), "De outra companhia");
+
+    let (status, body) = api.register_for(&api.owner(), foreign, None).await;
+    let (list_status, listed) = api
+        .owner_call(
+            Method::GET,
+            &format!("/purchase-requests?task_id={foreign}"),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(error(&body), ("not_found", None));
+    assert_eq!(list_status, StatusCode::OK);
+    assert_eq!(listed["data"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reader_without_quote_read_sees_a_task_request_without_its_prices_or_title(pool: PgPool) {
+    let api = api(&pool).await;
+    let (_, task_id) = api.own_task();
+    api.register_for(&api.owner(), task_id, Some(first_quote()))
+        .await;
+    let reader = api.member(Uuid::now_v7(), &["purchase_request:read"]);
+
+    let (status, listed) = api
+        .as_actor(
+            reader,
+            Method::GET,
+            &format!("/purchase-requests?task_id={task_id}"),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let item = &listed["data"][0];
+    assert_eq!(
+        item["task"],
+        json!({ "id": task_id, "number": 1, "title": null })
+    );
+    for field in [
+        "quotes",
+        "quotes_count",
+        "lowest_total",
+        "mark",
+        "choice",
+        "approval",
+        "expense",
+    ] {
+        assert!(
+            item.get(field).is_some_and(Value::is_null),
+            "{field} {item}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_limits_of_the_right_answer_their_codes_and_texts(pool: PgPool) {
+    let api = api(&pool).await;
+    let (joao, task_id) = api.own_task();
+    let mut id = String::new();
+    for _ in 0..20 {
+        let (status, body) = api.register_for(&joao, task_id, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        id = body["data"]["id"].as_str().unwrap().to_string();
+    }
+    let quotes = format!("/purchase-requests/{id}/quotes");
+    for _ in 0..30 {
+        let (status, body) = api
+            .as_actor(joao.clone(), Method::POST, &quotes, Some(first_quote()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let task_full = api.register_for(&joao, task_id, None).await;
+    let quotes_full = api
+        .as_actor(joao, Method::POST, &quotes, Some(first_quote()))
+        .await;
+
+    for ((status, body), code, message) in [
+        (
+            task_full,
+            "task_request_limit",
+            "Esta tarefa já tem 20 itens para comprar.",
+        ),
+        (
+            quotes_full,
+            "request_quote_limit",
+            "Este item já tem 30 cotações.",
+        ),
+    ] {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error(&body), (code, None));
+        assert_eq!(body["error"]["message"], message);
+    }
+    let (status, _) = api.register_for(&api.owner(), task_id, None).await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_of_a_task_request_without_the_version_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let (_, task_id) = api.own_task();
+    let (_, body) = api
+        .register_for(&api.owner(), task_id, Some(first_quote()))
+        .await;
+    let request = &body["data"];
+    let uri = format!("/purchase-requests/{}", request["id"].as_str().unwrap());
+    let mut purchase = json!({
+        "quote_id": request["quotes"][0]["id"],
+        "bought_by": "Marquinho",
+    });
+
+    for action in ["choose", "buy"] {
+        let (status, body) = api
+            .owner_call(
+                Method::POST,
+                &format!("{uri}/{action}"),
+                Some(purchase.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{action}");
+        assert_eq!(error(&body), ("invalid", Some("version")), "{action}");
+    }
+    purchase["version"] = request["version"].clone();
+    let bought = api
+        .ok(Method::POST, &format!("{uri}/buy"), Some(purchase))
+        .await;
+    assert_eq!(bought["status"], "bought");
 }

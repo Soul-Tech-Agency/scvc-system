@@ -2,11 +2,13 @@ use chrono::{Duration, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::export::ExportEntry;
 use shared_kernel::{Actor, PageRequest, RepositoryError};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::export::export_company;
-use super::purchase_request_repository::{PgPurchaseRequestRepository, load_company};
+use super::purchase_request_repository::{
+    COUNT_OF_TASK, LIST_OF_TASK, PgPurchaseRequestRepository, load_company,
+};
 use super::queries::find_purchase_requests;
 use super::settings_repository::PgSettingsRepository;
 use super::testing::migrate;
@@ -34,10 +36,11 @@ async fn registered(
 ) {
     let owner = kit.owner();
     let saved = repository
-        .register(request, &|numbered: &PurchaseRequest| {
+        .register(request, None, &|numbered: &PurchaseRequest| {
             action(&owner, numbered.id())
         })
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(saved.number(), request.number());
 }
@@ -195,10 +198,15 @@ async fn registering_takes_the_next_number_of_the_company_and_year(pool: PgPool)
     last_year.renumber(RequestNumber::new(year() - 1, 1).unwrap());
 
     let next = repository
-        .register(&kit.new_request(1, "Prego"), &audit)
+        .register(&kit.new_request(1, "Prego"), None, &audit)
         .await
+        .unwrap()
         .unwrap();
-    let older = repository.register(&last_year, &audit).await.unwrap();
+    let older = repository
+        .register(&last_year, None, &audit)
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(next.number(), RequestNumber::new(year(), 2).unwrap());
     assert_eq!(older.number(), RequestNumber::new(year() - 1, 1).unwrap());
@@ -231,7 +239,7 @@ async fn twelve_registrations_at_once_get_consecutive_numbers(pool: PgPool) {
         let request = kit.new_request(1, "Prego");
         tasks.spawn(async move {
             repository
-                .register(&request, &|numbered: &PurchaseRequest| {
+                .register(&request, None, &|numbered: &PurchaseRequest| {
                     action(&owner, numbered.id())
                 })
                 .await
@@ -240,7 +248,7 @@ async fn twelve_registrations_at_once_get_consecutive_numbers(pool: PgPool) {
 
     let mut sequences = Vec::new();
     while let Some(result) = tasks.join_next().await {
-        sequences.push(result.unwrap().unwrap().number().sequence());
+        sequences.push(result.unwrap().unwrap().unwrap().number().sequence());
     }
     sequences.sort();
 
@@ -409,7 +417,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
         "{row}"
     );
     assert!(row.contains(";Marquinho;;;Compra de insumos;"), "{row}");
-    assert!(row.ends_with(";110,00;Lançada;;;;"), "{row}");
+    assert!(row.ends_with(";110,00;Lançada;;;;;"), "{row}");
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert_eq!(quotes.lines().count(), 4);
     assert!(
@@ -886,6 +894,7 @@ async fn requests_registered_at_the_same_time_get_consecutive_numbers(pool: PgPo
         usecase.handle(
             &owner,
             crate::application::usecases::purchase_request::register::RegisterPurchaseRequestRequest {
+                task_id: None,
                 requested_on: None,
                 item: Some(item.to_string()),
                 product_id: None,
@@ -981,7 +990,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
         "{}",
         rows[0]
     );
-    assert!(rows[0].ends_with(";375,00;Desfeita;;;;"), "{}", rows[0]);
+    assert!(rows[0].ends_with(";375,00;Desfeita;;;;;"), "{}", rows[0]);
     assert!(
         rows[1].contains(";Não aprovado;Loja C;445,00;Compre na Loja B;"),
         "{}",
@@ -1048,6 +1057,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
         crate::enterprise::entities::purchase_request::RestoredPurchaseRequest {
             id: request.id(),
             company_id: other.company_id,
+            task_id: None,
             number: request.number(),
             requested_on: request.requested_on(),
             item: "Invadido".to_string(),
@@ -1446,4 +1456,246 @@ async fn rows_from_before_the_quote_details_keep_every_total(pool: PgPool) {
             assert!(quote.quantity().is_none() && quote.notes().is_none());
         }
     }
+}
+
+async fn sequences_of_task(
+    repository: &PgPurchaseRequestRepository,
+    company_id: Uuid,
+    task_id: Uuid,
+    filter: PurchaseRequestFilter,
+    page: PageRequest,
+) -> (Vec<String>, i64) {
+    let found = repository
+        .list_of_task(company_id, task_id, &filter, &page)
+        .await
+        .unwrap();
+    let numbers = found
+        .items
+        .iter()
+        .map(|request| request.number().to_string())
+        .collect();
+    (numbers, found.total)
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_of_a_task_is_ascending_filtered_paged_and_of_its_company(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let other = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let task_id = Uuid::now_v7();
+    let mut last_year = kit.new_request_of(task_id, 1);
+    last_year.renumber(RequestNumber::new(year() - 1, 1).unwrap());
+    let mut canceled = kit.new_request_of(task_id, 3);
+    canceled.cancel(Some("Não precisa"), Utc::now()).unwrap();
+    for request in [
+        &kit.new_request_of(task_id, 1),
+        &kit.new_request_of(Uuid::now_v7(), 2),
+        &canceled,
+        &kit.new_request(4, "Areia"),
+        &last_year,
+    ] {
+        registered(&repository, &kit, request).await;
+    }
+    registered(&repository, &other, &other.new_request_of(task_id, 1)).await;
+    let all = || PageRequest::new(None, None).unwrap();
+    let list = |filter, page| sequences_of_task(&repository, kit.company_id, task_id, filter, page);
+
+    assert_eq!(
+        list(PurchaseRequestFilter::default(), all()).await,
+        (
+            vec![
+                number_of(1, year() - 1),
+                number_of(1, year()),
+                number_of(3, year())
+            ],
+            3
+        )
+    );
+    assert_eq!(
+        list(
+            PurchaseRequestFilter {
+                statuses: vec![PurchaseRequestStatus::Canceled],
+                ..PurchaseRequestFilter::default()
+            },
+            all()
+        )
+        .await,
+        (vec![number_of(3, year())], 1)
+    );
+    assert_eq!(
+        list(
+            PurchaseRequestFilter::default(),
+            PageRequest::new(Some(2), Some(2)).unwrap()
+        )
+        .await,
+        (vec![number_of(3, year())], 3)
+    );
+    let found = repository
+        .find(kit.company_id, canceled.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.task_id(), Some(task_id));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_of_a_task_uses_its_index_under_a_generic_plan(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    sqlx::query(
+        "WITH tasks AS (
+           SELECT ARRAY(SELECT gen_random_uuid() FROM generate_series(1, 200)) AS ids
+         )
+         INSERT INTO procurement.purchase_requests
+           (id, company_id, year, sequence, requested_on, item, quantity, unit, requested_by,
+            status, version, created_at, task_id)
+         SELECT gen_random_uuid(), $1, 2026, n, '2026-10-14', 'Prego', 1, 'unit', 'Ana',
+                'waiting', 0, now(), CASE WHEN n % 10 = 0 THEN ids[1 + (n / 10) % 200] END
+         FROM tasks, generate_series(1, 20000) n",
+    )
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::raw_sql(
+        "ANALYZE procurement.purchase_requests; SET plan_cache_mode = force_generic_plan",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let task_id: Uuid = sqlx::query_scalar(
+        "SELECT task_id FROM procurement.purchase_requests WHERE task_id IS NOT NULL LIMIT 1",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+
+    for (name, statement, types, values) in [
+        ("list_of_task", LIST_OF_TASK, ", bigint, bigint", ", 100, 0"),
+        ("count_of_task", COUNT_OF_TASK, "", ""),
+    ] {
+        let prepare = format!(
+            "PREPARE {name} (uuid, text[], boolean, date, date, text, uuid, text, int, int, uuid{types}) AS {statement}"
+        );
+        sqlx::raw_sql(AssertSqlSafe(prepare))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let nulls = ["NULL"; 9].join(", ");
+        let explain =
+            format!("EXPLAIN EXECUTE {name} ('{company_id}', {nulls}, '{task_id}'{values})");
+        let rows = sqlx::raw_sql(AssertSqlSafe(explain))
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+        let plan = rows
+            .iter()
+            .map(|row| sqlx::Row::get::<String, _>(row, 0))
+            .collect::<Vec<_>>()
+            .join("\n");
+        println!("{name}\n{plan}\n");
+        assert!(plan.contains("purchase_requests_task_idx"), "{plan}");
+        assert!(!plan.contains("Seq Scan on purchase_requests"), "{plan}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_registers_at_once_with_nineteen_requests_leave_twenty(pool: PgPool) {
+    migrate(&pool).await;
+    for years in [[0, 0], [0, 1]] {
+        let kit = Kit::new();
+        let repository = std::sync::Arc::new(PgPurchaseRequestRepository::new(pool.clone()));
+        let task_id = Uuid::now_v7();
+        for sequence in 1..=19 {
+            registered(&repository, &kit, &kit.new_request_of(task_id, sequence)).await;
+        }
+        let mut registering = tokio::task::JoinSet::new();
+        for back in years {
+            let repository = repository.clone();
+            let owner = kit.owner();
+            let mut request = kit.new_request_of(task_id, 1);
+            request.renumber(RequestNumber::new(year() - back, 1).unwrap());
+            registering.spawn(async move {
+                repository
+                    .register(&request, Some(20), &|numbered: &PurchaseRequest| {
+                        action(&owner, numbered.id())
+                    })
+                    .await
+                    .unwrap()
+            });
+        }
+        let saved = registering
+            .join_all()
+            .await
+            .into_iter()
+            .filter(Option::is_some)
+            .count();
+
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM procurement.purchase_requests
+             WHERE company_id = $1 AND task_id = $2",
+        )
+        .bind(kit.company_id)
+        .bind(task_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((saved, stored), (1, 20), "{years:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_limited_register_waits_for_the_lock_of_its_task(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let task_id = Uuid::now_v7();
+    let owner = kit.owner();
+    let audit = |numbered: &PurchaseRequest| action(&owner, numbered.id());
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "procurement.purchase_requests:{}:task:{task_id}",
+            kit.company_id
+        ))
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let request = kit.new_request_of(task_id, 1);
+
+    let waiting = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        repository.register(&request, Some(20), &audit),
+    )
+    .await;
+    assert!(waiting.is_err());
+
+    holder.rollback().await.unwrap();
+    assert!(
+        repository
+            .register(&request, Some(20), &audit)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let task_id = Uuid::now_v7();
+    registered(&repository, &kit, &kit.new_request_of(task_id, 1)).await;
+    registered(&repository, &kit, &kit.new_request(2, "Areia")).await;
+
+    let entries = export_company(&pool, kit.company_id).await.unwrap();
+
+    let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
+    let lines: Vec<&str> = requests.lines().collect();
+    assert!(lines[0].ends_with(";Marcada em;Id da tarefa"), "{requests}");
+    assert!(lines[1].ends_with(&format!(";{task_id}")), "{requests}");
+    assert!(lines[2].ends_with(";;"), "{requests}");
 }

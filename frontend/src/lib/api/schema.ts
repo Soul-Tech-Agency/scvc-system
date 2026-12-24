@@ -13555,6 +13555,7 @@ export interface components {
             requested_on: string;
             /** @example quoting */
             status: string;
+            task: components["schemas"]["TaskRef"] | null;
             /** @example bag */
             unit: string;
             /** Format: int64 */
@@ -13592,6 +13593,7 @@ export interface components {
             product_name: string | null;
             /** @example 10 */
             quantity: string;
+            quotes?: components["schemas"]["QuoteData"][] | null;
             /** @example 3 */
             quotes_count: number | null;
             /** @example Zé (oficina) */
@@ -13600,6 +13602,7 @@ export interface components {
             requested_on: string;
             /** @example quoting */
             status: string;
+            task: components["schemas"]["TaskRef"] | null;
             /** @example bag */
             unit: string;
             /** Format: int64 */
@@ -14716,6 +14719,8 @@ export interface components {
              * @example 2026-10-14
              */
             requested_on?: string | null;
+            /** Format: uuid */
+            task_id?: string | null;
             /** @example bag */
             unit?: string | null;
         };
@@ -17248,6 +17253,17 @@ export interface components {
             kind: string;
             /** Format: uuid */
             observation_id: string | null;
+        };
+        TaskRef: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            number: number;
+            /** @example Cotação das câmeras */
+            title: string | null;
         };
         /** @enum {string} */
         TaskSituationData: "on_schedule" | "due_today" | "overdue" | "on_time" | "late";
@@ -54545,6 +54561,7 @@ export interface operations {
                 /** @example Zé (oficina) */
                 requested_by?: string;
                 product_id?: string;
+                task_id?: string;
                 /** @example 12/2026 */
                 search?: string;
             };
@@ -54557,7 +54574,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded ("Falta lançar"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes`, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`) */
+            /** @description The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded ("Falta lançar"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `task_id` keeps the requests of that task, in the order of their numbers (`year`, then `sequence`, both ascending), each with its `quotes` too, and is empty for a task the company doesn't have; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes` unless `task_id` comes, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`; with `task_id`, the task's responsible sees them too) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54584,7 +54601,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:read` (`forbidden`) */
+            /** @description Without `purchase_request:read`: any list but the one of a task he is responsible for, or a `task_id` that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54624,7 +54641,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number) */
+        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), `task_id` (optional: the task the request is born in, one the caller can open; it never changes), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseRequestBody"];
@@ -54658,7 +54675,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:create`, or `quote:create` when `quote` comes (`forbidden`) */
+            /** @description Without `purchase_request:create`, or without `quote:create` when `quote` comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54667,7 +54684,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The product doesn't exist in the company (`not_found`) */
+            /** @description No such product, or, for who has `task:read`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54685,7 +54702,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`) */
+            /** @description A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54847,7 +54864,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked "Escolhida", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
+            /** @description The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked "Escolhida", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54874,7 +54891,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:read` (`forbidden`) */
+            /** @description Without `purchase_request:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55107,7 +55124,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future) */
+        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BuyBody"];
@@ -55168,7 +55185,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, or `bought_by`) */
+            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55297,7 +55314,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`) */
+        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChooseBody"];
@@ -55358,7 +55375,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, or `reason`) */
+            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55426,7 +55443,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:update` (`forbidden`) */
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55521,7 +55538,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:create` (`forbidden`) */
+            /** @description Without `quote:create`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55548,7 +55565,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long) */
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long), or `request_quote_limit` when the caller acts only as the task's responsible and the request already has 30 quotes */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55713,7 +55730,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:update` (`forbidden`) */
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56093,7 +56110,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:update` (`forbidden`) */
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

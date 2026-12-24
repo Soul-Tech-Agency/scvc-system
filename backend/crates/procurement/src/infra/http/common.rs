@@ -50,6 +50,15 @@ pub struct QuoteData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TaskRef {
+    id: Uuid,
+    #[schema(example = 12)]
+    number: i64,
+    #[schema(required = true, example = "Cotação das câmeras")]
+    title: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct MarkData {
     quote_id: Uuid,
     #[schema(required = true, example = "Entrega no mesmo dia")]
@@ -125,6 +134,8 @@ pub struct ExpenseData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseRequestData {
     id: Uuid,
+    #[schema(required = true)]
+    task: Option<TaskRef>,
     #[schema(example = "012/2026")]
     number: String,
     requested_on: NaiveDate,
@@ -168,6 +179,8 @@ pub struct PurchaseRequestData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseRequestListItemData {
     id: Uuid,
+    #[schema(required = true)]
+    task: Option<TaskRef>,
     #[schema(example = "012/2026")]
     number: String,
     requested_on: NaiveDate,
@@ -188,6 +201,9 @@ pub struct PurchaseRequestListItemData {
     #[schema(example = "quoting")]
     status: String,
     pending_expense: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Vec<QuoteData>>, required = false)]
+    quotes: Option<Option<Vec<QuoteData>>>,
     #[schema(required = true, example = 3)]
     quotes_count: Option<usize>,
     #[schema(required = true, example = 41_000)]
@@ -206,6 +222,36 @@ pub struct PurchaseRequestListItemData {
     expense: Option<ExpenseData>,
     version: i64,
     created_at: DateTime<Utc>,
+}
+
+fn task_ref(request: &PurchaseRequest, labels: &Labels) -> Option<TaskRef> {
+    let id = request.task_id()?;
+    labels.task(id).map(|task| TaskRef {
+        id,
+        number: task.number(),
+        title: task.title().map(str::to_string),
+    })
+}
+
+fn quotes_data(request: &PurchaseRequest) -> Vec<QuoteData> {
+    request
+        .quote_totals()
+        .map(|(quote, total)| QuoteData {
+            id: quote.id(),
+            store_name: quote.store_name().to_string(),
+            product_unit_price: quote.product_unit_price(),
+            service_unit_price: quote.service_unit_price(),
+            link: quote.link().map(str::to_string),
+            model: quote.model().map(str::to_string),
+            quantity: quote
+                .quantity()
+                .map(|quantity| quantity.value().to_string()),
+            freight: quote.freight(),
+            notes: quote.notes().map(str::to_string),
+            total,
+            lowest: request.lowest_total() == Some(total),
+        })
+        .collect()
 }
 
 fn mark_data(request: &PurchaseRequest, labels: &Labels) -> Option<MarkData> {
@@ -275,9 +321,10 @@ fn cancellation_data(request: &PurchaseRequest) -> Option<CancellationData> {
 
 impl PurchaseRequestData {
     pub fn new(request: &PurchaseRequest, labels: &Labels) -> Self {
-        let prices = labels.shows_prices();
+        let prices = labels.shows_prices(request);
         Self {
             id: request.id(),
+            task: task_ref(request, labels),
             number: request.number().to_string(),
             requested_on: request.requested_on(),
             item: request.item().to_string(),
@@ -292,26 +339,7 @@ impl PurchaseRequestData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
-            quotes: prices.then(|| {
-                request
-                    .quote_totals()
-                    .map(|(quote, total)| QuoteData {
-                        id: quote.id(),
-                        store_name: quote.store_name().to_string(),
-                        product_unit_price: quote.product_unit_price(),
-                        service_unit_price: quote.service_unit_price(),
-                        link: quote.link().map(str::to_string),
-                        model: quote.model().map(str::to_string),
-                        quantity: quote
-                            .quantity()
-                            .map(|quantity| quantity.value().to_string()),
-                        freight: quote.freight(),
-                        notes: quote.notes().map(str::to_string),
-                        total,
-                        lowest: request.lowest_total() == Some(total),
-                    })
-                    .collect()
-            }),
+            quotes: prices.then(|| quotes_data(request)),
             lowest_total: request.lowest_total().filter(|_| prices),
             mark: mark_data(request, labels).filter(|_| prices),
             choice: choice_data(request, labels).filter(|_| prices),
@@ -326,10 +354,11 @@ impl PurchaseRequestData {
 }
 
 impl PurchaseRequestListItemData {
-    pub fn new(request: &PurchaseRequest, labels: &Labels) -> Self {
-        let prices = labels.shows_prices();
+    pub fn new(request: &PurchaseRequest, labels: &Labels, with_quotes: bool) -> Self {
+        let prices = labels.shows_prices(request);
         Self {
             id: request.id(),
+            task: task_ref(request, labels),
             number: request.number().to_string(),
             requested_on: request.requested_on(),
             item: request.item().to_string(),
@@ -344,6 +373,7 @@ impl PurchaseRequestListItemData {
             notes: request.notes().map(str::to_string),
             status: request.status().as_str().to_string(),
             pending_expense: request.pending_expense(),
+            quotes: with_quotes.then(|| prices.then(|| quotes_data(request))),
             quotes_count: prices.then(|| request.quotes().len()),
             lowest_total: request.lowest_total().filter(|_| prices),
             mark: mark_data(request, labels).filter(|_| prices),
@@ -382,4 +412,4 @@ pub struct NamesBody {
     pub data: Vec<String>,
 }
 
-pub const REQUEST: &str = "The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them";
+pub const REQUEST: &str = "The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them";

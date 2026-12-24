@@ -63,6 +63,7 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
         "Motivo da marca",
         "Id de quem marcou",
         "Marcada em",
+        "Id da tarefa",
     ]);
     for request in requests {
         let choice = request.choice();
@@ -155,6 +156,7 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
                 .unwrap_or_default(),
             mark.map(|mark| CsvField::date_time(mark.marked_at()))
                 .unwrap_or_default(),
+            request.task_id().map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(REQUESTS).map_err(corrupt)

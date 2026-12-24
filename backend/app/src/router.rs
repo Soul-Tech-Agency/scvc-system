@@ -25,7 +25,8 @@ use crate::adapters::{
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
     PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
+    StaffPayrollEmployeeDirectory, TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports,
+    printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -493,6 +494,7 @@ fn api_routes(
                 products.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                Arc::new(TasksTaskDirectory::new(pool.clone())),
             ),
             procurement::COMPANY_KINDS,
         ))
@@ -713,6 +715,7 @@ mod tests {
     mod qa_s1i_statements;
     mod qa_s2_small_upload;
     mod service_contracts_served;
+    mod tasks_purchase_requests;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -1366,6 +1369,11 @@ mod tests {
             assert!(finance::PERMISSIONS.contains(&permission), "{permission}");
             assert!(catalog.contains(&permission), "{permission}");
         }
+    }
+
+    #[test]
+    fn the_task_permission_procurement_checks_is_a_tasks_permission() {
+        assert!(tasks::PERMISSIONS.contains(&"task:read"));
     }
 
     #[test]

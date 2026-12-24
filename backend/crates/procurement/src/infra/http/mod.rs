@@ -14,6 +14,7 @@ use utoipa::{Modify, OpenApi};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::task_directory::TaskDirectory;
 use crate::application::usecases::Ports;
 use crate::infra::database::repositories;
 use common::Procurement;
@@ -23,6 +24,7 @@ pub fn router(
     products: Arc<dyn ProductCatalog>,
     members: Arc<dyn MemberDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    tasks: Arc<dyn TaskDirectory>,
 ) -> Router {
     let procurement = Procurement {
         repositories: repositories(&pool),
@@ -30,6 +32,7 @@ pub fn router(
             products,
             members,
             companies,
+            tasks,
         },
     };
 
@@ -115,6 +118,7 @@ pub fn router(
     ),
     components(schemas(
         common::QuoteData,
+        common::TaskRef,
         common::MarkData,
         common::ChoiceData,
         common::ApprovalData,

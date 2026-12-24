@@ -1,7 +1,7 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::{Labels, Ports, Repositories, find_request, labels};
+use crate::application::usecases::{Labels, Ports, Repositories, find_allowed, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 
 pub struct GetPurchaseRequestRequest {
@@ -31,9 +31,14 @@ impl GetPurchaseRequestUseCase {
         actor: &Actor,
         request: GetPurchaseRequestRequest,
     ) -> Result<GetPurchaseRequestResponse, UseCaseError> {
-        actor.require("purchase_request:read")?;
-
-        let purchase_request = find_request(&self.repositories, actor, request.id).await?;
+        let (purchase_request, _) = find_allowed(
+            &self.repositories,
+            &self.ports,
+            actor,
+            "purchase_request:read",
+            request.id,
+        )
+        .await?;
         let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
         Ok(GetPurchaseRequestResponse {
             data: purchase_request,
@@ -63,7 +68,7 @@ mod tests {
 
         assert_eq!(response.data, request);
         assert_eq!(response.labels.user(kit.owner_id), Some("Marco"));
-        assert!(response.labels.shows_prices());
+        assert!(response.labels.shows_prices(&response.data));
     }
 
     #[tokio::test]
@@ -79,7 +84,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!response.labels.shows_prices());
+        assert!(!response.labels.shows_prices(&response.data));
         assert_eq!(response.labels.user(kit.owner_id), None);
     }
 

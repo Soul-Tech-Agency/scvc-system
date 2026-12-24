@@ -75,6 +75,7 @@ pub struct FirstQuoteBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterPurchaseRequestBody {
+    task_id: Option<Uuid>,
     #[schema(example = "2026-10-14")]
     requested_on: Option<NaiveDate>,
     #[schema(example = "Cimento CP-II 50 kg")]
@@ -189,6 +190,7 @@ pub struct PurchaseRequestListQuery {
     #[param(example = "Zé (oficina)")]
     requested_by: Option<String>,
     product_id: Option<Uuid>,
+    task_id: Option<Uuid>,
     #[param(example = "12/2026")]
     search: Option<String>,
 }
@@ -208,16 +210,16 @@ pub struct NamesQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterPurchaseRequestBody,
-        description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number)"
+        description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), `task_id` (optional: the task the request is born in, one the caller can open; it never changes), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number)"
     ),
     responses(
         (status = 201, description = "The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `purchase_request:create`, or `quote:create` when `quote` comes (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The product doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Without `purchase_request:create`, or without `quote:create` when `quote` comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such product, or, for who has `task:read`, no such task in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -233,6 +235,7 @@ pub async fn register(
     .handle(
         &actor,
         RegisterPurchaseRequestRequest {
+            task_id: body.task_id,
             requested_on: body.requested_on,
             item: body.item,
             product_id: body.product_id,
@@ -269,10 +272,10 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(PurchaseRequestListQuery),
     responses(
-        (status = 200, description = "The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded (\"Falta lançar\"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes`, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`)", body = PurchaseRequestListBody),
+        (status = 200, description = "The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded (\"Falta lançar\"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `task_id` keeps the requests of that task, in the order of their numbers (`year`, then `sequence`, both ascending), each with its `quotes` too, and is empty for a task the company doesn't have; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes` unless `task_id` comes, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`; with `task_id`, the task's responsible sees them too)", body = PurchaseRequestListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `purchase_request:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `purchase_request:read`: any list but the one of a task he is responsible for, or a `task_id` that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 422, description = "An invalid page or status (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -289,6 +292,7 @@ pub async fn list(
     .handle(
         &actor,
         ListPurchaseRequestsRequest {
+            task_id: query.task_id,
             page: query.page,
             per_page: query.per_page,
             statuses: query
@@ -316,7 +320,9 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|request| PurchaseRequestListItemData::new(request, &response.labels))
+            .map(|request| {
+                PurchaseRequestListItemData::new(request, &response.labels, query.task_id.is_some())
+            })
             .collect(),
         meta: response.meta,
     }))
@@ -366,7 +372,7 @@ pub async fn person_names(
         (status = 200, description = REQUEST, body = PurchaseRequestBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `purchase_request:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `purchase_request:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -453,7 +459,7 @@ pub async fn update(
         (status = 200, description = "The whole request, with `mark`, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or no such quote in it (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or an invalid reason (`invalid`, with `field`)", body = ErrorBody),
@@ -496,7 +502,7 @@ pub async fn mark(
         (status = 200, description = "The whole request, with `mark` `null`, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`)", body = ErrorBody),
@@ -535,7 +541,7 @@ pub async fn unmark(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = ChooseBody,
-        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`)"
+        description = "With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Aguardando aprovação` (`awaiting_approval`), as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
@@ -544,7 +550,7 @@ pub async fn unmark(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, or `reason`)", body = ErrorBody),
+        (status = 422, description = "The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -717,7 +723,7 @@ pub async fn reject(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = BuyBody,
-        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future)"
+        description = "From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task"
     ),
     responses(
         (status = 200, description = "The request, `Comprado` (`bought`), with `pending_expense` true until its expense is recorded in finance", body = PurchaseRequestBody),
@@ -726,7 +732,7 @@ pub async fn reject(
         (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, or `bought_by`)", body = ErrorBody),
+        (status = 422, description = "The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

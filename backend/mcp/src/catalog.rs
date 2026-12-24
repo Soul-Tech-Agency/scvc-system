@@ -756,6 +756,13 @@ mod tests {
         assert_eq!(
             conditional,
             BTreeSet::from([
+                "procurement_purchase_request_get",
+                "procurement_purchase_request_list",
+                "procurement_purchase_request_mark",
+                "procurement_purchase_request_register",
+                "procurement_purchase_request_unmark",
+                "procurement_quote_register",
+                "procurement_quote_update",
                 "tasks_attachment_file",
                 "tasks_attachment_preview",
                 "tasks_observation_get",
@@ -765,6 +772,13 @@ mod tests {
         );
         let catalog = catalog();
         for id in [
+            "procurement_purchase_request_get",
+            "procurement_purchase_request_list",
+            "procurement_purchase_request_mark",
+            "procurement_purchase_request_register",
+            "procurement_purchase_request_unmark",
+            "procurement_quote_register",
+            "procurement_quote_update",
             "tasks_observation_get",
             "tasks_task_change_status",
             "tasks_task_get",

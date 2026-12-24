@@ -16,6 +16,7 @@ fn today() -> NaiveDate {
 
 fn input() -> RequestInput {
     RequestInput {
+        task_id: None,
         requested_on: None,
         item: Some("Cimento CP-II 50 kg".to_string()),
         product_id: None,
@@ -904,6 +905,7 @@ fn restoring_a_status_that_does_not_match_its_data_fails() {
     let error = PurchaseRequest::restore(RestoredPurchaseRequest {
         id: request.id(),
         company_id: request.company_id(),
+        task_id: None,
         number: request.number(),
         requested_on: request.requested_on(),
         item: request.item().to_string(),
@@ -1447,6 +1449,7 @@ fn restoring_a_quote_whose_total_does_not_fit_fails() {
     let restored = |quantity: &str| RestoredPurchaseRequest {
         id: Uuid::now_v7(),
         company_id: Uuid::now_v7(),
+        task_id: None,
         number: RequestNumber::new(2026, 1).unwrap(),
         requested_on: today(),
         item: "Cimento".to_string(),
@@ -1810,6 +1813,7 @@ fn restoring_a_mark_of_a_quote_that_is_not_the_requests_fails() {
         PurchaseRequest::restore(RestoredPurchaseRequest {
             id: request.id(),
             company_id: request.company_id(),
+            task_id: None,
             number: request.number(),
             requested_on: request.requested_on(),
             item: request.item().to_string(),

@@ -4,18 +4,21 @@ pub(crate) mod fixtures;
 pub mod purchase_request;
 pub mod quote;
 pub mod settings;
+#[cfg(test)]
+mod task_right_tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, CallerKind, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::task_directory::TaskDirectory;
 use crate::application::repositories::traits::purchase_request_repository::PurchaseRequestRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::enterprise::entities::purchase_request::{PRODUCT_IS_GRAIN, PurchaseRequest, rule};
@@ -32,13 +35,31 @@ pub struct Ports {
     pub products: Arc<dyn ProductCatalog>,
     pub members: Arc<dyn MemberDirectory>,
     pub companies: Arc<dyn CompanyDirectory>,
+    pub tasks: Arc<dyn TaskDirectory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskLabel {
+    number: i64,
+    title: Option<String>,
+}
+
+impl TaskLabel {
+    pub fn number(&self) -> i64 {
+        self.number
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Labels {
     products: HashMap<Uuid, String>,
     users: HashMap<Uuid, String>,
-    prices: bool,
+    tasks: HashMap<Uuid, TaskLabel>,
+    priced: HashSet<Uuid>,
 }
 
 impl Labels {
@@ -50,8 +71,12 @@ impl Labels {
         self.users.get(&id).map(String::as_str)
     }
 
-    pub fn shows_prices(&self) -> bool {
-        self.prices
+    pub fn task(&self, id: Uuid) -> Option<&TaskLabel> {
+        self.tasks.get(&id)
+    }
+
+    pub fn shows_prices(&self, request: &PurchaseRequest) -> bool {
+        self.priced.contains(&request.id())
     }
 }
 
@@ -78,6 +103,13 @@ pub async fn find_request(
         .ok_or(UseCaseError::NotFound("purchase_request"))
 }
 
+fn check_version(request: &PurchaseRequest, version: Option<i64>) -> Result<(), UseCaseError> {
+    if version.is_some_and(|version| version != request.version()) {
+        return Err(RepositoryError::Conflict("procurement.purchase_requests".to_string()).into());
+    }
+    Ok(())
+}
+
 pub async fn find_for_change(
     repositories: &Repositories,
     actor: &Actor,
@@ -85,21 +117,124 @@ pub async fn find_for_change(
     version: Option<i64>,
 ) -> Result<PurchaseRequest, UseCaseError> {
     let request = find_request(repositories, actor, id).await?;
-    if version.is_some_and(|version| version != request.version()) {
-        return Err(RepositoryError::Conflict("procurement.purchase_requests".to_string()).into());
-    }
+    check_version(&request, version)?;
     Ok(request)
+}
+
+pub async fn find_for_purchase(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+    version: Option<i64>,
+) -> Result<PurchaseRequest, UseCaseError> {
+    let request = find_request(repositories, actor, id).await?;
+    if request.task_id().is_some() && version.is_none() {
+        return Err(DomainError::Invalid {
+            field: "version",
+            message: "Atualize o pedido e tente novamente.".to_string(),
+        }
+        .into());
+    }
+    check_version(&request, version)?;
+    Ok(request)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Permission,
+    TaskResponsible,
+}
+
+fn allowed(
+    actor: &Actor,
+    permission: &str,
+    task_id: Option<Uuid>,
+    responsible_for: &HashSet<Uuid>,
+) -> bool {
+    actor.has(permission)
+        || (actor.scope_allows(permission)
+            && task_id.is_some_and(|task_id| responsible_for.contains(&task_id)))
+}
+
+async fn responsible_for(
+    ports: &Ports,
+    actor: &Actor,
+    permissions: &[&'static str],
+    task_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, UseCaseError> {
+    let matters = permissions
+        .iter()
+        .any(|permission| !actor.has(permission) && actor.scope_allows(permission));
+    match actor.user_id() {
+        Some(user_id) if matters && !task_ids.is_empty() => {
+            ports
+                .tasks
+                .responsible_for(actor.company_id(), user_id, task_ids)
+                .await
+        }
+        _ => Ok(HashSet::new()),
+    }
+}
+
+pub async fn authorize(
+    ports: &Ports,
+    actor: &Actor,
+    permissions: &[&'static str],
+    task_id: Option<Uuid>,
+) -> Result<Access, UseCaseError> {
+    let responsible_for = responsible_for(ports, actor, permissions, task_id.as_slice()).await?;
+    if let Some(refused) = permissions
+        .iter()
+        .find(|permission| !allowed(actor, permission, task_id, &responsible_for))
+    {
+        return Err(UseCaseError::Forbidden(refused));
+    }
+    if permissions.iter().all(|permission| actor.has(permission)) {
+        Ok(Access::Permission)
+    } else {
+        Ok(Access::TaskResponsible)
+    }
+}
+
+pub async fn find_allowed(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    permission: &'static str,
+    id: Uuid,
+) -> Result<(PurchaseRequest, Access), UseCaseError> {
+    let found = repositories.requests.find(actor.company_id(), id).await?;
+    let task_id = found.as_ref().and_then(PurchaseRequest::task_id);
+    let access = authorize(ports, actor, &[permission], task_id).await?;
+    let request = found.ok_or(UseCaseError::NotFound("purchase_request"))?;
+    Ok((request, access))
 }
 
 pub async fn find_for_quoting(
     repositories: &Repositories,
+    ports: &Ports,
     actor: &Actor,
     permission: &'static str,
     id: Uuid,
     version: Option<i64>,
-) -> Result<PurchaseRequest, UseCaseError> {
-    actor.require(permission)?;
-    find_for_change(repositories, actor, id, version).await
+) -> Result<(PurchaseRequest, Access), UseCaseError> {
+    let (request, access) = find_allowed(repositories, ports, actor, permission, id).await?;
+    check_version(&request, version)?;
+    Ok((request, access))
+}
+
+pub async fn check_task(ports: &Ports, actor: &Actor, task_id: Uuid) -> Result<(), UseCaseError> {
+    let access = authorize(ports, actor, &["task:read"], Some(task_id)).await?;
+    if access == Access::Permission
+        && ports
+            .tasks
+            .find(actor.company_id(), &[task_id])
+            .await?
+            .is_empty()
+    {
+        return Err(UseCaseError::NotFound("task"));
+    }
+    Ok(())
 }
 
 pub fn quote_known(request: &PurchaseRequest, quote_id: Option<Uuid>) -> Result<(), UseCaseError> {
@@ -127,12 +262,78 @@ pub async fn check_product(
     Ok(())
 }
 
+async fn task_labels(
+    ports: &Ports,
+    actor: &Actor,
+    task_ids: &[Uuid],
+    responsible_for: &HashSet<Uuid>,
+) -> Result<HashMap<Uuid, TaskLabel>, UseCaseError> {
+    if task_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(ports
+        .tasks
+        .find(actor.company_id(), task_ids)
+        .await?
+        .into_iter()
+        .map(|task| {
+            let opens = allowed(actor, "task:read", Some(task.id), responsible_for);
+            let label = TaskLabel {
+                number: task.number,
+                title: opens.then_some(task.title),
+            };
+            (task.id, label)
+        })
+        .collect())
+}
+
 pub async fn labels(
     ports: &Ports,
     actor: &Actor,
     requests: &[&PurchaseRequest],
 ) -> Result<Labels, UseCaseError> {
-    let prices = actor.has("quote:read");
+    labels_with(ports, actor, requests, PricesBy::PermissionOrTask).await
+}
+
+pub async fn general_list_labels(
+    ports: &Ports,
+    actor: &Actor,
+    requests: &[&PurchaseRequest],
+) -> Result<Labels, UseCaseError> {
+    labels_with(ports, actor, requests, PricesBy::Permission).await
+}
+
+#[derive(Clone, Copy)]
+enum PricesBy {
+    Permission,
+    PermissionOrTask,
+}
+
+async fn labels_with(
+    ports: &Ports,
+    actor: &Actor,
+    requests: &[&PurchaseRequest],
+    prices_by: PricesBy,
+) -> Result<Labels, UseCaseError> {
+    let mut task_ids: Vec<Uuid> = requests
+        .iter()
+        .filter_map(|request| request.task_id())
+        .collect();
+    task_ids.sort();
+    task_ids.dedup();
+    let responsible_for =
+        responsible_for(ports, actor, &["quote:read", "task:read"], &task_ids).await?;
+    let priced: HashSet<Uuid> = requests
+        .iter()
+        .filter(|request| match prices_by {
+            PricesBy::Permission => actor.has("quote:read"),
+            PricesBy::PermissionOrTask => {
+                allowed(actor, "quote:read", request.task_id(), &responsible_for)
+            }
+        })
+        .map(|request| request.id())
+        .collect();
+    let tasks = task_labels(ports, actor, &task_ids, &responsible_for).await?;
     let mut product_ids: Vec<Uuid> = requests
         .iter()
         .filter_map(|request| request.product_id())
@@ -150,21 +351,18 @@ pub async fn labels(
             .map(|product| (product.id, product.name))
             .collect()
     };
-    let mut user_ids: Vec<Uuid> = if prices {
-        requests
-            .iter()
-            .flat_map(|request| {
-                request
-                    .choice()
-                    .and_then(|choice| choice.chosen_by())
-                    .into_iter()
-                    .chain(request.approval().map(|approval| approval.decided_by()))
-                    .chain(request.mark().and_then(|mark| mark.marked_by()))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut user_ids: Vec<Uuid> = requests
+        .iter()
+        .filter(|request| priced.contains(&request.id()))
+        .flat_map(|request| {
+            request
+                .choice()
+                .and_then(|choice| choice.chosen_by())
+                .into_iter()
+                .chain(request.approval().map(|approval| approval.decided_by()))
+                .chain(request.mark().and_then(|mark| mark.marked_by()))
+        })
+        .collect();
     user_ids.sort();
     user_ids.dedup();
     let users = if user_ids.is_empty() {
@@ -175,13 +373,15 @@ pub async fn labels(
     Ok(Labels {
         products,
         users,
-        prices,
+        tasks,
+        priced,
     })
 }
 
 pub fn request_json(request: &PurchaseRequest) -> Value {
     json!({
         "id": request.id(),
+        "task_id": request.task_id(),
         "number": request.number().to_string(),
         "requested_on": request.requested_on(),
         "item": request.item(),
@@ -340,8 +540,8 @@ mod tests {
         .unwrap();
         let shown = labels(&kit.ports, &kit.owner(), &[&request]).await.unwrap();
 
-        assert!(!hidden.shows_prices());
-        assert!(shown.shows_prices());
+        assert!(!hidden.shows_prices(&request));
+        assert!(shown.shows_prices(&request));
     }
 
     #[tokio::test]
@@ -392,6 +592,7 @@ mod tests {
             .handle(
                 &owner,
                 RegisterPurchaseRequestRequest {
+                    task_id: None,
                     requested_on: None,
                     item: Some("Cimento CP-II 50 kg".to_string()),
                     product_id: None,

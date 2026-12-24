@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use chrono::{Datelike, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::Actor;
 use shared_kernel::events::InboxEntry;
+use shared_kernel::{Actor, AssistantReach};
 use uuid::Uuid;
 
 use super::{Ports, Repositories, today};
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::task_directory::FakeTaskDirectory;
 use crate::application::repositories::fakes::FakeProcurement;
 use crate::enterprise::entities::purchase_request::{
     Purchase, PurchaseRequest, RequestInput, Selection,
@@ -24,6 +25,7 @@ pub struct Kit {
     pub owner_id: Uuid,
     pub store: Arc<FakeProcurement>,
     pub members: Arc<FakeMemberDirectory>,
+    pub tasks: Arc<FakeTaskDirectory>,
     pub repositories: Repositories,
     pub ports: Ports,
     pub oil: Uuid,
@@ -43,6 +45,7 @@ pub fn year() -> i32 {
 
 pub fn input(item: &str) -> RequestInput {
     RequestInput {
+        task_id: None,
         requested_on: None,
         item: Some(item.to_string()),
         product_id: None,
@@ -76,6 +79,7 @@ impl Kit {
         members.named(owner_id, "Marco");
         let companies = Arc::new(FakeCompanyDirectory::default());
         companies.named(company_id, "Fazenda Boa Vista");
+        let tasks = Arc::new(FakeTaskDirectory::default());
         Self {
             company_id,
             owner_id,
@@ -87,9 +91,11 @@ impl Kit {
                 products,
                 members: members.clone(),
                 companies,
+                tasks: tasks.clone(),
             },
             store,
             members,
+            tasks,
             oil,
             soybean,
         }
@@ -165,6 +171,56 @@ impl Kit {
             Utc::now(),
         )
         .unwrap()
+    }
+
+    pub fn assistant(&self, user_id: Uuid, permissions: &[&str], reach: AssistantReach) -> Actor {
+        Actor::assistant(
+            None,
+            user_id,
+            self.company_id,
+            false,
+            permissions
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect(),
+            reach,
+            Uuid::now_v7(),
+        )
+    }
+
+    pub fn own_task(&self) -> (Uuid, Uuid) {
+        let joao = Uuid::now_v7();
+        let task_id = self.tasks.task(self.company_id, "Cotação das câmeras");
+        self.tasks.give(task_id, joao);
+        (joao, task_id)
+    }
+
+    pub fn new_request_of(&self, task_id: Uuid, sequence: i32) -> PurchaseRequest {
+        PurchaseRequest::new(
+            self.company_id,
+            RequestNumber::new(year(), sequence).unwrap(),
+            RequestInput {
+                task_id: Some(task_id),
+                ..input("Câmera externa")
+            },
+            today(),
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    pub fn quoted_of(&self, task_id: Uuid, sequence: i32) -> (PurchaseRequest, [Uuid; 2]) {
+        let mut request = self.new_request_of(task_id, sequence);
+        let quotes = [
+            Quote::new(Some("Loja A"), 25_000, 0, Utc::now()).unwrap(),
+            Quote::new(Some("Loja B"), 27_000, 0, Utc::now()).unwrap(),
+        ];
+        let ids = [quotes[0].id(), quotes[1].id()];
+        for quote in quotes {
+            request.add_quote(quote).unwrap();
+        }
+        self.seed(&request);
+        (request, ids)
     }
 
     pub fn waiting(&self) -> PurchaseRequest {

@@ -33,8 +33,9 @@ impl UnmarkQuoteUseCase {
         actor: &Actor,
         request: UnmarkQuoteRequest,
     ) -> Result<UnmarkQuoteResponse, UseCaseError> {
-        let mut purchase_request = find_for_quoting(
+        let (mut purchase_request, _) = find_for_quoting(
             &self.repositories,
+            &self.ports,
             actor,
             "quote:update",
             request.id,

@@ -44,8 +44,9 @@ impl UpdateQuoteUseCase {
         actor: &Actor,
         request: UpdateQuoteRequest,
     ) -> Result<UpdateQuoteResponse, UseCaseError> {
-        let mut purchase_request = find_for_quoting(
+        let (mut purchase_request, _) = find_for_quoting(
             &self.repositories,
+            &self.ports,
             actor,
             "quote:update",
             request.request_id,

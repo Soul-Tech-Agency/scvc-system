@@ -5,9 +5,12 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::{
-    Labels, Ports, Repositories, check_product, labels, personal_fields, request_json,
+    Access, Labels, Ports, Repositories, authorize, check_product, check_task, labels,
+    personal_fields, request_json,
 };
-use crate::enterprise::entities::purchase_request::{PurchaseRequest, RequestInput};
+use crate::enterprise::entities::purchase_request::{
+    PurchaseRequest, RequestInput, TASK_REQUEST_LIMIT, TASK_REQUESTS_FULL, rule,
+};
 use crate::enterprise::entities::quote::{Quote, QuoteDetails};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::request_number::RequestNumber;
@@ -20,6 +23,7 @@ pub struct FirstQuote {
 }
 
 pub struct RegisterPurchaseRequestRequest {
+    pub task_id: Option<Uuid>,
     pub requested_on: Option<NaiveDate>,
     pub item: Option<String>,
     pub product_id: Option<Uuid>,
@@ -99,9 +103,14 @@ impl RegisterPurchaseRequestUseCase {
         actor: &Actor,
         request: RegisterPurchaseRequestRequest,
     ) -> Result<RegisterPurchaseRequestResponse, UseCaseError> {
-        actor.require("purchase_request:create")?;
-        if request.quote.is_some() {
-            actor.require("quote:create")?;
+        let permissions: &[&'static str] = if request.quote.is_some() {
+            &["purchase_request:create", "quote:create"]
+        } else {
+            &["purchase_request:create"]
+        };
+        let access = authorize(&self.ports, actor, permissions, request.task_id).await?;
+        if let Some(task_id) = request.task_id {
+            check_task(&self.ports, actor, task_id).await?;
         }
 
         let now = Utc::now();
@@ -110,6 +119,7 @@ impl RegisterPurchaseRequestUseCase {
             actor.company_id(),
             RequestNumber::following(0, today.year()),
             RequestInput {
+                task_id: request.task_id,
                 requested_on: request.requested_on,
                 item: request.item,
                 product_id: request.product_id,
@@ -128,13 +138,15 @@ impl RegisterPurchaseRequestUseCase {
             check_product(&self.ports, actor.company_id(), product_id).await?;
         }
 
+        let task_limit = (access == Access::TaskResponsible).then_some(TASK_REQUEST_LIMIT);
         let purchase_request = self
             .repositories
             .requests
-            .register(&draft, &|numbered: &PurchaseRequest| {
+            .register(&draft, task_limit, &|numbered: &PurchaseRequest| {
                 registration(actor, numbered)
             })
-            .await?;
+            .await?
+            .ok_or_else(|| rule(TASK_REQUESTS_FULL))?;
 
         let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
         Ok(RegisterPurchaseRequestResponse {
@@ -153,6 +165,7 @@ mod tests {
 
     fn request() -> RegisterPurchaseRequestRequest {
         RegisterPurchaseRequestRequest {
+            task_id: None,
             requested_on: None,
             item: Some("Cimento CP-II 50 kg".to_string()),
             product_id: None,
@@ -406,7 +419,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!response.labels.shows_prices());
+        assert!(!response.labels.shows_prices(&response.data));
     }
 
     fn first_quote() -> FirstQuote {
