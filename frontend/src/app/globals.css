@@ -229,7 +229,8 @@
     padding-inline: 1rem;
     border-radius: calc(infinity * 1px);
     background-color: var(--card);
-    box-shadow: var(--elevation-card);
+    --tw-shadow: var(--elevation-card);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     font-weight: 500;
 
     &:not([aria-invalid="true"]) {
@@ -252,14 +253,15 @@
     }
   }
 
-  & button[role="combobox"]:has(+ button) {
+  & button[data-clearable] {
     padding-right: 3rem;
   }
 
   &[data-filtered] button[data-active="true"] {
     background-color: var(--accent);
     color: var(--primary);
-    box-shadow: inset 0 0 0 1.5px var(--primary);
+    --tw-inset-ring-shadow: inset 0 0 0 1.5px var(--primary);
+    --tw-shadow: 0 0 #0000;
   }
 
   & [role="search"] [data-slot="input-group"] {

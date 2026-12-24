@@ -90,6 +90,7 @@ export function ResponsibleFilter({ value, onChange, label = "Responsável", all
     <AsyncCombobox
       fit
       value={value ?? ALL_VALUE}
+      active={value !== null}
       selectedLabel={triggerLabel}
       onChange={(option) => onChange(option === null || option.value === ALL_VALUE ? null : option.value)}
       options={options}

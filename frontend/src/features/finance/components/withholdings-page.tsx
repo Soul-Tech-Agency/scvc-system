@@ -394,7 +394,7 @@ function WithholdingsList() {
       renderFilters={(draft, change) => (
         <>
           <FilterField kind="period">
-            <PeriodFilter value={draft.period} onChange={(next) => change({ period: next })} />
+            <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_PERIOD} onChange={(next) => change({ period: next })} />
           </FilterField>
           <FilterField kind="select">
             <PeriodByFilter value={draft.por} onChange={(next) => change({ por: next })} />

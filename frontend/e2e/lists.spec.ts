@@ -663,6 +663,7 @@ test.describe("list: desktop layout", () => {
     const header = page.getByRole("columnheader", { name: "Nome" });
     await expect(header).toHaveCSS("position", "sticky");
     await expect(header).toHaveCSS("top", "56px");
+    await expect(header).toHaveCSS("box-shadow", /inset/);
   });
 });
 
@@ -673,6 +674,24 @@ test.describe("list: focus", () => {
     await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
 
     expect(await focusIndicatorProblems(page, 50)).toEqual([]);
+  });
+});
+
+test.describe("list: focus on a chosen filter", () => {
+  test("adds the focus ring to the outline of a chosen filter", { tag: "@visual" }, async ({ page }) => {
+    test.skip(isPhone(page), "the phone keeps the filters in the sheet");
+    await open(page, "?tipo=customer");
+    await loaded(page);
+    const select = page.getByRole("combobox", { name: "Tipo" });
+    await expect(select).toHaveAttribute("data-active", "true");
+    await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
+
+    expect(await focusIndicatorProblems(page, 4)).toEqual([]);
+    const paddings = await page
+      .getByRole("group", { name: "Filtros da lista" })
+      .getByRole("combobox")
+      .evaluateAll((filters) => filters.map((filter) => getComputedStyle(filter).paddingRight));
+    expect(new Set(paddings).size).toBe(1);
   });
 });
 

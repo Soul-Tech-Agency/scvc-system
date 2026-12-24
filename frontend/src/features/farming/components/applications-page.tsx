@@ -367,6 +367,7 @@ function ApplicationsList() {
               allOptionLabel={APPLICATIONS_TEXTS.allHarvests}
               allLabel={APPLICATIONS_TEXTS.allHarvests}
               value={draft.safra === ALL_HARVESTS ? null : (draft.safra ?? defaultHarvest.id)}
+              active={draft.safra !== null && draft.safra !== ALL_HARVESTS}
               onChange={(next) =>
                 change({ safra: next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next })
               }

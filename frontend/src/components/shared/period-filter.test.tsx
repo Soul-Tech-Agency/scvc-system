@@ -36,6 +36,15 @@ describe("PeriodFilter", () => {
     expect(trigger()).toHaveTextContent("Últimos 7 dias");
   });
 
+  it("marks a chosen period, and not the screen's default when told so", () => {
+    const value: PeriodValue = { preset: "7d", from: null, to: null };
+    const { rerender } = render(<PeriodFilter value={value} onChange={() => undefined} />);
+    expect(trigger()).toHaveAttribute("data-active", "true");
+
+    rerender(<PeriodFilter value={value} active={false} onChange={() => undefined} />);
+    expect(trigger()).toHaveAttribute("data-active", "false");
+  });
+
   it("lists the presets with the chosen one marked and focused", async () => {
     render(<Controlled />);
 

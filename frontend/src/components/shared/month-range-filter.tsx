@@ -44,6 +44,7 @@ export type MonthRangeFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  active?: boolean;
   className?: string;
 };
 
@@ -60,6 +61,7 @@ export function MonthRangeFilter({
   allowAll = false,
   label = MONTH_PERIOD_LABEL,
   description,
+  active,
   className,
 }: MonthRangeFilterProps) {
   const fromId = useId();
@@ -122,7 +124,7 @@ export function MonthRangeFilter({
     <Button
       type="button"
       variant="outline"
-      data-active={!isAll}
+      data-active={active ?? !isAll}
       className={cn(
         "h-11 w-full justify-between border-input bg-transparent px-3 font-normal shadow-none md:h-10 dark:bg-input/30 md:w-auto",
         className,

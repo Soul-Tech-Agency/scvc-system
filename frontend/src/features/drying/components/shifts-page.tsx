@@ -311,7 +311,7 @@ function ShiftsList() {
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="period" phone="inline">
-                <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+                <PeriodFilter value={period.value} active={period.value.preset !== DEFAULT_PERIOD} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
               </FilterField>
               {showDryer ? (
                 <FilterSelect
