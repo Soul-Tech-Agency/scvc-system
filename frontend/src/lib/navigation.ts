@@ -7,23 +7,16 @@ import {
   BookText,
   Boxes,
   Building2,
-  Calculator,
   CalendarCheck,
   Cctv,
   CalendarClock,
-  ClipboardCheck,
-  ClipboardList,
   Clock,
-  ChartColumn,
-  ChartNoAxesCombined,
   Coins,
-  Cylinder,
   FileCheck2,
   FileSignature,
   FileText,
   LayoutDashboard,
   LayoutTemplate,
-  Gauge,
   GitCompareArrows,
   Grid3x3,
   HandCoins,
@@ -69,7 +62,6 @@ export type CompanyKind = "farm" | "grain_merchant";
 
 const EVERY_KIND: readonly CompanyKind[] = ["farm", "grain_merchant"];
 export const WEIGHING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
-export const DRYING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
 export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 
 export const OWNER_ONLY = "owner";
@@ -82,7 +74,6 @@ export const NAV_GROUPS = [
   { id: "my_work", label: "Meu trabalho", kinds: EVERY_KIND },
   { id: "farming", label: "Lavoura", kinds: FARMING_KINDS },
   { id: "weighing", label: "Balança", kinds: WEIGHING_KINDS },
-  { id: "drying", label: "Secagem", kinds: DRYING_KINDS },
   { id: "inventory", label: "Estoque", kinds: EVERY_KIND },
   { id: "commercial", label: "Comercial", kinds: EVERY_KIND },
   { id: "finance", label: "Financeiro", kinds: EVERY_KIND },
@@ -221,31 +212,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requires: "scale:read",
   },
   {
-    group: "drying",
-    label: "Turnos",
-    href: "/secagem/turnos",
-    icon: ClipboardList,
-    kinds: DRYING_KINDS,
-    requires: "drying_shift:read",
-  },
-  {
-    group: "drying",
-    label: "Custo da secagem",
-    href: "/secagem/custo",
-    icon: Calculator,
-    kinds: DRYING_KINDS,
-    requires: "drying_cost:read",
-  },
-  {
-    group: "drying",
-    label: "Secadores e silos",
-    href: "/secagem/secadores",
-    icon: Cylinder,
-    kinds: DRYING_KINDS,
-    requires: "dryer:read",
-    alsoActiveFor: ["/secagem/silos"],
-  },
-  {
     group: "inventory",
     label: "Saldos",
     href: "/estoque/saldos",
@@ -312,14 +278,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "commercial",
-    label: "Capacidade de recebimento",
-    href: "/comercial/capacidade-de-recebimento",
-    icon: Gauge,
-    kinds: ["grain_merchant"],
-    requires: "receiving_capacity:read",
-  },
-  {
-    group: "commercial",
     label: "Compras",
     href: "/comercial/compras",
     icon: ShoppingCart,
@@ -349,30 +307,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: PackageOpen,
     kinds: ["grain_merchant"],
     requires: "withdrawal:read",
-  },
-  {
-    group: "commercial",
-    label: "Posição da safra",
-    href: "/comercial/posicao-da-safra",
-    icon: ChartNoAxesCombined,
-    kinds: ["grain_merchant"],
-    requires: "finance_report:read",
-  },
-  {
-    group: "commercial",
-    label: "Posição da safra",
-    href: "/comercial/posicao-da-safra",
-    icon: ChartNoAxesCombined,
-    kinds: FARMING_KINDS,
-    requires: ["field_cost:read", "contract:read"],
-  },
-  {
-    group: "commercial",
-    label: "Padrões de classificação",
-    href: "/comercial/padroes-de-classificacao",
-    icon: ClipboardCheck,
-    kinds: EVERY_KIND,
-    requires: "quality_standard:read",
   },
   {
     group: "finance",
@@ -461,14 +395,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Tags,
     kinds: EVERY_KIND,
     requires: "category:read",
-  },
-  {
-    group: "finance",
-    label: "Resumo por categoria",
-    href: "/financeiro/resumo-por-categoria",
-    icon: ChartColumn,
-    kinds: EVERY_KIND,
-    requires: "finance_report:read",
   },
   {
     group: "finance",

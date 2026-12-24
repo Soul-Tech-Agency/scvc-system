@@ -9,8 +9,7 @@ export const TOTALS_TEXTS = {
   title: "Totais dos contratos",
   helper:
     "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna «Cobertura».",
-  farmHelper: "Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender.",
-  positionLink: "Ver posição da safra",
+  farmHelper: "Soma dos contratos de venda do filtro.",
   none: "Nenhum contrato",
   noneClosed: "Nenhum contrato encerrado",
   noOpen: "Nenhum contrato aberto.",

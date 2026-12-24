@@ -204,11 +204,8 @@ The company pays every commission, on a purchase contract and on a sale contract
 
 ## The classification standard on the form
 
-- **It starts from the product's standard.** When the member can read the standards (`quality_standard:read`) and a product is chosen, the list is filled with that product's standard (`GET /quality-standards/{product_id}`; while it loads, a `Skeleton`), and a line under the legend says "Padrão da companhia aplicado. Você pode mudar só neste contrato." A product with no standard starts an empty list with the line "Este produto não tem padrão da companhia. Você pode digitar os itens deste contrato." (AC-5).
-- **Changing the product** replaces the items by the new product's standard **only while the person has not touched the list**. Once touched, the items stay, and a polite status says "Os itens que você mudou foram mantidos."
-- **"Voltar ao padrão da companhia"** (`link` button, shown when the list was touched and the product has a standard) opens a `simple` `ConfirmDialog` ("Voltar ao padrão da companhia?", "Os itens que você mudou neste contrato serão trocados pelos do padrão.", "Cancelar" / "Voltar ao padrão"), and then loads the standard again.
-- **Without `quality_standard:read`** the list starts empty with the line "Você não tem permissão para ver o padrão da companhia. Se o produto tiver um, o contrato começa com ele." The member can still type items (they follow `contract:create` and `contract:update`).
-- **What is sent.** `quality_items` goes in the request **only when the person touched the list**, and then it is the whole list (`[]` when every item was removed, which means "none"). An untouched list sends nothing, and the API copies the product's standard onto the contract (AC-2). On edit the list is sent only when it changed (it replaces the contract's whole list while the contract is open).
+- **It starts empty** (user, 2026-12-24): the company's standard per product has no screen any more, and a new contract never copies one. The line under the legend says "Os itens valem só para este contrato.", on a new contract and on an edit.
+- **What is sent.** `quality_items` goes in the request **only when the person touched the list**, and then it is the whole list (`[]` when every item was removed, which means "none"). An untouched list sends nothing, and the contract has no items. On edit the list is sent only when it changed (it replaces the contract's whole list while the contract is open).
 - A purchase contract has no standard, and the form never sends `quality_items` for one (AC-7); the API's refusal ("Só contratos de venda têm padrão de classificação.") would be a defect.
 - A contract registered before this feature has no items; an edit can give it some (AC-9).
 
@@ -231,7 +228,7 @@ The API lets some things change only while nothing happened to the contract. The
 | The amount of a **fixed** commission, after a baixa and with the same broker | always, never below what was paid (`commission_below_paid`); the date is locked | the date as a `LabeledValue` with "Não muda depois do pagamento." (the API refuses with `title_has_settlements`) |
 | Corretor, comissão, data, **for a member without `commission:read`** (Q121, decided) | always, as above: the contract's terms (the broker, his rate, his date) are read with `contract:read`, but `brokerage.commissions_total` and `brokerage.title_has_settlements` are `null` for them. The form **does not know** whether there are commissions or whether a payment was made, and it never reads that `null` as "none" | an `Alert` (info) opens the group, in place of the two sentences above: "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante." The date is never shown locked, "Valor da comissão" shows no floor, and the API decides: its refusals (`title_has_settlements`, `commission_below_paid`) appear where the states table says |
 | Tirar o corretor | always: clear the broker field. The group shows "O corretor sai deste contrato ao salvar." On save, **when the brokerage already has commissions** (`commissions_total` above 0; **a member without `commission:read` is always asked**, with the sentence "As comissões já ganhas neste contrato e a conta a pagar do corretor, se houver, saem junto. Se a conta já tem pagamento, o que foi pago e ganho fica. Esta ação não pode ser desfeita.") a `simple` `ConfirmDialog` asks: title "Tirar o corretor {nome}?", text "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita." (after a baixa: "O que já foi pago e ganho fica. As entregas daqui em diante não ganham comissão."), buttons "Cancelar" and "Tirar o corretor" | — |
-| Padrão de classificação | always, while the contract is open (`contract_closed` otherwise); the whole list replaces the old one, whatever was delivered | the helper: "Mudar os itens vale só para este contrato. O padrão da companhia não muda." |
+| Padrão de classificação | always, while the contract is open (`contract_closed` otherwise); the whole list replaces the old one, whatever was delivered | the helper: "Os itens valem só para este contrato." |
 
 A closed contract opens read-only with an `Alert` (info): "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." (the module allows `update` on it, but the screen offers nothing on a closed contract: it takes no new allocations, fixations, or links, and its notes are read-only too, Q103). A member without `contract:update` sees the same read-only page with the standard `Alert` of 6.3, "Você pode ver estes dados, mas não pode alterá-los."
 
@@ -327,14 +324,14 @@ From `docs/product/features/sale-contract-quality-standard.md`:
 
 | AC | Where |
 |---|---|
-| AC-2 (a sale contract registered without `quality_items` starts with a copy of the product's standard; with `quality_items`, it takes those) | "The classification standard on the form": what is sent |
-| AC-3 (changing Umidade on the contract does not change the company's standard) | the helper "Mudar os itens vale só para este contrato"; the form never writes the company's standard |
-| AC-5 (a product without a standard starts a sale contract without one, and items can be typed) | the empty list and its line |
+| AC-2 (a sale contract registered without `quality_items` has none; with them, it takes those) | "The classification standard on the form": what is sent |
+| AC-3 (changing Umidade on the contract does not change the company's standard) | the form never reads or writes the company's standard |
+| AC-5 (every sale contract starts without items, and items can be typed) | the empty list and its line |
 | AC-6 (a closed sale contract refuses a change: `contract_closed`; an open one with deliveries can change) | the read-only closed contract; the editable open one |
 | AC-7 (a purchase contract with `quality_items` is `invalid`) | the block exists only for a sale and the form never sends it for a purchase |
 | AC-8 (item rules) | the messages of 6.21 |
 | AC-9 (contracts in production have no items; an update may give them a standard) | the empty list on edit |
-| AC-10 (a contract's items follow `contract:create`, `contract:update`, and `contract:read`) | no extra permission to type them; `quality_standard:read` only to see the company's standard |
+| AC-10 (a contract's items follow `contract:create`, `contract:update`, and `contract:read`) | no extra permission to type them |
 
 ## When the form is converted to steps (6.20)
 

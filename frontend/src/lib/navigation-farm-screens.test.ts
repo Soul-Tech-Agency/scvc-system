@@ -14,7 +14,6 @@ describe("navigation by company kind", () => {
   it.each([
     "/comercial/lousa",
     "/comercial/retiradas",
-    "/comercial/capacidade-de-recebimento",
     "/comercial/compras",
     "/financeiro/impostos-retidos",
     "/financeiro/configuracoes",
@@ -28,8 +27,6 @@ describe("navigation by company kind", () => {
       expect.arrayContaining([
         "/comercial/contratos",
         "/comercial/vendas",
-        "/comercial/posicao-da-safra",
-        "/comercial/padroes-de-classificacao",
         "/financeiro/contas-a-pagar",
         "/fiscal/notas",
       ]),

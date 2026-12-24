@@ -31,6 +31,8 @@ A company whose categories already exist gets a system category added later (suc
 
 ### Category and report
 
+The report by category has no screen since 2026-12-24 (user, improvement round item 2); its route stays for the assistants and the integration keys.
+
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `category:create` | see Category |

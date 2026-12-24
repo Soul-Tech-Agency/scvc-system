@@ -96,6 +96,6 @@ Components local to a feature (a feature never imports from another, so what two
 - `features/procurement`: `RequestStatusBadge` (the statuses of 6.9), `QuoteTable` (the comparison of the stores, with its phone blocks), `RequestStatusBlock` and `ExpenseBlock` (`screens/procurement/purchase-request.md`).
 - `features/farming`: `FieldCombobox`, `PropertySelect`, `PlantingCombobox` (inside `PlantingPicker`), `PlantingDialog`, `CancelApplicationDialog` (`screens/farming/`).
 - `features/monitoring` (#85, provisional): `CameraTile`, `CameraStatus` (the badge and the status line), `CamerasUnavailableState`, `PublishUrlDialog` (the URL shown once), `RotateKeyDialog`, `RemoveCameraDialog`, and `LivePlayer` (WHEP, then `hls.js`; `screens/monitoring/`). `formatElapsed` ("25 min", "2 h 5 min", "3 dias") goes to `lib/` beside the other formatters.
-- `features/drying`: `DryerSelect`, `SiloSelect`, `OperatorSelect`, `ReadingTimeSelect` (6.12). `DecimalInput` (7.14) moves to `components/shared` when the service contracts' base moisture uses it (a feature never imports another).
+- `DecimalInput` (7.14) moves to `components/shared` when the service contracts' base moisture uses it (a feature never imports another).
 
 ---

@@ -75,6 +75,19 @@ const securityHeaders = [
     : []),
 ];
 
+const REMOVED_SCREENS = [
+  { source: "/secagem/:path*", destination: "/balanca/tickets" },
+  { source: "/comercial/capacidade-de-recebimento", destination: "/painel" },
+  {
+    source: "/comercial/posicao-da-safra",
+    has: [{ type: "query" as const, key: "safra", value: "(?<harvest>[0-9a-fA-F-]{36})" }],
+    destination: "/estoque/safras/:harvest",
+  },
+  { source: "/comercial/posicao-da-safra", destination: "/estoque/safras" },
+  { source: "/comercial/padroes-de-classificacao/:path*", destination: "/comercial/contratos" },
+  { source: "/financeiro/resumo-por-categoria", destination: "/financeiro/categorias" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -87,6 +100,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async redirects() {
+    return REMOVED_SCREENS.map((screen) => ({ ...screen, permanent: false }));
   },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];

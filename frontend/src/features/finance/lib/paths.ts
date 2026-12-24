@@ -6,7 +6,6 @@ export const FINANCE_PATHS = {
   transactions: "/financeiro/lancamentos",
   newTransaction: "/financeiro/lancamentos/novo",
   categories: "/financeiro/categorias",
-  categoryReport: "/financeiro/resumo-por-categoria",
   expenseReport: "/financeiro/relatorio-de-gastos",
   expenseReportPrint: "/financeiro/relatorio-de-gastos/imprimir",
   settings: "/financeiro/configuracoes",
@@ -98,15 +97,7 @@ export const COMMERCIAL_PATHS = {
   newPurchase: "/comercial/compras/nova",
   sales: "/comercial/vendas",
   withdrawals: "/comercial/retiradas",
-  qualityStandards: "/comercial/padroes-de-classificacao",
-  newQualityStandard: "/comercial/padroes-de-classificacao/novo",
 } as const;
-
-export const HARVEST_POSITION_PATH = "/comercial/posicao-da-safra";
-
-export function harvestPositionPath(harvestId: string): string {
-  return `${HARVEST_POSITION_PATH}?safra=${harvestId}`;
-}
 
 export const COMMISSIONS_PATH = "/financeiro/comissoes";
 
@@ -116,10 +107,6 @@ export function contractCommissionsPath(contractId: string): string {
 
 export function brokerageCommissionsPath(brokerageId: string): string {
   return `${COMMISSIONS_PATH}?corretagem=${brokerageId}&periodo=todos`;
-}
-
-export function qualityStandardPath(productId: string): string {
-  return `${COMMERCIAL_PATHS.qualityStandards}/${productId}`;
 }
 
 export function contractPath(id: string): string {

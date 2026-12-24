@@ -24,7 +24,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
-import { financeSettingsKeys, receivingCapacityKeys } from "../api/keys";
+import { financeSettingsKeys } from "../api/keys";
 import { useUpdateFinanceSettings, type FinanceSettings, type UpdateSettingsBody } from "../api/settings";
 import {
   MAX_SHAREHOLDERS,
@@ -243,7 +243,6 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
     try {
       const saved = await update.mutateAsync({ shareholder_ids: list.map((item) => item.partner_id) });
       setList(saved.shareholders);
-      void queryClient.invalidateQueries({ queryKey: receivingCapacityKeys.all });
       notify.success(SETTINGS_SECTION_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && error.status === 404) {
@@ -396,7 +395,6 @@ function termLabel(label: string): ReactNode {
 
 export function TermsSection({ settings }: { settings: FinanceSettings }) {
   const update = useUpdateFinanceSettings();
-  const queryClient = useQueryClient();
   const form = useForm<TermsFormInput, unknown, TermsFormValues>({
     resolver: zodResolver(termsFormSchema),
     mode: "onTouched",
@@ -418,7 +416,6 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
     }
     if (Object.keys(body).length > 0) {
       await update.mutateAsync(body);
-      void queryClient.invalidateQueries({ queryKey: receivingCapacityKeys.all });
     }
     notify.success(SETTINGS_SECTION_TEXTS.saved);
   };

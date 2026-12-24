@@ -39,7 +39,7 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(commercial?.items.map((item) => item.label)).toEqual(["Compras"]);
   });
 
-  it("shows Comissões and Padrões de classificação only with their own read permission", () => {
+  it("shows Comissões only with its own read permission", () => {
     const labels = (...permissions: string[]) =>
       visibleNavigation("farm", restricted(...permissions))
         .flatMap((section) => section.items)
@@ -47,7 +47,5 @@ describe("the home rule on the real menu (Q144)", () => {
 
     expect(labels("commission:read")).toContain("Comissões");
     expect(labels("contract:read")).not.toContain("Comissões");
-    expect(labels("quality_standard:read")).toContain("Padrões de classificação");
-    expect(labels("contract:read")).not.toContain("Padrões de classificação");
   });
 });

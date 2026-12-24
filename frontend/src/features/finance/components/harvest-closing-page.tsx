@@ -40,7 +40,7 @@ import {
   ticketPath,
 } from "../lib/paths";
 import { CarriedSurplus, TotalResult } from "./harvest-closing-form-page";
-import { HarvestProductFigures } from "./harvest-position-page";
+import { HarvestProductFigures } from "./harvest-product-figures";
 import { ReopenHarvestClosingDialog } from "./reopen-harvest-closing-dialog";
 import { RowActions } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";

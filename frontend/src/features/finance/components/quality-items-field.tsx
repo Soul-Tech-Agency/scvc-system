@@ -243,7 +243,6 @@ export type QualityItemsFieldProps<TFieldValues extends FieldValues, TTransforme
   legend: ReactNode;
   emptyText?: string;
   notice?: ReactNode;
-  action?: ReactNode;
   onListChange?: () => void;
   disabled?: boolean;
 };
@@ -254,7 +253,6 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
   legend,
   emptyText,
   notice,
-  action,
   onListChange,
   disabled = false,
 }: QualityItemsFieldProps<TFieldValues, TTransformed>) {
@@ -345,7 +343,6 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
     >
       <legend className="mb-3 text-base font-semibold">{legend}</legend>
       {notice}
-      {action ? <div className="flex flex-wrap gap-2">{action}</div> : null}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {[QUALITY_FIELD_TEXTS.empty, emptyText].filter(Boolean).join(" ")}

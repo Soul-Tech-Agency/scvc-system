@@ -57,7 +57,7 @@ import {
   surplusOf,
   type HarvestClosingFormInput,
 } from "../schemas/harvest-closing-schema";
-import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
+import { HarvestProductFigures, unpricedListPath } from "./harvest-product-figures";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 

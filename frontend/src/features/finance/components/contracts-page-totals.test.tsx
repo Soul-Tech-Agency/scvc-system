@@ -41,7 +41,7 @@ describe("ContractsPage totals", () => {
     const totals = serveContractsTotals(() => ({ company_kind: "farm", groups: [] }));
     renderPage(<ContractsPage />, { company: aCompany({ kind: "farm" }) });
 
-    await screen.findByText("Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender.");
+    await screen.findByText("Soma dos contratos de venda do filtro.");
     expect(lastQuery(totals).get("status")).toBe("open");
     expect(lastQuery(totals).get("kind")).toBe("sale");
   });

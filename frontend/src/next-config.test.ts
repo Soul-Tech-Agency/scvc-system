@@ -168,3 +168,37 @@ describe("security headers in next.config", () => {
     }
   });
 });
+
+describe("addresses of the removed screens in next.config", () => {
+  async function redirectsOf() {
+    vi.resetModules();
+    const { default: config } = await import("../next.config");
+    return (await config.redirects?.()) ?? [];
+  }
+
+  it("sends each one to a living screen, without being kept by the browser for good", async () => {
+    const redirects = await redirectsOf();
+
+    expect(redirects.map(({ source, destination }) => [source, destination])).toEqual([
+      ["/secagem/:path*", "/balanca/tickets"],
+      ["/comercial/capacidade-de-recebimento", "/painel"],
+      ["/comercial/posicao-da-safra", "/estoque/safras/:harvest"],
+      ["/comercial/posicao-da-safra", "/estoque/safras"],
+      ["/comercial/padroes-de-classificacao/:path*", "/comercial/contratos"],
+      ["/financeiro/resumo-por-categoria", "/financeiro/categorias"],
+    ]);
+    expect(redirects.every((redirect) => "permanent" in redirect && redirect.permanent === false)).toBe(true);
+  });
+
+  it("opens the harvest of an old Posição da safra link only when it carries an id", async () => {
+    const withHarvest = (await redirectsOf()).find((redirect) => redirect.destination.endsWith(":harvest"));
+    const rule = withHarvest?.has?.[0];
+    const pattern = new RegExp(`^${rule?.value ?? ""}$`);
+
+    expect(rule).toMatchObject({ type: "query", key: "safra" });
+    expect(pattern.exec("01960000-0000-7000-8000-0000000000d1")?.groups?.harvest).toBe(
+      "01960000-0000-7000-8000-0000000000d1",
+    );
+    expect(pattern.test("../../membros")).toBe(false);
+  });
+});

@@ -48,10 +48,7 @@ describe("menu entry Posição dos sócios (AC-22, AC-23)", () => {
   });
 
   it("does not change what the other finance permissions see", () => {
-    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual([
-      "Resumo por categoria",
-      "Relatório de gastos",
-    ]);
+    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual(["Relatório de gastos"]);
   });
 });
 

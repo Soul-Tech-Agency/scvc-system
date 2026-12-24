@@ -4,6 +4,8 @@ The company's trading result of one harvest (what it bought from producers and w
 
 ## The position
 
+**No screen since 2026-12-24** (user, improvement round item 2): the route stays for the assistants and the integration keys. The closing is reached from Estoque > Safras.
+
 `HarvestPositionUseCase`, `GET /finance/reports/harvest-position?harvest_id=` (`harvest_id` required): owner or `finance_report:read`. The harvest is one of the company's, not removed (`HarvestCatalog`; `not_found` otherwise). It answers one block per `Grain` product with a purchase, a sale, or a contract of the harvest, or a balance in it, and the harvest's totals. Nothing is stored.
 
 What counts:

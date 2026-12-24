@@ -29,19 +29,16 @@ describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
+    ["Contratos", "Compras", "Vendas"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
     [
       "Contratos",
       "Lousa",
-      "Capacidade de recebimento",
       "Compras",
       "Vendas",
       "Retiradas",
-      "Posição da safra",
-      "Padrões de classificação",
     ],
   ];
   const FARM_FINANCE = [
@@ -57,7 +54,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Resumo por categoria",
       "Relatório de gastos",
     ],
   ];
@@ -75,7 +71,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Resumo por categoria",
       "Relatório de gastos",
       "Posição dos sócios",
       "Configurações",
@@ -107,7 +102,6 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Resumo"]],
       ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
-      ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
       MERCHANT_COMMERCIAL,
       FINANCE,
@@ -127,9 +121,6 @@ describe("visibleNavigation", () => {
       ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
-      ["/secagem/turnos", "drying_shift:read"],
-      ["/secagem/custo", "drying_cost:read"],
-      ["/secagem/secadores", "dryer:read"],
       ["/estoque/saldos", "stock_balance:read"],
       ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
@@ -137,12 +128,9 @@ describe("visibleNavigation", () => {
       ["/estoque/safras", "harvest:read"],
       ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],
-      ["/comercial/capacidade-de-recebimento", "receiving_capacity:read"],
       ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
       ["/comercial/vendas", "sale:read"],
       ["/comercial/retiradas", "withdrawal:read"],
-      ["/comercial/posicao-da-safra", "finance_report:read"],
-      ["/comercial/padroes-de-classificacao", "quality_standard:read"],
       ["/financeiro/contas-a-pagar", "title:read"],
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
@@ -154,7 +142,6 @@ describe("visibleNavigation", () => {
       ["/financeiro/comissoes", "commission:read"],
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
-      ["/financeiro/resumo-por-categoria", "finance_report:read"],
       ["/financeiro/relatorio-de-gastos", "finance_report:read"],
       ["/financeiro/posicao-de-socios", "shareholder_account:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
@@ -201,18 +188,18 @@ describe("visibleNavigation", () => {
     expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
   });
 
-  it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
-    const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
-      visibleNavigation(kind, restricted(...permissions))
-        .find((section) => section.label === "Comercial")
-        ?.items.map((item) => item.label) ?? [];
+  it.each(["farm", "grain_merchant"] as const)("leads to no removed screen in the menu of a %s", (kind) => {
+    const hrefs = visibleNavigation(kind, owner).flatMap((section) => section.items.map((item) => item.href));
 
-    expect(commercial("farm", "field_cost:read")).toEqual(["Posição da safra"]);
-    expect(commercial("farm", "contract:read")).toContain("Posição da safra");
-    expect(commercial("farm", "finance_report:read")).not.toContain("Posição da safra");
-    expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
-    expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
-    expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
+    for (const removed of [
+      "/secagem",
+      "/comercial/capacidade-de-recebimento",
+      "/comercial/posicao-da-safra",
+      "/comercial/padroes-de-classificacao",
+      "/financeiro/resumo-por-categoria",
+    ]) {
+      expect(hrefs.filter((href) => href.startsWith(removed))).toEqual([]);
+    }
   });
 
   it("shows Novo ticket manual to a clerk who creates manual tickets but cannot read the list", () => {
@@ -227,16 +214,6 @@ describe("visibleNavigation", () => {
     expect(weighing("ticket:read").map(([label]) => label)).not.toContain("Novo ticket manual");
     expect(
       visibleNavigation("farm", restricted("manual_ticket:create")).find((section) => section.label === "Balança"),
-    ).toBeUndefined();
-  });
-
-  it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {
-    expect(labels(visibleNavigation("grain_merchant", restricted("receiving_capacity:read")))).toContainEqual([
-      "Comercial",
-      ["Capacidade de recebimento"],
-    ]);
-    expect(
-      visibleNavigation("farm", restricted("receiving_capacity:read")).find((section) => section.label === "Comercial"),
     ).toBeUndefined();
   });
 

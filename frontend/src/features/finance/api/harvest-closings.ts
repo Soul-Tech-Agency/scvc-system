@@ -6,7 +6,7 @@ import type { components } from "@/lib/api/schema";
 import { harvestClosingsQueryOptions, type HarvestClosing, type HarvestClosingPage } from "@/lib/records/harvest-closings";
 import type { WaitedQuery } from "@/lib/wait-window";
 
-import { harvestClosingKeys, harvestPositionKeys } from "./keys";
+import { harvestClosingKeys } from "./keys";
 
 export type { HarvestClosing, HarvestClosingPage };
 export type HarvestClosingPreview = components["schemas"]["HarvestClosingPreviewData"];
@@ -63,10 +63,7 @@ export function useHarvestClosings(harvestId: string | null, perPage: number, { 
 }
 
 function refreshClosings(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
-    queryClient.invalidateQueries({ queryKey: harvestPositionKeys.all }),
-  ]);
+  return queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
 }
 
 export function useCloseHarvest() {

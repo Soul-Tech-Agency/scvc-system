@@ -1,5 +1,7 @@
 # O que entra no custo da secagem
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/secagem/custo/o-que-entra` · **Layout:** App · **Users:** the cerealista's owner or manager (sets once, revisits when a bill changes) · **Permission to open:** owner or `drying_cost:read` (view); changing needs `drying_cost:update`; the picker of categories needs `category:read` · **Company kind:** grain merchant only
 
 Rules: `backend/crates/drying/docs/drying-cost.md` (DryingCostItem, Usecases: cost items get / update, Errors), `backend/crates/finance/docs/categories-and-report.md` (Category). Feature: `docs/product/features/drying-cost.md` (D2, D6, D7; AC-1). Contract: `GET /drying/cost-items`, `PUT /drying/cost-items` (`drying_cost_items_get`, `drying_cost_items_update`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.3, 6.4, 6.5, 6.12, 8, 9; the list editor follows `quality items` (6.21) for the order buttons.

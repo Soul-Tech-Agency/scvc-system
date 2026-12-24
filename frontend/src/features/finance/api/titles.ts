@@ -11,7 +11,6 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   fixationKeys,
   purchaseWithholdingKeys,
   freightKeys,
@@ -94,7 +93,6 @@ export function refreshTitleQueries(
   return Promise.all(
     [
       titles,
-      categoryReportKeys.all,
       purchaseKeys.all,
       saleKeys.all,
       withdrawalKeys.all,

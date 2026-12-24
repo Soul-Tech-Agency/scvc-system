@@ -13,7 +13,6 @@ import {
   CASH_ID,
   aCashBox,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   anInputPurchase,
@@ -23,13 +22,11 @@ import {
   renderPage,
   serveAccounts,
   serveCategories,
-  serveReport,
   serveSettings,
   serveTransactions,
 } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { CategoriesPage } from "./categories-page";
-import { CategoryReportPage } from "./category-report-page";
 import { InputPurchasesPage } from "./input-purchases-page";
 import { FinanceSettingsPage } from "./settings-page";
 import { TransactionsPage } from "./transactions-page";
@@ -103,11 +100,6 @@ describe("the finance lists when the API fails", () => {
   });
 
   it("shows a network failure on the report and on the compras de insumos", async () => {
-    server.use(http.get("/finance/reports/categories", () => HttpResponse.error()));
-    const { unmount } = renderPage(<CategoryReportPage />);
-    expect(await screen.findByText(NETWORK)).toBeInTheDocument();
-    unmount();
-
     const recover = failThenSucceed("/input-purchases", {
       data: [anInputPurchase()],
       meta: { page: 1, per_page: 20, total: 1 },
@@ -119,22 +111,13 @@ describe("the finance lists when the API fails", () => {
     expect(await screen.findByRole("link", { name: "Posto Boa Estrada" })).toBeInTheDocument();
   });
 
-  it("shows the forbidden state on the lançamentos, the categories and the report when the API answers 403", async () => {
+  it("shows the forbidden state on the categories when the API answers 403", async () => {
     server.use(
       http.get("/categories", ({ response }) =>
         response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
       ),
     );
-    const { unmount } = renderPage(<CategoriesPage />);
-    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
-    unmount();
-
-    server.use(
-      http.get("/finance/reports/categories", ({ response }) =>
-        response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
-      ),
-    );
-    renderPage(<CategoryReportPage />);
+    renderPage(<CategoriesPage />);
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 });
@@ -359,47 +342,5 @@ describe("FinanceSettingsPage: failures", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-  });
-});
-
-describe("CategoryReportPage: the figures", () => {
-  it("adds the totals of each section and the difference between the done totals", async () => {
-    serveReport([
-      aReportLine({ category_id: "e1", category_name: "Energia", due: 184_000, done: 100_000 }),
-      aReportLine({ category_id: "e2", category_name: "Combustível", due: 310_000, done: 310_000 }),
-      aReportLine({ category_id: "i1", category_name: "Venda de grão", kind: "income", due: 12_000_000, done: 7_800_000 }),
-    ]);
-    renderPage(<CategoryReportPage />);
-
-    const expenses = await screen.findByRole("table", { name: "Despesas por categoria no período" });
-    const footer = within(expenses).getAllByRole("row").at(-1) as HTMLElement;
-    expect(footer.textContent?.replace(/ /g, " ")).toBe("Total das despesasR$ 4.940,00R$ 4.100,00");
-    const incomes = screen.getByRole("table", { name: "Receitas por categoria no período" });
-    const incomeFooter = within(incomes).getAllByRole("row").at(-1) as HTMLElement;
-    expect(incomeFooter.textContent?.replace(/ /g, " ")).toBe("Total das receitasR$ 120.000,00R$ 78.000,00");
-    expect(
-      screen.getByText(/^Recebido menos pago no período:/).textContent?.replace(/ /g, " "),
-    ).toBe("Recebido menos pago no período: R$ 73.900,00");
-  });
-
-  it("writes a negative difference with the minus sign", async () => {
-    serveReport([
-      aReportLine({ done: 500_000 }),
-      aReportLine({ category_id: "i1", category_name: "Venda de grão", kind: "income", due: 0, done: 100_000 }),
-    ]);
-    renderPage(<CategoryReportPage />);
-
-    const text = (await screen.findByText(/^Recebido menos pago no período:/)).textContent?.replace(/ /g, " ");
-    expect(text).toBe("Recebido menos pago no período: −R$ 4.000,00");
-  });
-
-  it("sends the first and the last day of the month as dates", async () => {
-    const served = serveReport([aReportLine({ due: 1_000 })]);
-    renderPage(<CategoryReportPage />);
-    await screen.findByRole("table", { name: "Despesas por categoria no período" });
-
-    const query = served.queries.at(-1);
-    expect(query?.get("from")).toMatch(/^\d{4}-\d{2}-01$/);
-    expect(query?.get("to")).toMatch(/^\d{4}-\d{2}-(28|29|30|31)$/);
   });
 });

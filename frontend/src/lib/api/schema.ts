@@ -26164,7 +26164,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract without `quality_items` starts with a copy of its product's classification standard (none when the product has none); with them, it takes those (an empty list for none), in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal */
+        /** @description Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract takes the `quality_items` typed for it, and has none without them; they come in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterContractBody"];
@@ -56285,7 +56285,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts registered from then on start with a copy of it; the ones already registered keep theirs */
+            /** @description The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts never copy it: each one has only the items typed for it */
             200: {
                 headers: {
                     [name: string]: unknown;

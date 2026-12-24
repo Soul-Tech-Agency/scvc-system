@@ -262,7 +262,7 @@ describe("ContractEditPage, the standard", () => {
     const patches = editSetup(aSaleContract({ quality_items: [aQualityItem()] }));
     renderPage(<ContractEditPage id="c" />);
     expect(
-      await screen.findByText("Mudar os itens vale só para este contrato. O padrão da companhia não muda."),
+      await screen.findByText("Os itens valem só para este contrato."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
     const name = screen.getByRole("textbox", { name: "Nome do item 2" });

@@ -27,7 +27,7 @@ import { CodesNav, ScaleFilter, useScaleOptions } from "./codes-parts";
 import { FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 
 export const DISCOUNTS_DESCRIPTION =
-  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que o custo da secagem sabe quais tickets passaram no secador.";
+  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade.";
 
 const discountFilters = {
   busca: searchParser,
@@ -51,7 +51,7 @@ function MoistureNotice({ canUpdate }: { canUpdate: boolean }) {
       <Info aria-hidden />
       <AlertTitle>Nenhum desconto está marcado como umidade.</AlertTitle>
       <AlertDescription>
-        Sem isso, o custo da secagem não conta nenhum grão no secador.
+        Sem isso, os contratos de serviço não conseguem calcular a secagem cobrada por ponto de umidade.
         {canUpdate ? "" : " Peça a um dono da companhia ou a quem pode editar os descontos para marcar."}
       </AlertDescription>
     </Alert>

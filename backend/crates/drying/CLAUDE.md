@@ -2,6 +2,8 @@
 
 The cerealista's dryer: what drying and cleaning cost per saca (from the expenses chosen in `finance`, over the grain received at the scale, compared with the drying and cleaning fee), and the drying log per shift (dryers, silos, shifts, readings every 30 minutes, the operator and the helper). Only grain merchants use it.
 
+**It has no screens since 2026-12-24** (user, improvement round item 2). The tables, the records, the routes, the assistants' operations, the audit, and the data export stay.
+
 **Not this module's responsibility:**
 - The bills and their categories, and the drying and cleaning fee: `finance` module (read through a port)
 - The tickets, their discounts, and which discount is moisture: `weighing` module (read through a port; the mark is set there)

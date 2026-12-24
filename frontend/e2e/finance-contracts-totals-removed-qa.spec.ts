@@ -61,7 +61,6 @@ async function clean(page: Page) {
   expect(await wcagViolations(page)).toEqual([]);
 }
 
-
 const base = aTotalsProduct();
 const groups = () => [
   aTotalsGroup({
@@ -79,7 +78,7 @@ const groups = () => [
 ];
 
 test.describe("Contracts totals removed names (QA)", () => {
-  test("removed safra and products read as labels, no empty heading, no position link, axe clean", { tag: "@visual" }, async ({ page }) => {
+  test("removed safra and products read as labels, no empty heading, axe clean", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/comercial/contratos", () => ({ groups: groups() }));
     await expect(page.getByRole("heading", { level: 3, name: "Safra removida" })).toBeVisible();
     for (const trigger of await page.getByRole("heading", { level: 3 }).all()) {
@@ -90,7 +89,6 @@ test.describe("Contracts totals removed names (QA)", () => {
     await expect(page.getByRole("heading", { level: 4, name: "Produto removido" })).toHaveCount(3);
     await expect(page.getByRole("region", { name: "Produto removido, Safra removida" })).toHaveCount(2);
     await expect(page.getByRole("region", { name: "Produto removido, Soja 2025/26" })).toHaveCount(1);
-    await expect(page.getByRole("link", { name: "Ver posição da safra" })).toHaveCount(0);
     if (!isPhone(page)) {
       await expect(page.getByRole("table", { name: /Totais de Produto removido em uma safra removida/ })).toHaveCount(2);
       await expect(page.getByRole("table", { name: /Totais de Produto removido na safra Soja 2025\/26/ })).toHaveCount(1);
