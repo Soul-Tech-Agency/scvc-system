@@ -276,6 +276,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
 }
 
 export type ReceiptFailure = {
+  companyId: string | undefined;
   settlementId: string;
   titleId: string;
   snapshot: ReceiptSnapshot;
@@ -305,7 +306,7 @@ export function ReceiptRetryView({
   const queryClient = useQueryClient();
   const link = useLinkDocument();
   const alert = useRef<HTMLDivElement>(null);
-  const upload = useFileUpload("finance_document");
+  const upload = useFileUpload("finance_document", failure.companyId);
   const confirmed = useRef(false);
   const [pending, setPending] = useState(false);
   const [current, setCurrent] = useState<AttachFailure>(failure.failure);

@@ -20,10 +20,10 @@ export type FileUpload = {
   reset: () => void;
 };
 
-export function useFileUpload(purpose: UploadPurpose): FileUpload {
+export function useFileUpload(purpose: UploadPurpose, startedIn?: string): FileUpload {
   const staged = isReleased(purpose);
   const pinned = useCompanyWhileOpen(true);
-  const companyId = staged ? (pinned ?? undefined) : undefined;
+  const companyId = staged ? (startedIn ?? pinned ?? undefined) : undefined;
   const [view, setView] = useState<UploadView | null>(null);
   const controller = useRef<AbortController | null>(null);
   const moving = view !== null && isMoving(view);

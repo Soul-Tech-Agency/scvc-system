@@ -433,6 +433,35 @@ describe("settlement dialog's comprovante in parts", () => {
     expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
   });
 
+  it.each(["tries again", "cancels"])("keeps the company of the first try when the switch came before the failure and it %s", async (next) => {
+    const held = gate();
+    api.onPart = ({ n }) => (n > 1 ? held.wait : undefined);
+    await settle(fileOf(2 * PART_SIZE, "pix.pdf"));
+    await screen.findByText("Enviando… 50%");
+    act(() => setActiveCompanyId(OTHER));
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    held.open();
+    await screen.findByText(/foi interrompido em 50%/);
+
+    const again = gate();
+    api.failPart = () => null;
+    api.onPart = () => again.wait;
+    await userEvent.click(screen.getByRole("button", { name: "Tentar enviar de novo" }));
+    const cancel = await screen.findByRole("button", { name: "Cancelar envio de pix.pdf" });
+    if (next === "cancels") {
+      await screen.findByText("Enviando… 50%");
+      await userEvent.click(cancel);
+      await waitFor(() => expect(api.canceledBy).toEqual([COMPANY]));
+      again.open();
+    } else {
+      again.open();
+      await waitFor(() => expect(posted.map((each) => each.company)).toEqual([COMPANY]));
+    }
+    expect(api.opens.length).toBeGreaterThan(1);
+    expect(new Set(api.opens.map((each) => each.company))).toEqual(new Set([COMPANY]));
+    expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
+  });
+
   it("cancels a second try too and stays on the result", async () => {
     api.failPart = ({ n }) => (n > 1 ? "network" : null);
     await settle(fileOf(3 * PART_SIZE, "pix.pdf"));

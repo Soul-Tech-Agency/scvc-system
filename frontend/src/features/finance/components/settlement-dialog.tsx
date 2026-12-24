@@ -411,7 +411,14 @@ function SettlementForm({
         });
         await refreshAfterDocumentChange(queryClient);
       } catch (error) {
-        onReceiptFailed({ settlementId: registered.id, titleId: registered.title_id, snapshot, ring: receipt.ring, failure: classifyAttachError(error) });
+        onReceiptFailed({
+          companyId: upload.companyId,
+          settlementId: registered.id,
+          titleId: registered.title_id,
+          snapshot,
+          ring: receipt.ring,
+          failure: classifyAttachError(error),
+        });
         return;
       } finally {
         setSending(false);
