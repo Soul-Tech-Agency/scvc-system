@@ -1,7 +1,8 @@
 pub mod get_file;
-pub mod preview;
 pub mod remove;
 pub mod send;
+#[cfg(test)]
+pub(crate) mod test_photo;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

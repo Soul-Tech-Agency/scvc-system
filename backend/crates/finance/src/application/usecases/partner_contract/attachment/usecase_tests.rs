@@ -12,7 +12,7 @@ use super::send::{
     SendPartnerAttachmentRequest, SendPartnerAttachmentResponse, SendPartnerAttachmentUseCase,
 };
 use crate::application::ports::ticket_directory::TicketInfo;
-use crate::application::usecases::contract_attachment::preview::tests::photo;
+use crate::application::usecases::contract_attachment::test_photo::photo;
 use crate::application::usecases::fixtures::Kit;
 use crate::application::usecases::partner_contract::close::{
     ClosePartnerContractRequest, ClosePartnerContractUseCase,

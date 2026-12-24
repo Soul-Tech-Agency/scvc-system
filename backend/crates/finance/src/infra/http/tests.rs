@@ -6443,7 +6443,7 @@ mod contract_attachments {
     async fn a_photo_is_inline_with_its_preview(pool: PgPool) {
         let api = api(&pool).await;
         let contract_id = contract(&api).await;
-        let png = crate::application::usecases::contract_attachment::preview::tests::photo(
+        let png = crate::application::usecases::contract_attachment::test_photo::photo(
             64,
             48,
             image::ImageFormat::Png,
