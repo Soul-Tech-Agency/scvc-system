@@ -124,6 +124,7 @@ describe("ServiceContractPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Desvincular" }));
     await waitFor(() => expect(removed).toEqual([AMBIGUOUS_TICKET.id]));
     expect(success).toHaveBeenCalledWith("Ticket desvinculado.");
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 
   it("puts a number in use under the field", async () => {
