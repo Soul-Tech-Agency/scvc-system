@@ -13,7 +13,9 @@ use shared_kernel::storage::{
     ByteStream, FileStorage, MediaType, StagedClaim, StagedFile, StagedRefusal, StagedUploads,
     UploadPurpose, UploadTargetKey, upload_member,
 };
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{
+    Actor, CONTENTION, Detailed, DetailedStatus, RepositoryError, UseCaseError, contention,
+};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
@@ -179,6 +181,19 @@ fn database(error: sqlx::Error) -> UseCaseError {
     RepositoryError::from(error).into()
 }
 
+/// The answer when another open of the same member holds the lock for too long.
+fn busy(error: sqlx::Error) -> UseCaseError {
+    match contention(error.into()) {
+        RepositoryError::Conflict(what) if what == CONTENTION => Detailed::new(
+            DetailedStatus::ServiceUnavailable,
+            "busy",
+            "Muitos arquivos sendo enviados agora. Tente novamente em instantes.",
+        )
+        .into(),
+        other => other.into(),
+    }
+}
+
 fn media_type(mime: &str) -> Result<MediaType, RepositoryError> {
     STAGED_MEDIA
         .iter()
@@ -238,12 +253,16 @@ impl PgStagedUploads {
         upload: &NewUpload,
     ) -> Result<OpenedUpload, UseCaseError> {
         let mut transaction = self.pool.begin().await.map_err(database)?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *transaction)
+            .await
+            .map_err(database)?;
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
             .bind(OPEN_LOCK)
             .bind(owner.user_id.to_string())
             .execute(&mut *transaction)
             .await
-            .map_err(database)?;
+            .map_err(busy)?;
         expire_same_file(&mut transaction, owner, upload).await?;
         if let Some(live) = live_session(&mut transaction, owner, upload).await? {
             transaction.commit().await.map_err(database)?;
@@ -325,8 +344,9 @@ impl PgStagedUploads {
         Ok(())
     }
 
-    /// Writes the part's object, then records it. The row is the truth: an object left without
-    /// one is deleted here or by the sweep.
+    /// Writes the part's object, then records it. An object left without its row is deleted by
+    /// the sweep, with every other key of the upload; only that of an upload that no longer
+    /// exists is deleted here.
     pub async fn store_part(
         &self,
         owner: UploadOwner,
@@ -337,21 +357,24 @@ impl PgStagedUploads {
         let body = futures_util::stream::iter([Ok(part.bytes.clone())]).boxed();
         self.file_storage.put(&key, body).await?;
 
-        let mut inserted = false;
-        match self.record_part(owner, id, &part, &mut inserted).await {
-            Ok(Recorded::Stored) => Ok(()),
-            Ok(Recorded::OtherContent) => Err(other_content()),
-            Ok(Recorded::Ended) => {
-                self.discard(&key).await;
-                Err(StagedRefusal::expired())
-            }
-            Err(error) => {
-                if inserted && matches!(self.part_digest(id, part.number).await, Ok(None)) {
-                    self.discard(&key).await;
-                }
-                Err(error)
-            }
+        let refusal = match self.record_part(owner, id, &part).await {
+            Ok(Recorded::Stored) => return Ok(()),
+            Ok(Recorded::OtherContent) => return Err(other_content()),
+            Ok(Recorded::Ended) => StagedRefusal::expired(),
+            Err(error) => error,
+        };
+        if matches!(self.exists(id).await, Ok(false)) {
+            self.discard(&key).await;
         }
+        Err(refusal)
+    }
+
+    async fn exists(&self, id: Uuid) -> Result<bool, UseCaseError> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM upload.sessions WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(database)
     }
 
     async fn record_part(
@@ -359,7 +382,6 @@ impl PgStagedUploads {
         owner: UploadOwner,
         id: Uuid,
         part: &UploadPart,
-        inserted: &mut bool,
     ) -> Result<Recorded, UseCaseError> {
         let mut transaction = self.pool.begin().await.map_err(database)?;
         let live: Option<bool> = sqlx::query_scalar(
@@ -379,7 +401,7 @@ impl PgStagedUploads {
         }
 
         let size = i32::try_from(part.bytes.len()).map_err(|_| unexpected("a part too large"))?;
-        *inserted = sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO upload.parts (session_id, number, size_bytes, sha256, received_at)
              VALUES ($1, $2, $3, $4, now())
              ON CONFLICT (session_id, number) DO NOTHING",
@@ -393,7 +415,7 @@ impl PgStagedUploads {
         .map_err(database)?
         .rows_affected()
             == 1;
-        if !*inserted {
+        if !inserted {
             let stored: Vec<u8> = sqlx::query_scalar(
                 "SELECT sha256 FROM upload.parts WHERE session_id = $1 AND number = $2",
             )
@@ -437,7 +459,7 @@ impl PgStagedUploads {
 
     async fn discard(&self, key: &str) {
         if let Err(error) = self.file_storage.delete(key).await {
-            tracing::warn!(error = %error, "a part not kept was left for the sweep");
+            tracing::error!(error = %error, "a part of an upload that no longer exists was not deleted");
         }
     }
 
@@ -660,7 +682,7 @@ impl StagedUploads for PgStagedUploads {
     }
 
     async fn settle(&self, claim: &StagedClaim) -> Result<(), UseCaseError> {
-        sqlx::query(
+        let settled = sqlx::query(
             "UPDATE upload.sessions
              SET state = 'settled', settled_at = now(), ended_at = now(),
                  lease_id = NULL, leased_until = NULL
@@ -670,12 +692,16 @@ impl StagedUploads for PgStagedUploads {
         .bind(claim.lease_id)
         .execute(&self.pool)
         .await
-        .map_err(database)?;
+        .map_err(database)?
+        .rows_affected();
+        if settled == 0 {
+            tracing::warn!("a settled upload had already lost its lease: nothing changed");
+        }
         Ok(())
     }
 
     async fn release(&self, claim: &StagedClaim) -> Result<(), UseCaseError> {
-        sqlx::query(
+        let released = sqlx::query(
             "UPDATE upload.sessions
              SET state = 'complete', lease_id = NULL, leased_until = NULL
              WHERE id = $1 AND lease_id = $2 AND state = 'claimed'",
@@ -684,7 +710,11 @@ impl StagedUploads for PgStagedUploads {
         .bind(claim.lease_id)
         .execute(&self.pool)
         .await
-        .map_err(database)?;
+        .map_err(database)?
+        .rows_affected();
+        if released == 0 {
+            tracing::warn!("a released upload had already lost its lease: nothing changed");
+        }
         Ok(())
     }
 }

@@ -9,9 +9,11 @@ use uuid::Uuid;
 
 use super::{AFTER_STARTUP, Job};
 use crate::gateways::staged_uploads::part_key;
+use crate::middleware::upload_meter::{METER, TargetRoute, UploadMeter};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
 const BATCH: i64 = 200;
+const FAILURES_IN_A_ROW: usize = 5;
 
 pub fn job(file_storage: Arc<dyn FileStorage>) -> Job {
     Job::new(
@@ -21,7 +23,9 @@ pub fn job(file_storage: Arc<dyn FileStorage>) -> Job {
         move |pool, _request_id| {
             let file_storage = file_storage.clone();
             Box::pin(async move {
-                let swept = sweep(&pool, file_storage.as_ref(), BATCH).await?;
+                let swept = sweep(&pool, file_storage.as_ref(), BATCH).await;
+                report(&pool, &METER).await?;
+                let swept = swept?;
                 Ok(swept.leases + swept.expired + swept.cleaned + swept.forgotten)
             })
         },
@@ -78,6 +82,53 @@ const FORGET: &str = "DELETE FROM upload.sessions s
      WHERE s.id = b.id AND s.cleaned_at IS NOT NULL
        AND s.cleaned_at < now() - interval '7 days'";
 
+const SESSIONS_OF_WINDOW: &str = "SELECT
+       count(*) FILTER (WHERE created_at > since) AS opened,
+       count(*) FILTER (WHERE state = 'settled' AND ended_at > since) AS settled,
+       count(*) FILTER (WHERE state = 'expired' AND ended_at > since) AS expired,
+       count(*) FILTER (WHERE state = 'failed' AND ended_at > since) AS failed,
+       COALESCE(sum(size_bytes) FILTER (WHERE cleaned_at IS NULL), 0)::bigint AS staged_bytes,
+       COALESCE(sum(size_bytes) FILTER (WHERE cleaned_at IS NULL AND state = 'settled'), 0)::bigint
+         AS settled_bytes
+     FROM upload.sessions, (SELECT now() - make_interval(secs => $1) AS since) line
+     WHERE cleaned_at IS NULL OR cleaned_at > since";
+
+/// The line the part pool is rated by (ADR 0029 D6): counts and sizes only.
+async fn report(pool: &PgPool, meter: &UploadMeter) -> Result<(), UseCaseError> {
+    let window = meter.take_window(EVERY);
+    let (opened, settled, expired, failed, staged_bytes, settled_bytes): (
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = sqlx::query_as(SESSIONS_OF_WINDOW)
+        .bind(window.lasted.as_secs_f64())
+        .fetch_one(pool)
+        .await
+        .map_err(database)?;
+    tracing::info!(
+        peak_in_flight = window.peak,
+        busy = window.busy,
+        parts = window.parts,
+        opened,
+        settled,
+        expired,
+        failed,
+        staged_bytes,
+        settled_bytes,
+        file_documents = window.single_requests(TargetRoute::Documents),
+        file_document_replace = window.single_requests(TargetRoute::DocumentReplace),
+        file_contracts = window.single_requests(TargetRoute::ContractAttachments),
+        file_partner_contracts = window.single_requests(TargetRoute::PartnerContractAttachments),
+        file_service_contracts = window.single_requests(TargetRoute::ServiceContractAttachments),
+        file_payroll_runs = window.single_requests(TargetRoute::PayrollRunDocuments),
+        "upload part pool"
+    );
+    Ok(())
+}
+
 fn database(error: sqlx::Error) -> UseCaseError {
     RepositoryError::from(error).into()
 }
@@ -102,6 +153,8 @@ async fn in_batches(
     }
 }
 
+/// Deletes the parts of the ended uploads. Failures in a row mean the storage is down: the run
+/// stops there and the next one continues.
 async fn clean(
     pool: &PgPool,
     file_storage: &dyn FileStorage,
@@ -110,7 +163,8 @@ async fn clean(
     let mut after = (DateTime::<Utc>::UNIX_EPOCH, Uuid::nil());
     let mut cleaned = 0;
     let mut kept = 0;
-    loop {
+    let mut in_a_row = 0;
+    'sweep: loop {
         let ended: Vec<(Uuid, Uuid, i32, DateTime<Utc>)> = sqlx::query_as(TO_CLEAN)
             .bind(batch)
             .bind(after.0)
@@ -126,8 +180,13 @@ async fn clean(
             if let Err(error) = delete_parts(file_storage, company_id, id, parts_total).await {
                 tracing::warn!(error = %error, "the parts of an ended upload were not deleted");
                 kept += 1;
+                in_a_row += 1;
+                if in_a_row == FAILURES_IN_A_ROW {
+                    break 'sweep;
+                }
                 continue;
             }
+            in_a_row = 0;
             sqlx::query(
                 "UPDATE upload.sessions SET cleaned_at = now()
                  WHERE id = $1 AND ended_at IS NOT NULL AND cleaned_at IS NULL",

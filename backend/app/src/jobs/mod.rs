@@ -22,7 +22,6 @@ mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
-#[cfg(test)]
 pub mod upload_sessions;
 
 use std::future::Future;
@@ -180,6 +179,7 @@ pub fn all(
         expired_exports::job(gateways.file_storage.clone()),
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
+        upload_sessions::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
     ];
@@ -393,6 +393,7 @@ mod tests {
                 ("expired_exports", DAY),
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
+                ("upload_sessions", 5 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
                 ("stream_event_cleanup", DAY),

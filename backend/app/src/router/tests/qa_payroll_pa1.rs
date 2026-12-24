@@ -1971,9 +1971,10 @@ async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
         started,
         [
             "dashboard._sqlx_migrations 20261224030000 true",
+            "outbox._sqlx_migrations 20261224120000 true",
             "printable_forms._sqlx_migrations 20261221120000 true",
         ],
-        "only the migrations of dashboard and printable_forms are added at start"
+        "only the migrations of dashboard, the uploads and printable_forms are added at start"
     );
 }
 
@@ -2455,4 +2456,155 @@ async fn qa_pa1_payroll_uploads_take_the_held_body_slots_and_answer_busy(pool: P
     .await;
     assert_ne!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(!status.is_server_error(), "{status} {body}");
+}
+
+/// ADR 0029 over the whole app: the accountant's PDF opened, sent in one part and attached by
+/// `upload_id`; a key never opens an upload; the member's removal cancels what is still open.
+#[sqlx::test]
+async fn a_run_document_sent_in_parts_is_attached_through_the_real_router(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = second_company(&api, &token).await;
+    let ana = employee(
+        &api,
+        &token,
+        &company,
+        "Ana Lima",
+        "123.456.789-09",
+        "Tratorista",
+    )
+    .await;
+    let rubric = earning_rubric(&api, &token, &company).await;
+    let run = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/runs",
+        Some(json!({
+        "competence": "2026-10-01", "run_type": "monthly",
+        "reported": { "earnings": 300_000, "deductions": 0, "net": 300_000 },
+        "employees": [line(&ana.employee, json!("Tratorista"), &rubric, 300_000)] })),
+    )
+    .await;
+    let run = run["data"]["id"].as_str().unwrap().to_string();
+    let hex = |bytes: &[u8]| {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let input = |bytes: &[u8]| {
+        json!({
+            "purpose": "payroll_run_document",
+            "target": { "run_id": run },
+            "size_bytes": bytes.len(),
+            "sha256": hex(bytes),
+        })
+    };
+    let open = |bytes: &[u8]| {
+        api.call(
+            "POST",
+            "/uploads",
+            Some(&token),
+            Some(&company),
+            Some(input(bytes)),
+        )
+    };
+
+    let (status, _, opened) = open(PDF).await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    let id = opened["data"]["id"].as_str().unwrap().to_string();
+    let part = Request::builder()
+        .method("PUT")
+        .uri(format!("/uploads/{id}/parts/1"))
+        .header("origin", "https://app.example.com")
+        .header("cookie", format!("session={token}"))
+        .header("x-company-id", &company)
+        .header("content-type", "application/octet-stream")
+        .header("content-length", PDF.len())
+        .header("part-sha256", hex(PDF))
+        .body(Body::from(PDF))
+        .unwrap();
+    let sent = api.router.clone().oneshot(part).await.unwrap();
+    assert_eq!(sent.status(), StatusCode::OK);
+
+    let form = [
+        ("document_date", "2026-11-05"),
+        ("upload_id", id.as_str()),
+        ("file_name", "folha-10.pdf"),
+    ]
+    .map(|(name, value)| {
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        )
+    })
+    .concat();
+    let attach = Request::builder()
+        .method("POST")
+        .uri(format!("/payroll/runs/{run}/documents"))
+        .header("origin", "https://app.example.com")
+        .header("cookie", format!("session={token}"))
+        .header("x-company-id", &company)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(Body::from(format!("{form}--{BOUNDARY}--\r\n")))
+        .unwrap();
+    let attached = api.router.clone().oneshot(attach).await.unwrap();
+    assert_eq!(attached.status(), StatusCode::CREATED);
+    let state = async |id: &str| -> String {
+        sqlx::query_scalar("SELECT state FROM upload.sessions WHERE id = $1::uuid")
+            .bind(id)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(state(&id).await, "settled");
+    let key: String =
+        sqlx::query_scalar("SELECT storage_key FROM payroll.documents WHERE company_id = $1::uuid")
+            .bind(&company)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+    assert!(api.file_storage.get(&key).await.unwrap().is_some());
+
+    let (status, _, left) = open(b"%PDF-1.7 another").await;
+    assert_eq!(status, StatusCode::CREATED, "{left}");
+    let left = left["data"]["id"].as_str().unwrap().to_string();
+    let (status, _, elsewhere) = api
+        .call(
+            "GET",
+            &format!("/uploads/{left}"),
+            Some(&token),
+            Some(&api.company_of(&token).await),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{elsewhere}");
+    let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM upload.sessions LIMIT 1")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    let removed = shared_kernel::events::MemberRemoved {
+        company_id: company.parse().unwrap(),
+        user_id,
+        removed_at: Utc::now(),
+    };
+    let mut transaction = api.pool.begin().await.unwrap();
+    shared_kernel::outbox::enqueue_events(
+        &mut transaction,
+        &[shared_kernel::events::EventEnvelope::new(
+            &Actor::system(None, removed.company_id),
+            &removed,
+        )],
+    )
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+    api.dispatcher.deliver_pending().await;
+    assert_eq!(state(&left).await, "canceled");
+    assert_eq!(state(&id).await, "settled");
 }

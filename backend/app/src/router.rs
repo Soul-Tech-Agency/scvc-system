@@ -1,5 +1,4 @@
-#[cfg(test)]
-mod uploads;
+pub mod uploads;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,6 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_kernel::http::{ErrorBody, error_response};
+use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -29,6 +29,7 @@ use crate::adapters::{
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
+use crate::gateways::staged_uploads::PgStagedUploads;
 use crate::middleware;
 use crate::middleware::company_kind;
 
@@ -288,6 +289,13 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .collect()
 }
 
+fn upload_prechecks(pool: &PgPool) -> uploads::UploadPrechecks {
+    let payroll: Arc<dyn UploadPrecheck> = Arc::new(payroll::run_document_precheck(pool.clone()));
+    [(UploadPurpose::PayrollRunDocument, payroll)]
+        .into_iter()
+        .collect()
+}
+
 fn api_routes(
     pool: PgPool,
     config: &Config,
@@ -302,6 +310,8 @@ fn api_routes(
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
+
+    let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -491,7 +501,7 @@ fn api_routes(
             farming::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            payroll::router(
+            payroll::router_with_uploads(
                 pool.clone(),
                 payroll::Ports {
                     companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
@@ -501,9 +511,11 @@ fn api_routes(
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
                 },
+                Arc::new(staged_uploads.clone()),
             ),
             payroll::COMPANY_KINDS,
         ))
+        .merge(uploads::router(staged_uploads, upload_prechecks(&pool)))
         .merge(company_kind::serving(
             middleware::printable_forms::guarded(printable_forms::router(
                 pool.clone(),
@@ -3523,7 +3535,7 @@ mod tests {
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
                                     'procurement', 'drying', 'payroll', 'printable_forms',
-                                    'dashboard')
+                                    'dashboard', 'upload')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -3662,6 +3674,20 @@ mod tests {
             .execute(&api.pool)
             .await
             .unwrap();
+            let upload_id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO upload.sessions
+                   (id, company_id, user_id, purpose, target_key, size_bytes, sha256, part_size,
+                    parts_total, state, created_at, expires_at)
+                 VALUES ($1, $2, $1, 'finance_document', $3, 1, $3, 1048576, 1, 'open', now(),
+                         now() + interval '1 hour')",
+            )
+            .bind(upload_id)
+            .bind(owner)
+            .bind(&[1_u8; 32][..])
+            .execute(&api.pool)
+            .await
+            .unwrap();
         }
         salaried_employee(&api, &token, &company, "111.444.777-35", Some(300_000)).await;
         let (status, _, rubrics) = api
@@ -3690,6 +3716,7 @@ mod tests {
                 .any(|(table, _)| table == "finance.employee_payments")
         );
         assert!(own_rows.iter().any(|(table, _)| table == "party.partners"));
+        assert!(own_rows.iter().any(|(table, _)| table == "upload.sessions"));
         assert!(
             own_rows
                 .iter()

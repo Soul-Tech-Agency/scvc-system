@@ -5,7 +5,6 @@ mod s3_file_storage;
 mod scale_program_host;
 #[cfg(test)]
 mod scratch_storage;
-#[cfg(test)]
 pub mod staged_uploads;
 
 use std::path::{Path, PathBuf};

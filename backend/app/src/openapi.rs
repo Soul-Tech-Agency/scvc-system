@@ -26,7 +26,11 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
         crate::router::health,
         crate::router::permissions,
         crate::router::assistant_employees,
-        crate::router::assistant_companies
+        crate::router::assistant_companies,
+        crate::router::uploads::open,
+        crate::router::uploads::find,
+        crate::router::uploads::cancel,
+        crate::router::uploads::put_part
     ),
     components(schemas(ErrorBody, ErrorDetail, PageMeta)),
     modifiers(&Conventions),
@@ -135,11 +139,15 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
         if OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
             continue;
         }
-        if let Some(upload) = item
-            .post
-            .as_mut()
-            .filter(|_| crate::middleware::is_upload(&axum::http::Method::POST, path))
-        {
+        let uploads = [
+            (&mut item.post, axum::http::Method::POST),
+            (&mut item.put, axum::http::Method::PUT),
+        ];
+        for upload in uploads.into_iter().filter_map(|(operation, method)| {
+            operation
+                .as_mut()
+                .filter(|_| crate::middleware::is_upload(&method, path))
+        }) {
             upload.responses.responses.insert(
                 "503".to_string(),
                 RefOr::Ref(Ref::from_response_name(TIMEOUT_OR_BUSY_RESPONSE)),
@@ -396,6 +404,10 @@ mod tests {
             );
         }
         assert_eq!(
+            spec["paths"]["/uploads/{id}/parts/{n}"]["put"]["responses"]["503"]["$ref"],
+            "#/components/responses/TimeoutOrBusy"
+        );
+        assert_eq!(
             spec["paths"]["/invoices"]["get"]["responses"]["503"]["$ref"],
             "#/components/responses/Timeout"
         );
@@ -592,8 +604,10 @@ mod tests {
 
                 assert!(has("500"), "{method} {path} has no 500");
                 if !OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
-                    let expected = if method == "post"
-                        && crate::middleware::is_upload(&axum::http::Method::POST, path)
+                    let expected = if method
+                        .to_uppercase()
+                        .parse()
+                        .is_ok_and(|method| crate::middleware::is_upload(&method, path))
                     {
                         "#/components/responses/TimeoutOrBusy"
                     } else {

@@ -15,6 +15,7 @@ const MEGABYTE: usize = 1024 * 1024;
 #[derive(Default)]
 struct Precheck {
     calls: Mutex<Vec<(Value, u64)>>,
+    denied: Mutex<bool>,
 }
 
 #[async_trait]
@@ -29,6 +30,9 @@ impl UploadPrecheck for Precheck {
             .lock()
             .unwrap()
             .push((target.clone(), size_bytes));
+        if *self.denied.lock().unwrap() {
+            return Err(UseCaseError::Forbidden("contract:update"));
+        }
         match target["contract_id"].as_str() {
             Some("full") => Err(DomainError::Rule {
                 code: "attachment_limit",
@@ -400,6 +404,89 @@ async fn a_purpose_is_unknown_to_a_company_of_a_kind_its_route_does_not_serve(po
                 assert_eq!(answer.status, StatusCode::CREATED, "{purpose} {kind:?}");
             }
         }
+    }
+}
+
+#[sqlx::test]
+async fn a_company_kind_not_served_answers_as_the_target_route_does(pool: PgPool) {
+    let api = api(pool).await;
+    let farm = || ActiveCompanyKind(CompanyKind::Farm);
+    let mut input = input(&pdf(100));
+    input["purpose"] = json!("finance_service_contract_attachment");
+    let open = Request::post("/uploads")
+        .extension(farm())
+        .extension(api.actor.caller().clone())
+        .extension(api.actor.clone())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(input.to_string()))
+        .unwrap();
+    let target = Request::post("/target")
+        .extension(farm())
+        .body(Body::empty())
+        .unwrap();
+    let served = crate::middleware::company_kind::serving(
+        Router::new().route("/target", post(|| async { "ok" })),
+        finance::SERVICE_COMPANY_KINDS,
+    );
+
+    let mut answers = Vec::new();
+    for (router, request) in [(api.router.clone(), open), (served, target)] {
+        let response = router.oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        answers.push((parts.status, parts.headers, body));
+    }
+
+    assert_eq!(answers[0].0, StatusCode::NOT_FOUND);
+    assert_eq!(answers[0], answers[1]);
+}
+
+#[sqlx::test]
+async fn a_resume_runs_the_modules_checks_again(pool: PgPool) {
+    let api = api(pool).await;
+    let input = input(&pdf(100));
+    assert_eq!(api.open(&input).await.status, StatusCode::CREATED);
+    assert_eq!(api.open(&input).await.status, StatusCode::OK);
+    assert_eq!(api.precheck.calls.lock().unwrap().len(), 2);
+
+    *api.precheck.denied.lock().unwrap() = true;
+
+    assert_eq!(api.open(&input).await.code(), (403, "forbidden"));
+}
+
+#[sqlx::test]
+async fn an_open_takes_a_body_of_at_most_sixteen_kilobytes(pool: PgPool) {
+    let api = api(pool).await;
+    let mut input = input(&pdf(100));
+    input["target"]["padding"] = json!("x".repeat(15 * 1024));
+    assert_eq!(api.open(&input).await.status, StatusCode::CREATED);
+    let calls = api.precheck.calls.lock().unwrap().len();
+
+    input["target"]["padding"] = json!("x".repeat(16 * 1024));
+    let refused = api.open(&input).await;
+
+    assert!(refused.status.is_client_error(), "{}", refused.status);
+    assert_eq!(api.precheck.calls.lock().unwrap().len(), calls);
+}
+
+#[sqlx::test]
+async fn a_part_is_refused_by_the_state_then_the_size_then_the_order_or_the_content(pool: PgPool) {
+    let api = api(pool).await;
+    let bytes = pdf(MEGABYTE + 3);
+    let id = api.opened(&bytes).await;
+    let other = vec![9; MEGABYTE];
+
+    assert_eq!(api.part(&id, 2, b"size").await.code(), (422, "invalid"));
+    assert_eq!(api.part(&id, 2, b"abc").await.code(), (409, "part_order"));
+    let first = api.part(&id, 1, &bytes[..MEGABYTE]).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(api.part(&id, 1, b"size").await.code(), (422, "invalid"));
+    assert_eq!(api.part(&id, 1, &other).await.code(), (409, "conflict"));
+
+    api.bare(&api.actor, Method::DELETE, &id).await;
+    for (number, part) in [(1, &b"size"[..]), (1, &other[..]), (9, b"abc")] {
+        let ended = api.part(&id, number, part).await;
+        assert_eq!(ended.code(), (410, "upload_expired"));
     }
 }
 

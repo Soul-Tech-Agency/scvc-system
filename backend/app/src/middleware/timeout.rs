@@ -10,6 +10,7 @@ const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
+const PART: Duration = Duration::from_secs(50);
 const INTERNAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
@@ -18,6 +19,7 @@ pub struct Timeouts {
     upload: Duration,
     media_upload: Duration,
     sefaz: Duration,
+    part: Duration,
 }
 
 impl Timeouts {
@@ -27,6 +29,7 @@ impl Timeouts {
             upload: UPLOAD,
             media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
+            part: PART,
         }
     }
 
@@ -36,6 +39,7 @@ impl Timeouts {
             upload: INTERNAL,
             media_upload: INTERNAL,
             sefaz: INTERNAL,
+            part: INTERNAL,
         }
     }
 
@@ -54,6 +58,8 @@ impl Timeouts {
             self.upload
         } else if calls_sefaz(method, path) {
             self.sefaz
+        } else if is_part_upload(method, path) {
+            self.part
         } else {
             self.default
         }
@@ -61,7 +67,18 @@ impl Timeouts {
 }
 
 pub fn is_upload(method: &Method, path: &str) -> bool {
-    is_file_upload(method, path) || is_media_upload(method, path)
+    is_file_upload(method, path) || is_media_upload(method, path) || is_part_upload(method, path)
+}
+
+/// One part of a file (ADR 0029 D6), at most 1 MiB held in memory.
+pub fn is_part_upload(method: &Method, path: &str) -> bool {
+    method == Method::PUT
+        && path
+            .strip_prefix("/uploads/")
+            .and_then(|rest| rest.split_once("/parts/"))
+            .is_some_and(|(id, number)| {
+                !id.is_empty() && !id.contains('/') && !number.is_empty() && !number.contains('/')
+            })
 }
 
 pub fn is_file_upload(method: &Method, path: &str) -> bool {
@@ -180,6 +197,7 @@ mod tests {
             upload: Duration::from_secs(5),
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
+            part: Duration::from_secs(5),
         }
     }
 
@@ -265,6 +283,37 @@ mod tests {
                 send(Method::POST, path).await.status(),
                 StatusCode::OK,
                 "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_ends_before_the_sweep_cleans_what_ended_two_minutes_ago() {
+        assert!(PART < Duration::from_secs(2 * 60));
+    }
+
+    #[test]
+    fn a_part_gets_fifty_seconds_and_the_other_upload_routes_the_default() {
+        let timeouts = Timeouts::new();
+        let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+        assert_eq!(PART, Duration::from_secs(50));
+        assert_eq!(
+            timeouts.for_request(&Method::PUT, &format!("/uploads/{id}/parts/1")),
+            PART
+        );
+        for (method, path) in [
+            (Method::POST, "/uploads".to_string()),
+            (Method::GET, format!("/uploads/{id}")),
+            (Method::DELETE, format!("/uploads/{id}")),
+            (Method::GET, format!("/uploads/{id}/parts/1")),
+            (Method::PUT, format!("/uploads/{id}/parts/")),
+            (Method::PUT, "/uploads//parts/1".to_string()),
+        ] {
+            assert_eq!(
+                timeouts.for_request(&method, &path),
+                DEFAULT,
+                "{method} {path}"
             );
         }
     }
@@ -493,6 +542,7 @@ mod tests {
             upload: Duration::from_millis(200),
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
+            part: Duration::from_secs(5),
         });
 
         for path in ["/invoices", "/fiscal-profile/certificate"] {
@@ -513,6 +563,7 @@ mod tests {
             upload: Duration::from_secs(5),
             media_upload: Duration::from_secs(5),
             sefaz: Duration::from_millis(200),
+            part: Duration::from_secs(5),
         });
         let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
 
@@ -540,6 +591,7 @@ mod tests {
                     upload: Duration::from_secs(5),
                     media_upload: Duration::from_secs(5),
                     sefaz: Duration::from_secs(5),
+                    part: Duration::from_secs(5),
                 },
                 limit,
             ));

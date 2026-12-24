@@ -1,5 +1,7 @@
 SET LOCAL lock_timeout = '5s';
 
+CREATE SCHEMA IF NOT EXISTS upload;
+
 CREATE TABLE upload.sessions (
     id UUID PRIMARY KEY,
     company_id UUID NOT NULL,

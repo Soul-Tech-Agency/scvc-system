@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{FromRequest, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -23,6 +23,7 @@ use crate::gateways::staged_uploads::{
 };
 use crate::middleware::company_kind::ActiveCompanyKind;
 
+const OPEN_BODY_LIMIT: usize = 16 * 1024;
 const PART_DIGEST: &str = "part-sha256";
 const INVALID_PART: &str = "Parte do arquivo inválida. Selecione o arquivo de novo.";
 const DAMAGED_PART: &str = "A parte do arquivo chegou com erro. Envie de novo.";
@@ -39,7 +40,10 @@ pub struct Uploads {
 
 pub fn router(staged: PgStagedUploads, prechecks: UploadPrechecks) -> Router {
     Router::new()
-        .route("/uploads", post(open))
+        .route(
+            "/uploads",
+            post(open).layer(DefaultBodyLimit::max(OPEN_BODY_LIMIT)),
+        )
         .route("/uploads/{id}", get(find).delete(cancel))
         .route("/uploads/{id}/parts/{n}", put(put_part))
         .with_state(Uploads {
@@ -194,8 +198,9 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
         (status = 403, description = "Not a user session, or the target route's own refusal (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The purpose's module does not serve the company's kind, or the target route's own refusal (`not_found`)", body = ErrorBody),
         (status = 422, description = "An unknown purpose, a size above the purpose's largest limit or a malformed digest (`invalid`), or the target route's own refusal", body = ErrorBody),
-        (status = 429, description = "More than 60 uploads opened in an hour (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)", body = ErrorBody),
+        (status = 429, description = "More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Another upload of the member is being opened (`busy`)", body = ErrorBody),
     )
 )]
 pub async fn open(State(uploads): State<Uploads>, actor: Actor, request: Request) -> Response {

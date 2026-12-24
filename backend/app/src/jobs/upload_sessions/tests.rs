@@ -191,6 +191,104 @@ async fn a_storage_error_keeps_one_upload_for_the_next_run_and_cleans_the_others
 }
 
 #[sqlx::test]
+async fn a_storage_that_is_down_stops_the_cleanup_and_the_next_run_continues(pool: PgPool) {
+    sqlx::migrate!().run(&pool).await.unwrap();
+    let storage = InMemoryFileStorage::default();
+    let company_id = Uuid::now_v7();
+    let mut ids = Vec::new();
+    for _ in 0..FAILURES_IN_A_ROW + 2 {
+        ids.push(insert(&pool, company_id, &ENDED).await);
+    }
+    let last = part_key(company_id, ids[FAILURES_IN_A_ROW + 1], 1);
+    storage.insert(&last, b"kept");
+    for id in &ids[..FAILURES_IN_A_ROW] {
+        storage.fail_deletes_of(&part_key(company_id, *id, 1), true);
+    }
+
+    assert_eq!(sweep(&pool, &storage, 200).await.unwrap().cleaned, 0);
+    assert!(storage.object(&last).is_some());
+
+    for id in &ids[..FAILURES_IN_A_ROW] {
+        storage.fail_deletes_of(&part_key(company_id, *id, 1), false);
+    }
+    let swept = sweep(&pool, &storage, 200).await.unwrap();
+    assert_eq!(swept.cleaned, FAILURES_IN_A_ROW + 2);
+    assert_eq!(storage.object(&last), None);
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[sqlx::test]
+async fn the_pool_line_has_the_counts_of_the_window_and_the_staged_bytes(pool: PgPool) {
+    sqlx::migrate!().run(&pool).await.unwrap();
+    let company_id = Uuid::now_v7();
+    let ended = |state, ended, cleaned| Row {
+        state,
+        ended: Some(ended),
+        cleaned,
+        ..COMPLETE
+    };
+    let mut ids = vec![insert(&pool, company_id, &COMPLETE).await];
+    for row in [
+        ended("settled", "-1 minute", None),
+        ended("settled", "-4 minutes", Some("-1 minute")),
+        ended("expired", "-1 minute", None),
+        ended("failed", "-1 minute", None),
+        ended("failed", "-10 minutes", None),
+        ended("expired", "-10 minutes", Some("-6 minutes")),
+    ] {
+        ids.push(insert(&pool, company_id, &row).await);
+    }
+    sqlx::query(
+        "UPDATE upload.sessions SET created_at = now() - interval '9 minutes' WHERE id <> $1",
+    )
+    .bind(ids[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let meter = UploadMeter::new();
+    drop(meter.enter());
+    meter.received();
+    meter.refused();
+    let log = Log::default();
+    let writer = log.clone();
+    let logging = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish(),
+    );
+
+    report(&pool, &meter).await.unwrap();
+
+    drop(logging);
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(text.contains(" INFO "), "{text}");
+    assert!(
+        text.contains(
+            "upload part pool peak_in_flight=1 busy=1 parts=1 opened=1 settled=2 expired=1 \
+             failed=1 staged_bytes=10485765 settled_bytes=2097153 file_documents=0"
+        ),
+        "{text}"
+    );
+    for id in ids.into_iter().chain([company_id]) {
+        assert!(!text.contains(&id.to_string()));
+    }
+}
+
+#[sqlx::test]
 async fn the_sweep_forgets_what_was_cleaned_a_week_ago_with_its_parts(pool: PgPool) {
     sqlx::migrate!().run(&pool).await.unwrap();
     let storage = InMemoryFileStorage::default();

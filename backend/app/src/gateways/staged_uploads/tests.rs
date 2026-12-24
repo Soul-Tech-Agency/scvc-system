@@ -512,6 +512,36 @@ async fn a_second_live_session_of_the_same_file_is_refused_by_the_table(pool: Pg
 }
 
 #[sqlx::test]
+async fn an_open_waits_five_seconds_for_the_members_lock_and_answers_busy(pool: PgPool) {
+    let staging = staging(pool).await;
+    let mut other = staging.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
+        .bind(OPEN_LOCK)
+        .bind(staging.owner.user_id.to_string())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    let refused = staging
+        .uploads
+        .open(staging.owner, &declared(100, [1; 32]))
+        .await
+        .err()
+        .unwrap();
+
+    assert!((5..8).contains(&started.elapsed().as_secs()));
+    assert!(matches!(
+        &refused,
+        UseCaseError::Detailed(detail)
+            if detail.status == DetailedStatus::ServiceUnavailable && detail.code == "busy"
+    ));
+    assert_eq!(staging.sessions().await, 0);
+    other.rollback().await.unwrap();
+    assert!(is_new(&staging.open(&declared(100, [1; 32])).await));
+}
+
+#[sqlx::test]
 async fn a_member_has_a_hundred_megabytes_in_flight_across_companies(pool: PgPool) {
     let staging = staging(pool).await;
     let elsewhere = UploadOwner {
@@ -672,7 +702,7 @@ async fn a_part_with_other_content_never_changes_a_claimed_upload(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_part_of_an_upload_that_ended_meanwhile_is_not_kept(pool: PgPool) {
+async fn a_part_of_an_upload_that_ended_meanwhile_is_left_to_the_sweep(pool: PgPool) {
     let staging = staging(pool).await;
     let canceled = session_of(staging.open(&declared(100, [1; 32])).await).id;
     staging
@@ -683,15 +713,27 @@ async fn a_part_of_an_upload_that_ended_meanwhile_is_not_kept(pool: PgPool) {
     let overdue = session_of(staging.open(&declared(100, [2; 32])).await).id;
     staging.pass_the_deadline(overdue).await;
 
-    for id in [canceled, overdue, Uuid::now_v7()] {
+    for (id, kept) in [(canceled, true), (overdue, true), (Uuid::now_v7(), false)] {
         let refused = staging
             .uploads
             .store_part(staging.owner, id, fake_part(1, b"late"))
             .await
             .unwrap_err();
         assert!(is_expired(&refused));
-        assert_eq!(staging.storage.object(&staging.key(id, 1)), None);
+        let object = staging.storage.object(&staging.key(id, 1));
+        assert_eq!(object.is_some(), kept);
+        assert_eq!(staging.uploads.part_digest(id, 1).await.unwrap(), None);
     }
+    sqlx::query(
+        "UPDATE upload.sessions SET state = 'canceled', ended_at = now() - interval '3 minutes'",
+    )
+    .execute(&staging.pool)
+    .await
+    .unwrap();
+    crate::jobs::upload_sessions::sweep(&staging.pool, staging.storage.as_ref(), 200)
+        .await
+        .unwrap();
+    assert!(staging.storage.keys().is_empty());
 }
 
 async fn fail_commits_on(pool: &PgPool, table: &str, change: &str) {
@@ -708,7 +750,7 @@ async fn fail_commits_on(pool: &PgPool, table: &str, change: &str) {
 }
 
 #[sqlx::test]
-async fn a_failed_commit_deletes_the_object_of_the_part_it_inserted(pool: PgPool) {
+async fn a_failed_commit_leaves_the_object_and_the_same_part_is_sent_again(pool: PgPool) {
     let staging = staging(pool).await;
     let id = session_of(staging.open(&declared(100, [1; 32])).await).id;
     fail_commits_on(&staging.pool, "parts", "INSERT").await;
@@ -719,8 +761,18 @@ async fn a_failed_commit_deletes_the_object_of_the_part_it_inserted(pool: PgPool
         .await;
 
     assert!(matches!(failed, Err(UseCaseError::Repository(_))));
-    assert_eq!(staging.storage.object(&staging.key(id, 1)), None);
+    assert!(staging.storage.object(&staging.key(id, 1)).is_some());
+    assert_eq!(staging.uploads.part_digest(id, 1).await.unwrap(), None);
     assert_eq!(staging.state(id).await, "open");
+    sqlx::raw_sql("DROP TRIGGER refuse ON upload.parts")
+        .execute(&staging.pool)
+        .await
+        .unwrap();
+    let again = staging
+        .uploads
+        .store_part(staging.owner, id, fake_part(1, b"one"))
+        .await;
+    assert!(again.is_ok());
 }
 
 #[sqlx::test]
@@ -995,10 +1047,21 @@ async fn a_lost_lease_neither_settles_releases_nor_fails(pool: PgPool) {
     staging.run_out_the_lease(id).await;
     let second = staging.claim(id).await.unwrap().claim;
     assert!(first.lease_id != second.lease_id);
+    let log = Log::default();
+    let logging = log.start();
 
     staging.uploads.settle(&first).await.unwrap();
     staging.uploads.release(&first).await.unwrap();
     staging.uploads.fail_claim(&first).await;
+
+    drop(logging);
+    let text = log.text();
+    for warning in ["a settled upload had", "a released upload had"] {
+        assert_eq!(text.matches(warning).count(), 1, "{text}");
+    }
+    for hidden in [id, first.lease_id, second.lease_id] {
+        assert!(!text.contains(&hidden.to_string()));
+    }
 
     assert_eq!(staging.state(id).await, "claimed");
     staging.uploads.release(&second).await.unwrap();
@@ -1161,6 +1224,22 @@ async fn a_cancel_ends_an_open_or_complete_upload_and_not_a_claimed_one(pool: Pg
 #[derive(Clone, Default)]
 struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
 
+impl Log {
+    fn start(&self) -> tracing::subscriber::DefaultGuard {
+        let writer = self.clone();
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || writer.clone())
+                .finish(),
+        )
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
 impl std::io::Write for Log {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(bytes);
@@ -1176,12 +1255,7 @@ impl std::io::Write for Log {
 async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
     let staging = staging(pool).await;
     let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _logging = tracing::subscriber::set_default(subscriber);
+    let _logging = log.start();
 
     let bytes = pdf(100, 7);
     let id = staging.staged(&bytes).await;
@@ -1199,6 +1273,12 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
         .store_part(staging.owner, ended, fake_part(1, b"late"))
         .await;
     assert!(is_expired(&late.unwrap_err()));
+    let unknown = Uuid::now_v7();
+    let gone = staging
+        .uploads
+        .store_part(staging.owner, unknown, fake_part(1, b"gone"))
+        .await;
+    assert!(is_expired(&gone.unwrap_err()));
     staging
         .run(
             "UPDATE upload.sessions SET ended_at = now() - interval '3 minutes' WHERE id = $1",
@@ -1209,11 +1289,11 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
         .await
         .unwrap();
 
-    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let log = log.text();
     assert!(log.contains("the log is on"));
-    assert!(log.contains("a part not kept was left for the sweep"));
+    assert!(log.contains("a part of an upload that no longer exists was not deleted"));
     assert!(log.contains("the parts of an ended upload were not deleted"));
-    for hidden in [id, claim.lease_id, ended] {
+    for hidden in [id, claim.lease_id, ended, unknown] {
         assert!(!log.contains(&hidden.to_string()));
         assert!(!log.contains(&hidden.simple().to_string()));
     }
