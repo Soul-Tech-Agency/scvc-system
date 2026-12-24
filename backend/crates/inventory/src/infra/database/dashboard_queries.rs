@@ -30,6 +30,19 @@ pub struct ThirdPartyGrainSummary {
 
 type HarvestRow = (Uuid, String, String, Option<String>, NaiveDate, NaiveDate);
 
+type ProductRow = (Uuid, String, String, Option<String>, String);
+
+macro_rules! company_products {
+    ($category:literal) => {
+        concat!(
+            "SELECT id, name, category, subcategory, unit FROM inventory.products
+             WHERE company_id = $1 AND deleted_at IS NULL",
+            $category,
+            " ORDER BY name, id"
+        )
+    };
+}
+
 macro_rules! current_harvests {
     ($season:literal) => {
         concat!(
@@ -99,24 +112,22 @@ pub async fn find_grain_products(
     conn: &mut PgConnection,
     company_id: Uuid,
 ) -> Result<Vec<ProductSummary>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit FROM inventory.products
-         WHERE company_id = $1 AND category = 'grain' AND deleted_at IS NULL
-         ORDER BY name, id",
-    )
-    .bind(company_id)
-    .fetch_all(conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, name, category, subcategory, unit)| ProductSummary {
-            id,
-            name,
-            category,
-            subcategory,
-            unit,
-        })
-        .collect())
+    let rows: Vec<ProductRow> = sqlx::query_as(company_products!(" AND category = 'grain'"))
+        .bind(company_id)
+        .fetch_all(conn)
+        .await?;
+    Ok(rows.into_iter().map(product_summary).collect())
+}
+
+pub async fn find_company_products(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<ProductSummary>, RepositoryError> {
+    let rows: Vec<ProductRow> = sqlx::query_as(company_products!(""))
+        .bind(company_id)
+        .fetch_all(conn)
+        .await?;
+    Ok(rows.into_iter().map(product_summary).collect())
 }
 
 pub async fn count_negative_partner_balances(
@@ -172,6 +183,16 @@ pub async fn find_current_harvests(
     };
     let rows: Vec<HarvestRow> = query.fetch_all(conn).await?;
     Ok(rows.into_iter().map(harvest_summary).collect())
+}
+
+fn product_summary((id, name, category, subcategory, unit): ProductRow) -> ProductSummary {
+    ProductSummary {
+        id,
+        name,
+        category,
+        subcategory,
+        unit,
+    }
 }
 
 fn harvest_summary((id, name, crop, season, starts_on, ends_on): HarvestRow) -> HarvestSummary {
@@ -730,6 +751,40 @@ mod tests {
         assert!(nobody.is_empty());
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn the_company_products_are_of_every_category_not_removed_by_name(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        let found = find_company_products(&mut conn, seed.company_id)
+            .await
+            .unwrap();
+        let elsewhere = find_company_products(&mut conn, seed.foreign.company_id())
+            .await
+            .unwrap();
+        let nobody = find_company_products(&mut conn, Uuid::now_v7())
+            .await
+            .unwrap();
+
+        let listed: Vec<(Uuid, &str, &str)> = found
+            .iter()
+            .map(|product| (product.id, product.category.as_str(), product.unit.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (seed.diesel.id(), "fuel", "liter"),
+                (seed.corn.id(), "grain", "kilogram"),
+                (seed.quirera.id(), "animal_feed", "kilogram"),
+                (seed.soybean.id(), "grain", "kilogram"),
+                (seed.idle.id(), "grain", "kilogram"),
+            ]
+        );
+        assert_eq!(elsewhere.len(), 1);
+        assert_eq!(elsewhere[0].id, seed.foreign.id());
+        assert!(nobody.is_empty());
+    }
+
     struct Calendar {
         company_id: Uuid,
         soybean: Harvest,
@@ -991,12 +1046,16 @@ mod tests {
             .await
             .unwrap();
         counts.push(executions(&mut snapshot).await);
+        find_company_products(&mut snapshot, company_id)
+            .await
+            .unwrap();
+        counts.push(executions(&mut snapshot).await);
 
         let timeout: String = sqlx::query_scalar("SHOW statement_timeout")
             .fetch_one(&mut *snapshot)
             .await
             .unwrap();
-        assert_eq!(counts, [1; 11]);
+        assert_eq!(counts, [1; 12]);
         assert_eq!(timeout, "7s");
     }
 }
