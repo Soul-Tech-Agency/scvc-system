@@ -319,6 +319,10 @@ async fn load(
 
     rows.into_iter()
         .map(|row| -> Result<PurchaseRequest, DomainError> {
+            let quotes = quotes_of.remove(&row.id).unwrap_or_default();
+            let mark = mark_of
+                .remove(&row.id)
+                .filter(|mark| quotes.iter().any(|quote| quote.id() == mark.quote_id()));
             PurchaseRequest::restore(RestoredPurchaseRequest {
                 id: row.id,
                 company_id: row.company_id,
@@ -331,8 +335,8 @@ async fn load(
                 requested_by: row.requested_by,
                 notes: row.notes,
                 status: row.status.parse()?,
-                quotes: quotes_of.remove(&row.id).unwrap_or_default(),
-                mark: mark_of.remove(&row.id),
+                quotes,
+                mark,
                 choice: choice_of.remove(&row.id),
                 approval: approval_of.remove(&row.id),
                 bought: bought_of.remove(&row.id),

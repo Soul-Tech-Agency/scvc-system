@@ -1218,6 +1218,36 @@ async fn removing_the_marked_quote_deletes_its_mark_before_the_quote(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_mark_whose_quote_is_not_the_requests_reads_as_no_mark(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let marked = detailed_and_marked(&kit);
+    let mut other = detailed_and_marked(&kit);
+    other.renumber(RequestNumber::following(
+        marked.number().sequence(),
+        marked.number().year(),
+    ));
+    registered(&repository, &kit, &marked).await;
+    registered(&repository, &kit, &other).await;
+    sqlx::query("UPDATE procurement.request_marks SET quote_id = $2 WHERE request_id = $1")
+        .bind(marked.id())
+        .bind(other.quotes()[0].id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let found = repository
+        .find(kit.company_id, marked.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(found.mark().is_none());
+    assert_eq!(found.quotes().len(), marked.quotes().len());
+}
+
+#[sqlx::test(migrations = false)]
 async fn saving_a_request_keeps_the_task_the_database_has(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
