@@ -16,7 +16,7 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 - **Company isolation.** Every table has `company_id`, and every in-schema reference is a composite FK `(company_id, x_id)`. References to other modules (`employee_id`, `partner_id`, `title_id`, `field_id`) are plain UUIDs read through ports.
 - **Money** is integer cents capped at R$ 100 bilhões; rates are hundredths of a percent, the FAP ten-thousandths. Charges are computed in `i128` with one rounding at the end (`enterprise/services/charges.rs`).
 - **Defaults are lazy.** `EnsurePayrollDefaultsUseCase` seeds, on a company's first payroll access, the profile by company kind, the farm's October/2026 rubrics and the "Administrativo" cost center, each only once (A3-S). The router layer calls it before every payroll handler.
-- **Router.** `payroll::router(pool, Ports)` runs `EnsurePayrollDefaults` as a route layer before every handler, so `app` must mount it inside its auth and module (company kind) gates. Uploads: the PDF route takes up to 21 MB, the import 6 MB.
+- **Router.** `payroll::router(pool, Ports)` runs `EnsurePayrollDefaults` as a route layer before every handler, so `app` must mount it inside its auth and module (company kind) gates. Uploads: the PDF route takes up to 21 MB, the import 6 MB. `router_with_uploads(pool, Ports, StagedUploads)` is the same router with the PDF also sent in parts (ADR 0029, `docs/run-documents.md`); with `router`, an `upload_id` answers 404.
 - **Purge.** `PurgeCompanyPayrollUseCase` (System only, the `CompanyPurged` subscriber) deletes `payroll/<company>/` files first, then every row through `authorize_purge`, once per event (`payroll.inbox`).
 - **Accountant's PDF date** (`document_date`, the start of its 5-year retention) is bounded to the run's competência through today (Brasília); it defaults to the competência's last day, or today if earlier.
 - **`superseded_by`** on `charge_profiles` is the **replacement profile's id**, not a user; the user who superseded is that replacement's `created_by`. `confirmed_by` is a user id.
@@ -52,6 +52,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
 | `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)` | `finance` titles and employee payments (partner ids, never staff ids) |
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
+| `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 
 ## Derived figures (P4)
 
@@ -66,6 +67,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
+| `docs/run-documents.md` | the accountant's PDF: the single request, the file sent in parts, the same bytes twice | changing `POST /payroll/runs/{id}/documents` or its precheck |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
 | `docs/period-close.md` | what a month closed in the financeiro (#129, decided, not built) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
 
