@@ -336,13 +336,15 @@ async fn changing_or_undoing_the_date_clears_the_mark_and_the_same_date_keeps_it
 }
 
 #[sqlx::test(migrations = false)]
-async fn only_another_record_with_the_account_later_or_still_active_keeps_the_access(pool: PgPool) {
+async fn only_another_record_with_the_account_not_ended_keeps_the_access(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let world = &pg.world;
     let account = Some(world.jose_user);
     let partner = world.jose.partner_id();
     let mut removed = rehire(world, partner, account, "2026-10-15");
     removed.remove();
+    let mut ended = rehire(world, partner, account, "2026-10-01");
+    ended.change_termination(Some(date("2026-10-31")));
     let contractor = |admitted_on: &str, last_day: Option<&str>| {
         let mut record = rehire(world, Uuid::now_v7(), account, admitted_on);
         record.change_termination(last_day.map(date));
@@ -360,7 +362,8 @@ async fn only_another_record_with_the_account_later_or_still_active_keeps_the_ac
     .unwrap();
     let cases = [
         (contractor("2026-10-15", None), true),
-        (contractor("2026-10-15", Some("2026-10-20")), true),
+        (contractor("2026-10-15", Some("2026-10-20")), false),
+        (contractor("2026-12-01", Some("2026-12-20")), true),
         (contractor("2026-09-30", None), true),
         (contractor("2026-09-01", Some("2026-11-01")), true),
         (contractor("2026-09-01", Some("2026-10-31")), false),
@@ -368,6 +371,7 @@ async fn only_another_record_with_the_account_later_or_still_active_keeps_the_ac
         (rehire(world, partner, account, "2026-10-15"), true),
         (rehire(world, partner, account, "2026-12-01"), true),
         (removed, false),
+        (ended, false),
         (rehire(world, partner, None, "2026-10-15"), false),
     ];
     for (later, kept) in cases {
@@ -480,7 +484,9 @@ async fn a_later_record_removed_or_unlinked_after_the_old_date_lets_the_terminat
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_later_record_terminated_too_publishes_its_own_and_the_old_one_waits(pool: PgPool) {
+async fn the_old_termination_waits_until_the_later_record_ends_and_then_both_are_published(
+    pool: PgPool,
+) {
     let pg = Pg::new(&pool).await;
     let world = &pg.world;
     pg.terminated(&world.jose, "2026-09-30").await;
@@ -493,14 +499,59 @@ async fn a_later_record_terminated_too_publishes_its_own_and_the_old_one_waits(p
     pg.register(&later).await;
     pg.terminated(&later, "2026-10-20").await;
 
-    let counts = pg.run(at(date("2026-11-01"), "00:05")).await;
+    let last_day = pg.run(at(date("2026-10-20"), "00:05")).await;
+    assert_eq!(last_day.published, 0);
+    assert_eq!(pg.mark(&world.jose).await, None);
+    let ended = pg.run(at(date("2026-10-21"), "00:05")).await;
+
+    assert_eq!(ended.published, 2);
+    let mut published: Vec<(String, String)> = pg
+        .published()
+        .await
+        .iter()
+        .map(|event| {
+            assert_eq!(event["user_id"], world.jose_user.to_string());
+            (
+                event["employee_id"].as_str().unwrap().to_string(),
+                event["terminated_on"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    published.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(
+        published,
+        [
+            (world.jose.id().to_string(), "2026-09-30".to_string()),
+            (later.id().to_string(), "2026-10-20".to_string()),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_account_linked_to_an_ended_record_does_not_hold_another_termination(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let world = &pg.world;
+    let ended = rehire(world, Uuid::now_v7(), None, "2026-10-05");
+    pg.register(&ended).await;
+    pg.terminated(&ended, "2026-10-20").await;
+    pg.run(at(date("2026-10-21"), "00:05")).await;
+    pg.terminated(&world.jose, "2026-09-30").await;
+    sqlx::query("UPDATE staff.employees SET user_id = $2 WHERE id = $1")
+        .bind(ended.id())
+        .bind(world.jose_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let counts = pg.run(at(date("2026-10-22"), "00:05")).await;
 
     assert_eq!(counts.published, 1);
     let published = pg.published().await;
-    assert_eq!(published.len(), 1);
-    assert_eq!(published[0]["employee_id"], later.id().to_string());
-    assert_eq!(published[0]["user_id"], world.jose_user.to_string());
-    assert_eq!(pg.mark(&world.jose).await, None);
+    let last = published
+        .iter()
+        .find(|event| event["employee_id"] == world.jose.id().to_string())
+        .unwrap();
+    assert_eq!(last["user_id"], world.jose_user.to_string());
 }
 
 #[sqlx::test(migrations = false)]

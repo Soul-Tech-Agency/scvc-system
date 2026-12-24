@@ -152,7 +152,7 @@ pub struct EmployeeData {
     #[schema(required = true, example = "2026-03-02")]
     user_member_since: Option<NaiveDate>,
     /// Whether a terminated employee's account is linked to another record of the company, not
-    /// removed, that keeps the access: one admitted after `terminated_on`, or one still active.
+    /// removed and not ended, that keeps the access.
     /// `false` without `terminated_on`; `null` without `user_id`.
     #[schema(required = true)]
     user_rehired: Option<bool>,

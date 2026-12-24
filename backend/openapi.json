@@ -76046,7 +76046,7 @@
               "boolean",
               "null"
             ],
-            "description": "Whether a terminated employee's account is linked to another record of the company, not\nremoved, that keeps the access: one admitted after `terminated_on`, or one still active.\n`false` without `terminated_on`; `null` without `user_id`."
+            "description": "Whether a terminated employee's account is linked to another record of the company, not\nremoved and not ended, that keeps the access.\n`false` without `terminated_on`; `null` without `user_id`."
           },
           "version": {
             "type": "integer",

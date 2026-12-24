@@ -213,23 +213,20 @@ impl Employee {
         !self.is_removed() && self.status(today) == EmploymentStatus::Terminated
     }
 
-    /// Another record of the company, not removed, linked to the same account keeps the access:
-    /// one admitted after this one's last day, or one still active on `today`. The partner may be
-    /// another one: a person who left as an employee and came back as a contractor (PJ).
+    /// Another record of the company, not removed and not ended on `today`, linked to the same
+    /// account keeps the access after this one's last day. The partner may be another one: a
+    /// person who left as an employee and came back as a contractor (PJ).
     #[cfg(test)]
     pub fn keeps_the_access(&self, others: &[Employee], today: NaiveDate) -> bool {
-        let Some(last_day) = self.terminated_on else {
-            return false;
-        };
-        others.iter().any(|other| {
-            other.id != self.id
-                && other.company_id == self.company_id
-                && other.user_id.is_some()
-                && other.user_id == self.user_id
-                && !other.is_removed()
-                && (other.admitted_on > last_day
-                    || other.terminated_on.is_none_or(|last| last >= today))
-        })
+        self.terminated_on.is_some()
+            && others.iter().any(|other| {
+                other.id != self.id
+                    && other.company_id == self.company_id
+                    && other.user_id.is_some()
+                    && other.user_id == self.user_id
+                    && !other.is_removed()
+                    && other.terminated_on.is_none_or(|last| last >= today)
+            })
     }
 
     pub fn holds_uniqueness(&self) -> bool {

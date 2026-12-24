@@ -27,7 +27,7 @@ A manager terminates José, but José's account stays a member of the company: h
 | — | Each membership ended publishes **one `MemberRemoved` in the same transaction** (ADR 0030 D8): the member's dashboard is deleted and their upload sessions are cancelled | 2026-11-26 |
 | Q-1 (release) | (c) **At the release, every termination already in effect is published**, except users added back after their `terminated_on` (the rule above). Rejected: (a) removing them all; (b) only terminations from the release on | 2026-11-26 |
 | Q-2 (owner) | (a) **The termination screen warns the manager when the linked user is an owner**, who keeps the access. Rejected: (b) staying silent | 2026-11-26 |
-| Q-2 (rehired) | A person who left and has another record of the company with the same account, not removed, admitted after the last day or still active, **keeps the access, even when that record is another partner's** (left as an employee, came back as a PJ); the employee's page says "Ele foi admitido de novo e continua com o acesso." | 2026-12-24 |
+| Q-2 (rehired) | A person who left and has another record of the company with the same account, not removed and still active (or about to start), **keeps the access, even when that record is another partner's** (left as an employee, came back as a PJ); the employee's page says "Ele foi admitido de novo e continua com o acesso." | 2026-12-24 |
 
 The Q-1 (c) decision is the user's approval to end, at the release, the memberships of the former employees it covers (a soft removal, `deleted_at`; nothing is deleted).
 

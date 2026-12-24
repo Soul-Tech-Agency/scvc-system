@@ -68,7 +68,7 @@ pub trait EmployeeRepository: Send + Sync {
     ) -> Result<bool, RepositoryError>;
 
     /// Of `ids`, the terminated records whose account keeps the access through another record of
-    /// the company, not removed: one admitted after the last day, or one active on `today`.
+    /// the company, not removed and not ended on `today`.
     async fn keeping_access(
         &self,
         company_id: Uuid,

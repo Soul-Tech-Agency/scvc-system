@@ -9508,7 +9508,7 @@ export interface components {
             user_phone: string | null;
             /**
              * @description Whether a terminated employee's account is linked to another record of the company, not
-             *     removed, that keeps the access: one admitted after `terminated_on`, or one still active.
+             *     removed and not ended, that keeps the access.
              *     `false` without `terminated_on`; `null` without `user_id`.
              */
             user_rehired: boolean | null;

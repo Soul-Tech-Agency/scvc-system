@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::application::repositories::traits::termination_repository::TerminationRepository;
 use crate::enterprise::value_objects::calendar::date_of;
 
-/// Another record of the company, not removed, linked to the same account as `e` keeps the access
-/// after `e`'s last day: one admitted after it, or one still active on the day `$1` (Brasília).
+/// Another record of the company, not removed and not ended on the day `$1` (Brasília), linked to
+/// the same account as `e` keeps the access after `e`'s last day.
 /// The partner may be another one (a former employee who came back as a contractor).
 macro_rules! access_kept {
     () => {
@@ -17,15 +17,14 @@ macro_rules! access_kept {
            SELECT 1 FROM staff.employees other
            WHERE other.company_id = e.company_id AND other.user_id = e.user_id
              AND other.id <> e.id AND other.deleted_at IS NULL
-             AND (other.admitted_on > e.terminated_on
-                  OR other.terminated_on IS NULL OR other.terminated_on >= $1))"
+             AND (other.terminated_on IS NULL OR other.terminated_on >= $1))"
     };
 }
 pub(super) use access_kept;
 
 /// The terminations to publish on the day `$1` (Brasília): in effect, not published, and without
 /// another record that keeps the access. While that record exists the termination waits: it is
-/// published when the record is removed or unlinked.
+/// published when the record ends, or is removed or unlinked.
 macro_rules! due {
     () => {
         concat!(
