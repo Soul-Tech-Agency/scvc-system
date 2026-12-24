@@ -58,7 +58,8 @@ impl Session {
 type Sessions = Arc<Mutex<BTreeMap<Uuid, Session>>>;
 
 /// A fake for the modules' tests: it keeps the claim, settle and release rules of ADR 0029 D5
-/// without a database or a clock (`run_out_lease` ends a lease).
+/// without a database or a clock (`run_out_lease` ends a lease). It never checks the `sha256` of
+/// a `StagedContent` against its bytes: a test stages the bytes' true digest, or calls `corrupt`.
 #[derive(Default)]
 pub struct InMemoryStagedUploads {
     sessions: Sessions,

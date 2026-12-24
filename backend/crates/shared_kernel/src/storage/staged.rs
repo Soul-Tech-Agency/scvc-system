@@ -52,15 +52,23 @@ impl fmt::Debug for UploadTargetKey {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct StagedClaim {
     pub upload_id: Uuid,
     pub lease_id: Uuid,
 }
 
+impl fmt::Debug for StagedClaim {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("StagedClaim(..)")
+    }
+}
+
 pub struct StagedFile {
     pub claim: StagedClaim,
+    /// Declared by the browser; it holds only once `body` ends without an error.
     pub size_bytes: u64,
+    /// Declared by the browser; it holds only once `body` ends without an error.
     pub sha256: [u8; 32],
     pub media_type: MediaType,
     pub body: ByteStream,
@@ -184,6 +192,7 @@ mod tests {
             format!("{file:?}"),
             "StagedFile { size_bytes: 5, media_type: Pdf, .. }"
         );
+        assert_eq!(format!("{:?}", file.claim), "StagedClaim(..)");
         assert_eq!(
             format!("{:?}", UploadTargetKey([7; 32])),
             "UploadTargetKey(..)"

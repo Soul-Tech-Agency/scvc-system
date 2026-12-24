@@ -24,6 +24,8 @@ const SIGNED_COPY_TYPES: &[MediaType] = &[
     MediaType::Webp,
     MediaType::Pdf,
 ];
+/// The text of the documents' routes, the only ones that take an XML.
+const XML_TOO_LARGE: &str = "O XML passa de 1 MB.";
 const ACCOUNTANT_REPORT_TYPES: &[MediaType] = &[MediaType::Pdf];
 
 /// What a staged file may become (ADR 0029 D3): each value is one target route, with the media
@@ -126,6 +128,12 @@ impl UploadPurpose {
             return Err(DomainError::Invalid {
                 field: "file",
                 message: self.refused_message().to_string(),
+            });
+        }
+        if media == MediaType::Xml && size_bytes > media.limit_bytes() {
+            return Err(DomainError::Invalid {
+                field: "file",
+                message: XML_TOO_LARGE.to_string(),
             });
         }
         media.check_size(size_bytes)?;
@@ -278,10 +286,13 @@ mod tests {
             .1,
             "A foto passa de 10 MB."
         );
-        assert_eq!(
-            refusal(purpose.check_first_bytes(XML, MEGABYTE + 1).unwrap_err()).1,
-            "O arquivo passa de 1 MB."
-        );
+        for purpose in [purpose, UploadPurpose::FinanceDocumentReplace] {
+            assert!(purpose.check_first_bytes(XML, MEGABYTE).is_ok());
+            assert_eq!(
+                refusal(purpose.check_first_bytes(XML, MEGABYTE + 1).unwrap_err()),
+                ("file", "O XML passa de 1 MB.".to_string())
+            );
+        }
         assert_eq!(
             refusal(purpose.check_first_bytes(&[], 1).unwrap_err()).1,
             "O arquivo está vazio."
