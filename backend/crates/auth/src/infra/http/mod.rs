@@ -1183,6 +1183,68 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_save_over_a_changed_key_answers_409_and_changes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let who = || As::Owner(user_id, company_id);
+        let created = send(
+            &app,
+            who(),
+            Method::POST,
+            "/integration-keys",
+            Some(json!({ "name": "Balança", "permissions": ["ticket:create", "ticket:read"] })),
+        )
+        .await;
+        let path = format!(
+            "/integration-keys/{}",
+            created.body["data"]["id"].as_str().unwrap()
+        );
+        let save = |name: &str, permissions: serde_json::Value| {
+            json!({
+                "name": name,
+                "permissions": permissions,
+                "current_name": "Balança",
+                "current_permissions": ["ticket:create", "ticket:read"]
+            })
+        };
+
+        let first = send(
+            &app,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(save("Balança", json!(["ticket:create"]))),
+        )
+        .await;
+        let second = send(
+            &app,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(save("ERP", json!(["ticket:create", "ticket:read"]))),
+        )
+        .await;
+        let read = send(&app, who(), Method::GET, &path, None).await;
+        let without = send(
+            &app,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(json!({ "name": "ERP" })),
+        )
+        .await;
+
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(second.status, StatusCode::CONFLICT);
+        assert_eq!(second.body["error"]["code"], "conflict");
+        assert!(second.body.get("data").is_none());
+        assert_eq!(read.body["data"]["name"], "Balança");
+        assert_eq!(read.body["data"]["permissions"], json!(["ticket:create"]));
+        assert_eq!(without.status, StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_key_routes_check_the_permission_and_the_company(pool: PgPool) {
         migrate(&pool).await;
         let app = app(&pool, vec![]);

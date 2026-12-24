@@ -58,6 +58,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 | integration key register, list, get, update, remove | `POST /integration-keys` (201, `data` and `key`), `GET /integration-keys`, `GET /integration-keys/{id}`, `PATCH /integration-keys/{id}`, `DELETE /integration-keys/{id}`; they act on the active company |
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update that changes nothing writes nothing and records no `ActionPerformed`.
+- `PATCH /integration-keys/{id}` also takes the values the client read: `current_name` and `current_permissions` (in any order), each optional. When one is sent and isn't what is stored, the answer is 409 `conflict` and nothing is written. An update also conflicts when the key changes between its read and its write.
 
 ## Errors
 
