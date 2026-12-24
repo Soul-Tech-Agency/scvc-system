@@ -1,10 +1,10 @@
 # Tasks with quotes, files, steps and one timeline
 
-**Status:** draft for the user's approval: the screen's design and the questions at the end. No code before that. · **Request:** item 5 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md) · **Changes:** [tasks-and-routines](tasks-and-routines.md) (#35), [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Modules:** `tasks`, `procurement`, `shared_kernel` (office files), `data_export`, `app`; `finance` is reused as it is · **Company kinds:** `Farm`, `GrainMerchant` · **Track:** Full (migrations, prices, permissions)
+**Status:** the three questions were answered by the user on 2026-12-24, all as recommended; the screen's design waits for the user's approval. No code before that and the reviews of the ADR. · **Backlog:** #147 · **Request:** item 5 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md) · **Changes:** [tasks-and-routines](tasks-and-routines.md) (#35), [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Modules:** `tasks`, `procurement`, `shared_kernel` (office files), `data_export`, `app`; `finance` is reused as it is · **Company kinds:** `Farm`, `GrainMerchant` · **Track:** Full (migrations, prices, permissions)
 
 How it is built: [ADR 0054](../../adr/0054-tasks-linked-to-purchase-requests.md) (proposed). The module docs change with the code of each slice.
 
-Labels: **[confirmed]** the user asked for it or approved it · **[proposal]** the product owner's reading, stands if the user approves the design and does not change it · **[question]** waits for the user.
+Labels: **[confirmed]** the user asked for it or approved it · **[proposal]** the product owner's reading, stands if the user approves the design and does not change it · **[decided]** a question the user answered on 2026-12-24.
 
 ## Problem
 
@@ -19,9 +19,9 @@ Of the 4 tasks registered so far in real use, 3 are quotations. Their descriptio
 | 3 | Fields of a quote | store, link, product or model, quantity (the item's, unless the quote says another), unit price, labor (optional, as today), freight, note, files. Total = quantity × (product + labor) + freight, never typed | [confirmed]; the default quantity is a [proposal] |
 | 4 | Lowest and chosen | the lowest total is marked "Menor preço" when there are two quotes or more; one quote can be marked "Escolhida", with an optional reason. The mark commits nothing and can be moved or taken off | [confirmed] |
 | 5 | From the quote to the purchase | "Transformar em compra" on the chosen quote opens today's purchase step already filled. If the company requires approval, it asks for the approval instead. Then "Lançar despesa" opens today's form already filled | [confirmed] |
-| 6 | Reason at the purchase | today's rule stays: buying above the lowest total needs a reason. The one typed at the mark is reused; if it was left empty, the purchase asks for it | [question] Q-2 |
-| 7 | Who sees prices in a task | today only who has `quote:read` sees a price | [question] Q-1 |
-| 8 | Files | on the task, and on each quote: PDF, photo, Word and Excel. A photo and a PDF open for viewing; Word and Excel are downloaded | [confirmed]; no preview for office files is [question] Q-3 |
+| 6 | Reason at the purchase | today's rule stays: buying above the lowest total needs a reason. The one typed at the mark is reused; if it was left empty, the purchase asks for it | [decided] Q-2 |
+| 7 | Who sees prices in a task | who has `quote:read`, and the responsible in their own task, who also adds and corrects quotes there; buying still needs the permission. So whoever can edit a task can open its prices to someone by naming them a responsible; the user was told and accepted it | [decided] Q-1 |
+| 8 | Files | on the task, and on each quote: PDF, photo, Word and Excel. A photo and a PDF open for viewing; Word and Excel are downloaded | [confirmed]; office files only downloaded: [decided] Q-3 |
 | 9 | Steps | a simple list with progress ("2 de 5"). Open steps do not block concluding: the screen says how many are left | [proposal] |
 | 10 | Timeline | comments, observations, files and status changes in one list, newest first, with author and time. A comment has text only, no situation | [confirmed] |
 | 11 | Fix a comment | its author can correct the text, and it shows "Editado". Nobody deletes one, as with observations | [proposal] |
@@ -69,14 +69,15 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 - **AC-11** Given the bought request, when a member who may register an account to pay taps "Lançar despesa", then the form opens with the description (number, quantity, item and model), the total with freight, the date and the store in the supplier's search. Once saved, the task shows "Pago" with the link to the account.
 - **AC-12** Given an item to buy, then it is also in Pedidos de compra with "Da tarefa nº {n}", and a change made on one screen shows on the other.
 - **AC-13** Given a task that is concluded or canceled while an item is not bought, then the purchase request stays as it is, and the confirmation says so.
-- **AC-14** (Q-1 (a)) Given João, a responsible without `quote:read`, then in his own task he sees, adds and corrects quotes and marks the chosen one, and does not remove, approve, buy or record the expense. In a task that is not his, and in Pedidos de compra, he sees no price. When he stops being a responsible, the access ends.
+- **AC-14** Given João, a responsible without `quote:read`, then in his own task he sees, adds and corrects quotes and marks the chosen one, and does not remove, approve, buy or record the expense. In a task that is not his, and in Pedidos de compra, he sees no price. When he stops being a responsible, the access ends.
+- **AC-14a** Given João was named a responsible by someone with `task:update`, then the audit has who named him and when. Through the assistant he sees the same prices as on the screen, and no others.
 - **AC-15** Given a task of another company, then linking a request to it answers 404 `not_found`.
 
 ### S2: files
 
 - **AC-16** Given a task, then who can open it sees its files, and its responsibles and who has `task:update` send PDF, photo (JPG, PNG, WEBP), DOCX and XLSX, up to 20 files. Sizes are those of the [file storage](file-storage.md): photo 10 MB, the others 20 MB.
 - **AC-17** Given a quote, then up to 5 files of the same kinds go on it, and who sees the quote sees them.
-- **AC-18** Given a file with macros (DOCM, XLSM), an old format (DOC, XLS) or another type renamed to one of the accepted, then it is refused by its content, with "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX).".
+- **AC-18** Given a file with macros (DOCM, XLSM), an old format (DOC, XLS) or another type renamed to one of the accepted, then it is refused by its content, with "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX).". A hostile file (one that expands without limit, or with too many or repeated entries) is refused with the same text, and nothing is stored.
 - **AC-19** Given a photo or a PDF, then "Ver" shows it; a Word or Excel file offers only "Baixar". The list shows the name the file had.
 - **AC-20** Given a phone, then "Tirar foto" opens the camera, and the photo goes to the task without its location.
 - **AC-21** Given a file removed by who sent it or by who has `task:update` (`quote:update` on a quote), then it leaves for good and the timeline keeps "{nome} removeu um arquivo".
@@ -120,13 +121,15 @@ Fictitious data. Today is 24/12/2026. Ana can see and register quotes and buy; J
 
 | Between | Reading taken |
 |---|---|
-| the request ("optional reason") and procurement AC-8 (reason required above the lowest) | optional at the mark, required at the purchase (Q-2) |
-| the request (a responsible fills in quotes) and procurement AC-17 (no price without `quote:read`) | an exception for the person's own task only (Q-1) |
-| the request (preview of attachments) and the file storage rule that the server never processes a document | photo and PDF are viewed on the device; office files are downloaded (Q-3) |
+| the request ("optional reason") and procurement AC-8 (reason required above the lowest) | optional at the mark, required at the purchase (Q-2, decided) |
+| the request (a responsible fills in quotes) and procurement AC-17 (no price without `quote:read`) | an exception for the person's own task only (Q-1, decided) |
+| the request (preview of attachments) and the file storage rule that the server never processes a document | photo and PDF are viewed on the device; office files are downloaded (Q-3, decided) |
 | #35 (area and responsible required) and "create with only a title" | the area becomes optional, the responsible defaults to who creates |
 | #35 "Out of scope: comment threads" and Pending 2 (no messages) | reversed by the request, comments without threads and the notice inside the system |
 
-## Questions for the user
+## Questions answered by the user (2026-12-24)
+
+All three as recommended, option (a).
 
 1. **Q-1. Can the responsible of a task see and add prices in that task, even without the purchase permission?** (a) yes, only in their own tasks, and buying still needs the permission (recommended: it is what already happens today in the observations); (b) no, only who has the permission sees prices.
 2. **Q-2. When the choice isn't the cheapest, must the person say why?** (a) optional when choosing, required when buying, as it is today in Pedidos de compra (recommended); (b) always optional.

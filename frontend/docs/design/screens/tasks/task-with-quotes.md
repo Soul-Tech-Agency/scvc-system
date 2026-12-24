@@ -26,7 +26,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. "{valor} a mais" compares with the lowest of the item, also while filtered by model.
 - **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
 - **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
-- **Who has no access to prices** (spec Q-1) does not see the section.
+- **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
 - **Several items:** one card per item, in the order they were created.
 - **Steps** are checkboxes; the new step field keeps the focus after "Adicionar".
 - **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
