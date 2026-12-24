@@ -74437,6 +74437,8 @@
           "user_id",
           "user_phone",
           "user_is_member",
+          "user_is_owner",
+          "user_member_since",
           "notes",
           "salary",
           "pay_day",
@@ -74611,6 +74613,22 @@
               "boolean",
               "null"
             ]
+          },
+          "user_is_owner": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the linked account is an owner of the company now; `null` without `user_id`."
+          },
+          "user_member_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The Brasília day the linked account's current membership began; `null` when it is not\na member. A termination ends the access only when this day is not after `terminated_on`.",
+            "example": "2026-03-02"
           },
           "user_phone": {
             "type": [

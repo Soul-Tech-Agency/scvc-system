@@ -110,7 +110,9 @@ impl ListEmployeesUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, date, invalid_field, member, owner};
+    use crate::application::usecases::fixtures::{
+        World, date, days_ago, invalid_field, member, owner,
+    };
 
     fn usecase(world: &World) -> ListEmployeesUseCase {
         ListEmployeesUseCase::new(
@@ -380,5 +382,42 @@ mod tests {
             Some("52998224725")
         );
         assert_eq!(response.labels.partner_name(Uuid::now_v7()), None);
+    }
+
+    #[tokio::test]
+    async fn the_answer_tells_an_owner_and_since_when_the_linked_account_is_a_member() {
+        let world = World::new();
+        let since = "2026-10-01".parse().unwrap();
+        let memberships = world
+            .memberships()
+            .owner_since(world.company_id, world.jose_user, since);
+        let employees = [&world.jose, &world.antonio, &world.maria];
+
+        let labels = EmployeeLabels::load(
+            &world.partners(),
+            &memberships,
+            world.company_id,
+            &employees,
+            days_ago(0),
+        )
+        .await
+        .unwrap();
+        let elsewhere = EmployeeLabels::load(
+            &world.partners(),
+            &memberships,
+            Uuid::now_v7(),
+            &employees,
+            days_ago(0),
+        )
+        .await
+        .unwrap();
+
+        assert!(labels.user_is_owner(world.jose_user));
+        assert_eq!(labels.user_member_since(world.jose_user), Some(since));
+        assert!(!labels.user_is_owner(world.antonio_user));
+        assert!(labels.user_member_since(world.antonio_user).is_some());
+        assert!(!elsewhere.user_is_member(world.jose_user));
+        assert!(!elsewhere.user_is_owner(world.jose_user));
+        assert_eq!(elsewhere.user_member_since(world.jose_user), None);
     }
 }

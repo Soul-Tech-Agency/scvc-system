@@ -19,6 +19,8 @@ export function anEmployee(
     user_id: null,
     user_phone: null,
     user_is_member: null,
+    user_is_owner: null,
+    user_member_since: null,
     job_title: "Operador de secador",
     admitted_on: "2024-03-01",
     terminated_on: null,

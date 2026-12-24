@@ -75,7 +75,7 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `POST /employees/{id}/terminate` (with `terminated_on`).
 
-- Responses embed `partner_name` and `partner_document` (`PartnerDirectory`, the CPF as stored), `status`, and, for a linked account, `user_phone` and `user_is_member` (`MembershipDirectory`), so the page shows "Acesso pelo celular (14) 99999-9999" or that the account is no longer a member.
+- Responses embed `partner_name` and `partner_document` (`PartnerDirectory`, the CPF as stored), `status`, and, for a linked account, `user_phone`, `user_is_member`, `user_is_owner` (`false` when no longer a member), and `user_member_since` (`MembershipDirectory`; the Brasília day the current membership began, the one `party` compares with `terminated_on` before ending the access; `null` when not a member), all without `member:read`, so the page shows "Acesso pelo celular (14) 99999-9999" or that the account is no longer a member.
 - In the answers of `register`, `update`, `terminate`, `remove`, and `purge`, `partner_document` and `user_phone` are `null` unless the caller has `employee:read` (the same rule as the sheet's documents in `docs/time-clock.md`); the other fields stay.
 - `PATCH /employees/{id}` takes an optional `version`, the one the client read; a different one answers 409 `conflict`.
 

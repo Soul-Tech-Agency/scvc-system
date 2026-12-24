@@ -231,6 +231,8 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
     assert_eq!(data["job_title"], "Colheita");
     assert_eq!(data["user_phone"], "14977777777");
     assert_eq!(data["user_is_member"], true);
+    assert_eq!(data["user_is_owner"], false);
+    assert_eq!(data["user_member_since"], "2026-01-02");
     let id = data["id"].as_str().unwrap();
 
     let (_, diaristas) = api
@@ -1087,6 +1089,8 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_id",
                 "user_phone",
                 "user_is_member",
+                "user_is_owner",
+                "user_member_since",
                 "notes",
                 "deleted_at",
             ],

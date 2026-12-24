@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use chrono::NaiveDate;
 use shared_kernel::value_objects::{CompanyKind, Email, Phone};
 use uuid::Uuid;
 
@@ -20,4 +21,6 @@ pub struct MemberContact {
     pub phone: Phone,
     pub phone_proven: bool,
     pub owner: bool,
+    /// The Brasília day the current membership began: the one a termination is compared with.
+    pub joined_on: NaiveDate,
 }

@@ -194,6 +194,8 @@ export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" 
               notes: null,
               user_id: null,
               user_is_member: null,
+              user_is_owner: null,
+              user_member_since: null,
               user_phone: null,
               pay_day: null,
               salary: null,

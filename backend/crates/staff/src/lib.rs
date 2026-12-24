@@ -10,7 +10,7 @@ pub use application::ports::finance_directory::{
     DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
     FinanceDirectory,
 };
-pub use application::ports::membership_directory::MembershipDirectory;
+pub use application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 pub use application::usecases::employee::publish_terminations::TerminationRunCounts;
 pub use application::usecases::salary::access::FINANCE_PERMISSIONS;

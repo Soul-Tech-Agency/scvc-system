@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::{conflict, rule, unique};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::FinanceDirectory;
-use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
@@ -51,7 +51,7 @@ const ACCOUNT_IN_USE: &str = "Esta conta já está ligada a outro funcionário."
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmployeeLabels {
     partners: HashMap<Uuid, DirectoryPartner>,
-    phones: HashMap<Uuid, String>,
+    members: HashMap<Uuid, DirectoryMember>,
     today: NaiveDate,
     personal_hidden: bool,
     salary_visible: bool,
@@ -73,14 +73,14 @@ impl EmployeeLabels {
         } else {
             partners.find(company_id, &partner_ids).await?
         };
-        let phones = if user_ids.is_empty() {
+        let members = if user_ids.is_empty() {
             HashMap::new()
         } else {
-            memberships.phones(company_id, &user_ids).await?
+            memberships.members(company_id, &user_ids).await?
         };
         Ok(Self {
             partners,
-            phones,
+            members,
             today,
             personal_hidden: false,
             salary_visible: false,
@@ -143,14 +143,24 @@ impl EmployeeLabels {
     }
 
     pub fn user_phone(&self, user_id: Uuid) -> Option<&str> {
-        self.phones
+        self.members
             .get(&user_id)
-            .map(String::as_str)
+            .map(|member| member.phone.as_str())
             .filter(|_| !self.personal_hidden)
     }
 
     pub fn user_is_member(&self, user_id: Uuid) -> bool {
-        self.phones.contains_key(&user_id)
+        self.members.contains_key(&user_id)
+    }
+
+    pub fn user_is_owner(&self, user_id: Uuid) -> bool {
+        self.members
+            .get(&user_id)
+            .is_some_and(|member| member.owner)
+    }
+
+    pub fn user_member_since(&self, user_id: Uuid) -> Option<NaiveDate> {
+        self.members.get(&user_id).map(|member| member.since)
     }
 
     pub fn today(&self) -> NaiveDate {

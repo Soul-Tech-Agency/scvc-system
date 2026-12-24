@@ -144,6 +144,13 @@ pub struct EmployeeData {
     user_phone: Option<String>,
     #[schema(required = true)]
     user_is_member: Option<bool>,
+    /// Whether the linked account is an owner of the company now; `null` without `user_id`.
+    #[schema(required = true)]
+    user_is_owner: Option<bool>,
+    /// The Brasília day the linked account's current membership began; `null` when it is not
+    /// a member. A termination ends the access only when this day is not after `terminated_on`.
+    #[schema(required = true, example = "2026-03-02")]
+    user_member_since: Option<NaiveDate>,
     #[schema(required = true)]
     notes: Option<String>,
     /// Cents; `null` when not set or the caller lacks `employee_payment:read`.
@@ -207,6 +214,12 @@ impl EmployeeData {
             user_is_member: employee
                 .user_id()
                 .map(|user_id| labels.user_is_member(user_id)),
+            user_is_owner: employee
+                .user_id()
+                .map(|user_id| labels.user_is_owner(user_id)),
+            user_member_since: employee
+                .user_id()
+                .and_then(|user_id| labels.user_member_since(user_id)),
             notes: employee.notes().map(str::to_string),
             salary: None,
             pay_day: None,
