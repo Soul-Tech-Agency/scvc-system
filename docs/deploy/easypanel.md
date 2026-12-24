@@ -129,7 +129,7 @@ Crie um bucket **privado** e uma chave que só acesse esse bucket, e preencha as
 
 Confira os valores na tela do próprio provedor: endpoints e nomes mudam. Nesse caso deixe `COMPOSE_PROFILES` vazio e não crie o domínio `s3`. `S3_SERVER_SIDE_ENCRYPTION=true` só se o provedor suportar SSE-S3 (AES256), como a AWS.
 
-**Regra de ciclo de vida.** Onde o provedor suportar, crie uma regra que **cancela uploads multipart incompletos após 1 dia** (AWS S3: `AbortIncompleteMultipartUpload` com `DaysAfterInitiation: 1`; R2 e B2 têm a opção nas configurações do bucket). Um upload cortado deixa partes que continuam cobradas até serem canceladas. Com o RustFS não há essa configuração documentada: confira a documentação dele. Veja também [mcp.md](mcp.md), "The bucket".
+**Regra de ciclo de vida.** Onde o provedor suportar, crie uma regra que **cancela uploads multipart incompletos após 1 dia** (AWS S3: `AbortIncompleteMultipartUpload` com `DaysAfterInitiation: 1`; R2 e B2 têm a opção nas configurações do bucket). Um upload cortado deixa partes que continuam cobradas até serem canceladas. No RustFS 1.0.1, medido em 24/12/2026 num contêiner local: ele aceita a regra de 1 dia e, sem nada configurado, apagou um upload incompleto de 25 h e manteve os de 0 h e 23 h (idades simuladas). Não foi medido se a regra em si apaga, nem de quanto em quanto tempo a varredura dele roda. Veja também [mcp.md](mcp.md), "The bucket".
 
 ### Migrar para o Cloudflare R2 depois
 
