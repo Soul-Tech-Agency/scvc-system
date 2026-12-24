@@ -1255,7 +1255,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `category_repository::report` | purchase counts by its settlement, on its date; payment has no settlement; "realizado" subtracts refunds; what was paid by someone else's card has its own column | **change** in C3 (refunds) and C4 (column) |
 | `category_repository::in_use` | a category used only by a refund is in use: removing it would drop the refund from the report | **change** in C3 |
 | `expense_report_repository`, `usecases/expense_report` | the same; the payment's interest counts as `manual`; the refund lowers the same supplier. Suppliers with a **negative** total stay, so the parts add up to the total: ordered last, drawn with no bar. `paid_by_other` has its own figure and isn't in `offset_paid` | **change** in C3 (refunds, negatives) and C4 (`paid_by_other`) |
-| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "No cartão {nome}" | **change:** label |
+| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "Com {nome}" | **change:** label |
 | `usecases/settlement/{register,update,remove}` | card, installments, refusals of D4 (moving to a card with bills; a receivable) | **change** |
 | `usecases/commercial::settle_paid` (input purchase, employee payment "já pago") | on a credit card it creates the entry | **change** in C4; until then it refuses (D4) |
 | `document_repository`, views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt`, `titles_receipt_mismatch` | a purchase is kind `payment` and asks for a comprovante as today | no change |
