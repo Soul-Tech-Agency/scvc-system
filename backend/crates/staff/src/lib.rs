@@ -22,7 +22,7 @@ pub use infra::database::export::export_company;
 pub use infra::database::payroll_queries::{PayrollEmployee, find_payroll_employees};
 pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
-    find_employee_salary_flags,
+    find_employee_salary_flags, is_employee_linked,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router_with_finance};

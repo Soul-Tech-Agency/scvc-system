@@ -3161,7 +3161,12 @@ mod tests {
                 user_id: user.id(),
             },
         );
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            std::sync::Arc::new(crate::application::ports::fakes::FakeEmployeeDirectory(
+                true,
+            )),
+        );
         subscribers
             .iter()
             .find(|subscriber| subscriber.name() == "party.CompanyPurgeConfirmed")

@@ -381,6 +381,60 @@ async fn an_account_of_another_employee_is_not_released(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_employees_racing_for_one_account_make_one_link(pool: PgPool) {
+    let s = setup(&pool).await;
+    sqlx::query("UPDATE staff.employees SET user_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    s.memberships.sign_up(PHONE, s.account, "Maria de Souza");
+    let mut requests = Vec::new();
+    for employee in [s.maria, s.api.world.jose.id()] {
+        let base = format!("/employees/{employee}/time-clock");
+        let post = async |path: &str, body| {
+            let uri = format!("{base}{path}");
+            let (status, answer) = s.api.call(As::Member(ALL), Method::POST, &uri, body).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["data"].clone()
+        };
+        post("/invitation", Some(json!({ "phone": PHONE }))).await;
+        let shown = post("/account-name", None).await;
+        requests.push((
+            format!("{base}/release"),
+            json!({ "reference": shown["reference"] }),
+        ));
+    }
+    let release = |(uri, body): &(String, Value)| {
+        let (uri, body) = (uri.clone(), body.clone());
+        let s = &s;
+        async move {
+            s.api
+                .call(As::Member(ALL), Method::POST, &uri, Some(body))
+                .await
+        }
+    };
+
+    let (first, second) = tokio::join!(release(&requests[0]), release(&requests[1]));
+
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+    let refused = if first.0 == StatusCode::OK {
+        second.1
+    } else {
+        first.1
+    };
+    assert_eq!(refused["error"]["code"], "employee_account_in_use");
+    assert_eq!(events(&pool, "TimeClockReleased").await.len(), 1);
+    let linked: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.employees WHERE user_id = $1")
+        .bind(s.account)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(linked, 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn every_route_is_for_a_member_with_the_four_permissions(pool: PgPool) {
     let s = setup(&pool).await;
     let base = format!("/employees/{}/time-clock", s.maria);
@@ -411,6 +465,11 @@ async fn every_route_is_for_a_member_with_the_four_permissions(pool: PgPool) {
             .call(As::Key(ALL), method.clone(), uri, body.clone())
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "key: {method} {uri}");
+        let (status, _) = s
+            .api
+            .call(As::Assistant(ALL), method.clone(), uri, body.clone())
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "assistant: {method} {uri}");
         for permissions in WITHOUT {
             let (status, _) = s
                 .api
@@ -495,8 +554,9 @@ async fn the_audit_hides_the_phone_and_leaves_the_name_out(pool: PgPool) {
     let invited = actions(&pool, "staff.employee.invite").await;
     let shown = actions(&pool, "staff.employee.show_account_name").await;
 
-    assert_eq!(invited[0]["after"]["phone"], PHONE);
-    assert_eq!(invited[0]["personal_fields"], json!(["/phone"]));
+    assert_eq!(invited[0]["after"]["phone_ending"], "5555");
+    assert!(!invited[0].to_string().contains("66665555"));
+    assert_eq!(invited[0]["personal_fields"], json!(["/phone_ending"]));
     assert_eq!(invited[0]["subject_ids"], json!([partner]));
     assert_eq!(invited[0]["read_permission"], "employee:read");
     assert_eq!(shown[0]["entity_id"], json!(s.maria));

@@ -71,6 +71,9 @@ fn ready(employee: &Employee, phone: &str, today: NaiveDate) -> TimeClockAccess 
 /// The member who may invite and release; never a key, nor the assistant.
 fn require_manager(actor: &Actor) -> Result<Uuid, UseCaseError> {
     let member_id = actor.caller().require_user()?;
+    if actor.caller().assistant_connection_id().is_some() {
+        return Err(UseCaseError::Forbidden("user"));
+    }
     for permission in PERMISSIONS {
         actor.require(permission)?;
     }

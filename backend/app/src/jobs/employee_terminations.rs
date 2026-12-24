@@ -134,7 +134,10 @@ mod tests {
         .fetch_all(pool)
         .await
         .unwrap();
-        let subscribers = party::subscribers(pool.clone());
+        let subscribers = party::subscribers(
+            pool.clone(),
+            std::sync::Arc::new(crate::adapters::StaffEmployeeLinks::new(pool.clone())),
+        );
         let subscriber = subscribers
             .iter()
             .find(|subscriber| subscriber.event_type() == "EmployeeTerminated")

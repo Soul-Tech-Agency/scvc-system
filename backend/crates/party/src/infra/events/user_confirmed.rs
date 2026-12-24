@@ -229,7 +229,12 @@ mod tests {
     async fn delivering_the_event_twice_confirms_once_in_the_database(pool: sqlx::PgPool) {
         crate::infra::database::testing::migrate(&pool).await;
         let user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
-        let subscribers = super::super::subscribers(pool.clone());
+        let subscribers = super::super::subscribers(
+            pool.clone(),
+            std::sync::Arc::new(crate::application::ports::fakes::FakeEmployeeDirectory(
+                true,
+            )),
+        );
         let repository =
             crate::infra::database::user_repository::PgUserRepository::new(pool.clone());
         let action = shared_kernel::events::ActionPerformed::new(

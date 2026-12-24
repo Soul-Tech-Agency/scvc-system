@@ -30,7 +30,7 @@ use uuid::Uuid;
 use crate::adapters::{
     FarmingPlantingDirectory, FinanceSalaryDirectory, InventoryHarvestCatalog,
     InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
-    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
+    PartyPartnerDirectory, PartyRecipientDirectory, StaffEmployeeLinks, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -238,7 +238,10 @@ fn subscribers(
             gateways.time_clock_limits.clone(),
         ),
     ));
-    subscribers.extend(party::subscribers(pool.clone()));
+    subscribers.extend(party::subscribers(
+        pool.clone(),
+        Arc::new(StaffEmployeeLinks::new(pool.clone())),
+    ));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),

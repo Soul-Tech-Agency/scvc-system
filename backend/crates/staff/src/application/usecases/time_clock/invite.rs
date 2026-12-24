@@ -52,10 +52,10 @@ impl InviteToTimeClockUseCase {
         let action =
             ActionPerformed::new(actor, "staff.employee.invite", "employee", employee.id())
                 .after(json!({
-                    "phone": invitation.phone().as_str(),
+                    "phone_ending": phone_ending(invitation.phone()),
                     "invited_at": invitation.invited_at(),
                 }))
-                .personal_fields(["/phone"])
+                .personal_fields(["/phone_ending"])
                 .subject_ids(subjects(&employee))
                 .read_permission("employee:read");
         self.ports
@@ -70,4 +70,12 @@ impl InviteToTimeClockUseCase {
             },
         })
     }
+}
+
+/// The audit keeps only the last 4 digits of the invited phone.
+fn phone_ending(phone: &Phone) -> &str {
+    let phone = phone.as_str();
+    phone
+        .get(phone.len().saturating_sub(4)..)
+        .unwrap_or_default()
 }

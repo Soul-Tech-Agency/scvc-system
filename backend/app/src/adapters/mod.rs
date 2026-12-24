@@ -50,6 +50,7 @@ mod printable_forms_company_data;
 mod procurement_company_data;
 mod staff_company_data;
 mod staff_employee_directory;
+mod staff_employee_links;
 mod staff_payroll_employee_directory;
 mod tasks_company_data;
 #[cfg(test)]
@@ -113,6 +114,7 @@ pub use printable_forms_company_data::PrintableFormsCompanyData;
 pub use procurement_company_data::ProcurementCompanyData;
 pub use staff_company_data::StaffCompanyData;
 pub use staff_employee_directory::StaffEmployeeDirectory;
+pub use staff_employee_links::StaffEmployeeLinks;
 pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use weighing_company_data::WeighingCompanyData;

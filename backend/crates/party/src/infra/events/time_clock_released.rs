@@ -39,7 +39,9 @@ impl EventSubscriber for TimeClockReleasedSubscriber {
             .handle(
                 &Actor::system(event.request_id, payload.company_id),
                 AddEmployeeAccessRequest {
+                    employee_id: payload.employee_id,
                     user_id: payload.user_id,
+                    released_at: event.occurred_at,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -67,6 +69,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::FakeEmployeeDirectory;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{ana, anonymous, bruno, company_owned_by};
@@ -125,9 +128,14 @@ mod tests {
     }
 
     fn subscriber(s: &Setup) -> TimeClockReleasedSubscriber {
+        subscriber_when(s, true)
+    }
+
+    fn subscriber_when(s: &Setup, linked: bool) -> TimeClockReleasedSubscriber {
         TimeClockReleasedSubscriber::new(AddEmployeeAccessUseCase::new(
             s.users.clone(),
             s.companies.clone(),
+            Arc::new(FakeEmployeeDirectory(linked)),
         ))
     }
 
@@ -203,6 +211,42 @@ mod tests {
         }
 
         assert_eq!(added(&s.pool).await, 0);
+        assert_eq!(inbox(&s.pool).await, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_employee_no_longer_linked_records_only_the_inbox(pool: PgPool) {
+        let s = setup(pool, None).await;
+
+        subscriber_when(&s, false)
+            .handle(&released(s.company.id(), s.ana_id))
+            .await
+            .unwrap();
+
+        assert_eq!(added(&s.pool).await, 0);
+        assert_eq!(inbox(&s.pool).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_membership_ended_after_the_release_stays_ended_and_one_before_does_not_matter(
+        pool: PgPool,
+    ) {
+        let mut s = setup(pool, Some(Role::Restricted)).await;
+        let before = released(s.company.id(), s.ana_id);
+        let member_id = s.company.active_member_of(s.ana_id).unwrap().id();
+        s.company.remove_member(member_id).unwrap();
+        s.companies
+            .save(&s.company, &action(member_id), &[])
+            .await
+            .unwrap();
+        let after = released(s.company.id(), s.ana_id);
+
+        subscriber(&s).handle(&before).await.unwrap();
+        assert_eq!(added(&s.pool).await, 0);
+        assert_eq!(inbox(&s.pool).await, 1);
+
+        subscriber(&s).handle(&after).await.unwrap();
+        assert_eq!(added(&s.pool).await, 1);
         assert_eq!(inbox(&s.pool).await, 2);
     }
 }

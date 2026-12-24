@@ -27,14 +27,16 @@ No state carries the account's name or its `user_id`.
 | Usecase | Route | Rule |
 |---|---|---|
 | `GetTimeClockAccessUseCase` | `GET /employees/{id}/time-clock` | the state |
-| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked or terminated; audited as `staff.employee.invite` |
+| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked or terminated; audited as `staff.employee.invite`, with only the last 4 digits of the phone (`phone_ending`, a personal field) |
 | `ShowAccountNameUseCase` | `POST /employees/{id}/time-clock/account-name` | the first name (at most 30 characters) and the initials of the surnames (`short_name`), the phone, and a `reference`; audited as `staff.employee.show_account_name`, without the name |
 | `ReleaseTimeClockUseCase` | `POST /employees/{id}/time-clock/release` | takes the `reference`; links the account, audited as `staff.employee.update`, and publishes `TimeClockReleased` |
 
-- **Who:** an owner, or a member with `employee:read`, `employee:update`, `time_punch:update`, and `member:create`. An integration key gets 403, and the assistant has the four operations closed.
+- **Who:** an owner, or a member with `employee:read`, `employee:update`, `time_punch:update`, and `member:create`. An integration key and the assistant get 403, and the assistant has the four operations closed.
 - **The reference** stands for the invitation and the account that were shown. It works once, for 10 minutes, for the member who saw the name, on that employee. It is kept in the memory of the process (`ShownAccounts`): after a restart the release answers 409 and the name is shown again.
-- **The release** checks, in this order: the reference, the invitation (still valid and the same), the account of the phone (still the same), and that no other active employee has the account (409 `employee_account_in_use`). Anything else that changed is 409 `conflict`, and nothing is written. The link, the end of the invitation, the audit, and the event are one transaction, under the employee's lock.
-- **The membership** is created by `party` when it handles `TimeClockReleased`, some moments after the answer: the release already answers `ready`, and a read right after it can still say `not_a_member`. Someone who is already a member keeps the role and the permissions.
+- **The release** checks, in this order: the reference, the invitation (still valid and the same), the account of the phone (still the same), and that no other employee without a termination date has the account (409 `employee_account_in_use`). Anything else that changed is 409 `conflict`, and nothing is written. The link, the end of the invitation, the audit, and the event are one transaction, under the employee's lock.
+- **The membership** is created by `party` when it handles `TimeClockReleased`, some moments after the answer: the release already answers `ready`, and a read right after it can still say `not_a_member`. Someone who is already a member keeps the role and the permissions. When the event arrives, `party` adds nobody if the employee is no longer linked to that account, was terminated or removed, or if a membership of that account in the company ended after the release.
+- **An event that fails for good** leaves the employee linked and `not_a_member`. The way out is adding the member by hand ("Dar acesso de novo") or `requeue-failed`.
+- **Terminated with a last day before the membership began:** the person stays a member, as in Terminating in `docs/employees.md`; the employee's page says so ("Ele foi desligado e ainda tem acesso à companhia.").
 
 ## Limits
 
@@ -48,3 +50,5 @@ Port `TimeClockLimits`, implemented by `app` in the memory of the process. Per m
 | Releasing | the hourly limit of `POST /members`, shared | |
 
 A completed release gives its name back to the daily limits, once, and never to the hourly ones. When the access is undone (the employee is unlinked, linked to another account, or removed, or the member leaves the company), the name counts again at the moment it was shown. A day is the last 24 hours.
+
+The limits and the references live in one process. Before a second process of the API runs, they move to shared storage.

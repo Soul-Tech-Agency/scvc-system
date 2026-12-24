@@ -91,6 +91,7 @@ enum As {
     Owner,
     Member(&'static [&'static str]),
     Key(&'static [&'static str]),
+    Assistant(&'static [&'static str]),
     User(Uuid),
     Stranger,
 }
@@ -153,6 +154,21 @@ impl Api {
                 (
                     Caller::new(None, CallerKind::User(user_id)),
                     Actor::user(None, user_id, company_id, false, granted(permissions)),
+                )
+            }
+            As::Assistant(permissions) => {
+                let (user_id, connection_id) = (self.world.manager_user, Uuid::now_v7());
+                (
+                    Caller::new(None, CallerKind::User(user_id))
+                        .with_assistant_connection(connection_id),
+                    Actor::assistant(
+                        None,
+                        user_id,
+                        company_id,
+                        false,
+                        granted(permissions),
+                        connection_id,
+                    ),
                 )
             }
             As::Key(permissions) => {

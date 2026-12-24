@@ -93,6 +93,33 @@ impl Farm {
             .clone()
     }
 
+    async fn unlink(&self) {
+        let path = format!("/employees/{}", self.employee);
+        let (_, employee) = self.call("GET", &path, None).await;
+        let body = json!({ "user_id": null, "version": employee["data"]["version"] });
+        let (status, answer) = self.call("PATCH", &path, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+
+    async fn remove_member(&self, member_id: &str) {
+        let (status, _) = self
+            .call("DELETE", &format!("/members/{member_id}"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    async fn member_id(&self, user_id: Uuid) -> String {
+        let (_, answer) = self.call("GET", "/members", None).await;
+        answer["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|member| member["user_id"] == json!(user_id))
+            .and_then(|member| member["id"].as_str())
+            .unwrap()
+            .to_string()
+    }
+
     async fn access_of(&self, user_id: Uuid) -> Option<Value> {
         self.api.dispatcher.deliver_pending().await;
         let (status, answer) = self.call("GET", "/members", None).await;
@@ -151,7 +178,11 @@ async fn the_purge_of_the_partner_hides_the_invited_phone_in_the_audit(pool: PgP
         farm.employee
     );
     let (_, before) = farm.call("GET", &records, None).await;
-    assert!(before.to_string().contains("+5514999999999"), "{before}");
+    assert!(
+        before.to_string().contains("\"phone_ending\":\"9999\""),
+        "{before}"
+    );
+    assert!(!before.to_string().contains("99999999"), "{before}");
 
     farm.post(&format!("/partners/{}/purge", farm.partner), None)
         .await;
@@ -159,10 +190,99 @@ async fn the_purge_of_the_partner_hides_the_invited_phone_in_the_audit(pool: PgP
 
     let (_, after) = farm.call("GET", &records, None).await;
     assert_eq!(after["meta"]["total"], before["meta"]["total"]);
-    assert!(!after.to_string().contains("99999"), "{after}");
+    assert!(!after.to_string().contains("9999"), "{after}");
     let invitations: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.time_clock_invitations")
         .fetch_one(&farm.api.pool)
         .await
         .unwrap();
     assert_eq!(invitations, 0);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Undone {
+    Unlinked,
+    Terminated,
+    Removed,
+}
+
+async fn released_and_undone_before_the_event(pool: PgPool, undone: Undone) {
+    let farm = Farm::start(pool).await;
+    let ana = confirmed_user_ana(&farm.api).await;
+    farm.invite().await;
+    farm.release().await;
+    let path = format!("/employees/{}", farm.employee);
+    match undone {
+        Undone::Unlinked => farm.unlink().await,
+        Undone::Terminated => {
+            farm.post(
+                &format!("{path}/terminate"),
+                Some(json!({ "terminated_on": "2026-01-06" })),
+            )
+            .await;
+        }
+        Undone::Removed => {
+            let (status, answer) = farm.call("DELETE", &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+    }
+
+    assert_eq!(farm.access_of(ana).await, None, "{undone:?}");
+    assert!(farm.api.sent_with("member_added").await.is_empty());
+}
+
+#[sqlx::test]
+async fn nobody_is_added_when_the_event_arrives_after_the_unlinking(pool: PgPool) {
+    released_and_undone_before_the_event(pool, Undone::Unlinked).await;
+}
+
+#[sqlx::test]
+async fn nobody_is_added_when_the_event_arrives_after_the_termination(pool: PgPool) {
+    released_and_undone_before_the_event(pool, Undone::Terminated).await;
+}
+
+#[sqlx::test]
+async fn nobody_is_added_when_the_event_arrives_after_the_removal_of_the_employee(pool: PgPool) {
+    released_and_undone_before_the_event(pool, Undone::Removed).await;
+}
+
+#[sqlx::test]
+async fn nobody_is_added_when_the_event_arrives_after_a_manager_removed_the_member(pool: PgPool) {
+    let farm = Farm::start(pool).await;
+    let ana = confirmed_user_ana(&farm.api).await;
+    let member = add_ana(&farm.api, &farm.token, &farm.company).await;
+    let told = farm.api.sent_with("member_added").await.len();
+    farm.invite().await;
+    farm.release().await;
+
+    farm.remove_member(&member).await;
+
+    assert_eq!(farm.access_of(ana).await, None);
+    assert_eq!(farm.api.sent_with("member_added").await.len(), told);
+    assert_eq!(farm.state().await, "not_a_member");
+}
+
+#[sqlx::test]
+async fn an_employee_unlinked_and_then_removed_from_the_members_is_released_again(pool: PgPool) {
+    let farm = Farm::start(pool).await;
+    let ana = confirmed_user_ana(&farm.api).await;
+    let alone = Some(json!(["restricted", []]));
+    farm.invite().await;
+    farm.release().await;
+    assert_eq!(farm.access_of(ana).await, alone);
+
+    farm.unlink().await;
+    assert_eq!(farm.state().await, "not_invited");
+    farm.invite().await;
+    assert_eq!(farm.release().await["state"], "ready");
+    assert_eq!(farm.access_of(ana).await, alone);
+
+    farm.remove_member(&farm.member_id(ana).await).await;
+    assert_eq!(farm.access_of(ana).await, None);
+    farm.unlink().await;
+    farm.invite().await;
+    farm.release().await;
+
+    assert_eq!(farm.access_of(ana).await, alone);
+    assert_eq!(farm.state().await, "ready");
+    assert_eq!(farm.api.sent_with("member_added").await.len(), 4);
 }
