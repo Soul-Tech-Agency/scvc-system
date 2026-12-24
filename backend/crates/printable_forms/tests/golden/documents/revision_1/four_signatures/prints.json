@@ -1,0 +1,16 @@
+[
+  {
+    "name": "filled",
+    "company": "full",
+    "record": "partner_person",
+    "free_values": {
+      "f_testemun": "529.982.247-25"
+    }
+  },
+  {
+    "name": "blank",
+    "company": "without_profile",
+    "record": "partner_blank",
+    "free_values": {}
+  }
+]

@@ -1,0 +1,273 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "none",
+  "partner_role": null,
+  "free_fields": [
+    {
+      "id": "f_curtocur",
+      "label": "Texto curto",
+      "type": "short_text",
+      "max_chars": 200,
+      "required": true
+    },
+    {
+      "id": "f_longolon",
+      "label": "Texto longo",
+      "type": "long_text",
+      "max_chars": 1000,
+      "required": false
+    },
+    {
+      "id": "f_numeroax",
+      "label": "Número com 0 casas",
+      "type": "number",
+      "decimals": 0,
+      "required": false
+    },
+    {
+      "id": "f_numerobx",
+      "label": "Número com 1 casas",
+      "type": "number",
+      "decimals": 1,
+      "required": false
+    },
+    {
+      "id": "f_numerocx",
+      "label": "Número com 2 casas",
+      "type": "number",
+      "decimals": 2,
+      "required": false
+    },
+    {
+      "id": "f_numerodx",
+      "label": "Número com 3 casas",
+      "type": "number",
+      "decimals": 3,
+      "required": false
+    },
+    {
+      "id": "f_valorval",
+      "label": "Valor",
+      "type": "money",
+      "required": false
+    },
+    {
+      "id": "f_dataaaaa",
+      "label": "Data",
+      "type": "date",
+      "required": false
+    }
+  ],
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Texto curto: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_curtocur"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_curtocur",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Texto longo: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_longolon"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_longolon",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Número com 0 casas: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numeroax"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numeroax",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Número com 1 casas: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerobx"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerobx",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Número com 2 casas: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerocx"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerocx",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Número com 3 casas: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerodx"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_numerodx",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Valor: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_valorval"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_valorval",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Data: "
+        },
+        {
+          "type": "free_field",
+          "id": "f_dataaaaa"
+        },
+        {
+          "type": "text",
+          "text": " / "
+        },
+        {
+          "type": "free_field",
+          "id": "f_dataaaaa",
+          "marks": [
+            "bold",
+            "italic"
+          ]
+        }
+      ]
+    }
+  ],
+  "signatures": null
+}

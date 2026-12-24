@@ -1,0 +1,181 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto curto: ",
+          0
+        ],
+        [
+          "[Campos livres › Texto curto]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Texto curto]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto longo: ",
+          0
+        ],
+        [
+          "[Campos livres › Texto longo]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Texto longo]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 0 casas: ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 0 casas]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 0 casas]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 1 casas: ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 1 casas]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 1 casas]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 2 casas: ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 2 casas]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 2 casas]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 3 casas: ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 3 casas]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Número com 3 casas]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Valor: ",
+          0
+        ],
+        [
+          "[Campos livres › Valor]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Valor]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Data: ",
+          0
+        ],
+        [
+          "[Campos livres › Data]",
+          8
+        ],
+        [
+          " / ",
+          0
+        ],
+        [
+          "[Campos livres › Data]",
+          11
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

@@ -1,0 +1,12 @@
+{
+  "free_fields": {},
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {
+    "company.name": {
+      "group": "Empresa",
+      "label": "Nome",
+      "text": "Cerealista Rio Verde"
+    }
+  }
+}

@@ -15,6 +15,7 @@ use super::document::{
     DOCUMENT_PROGRAM, DocumentRenderer, IssueRender, RenderFailure, RenderWait, document_job,
     job_with_markers,
 };
+use super::revision_1_tests::pin;
 use crate::application::definition::json::parse_document_definition;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
 use crate::enterprise::services::fixtures::{company, contract_004, contract_005, day, joao};
@@ -26,8 +27,6 @@ use crate::enterprise::value_objects::render_tree::{
     RenderBlock, RenderSignature, RenderTree, Run,
 };
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
-
-const UPDATE_GOLDEN: &str = "PRINTABLE_FORMS_UPDATE_GOLDEN";
 
 fn test_typesetter() -> Typesetter {
     Typesetter::new(DEFAULT_CONCURRENCY)
@@ -510,25 +509,16 @@ async fn the_ac_71_document_is_the_golden_pdf() {
 
     let dir = golden_dir();
     let pinned = format!("{digest}\n{page_count}\n{}\n", png_digests.join("\n"));
-    if std::env::var(UPDATE_GOLDEN).is_ok() {
-        std::fs::write(dir.join("ac_71_0001.pinned"), &pinned).unwrap();
-        std::fs::write(dir.join("ac_71_0001.pdf"), pdf).unwrap();
-        for (index, page) in preview.pages.iter().enumerate() {
-            std::fs::write(dir.join(format!("ac_71_0001.page-{}.svg", index + 1)), page).unwrap();
-        }
-        for (index, png) in pngs.iter().enumerate() {
-            std::fs::write(dir.join(format!("ac_71_0001.page-{}.png", index + 1)), png).unwrap();
-        }
-        return;
-    }
-    let expected = std::fs::read_to_string(dir.join("ac_71_0001.pinned"))
-        .unwrap_or_else(|_| panic!("run once with {UPDATE_GOLDEN}=1 to pin the golden"));
-    assert_eq!(pinned, expected);
+    pin(&dir.join("ac_71_0001.pinned"), pinned.as_bytes());
+    pin(&dir.join("ac_71_0001.pdf"), pdf);
     for (index, page) in preview.pages.iter().enumerate() {
-        let stored =
-            std::fs::read_to_string(dir.join(format!("ac_71_0001.page-{}.svg", index + 1)))
-                .unwrap();
-        assert_eq!(&stored, page, "page {}", index + 1);
+        pin(
+            &dir.join(format!("ac_71_0001.page-{}.svg", index + 1)),
+            page.as_bytes(),
+        );
+    }
+    for (index, png) in pngs.iter().enumerate() {
+        pin(&dir.join(format!("ac_71_0001.page-{}.png", index + 1)), png);
     }
 }
 

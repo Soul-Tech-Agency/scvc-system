@@ -1,0 +1,72 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Contrato.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": [
+    {
+      "caption": [
+        [
+          "João da Silva",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "VENDEDOR",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "Cerealista Rio Verde Comércio de Grãos Ltda.",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "COMPRADORA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "CPF: 529.982.247-25",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "(64) 99999-1234",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    }
+  ]
+}

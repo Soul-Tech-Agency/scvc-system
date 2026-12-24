@@ -1,0 +1,38 @@
+[
+  {
+    "name": "filled",
+    "company": "full",
+    "record": "none",
+    "free_values": {
+      "f_curtocur": "Fazenda Boa Vista",
+      "f_longolon": "Primeira linha\nSegunda linha\n\nQuarta linha\nO VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+      "f_numeroax": "1000",
+      "f_numerobx": "1234567.5",
+      "f_numerocx": "0.25",
+      "f_numerodx": "100000000000",
+      "f_valorval": 123456789,
+      "f_dataaaaa": "2027-02-01"
+    }
+  },
+  {
+    "name": "limits",
+    "company": "full",
+    "record": "none",
+    "free_values": {
+      "f_curtocur": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "f_longolon": "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx",
+      "f_numeroax": "0",
+      "f_numerobx": "0",
+      "f_numerocx": "99999999999.99",
+      "f_numerodx": "0.001",
+      "f_valorval": 10000000000000,
+      "f_dataaaaa": "2028-02-29"
+    }
+  },
+  {
+    "name": "blank",
+    "company": "full",
+    "record": "none",
+    "free_values": {}
+  }
+]

@@ -1,0 +1,534 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.name: Cerealista Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.document: 11.222.333/0001-81.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.legal_name: Cerealista Rio Verde Comércio de Grãos Ltda..",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.trade_name: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state_registration: 123456789.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.address: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.city: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.zip: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.name: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.document: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state_registration: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.address: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.city: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.zip: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.phone: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.number: 004/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.date: 05/12/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.product: Soja em grãos.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.harvest: 2026/27.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_sacks: 1.020,58 sc.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_kg: 61.234,567 kg.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.pricing: Preço fixo.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack: R$ 123,45.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack_words: cento e vinte e três reais e quarenta e cinco centavos.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total: R$ 125.990,12.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total_words: cento e vinte e cinco mil novecentos e noventa reais e doze centavos.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.premium_per_sack: .",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_modality: A prazo.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_condition: A prazo, 30 dias após cada entrega.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_term_days: 30.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_due_on: .",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_from: 01/02/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_until: 31/03/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_period: de 01/02/2027 a 31/03/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.notes: Primeira observação.",
+          0
+        ],
+        0,
+        [
+          "Segunda observação..",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker: Corretora Boa Safra.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker_commission: R$ 1,50 por saca.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today: 21/12/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today_words: 21 de dezembro de 2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "document.number: Nº 0001.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

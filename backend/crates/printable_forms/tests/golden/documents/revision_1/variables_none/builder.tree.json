@@ -1,0 +1,221 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.name: ",
+          0
+        ],
+        [
+          "[Empresa › Nome]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.document: ",
+          0
+        ],
+        [
+          "[Empresa › CPF/CNPJ]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.legal_name: ",
+          0
+        ],
+        [
+          "[Empresa › Razão social]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.trade_name: ",
+          0
+        ],
+        [
+          "[Empresa › Nome fantasia]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state_registration: ",
+          0
+        ],
+        [
+          "[Empresa › Inscrição estadual]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.address: ",
+          0
+        ],
+        [
+          "[Empresa › Endereço completo]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.city: ",
+          0
+        ],
+        [
+          "[Empresa › Cidade]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state: ",
+          0
+        ],
+        [
+          "[Empresa › UF]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.zip: ",
+          0
+        ],
+        [
+          "[Empresa › CEP]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today: ",
+          0
+        ],
+        [
+          "[Data › Hoje]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today_words: ",
+          0
+        ],
+        [
+          "[Data › Hoje por extenso]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "document.number: ",
+          0
+        ],
+        [
+          "[Documento › Número do documento]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}
