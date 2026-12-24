@@ -189,7 +189,7 @@ One commit writes `card_bill_payments` and:
 
 - A live transaction on the card has exactly one live use: an entry of a card of **that** account whose installments add up to its signed amount, or the card's side of a payment with the same amount and date.
 - A live use that no longer matches its transaction is refused too: a purchase moved to a bank account, an amount changed, an installment added later. For a payment both sides are compared, a transfer used as a payment included (D12).
-- A removed transaction has no live use. A `card_bill` transaction needs its payment.
+- A removed transaction has no live use. A `card_bill` transaction needs its payment. The interest of a payment isn't removed while the payment stands; a changed amount is refused by the route alone.
 
 A writer that nobody listed then fails instead of breaking AC-40 in silence.
 
@@ -846,6 +846,9 @@ BEGIN
   ) uses;
   IF v_live <> v_valid
      OR t.deleted_at IS NOT NULL AND v_live > 0
+     OR t.deleted_at IS NOT NULL AND EXISTS (
+       SELECT 1 FROM finance.card_bill_payments p
+       WHERE p.interest_transaction_id = t.id AND p.reversed_at IS NULL)
      OR t.deleted_at IS NULL AND v_live <> 1 AND EXISTS (
        SELECT 1 FROM finance.credit_cards c
        WHERE c.account_id = t.account_id AND t.occurred_on >= c.controlled_from)
@@ -1244,7 +1247,7 @@ CREATE TRIGGER intercompany_refunds_guard_truncate BEFORE TRUNCATE ON finance.in
   FOR EACH STATEMENT EXECUTE FUNCTION finance.intercompany_refunds_guard();
 ```
 
-**Down files,** for development, one per migration. M2's refuses to run when there is a credit card, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
+**Down files,** for development, one per migration. M2's refuses to run when there is a card of kind `credit`, any row in `credit_cards`, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
 
 **Forward-fix only from the first credit card on.** The previous binary refuses an unknown `cards.kind` and an unknown transaction `origin`. Credit cards are registered only when no older binary is serving.
 
