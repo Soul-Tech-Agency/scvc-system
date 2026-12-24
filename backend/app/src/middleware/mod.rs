@@ -17,6 +17,7 @@ mod response_headers;
 mod service_auth;
 mod timeout;
 mod upload_limit;
+pub mod upload_meter;
 mod user_rate_limit;
 
 use std::sync::Arc;
@@ -53,6 +54,10 @@ fn apply_with(
     let operations = Arc::new(assistant_operations(config.cameras_enabled));
     router
         .layer(from_fn_with_state(
+            &upload_meter::METER,
+            upload_meter::count_single_requests,
+        ))
+        .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
                 pool.clone(),
                 operations.clone(),
@@ -77,6 +82,10 @@ fn apply_with(
         ))
         .layer(from_fn_with_state(
             upload_limit::UploadLimit::media(),
+            upload_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            upload_limit::UploadLimit::parts(&upload_meter::METER),
             upload_limit::limit,
         ))
         .layer(from_fn_with_state(
@@ -1423,6 +1432,7 @@ mod tests {
             "authorization",
             "x-company-id",
             "idempotency-key",
+            "part-sha256",
         ] {
             assert!(headers.contains(header), "{header}");
         }
@@ -1460,6 +1470,28 @@ mod tests {
                     .contains("idempotency-key"),
                 "{path}"
             );
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_preflight_of_a_part_allows_the_put_with_its_digest(pool: PgPool) {
+        let request = Request::options("/uploads/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/parts/1")
+            .header("origin", "https://app.example.com")
+            .header("access-control-request-method", "PUT")
+            .header(
+                "access-control-request-headers",
+                "content-type,part-sha256,x-company-id",
+            )
+            .body(Body::empty())
+            .unwrap();
+
+        let response = send(&router(&pool), request).await;
+
+        assert!(response.status().is_success());
+        let allowed = |name: &str| response.headers()[name].to_str().unwrap().to_string();
+        assert!(allowed("access-control-allow-headers").contains("part-sha256"));
+        for method in ["PUT", "DELETE"] {
+            assert!(allowed("access-control-allow-methods").contains(method));
         }
     }
 

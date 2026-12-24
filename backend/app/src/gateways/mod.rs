@@ -5,6 +5,7 @@ mod s3_file_storage;
 mod scale_program_host;
 #[cfg(test)]
 mod scratch_storage;
+pub mod staged_uploads;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

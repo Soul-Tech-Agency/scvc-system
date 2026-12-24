@@ -7,16 +7,20 @@ use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
 use shared_kernel::{Actor, Caller, CallerKind};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
-use crate::middleware::timeout::{is_file_upload, is_media_upload};
+use crate::middleware::timeout::{is_file_upload, is_media_upload, is_part_upload};
+use crate::middleware::upload_meter::UploadMeter;
 
 const MAX_UPLOADS: usize = 8;
 const MAX_UPLOADS_PER_CALLER: usize = 2;
 const MAX_UPLOADS_PER_COMPANY: usize = 4;
 const MAX_MEDIA_UPLOADS: usize = 16;
 const MAX_MEDIA_UPLOADS_PER_COMPANY: usize = 6;
+const MAX_PARTS: usize = 32;
+const MAX_PARTS_PER_CALLER: usize = 4;
+const MAX_PARTS_PER_COMPANY: usize = 8;
 
 type Held = Arc<Mutex<HashMap<Uuid, usize>>>;
 
@@ -28,11 +32,18 @@ pub struct UploadLimit {
     by_caller: Held,
     per_company: usize,
     by_company: Held,
+    meter: Option<&'static UploadMeter>,
 }
 
 struct HeldSlot {
     key: Uuid,
     held: Held,
+}
+
+struct Slots {
+    _caller: Option<HeldSlot>,
+    _company: Option<HeldSlot>,
+    _server: OwnedSemaphorePermit,
 }
 
 impl Drop for HeldSlot {
@@ -74,6 +85,19 @@ impl UploadLimit {
         )
     }
 
+    /// The parts of the files sent in parts (ADR 0029 D6).
+    pub fn parts(meter: &'static UploadMeter) -> Self {
+        Self {
+            meter: Some(meter),
+            ..Self::of(
+                is_part_upload,
+                MAX_PARTS,
+                MAX_PARTS_PER_CALLER,
+                MAX_PARTS_PER_COMPANY,
+            )
+        }
+    }
+
     fn with_slots(slots: usize) -> Self {
         Self::of(
             is_file_upload,
@@ -96,7 +120,26 @@ impl UploadLimit {
             by_caller: Arc::new(Mutex::new(HashMap::new())),
             per_company,
             by_company: Arc::new(Mutex::new(HashMap::new())),
+            meter: None,
         }
+    }
+
+    /// The request's slots, or `None` when one of the counts is full.
+    fn enter(&self, request: &Request) -> Option<Slots> {
+        let caller = match caller_id(request) {
+            Some(caller) => Some(take(&self.by_caller, self.per_caller, caller)?),
+            None => None,
+        };
+        let company = match company_id(request) {
+            Some(company) => Some(take(&self.by_company, self.per_company, company)?),
+            None => None,
+        };
+        let server = Arc::clone(&self.slots).try_acquire_owned().ok()?;
+        Some(Slots {
+            _caller: caller,
+            _company: company,
+            _server: server,
+        })
     }
 }
 
@@ -128,24 +171,20 @@ pub async fn limit(
         return next.run(request).await;
     }
 
-    let _caller_slot = match caller_id(&request) {
-        Some(caller) => match take(&upload_limit.by_caller, upload_limit.per_caller, caller) {
-            Some(slot) => Some(slot),
-            None => return busy(),
-        },
-        None => None,
+    let Some(_slots) = upload_limit.enter(&request) else {
+        if let Some(meter) = upload_limit.meter {
+            meter.refused();
+        }
+        return busy();
     };
-    let _company_slot = match company_id(&request) {
-        Some(company) => match take(&upload_limit.by_company, upload_limit.per_company, company) {
-            Some(slot) => Some(slot),
-            None => return busy(),
-        },
-        None => None,
-    };
-    match Arc::clone(&upload_limit.slots).try_acquire_owned() {
-        Ok(_slot) => next.run(request).await,
-        Err(_) => busy(),
+    let _in_flight = upload_limit.meter.map(UploadMeter::enter);
+    let response = next.run(request).await;
+    if let Some(meter) = upload_limit.meter
+        && response.status().is_success()
+    {
+        meter.received();
     }
+    response
 }
 
 #[cfg(test)]
@@ -223,6 +262,90 @@ mod tests {
         release.add_permits(2);
         assert_eq!(first.await.unwrap().unwrap().status(), StatusCode::OK);
         assert_eq!(second.await.unwrap().unwrap().status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn the_parts_count_on_their_own_with_32_at_once_4_per_caller_and_8_per_company() {
+        let parts = UploadLimit::parts(&crate::middleware::upload_meter::METER);
+        let part = "/uploads/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/parts/1";
+
+        assert_eq!(parts.slots.available_permits(), 32);
+        assert_eq!((parts.per_caller, parts.per_company), (4, 8));
+        assert!((parts.applies)(&Method::PUT, part));
+        for (method, path) in [
+            (Method::GET, part),
+            (Method::POST, "/uploads"),
+            (Method::POST, "/documents"),
+        ] {
+            assert!(!(parts.applies)(&method, path), "{method} {path}");
+        }
+        for other in [UploadLimit::new(), UploadLimit::media()] {
+            assert!(!(other.applies)(&Method::PUT, part));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_parts_beyond_a_count_answer_busy_without_reading_the_body_and_are_measured() {
+        use std::collections::BTreeSet;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let meter: &'static UploadMeter = Box::leak(Box::new(UploadMeter::new()));
+        let parts = UploadLimit::parts(meter);
+        let release = Arc::new(Semaphore::new(0));
+        let held = {
+            let release = Arc::clone(&release);
+            move |_body: axum::body::Bytes| {
+                let release = Arc::clone(&release);
+                async move {
+                    release.acquire().await.unwrap().forget();
+                    "ok"
+                }
+            }
+        };
+        let router = Router::new()
+            .route("/uploads/{id}/parts/{n}", axum::routing::put(held))
+            .layer(axum::middleware::from_fn_with_state(parts.clone(), limit));
+        let part = |user: Uuid, company: Uuid, body: Body| {
+            let actor = Actor::user(None, user, company, true, BTreeSet::new());
+            let request = Request::builder()
+                .method(Method::PUT)
+                .uri("/uploads/one/parts/1")
+                .extension(actor.caller().clone())
+                .extension(actor)
+                .body(body)
+                .unwrap();
+            router.clone().oneshot(request)
+        };
+        let company = Uuid::now_v7();
+        let users = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        let mut running = Vec::new();
+        for user in [users[0], users[1]] {
+            for _ in 0..4 {
+                running.push(tokio::spawn(part(user, company, Body::empty())));
+            }
+        }
+        wait_until_taken(&parts, 8, 32).await;
+
+        let read = Arc::new(AtomicBool::new(false));
+        for (user, company) in [(users[0], Uuid::now_v7()), (users[2], company)] {
+            let read = Arc::clone(&read);
+            let body = Body::from_stream(futures_util::stream::once(async move {
+                read.store(true, Ordering::SeqCst);
+                Ok::<_, std::io::Error>("part")
+            }));
+            let busy = part(user, company, body).await.unwrap();
+            assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        assert!(!read.load(Ordering::SeqCst));
+
+        release.add_permits(8);
+        for request in running {
+            assert_eq!(request.await.unwrap().unwrap().status(), StatusCode::OK);
+        }
+        assert_eq!(parts.slots.available_permits(), 32);
+        let window = meter.take_window(Duration::ZERO);
+        assert_eq!((window.peak, window.busy, window.parts), (8, 2, 8));
+        assert_eq!(meter.take_window(Duration::ZERO).peak, 0);
     }
 
     #[tokio::test]

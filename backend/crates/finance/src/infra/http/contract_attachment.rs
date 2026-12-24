@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::Serialize;
 use shared_kernel::http::{ApiPath, ErrorBody, error_response};
-use shared_kernel::storage::{ByteStream, DOCUMENT_LIMIT, MediaType, OriginalName};
+use shared_kernel::storage::{ByteStream, DOCUMENT_LIMIT, MediaType, OriginalName, UploadPurpose};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -20,6 +20,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::common::FinanceState;
+use super::staged_upload::{
+    RequestClaim, RequestUploads, StagedFields, StagedSource, Staging, UPLOAD_ID_PART, one_file,
+};
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract_attachment::get_file::{
@@ -32,6 +35,7 @@ use crate::application::usecases::contract_attachment::remove::{
 use crate::application::usecases::contract_attachment::send::{
     FileNameCell, SendContractAttachmentRequest, SendContractAttachmentUseCase,
 };
+use crate::application::usecases::staged_upload::record_key;
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachment, ContractFileType, position_of,
 };
@@ -40,7 +44,7 @@ pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
 pub(super) const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
-const PART_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const PART_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BYTES_PER_WINDOW: u64 = 36 * 1024 * 30;
 pub(super) const CACHE_CONTROL: &str = "private, no-cache";
 pub(super) const NOSNIFF: &str = "nosniff";
@@ -147,8 +151,14 @@ impl ContractAttachmentBody {
 #[derive(ToSchema)]
 #[allow(dead_code)]
 pub struct SendContractAttachmentForm {
-    #[schema(value_type = String, format = Binary)]
-    file: Vec<u8>,
+    /// Required without `upload_id`; never both
+    #[schema(value_type = Option<String>, format = Binary)]
+    file: Option<Vec<u8>>,
+    /// The file sent in parts, in place of `file`; `file_name` goes with it
+    upload_id: Option<Uuid>,
+    /// The original name of the file sent in parts
+    #[schema(max_length = 255)]
+    file_name: Option<String>,
 }
 
 pub(super) enum Upload {
@@ -221,44 +231,86 @@ pub(super) async fn forward(
     multipart: &mut Multipart,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
     original_name: &FileNameCell,
-) -> Upload {
-    let mut field = match next_part(multipart).await {
-        Ok(Some(field)) if field.name() == Some(FILE_PART) => {
-            *original_name
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                field.file_name().and_then(OriginalName::new);
-            field
+    staged: &StagedSource<'_>,
+) -> (Upload, Option<RequestClaim>) {
+    let mut fields = StagedFields::default();
+    let field = loop {
+        let field = match next_part(multipart).await {
+            Ok(Some(field)) => field,
+            Ok(None) => {
+                if !staged.uploads.taken() {
+                    return (refuse(&sender, Upload::Malformed).await, None);
+                }
+                return match staged.forward(&fields, &sender, original_name).await {
+                    Ok(claim) => (Upload::Finished, claim),
+                    Err(upload) => (refuse(&sender, upload).await, None),
+                };
+            }
+            Err(upload) => return (refuse(&sender, upload).await, None),
+        };
+        if field.name() == Some(FILE_PART) {
+            if fields.upload_id.is_some() {
+                let _ = sender.send(Err(one_file())).await;
+                return (Upload::Finished, None);
+            }
+            if !fields.is_empty() {
+                return (refuse(&sender, Upload::Malformed).await, None);
+            }
+            break field;
         }
-        Ok(_) => return refuse(&sender, Upload::Malformed).await,
-        Err(upload) => return refuse(&sender, upload).await,
+        let read = if staged.uploads.taken() {
+            fields.read(field).await
+        } else {
+            Err(Upload::Malformed)
+        };
+        if let Err(upload) = read {
+            return (refuse(&sender, upload).await, None);
+        }
     };
+    *original_name
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        field.file_name().and_then(OriginalName::new);
+    if let Some(end) = stream_file(field, &sender).await {
+        return (end, None);
+    }
+    let upload = match next_part(multipart).await {
+        Ok(None) => Upload::Finished,
+        Ok(Some(field)) if staged.uploads.taken() && field.name() == Some(UPLOAD_ID_PART) => {
+            let _ = sender.send(Err(one_file())).await;
+            Upload::Finished
+        }
+        Ok(Some(_)) => refuse(&sender, Upload::Malformed).await,
+        Err(upload) => refuse(&sender, upload).await,
+    };
+    (upload, None)
+}
+
+/// Streams the `file` part to the use case; `Some` when the upload ends there.
+async fn stream_file(
+    mut field: Field<'_>,
+    sender: &mpsc::Sender<Result<Bytes, UseCaseError>>,
+) -> Option<Upload> {
     let mut throughput = Throughput::new();
     loop {
         let next = tokio::select! {
-            _ = sender.closed() => return Upload::Finished,
+            _ = sender.closed() => return Some(Upload::Finished),
             next = tokio::time::timeout_at(throughput.deadline(), field.chunk()) => next,
         };
         let (item, end) = match next {
             Err(_) if throughput.keeps_up(0) => continue,
             Err(_) => (Err(stopped()), Some(Upload::TooSlow)),
-            Ok(Ok(None)) => break,
+            Ok(Ok(None)) => return None,
             Ok(Err(error)) => (Err(stopped()), Some(ended(&error))),
             Ok(Ok(Some(chunk))) if throughput.keeps_up(chunk.len()) => (Ok(chunk), None),
             Ok(Ok(Some(_))) => (Err(stopped()), Some(Upload::TooSlow)),
         };
         if sender.send(item).await.is_err() {
-            return end.unwrap_or(Upload::Finished);
+            return Some(end.unwrap_or(Upload::Finished));
         }
-        if let Some(end) = end {
+        if end.is_some() {
             return end;
         }
-    }
-    drop(field);
-    match next_part(multipart).await {
-        Ok(None) => Upload::Finished,
-        Ok(Some(_)) => refuse(&sender, Upload::Malformed).await,
-        Err(upload) => refuse(&sender, upload).await,
     }
 }
 
@@ -302,7 +354,7 @@ pub(super) fn too_large() -> Response {
     request_body(
         content = SendContractAttachmentForm,
         content_type = "multipart/form-data",
-        description = "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request"
+        description = "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file`"
     ),
     responses(
         (status = 200, description = "The same bytes are already attached to the contract and not removed: that attachment, and nothing new is stored", body = ContractAttachmentBody),
@@ -310,8 +362,10 @@ pub(super) fn too_large() -> Response {
         (status = 400, description = "Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:update` (`forbidden`), or an integration key", body = ErrorBody),
-        (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)", body = ErrorBody),
+        (status = 409, description = "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)", body = ErrorBody),
+        (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
+        (status = 422, description = "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -320,13 +374,15 @@ pub(super) fn too_large() -> Response {
 pub async fn send(
     State(finance): FinanceState,
     actor: Actor,
+    staging: Staging,
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    let uploads = RequestUploads::new(staging);
     let usecase = SendContractAttachmentUseCase::new(
         finance.repositories.clone(),
         finance.ports.clone(),
-        finance.file_storage.clone(),
+        uploads.storage(finance.file_storage.clone()),
     );
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
@@ -335,9 +391,15 @@ pub async fn send(
     let Ok(mut multipart) = multipart else {
         return bad_request();
     };
+    let staged = StagedSource {
+        uploads: &uploads,
+        actor: &actor,
+        purpose: UploadPurpose::FinanceContractAttachment,
+        target: record_key(UploadPurpose::FinanceContractAttachment, id),
+    };
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
     let original_name = FileNameCell::default();
-    let (result, upload) = tokio::join!(
+    let (result, (upload, claim)) = tokio::join!(
         usecase.handle(
             &actor,
             SendContractAttachmentRequest {
@@ -346,8 +408,11 @@ pub async fn send(
                 original_name: original_name.clone(),
             },
         ),
-        forward(&mut multipart, sender, &original_name),
+        forward(&mut multipart, sender, &original_name, &staged),
     );
+    if let Some(claim) = claim {
+        claim.finish(result.is_ok()).await;
+    }
     match (result, upload) {
         (Ok(response), _) => (
             if response.created {

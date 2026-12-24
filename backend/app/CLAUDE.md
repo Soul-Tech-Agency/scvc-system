@@ -21,8 +21,8 @@ This file is the index of `app`'s docs: the structure and the environment variab
 app/
 ├── Cargo.toml
 ├── build.rs           # cargo:rerun-if-changed=migrations
-├── sqlx.toml          # create-schemas = ["outbox"], table-name = "outbox._sqlx_migrations"
-├── migrations/        # creates outbox.events
+├── sqlx.toml          # create-schemas = ["outbox", "upload"], table-name = "outbox._sqlx_migrations"
+├── migrations/        # creates outbox.events and the tables of the files sent in parts (upload.*)
 └── src/
     ├── main.rs        # startup
     ├── config.rs      # environment variables
@@ -30,6 +30,7 @@ app/
     ├── server.rs      # the HTTP server: accepts connections, the header-read timeout, and the graceful shutdown
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
+    ├── upload_events.rs # what the uploads in parts do on MemberRemoved, UserPurged and CompanyPurged
     ├── openapi.rs     # merges the modules' OpenAPI docs
     ├── adapters/      # one file per port adapter
     ├── gateways/      # builds the gateways shared by the routers, subscribers, and jobs (Gateways): the S3 file storage, the development file storage, and the others

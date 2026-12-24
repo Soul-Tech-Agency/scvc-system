@@ -21,6 +21,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
@@ -91,6 +92,7 @@ impl Env {
                 finance: self.directories.clone(),
                 storage: self.storage.clone(),
             },
+            Arc::new(NoStagedUploads),
             Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
         )))
     }
