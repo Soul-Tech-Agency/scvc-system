@@ -23,7 +23,7 @@ The database of credit cards and their bills (ADR 0053, D4, D5 and D7, #146). No
 | `SC001` | `period_closed` | something enters, leaves or moves in a bill whose month is closed with source `bill`; or a change moves the credit of such a bill (detail `card_credit:<card>:<yyyy-mm>`) |
 | `SC002` | `append_only` | any other change of a row, any change after a reversal, a `DELETE` outside the company's purge, a `TRUNCATE` |
 | `SC003` | `card_mismatch` | a row of another card, account or company, or a payment with a side in the wrong direction |
-| `SC003` | `card_entry_missing`, `card_entry_sum` | at commit: a transaction on the card without exactly one live use equal to it, or installments that don't add up to their entry; or the interest removed while its payment stands |
+| `SC003` | `card_entry_missing`, `card_entry_sum` | at commit: a transaction on the card without exactly one live use equal to it, or installments that don't add up to their entry; or a standing payment whose interest is removed |
 | `SC003` | `card_before_start` | a transaction dated before `controlled_from` is created, removed, or changed in its account, direction, amount or date |
 
 - The card's side of a payment is recorded and undone even when the card's month is closed; the bank account's month still counts.

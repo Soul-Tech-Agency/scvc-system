@@ -406,6 +406,19 @@ async fn the_interest_stays_while_its_payment_stands(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payment_does_not_take_an_interest_already_removed(pool: PgPool) {
+    let mut tx = started(&pool).await;
+    keep(&mut tx, purchase()).await;
+    keep(&mut tx, settlement("83", "a1", "out", 2_000, "2026-02-05")).await;
+    let paid = sides("card_bill", 40_000, "2026-02-05")
+        + &payment_row(1, 40_000, "2026-02-05", Some("83"));
+
+    accept(&mut tx, paid.clone()).await;
+    keep(&mut tx, remove("83")).await;
+    refuse(&mut tx, paid, MISMATCH, "card_entry_missing").await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_payment_and_its_interest_are_undone_in_one_commit(pool: PgPool) {
     let mut tx = paid_with_interest(&pool).await;
 

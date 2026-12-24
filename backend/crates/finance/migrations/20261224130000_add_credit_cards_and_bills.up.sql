@@ -565,6 +565,7 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'card_bill_payments' THEN
     PERFORM finance.check_card_transaction(NEW.card_transaction_id);
     PERFORM finance.check_card_transaction(NEW.bank_transaction_id);
+    PERFORM finance.check_card_transaction(NEW.interest_transaction_id);
     RETURN NULL;
   ELSIF TG_TABLE_NAME = 'card_installments' THEN
     SELECT * INTO e FROM finance.card_entries WHERE id = NEW.entry_id;
