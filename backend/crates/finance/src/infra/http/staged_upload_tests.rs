@@ -626,6 +626,36 @@ async fn a_used_key_with_another_file_is_refused_and_with_the_same_bytes_is_repl
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_used_key_with_another_file_already_over_answers_the_first_record(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for target in [http.document().await, http.replace().await] {
+        let uri = &target.uri;
+        let key = Uuid::now_v7();
+        let upload = http.stage(&target, long_pdf("kept")).await;
+        let (_, first) = http.send_staged(&target, key, upload).await;
+        let before = http.objects();
+
+        for state in [
+            StagedUploadState::Expired,
+            StagedUploadState::Canceled,
+            StagedUploadState::Failed,
+        ] {
+            let other = http.stage(&target, long_pdf("over")).await;
+            http.uploads.set_state(other, state);
+            let (status, body) = http.send_staged(&target, key, other).await;
+
+            assert_eq!(status, StatusCode::OK, "{uri} {state:?}: {body}");
+            assert_eq!(first["data"]["id"], body["data"]["id"]);
+            assert_eq!(
+                first["data"]["current_version"],
+                body["data"]["current_version"]
+            );
+            assert_eq!(http.objects(), before, "{uri} {state:?}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn exactly_one_of_the_file_and_the_upload(pool: PgPool) {
     let http = Http::new(&pool).await;
     for target in http.targets().await {
