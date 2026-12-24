@@ -331,6 +331,25 @@ describe("AttachDocumentDialog sending in parts", () => {
     expect(dialog).not.toHaveTextContent("O arquivo passa de 20 MB");
   });
 
+  it("links the document that already exists in the company the dialog opened with", async () => {
+    const linked: (string | null)[] = [];
+    server.use(
+      rawHttp.post(URL_OF("/documents/:id/links"), ({ request }) => {
+        linked.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json({ data: aDocument({ id: "dup1" }) });
+      }),
+    );
+    replies = [
+      () => HttpResponse.json({ error: { code: "possible_duplicate", message: "x", field: null, duplicates: [HIT] } }, { status: 409 }),
+    ];
+    const dialog = await send(fileOf(600, "boleto.pdf"));
+    const same = await within(dialog).findByRole("button", { name: "Vincular o mesmo documento" });
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.click(same);
+    await screen.findByText("fechado");
+    expect(linked).toEqual([COMPANY]);
+  });
+
   it("replaces a document's file with the replace purpose", async () => {
     const document = aDocument({ id: "doc-1" });
     await send(fileOf(600, "novo.pdf"), { kind: "replace", document });

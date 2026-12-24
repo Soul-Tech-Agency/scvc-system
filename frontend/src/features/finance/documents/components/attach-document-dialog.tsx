@@ -477,7 +477,7 @@ function Form({
   const linkSame = async (hit: DuplicateHit) => {
     setSubmitting(true);
     try {
-      await link.mutateAsync({ id: hit.document_id, links });
+      await link.mutateAsync({ id: hit.document_id, links, companyId: upload.companyId });
       notify.success(ATTACH_DIALOG_TEXTS.linkedSame);
       onDone(null, false);
     } catch (error) {
