@@ -994,7 +994,13 @@ CREATE TRIGGER credit_card_terms_dates_check BEFORE UPDATE ON finance.credit_car
   FOR EACH ROW EXECUTE FUNCTION finance.card_dates_check();
 ```
 
-M2 also replaces the views `document_visible_links`, `restricted_documents` and `document_retention` to read the third target; their text is written with C2 and reviewed with it.
+**M2 is two files, each in its own transaction and with its own `lock_timeout`:** the one above, then the one that validates what it added as `NOT VALID` (the `CHECK`s of `transactions`, `account_period_closes` and `document_links`, and the foreign key of `document_links`). The down of the second does nothing.
+
+**The views come in a migration of C2's own, before any code saves the third target.** It replaces `document_visible_links` and `restricted_documents`; their text is written with C2 and reviewed with it.
+
+- **Order:** M2, its validation, the views, and only then the code that links a document to a bill's payment. They are released together, never the code without the views. A test of C2 proves that such a link can't be saved while the views don't read it.
+- `restricted_documents`: the document of a bill's payment is restricted when any purchase in the bill is payroll. **Proposed; the user confirms it with C2's texts.**
+- `document_retention` already reads every link, whatever its target, so it doesn't change. A test of M2 says so.
 
 **M3, with C3** (D8):
 
@@ -1238,7 +1244,7 @@ CREATE TRIGGER intercompany_refunds_guard_truncate BEFORE TRUNCATE ON finance.in
   FOR EACH STATEMENT EXECUTE FUNCTION finance.intercompany_refunds_guard();
 ```
 
-**Down files,** for development, one per migration. M2's refuses to run when there is a credit card, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard`, of the `CHECK`s and of the three views. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
+**Down files,** for development, one per migration. M2's refuses to run when there is a credit card, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
 
 **Forward-fix only from the first credit card on.** The previous binary refuses an unknown `cards.kind` and an unknown transaction `origin`. Credit cards are registered only when no older binary is serving.
 
@@ -1261,7 +1267,8 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `document_repository`, views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt`, `titles_receipt_mismatch` | a purchase is kind `payment` and asks for a comprovante as today | no change |
 | the same, for the payment of a bill | `document_links.target` accepts only `title` and `settlement` | **change:** a third target, `card_bill_payment`; the bill shows its own "Sem comprovante" |
 | views `titles_missing_invoice`, `payroll_titles` | by title, not by account | no change |
-| views `document_visible_links`, `restricted_documents`, `document_retention` | must read a link to a bill payment too: a document linked only there can't vanish or lose its retention | **change:** `CREATE OR REPLACE` with the third target |
+| views `document_visible_links`, `restricted_documents` | must read a link to a bill payment too: a document linked only there can't vanish | **change:** `CREATE OR REPLACE` with the third target, in C2's own migration (D5) |
+| view `document_retention` | reads every link, whatever its target | no change |
 | `queries::find_salary_payments_since`, `payroll_queries`, `monthly_withholding_repository`, `competence` | by title and settlement; any account | no change |
 | `queries::find_payroll_record_ids` | also returns the card entries that pay or refund a payroll title (below, The assistant) | **change** |
 | `shareholder_repository` | "Pago em nome do sócio" counts a purchase on its date and subtracts its refunds. What is open is grouped by title **and creditor**: the installments marked to be paid back count for the person, the others for the partner. The payee filter shows amounts by the same rule | **change** in C3 (refunds) and C4 (person) |
