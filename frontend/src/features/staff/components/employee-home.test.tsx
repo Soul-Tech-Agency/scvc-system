@@ -74,6 +74,7 @@ describe("EmployeeHome", () => {
     onlineManager.setOnline(true);
     focusManager.setFocused(undefined);
     clearActiveCompanyId();
+    vi.restoreAllMocks();
     window.sessionStorage.clear();
   });
 
@@ -218,7 +219,18 @@ describe("EmployeeHome", () => {
     expect(calls()).toBe(1);
   });
 
-  it("remembers an unconfirmed punch after the page is opened again, until a list is read", async () => {
+  it.each([
+    ["the browser keeps it", () => {}],
+    [
+      "the browser refuses the storage",
+      () => {
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+          throw new DOMException("full", "QuotaExceededError");
+        });
+      },
+    ],
+  ])("remembers an unconfirmed punch after the page is opened again, until a list is read, when %s", async (_, arrange) => {
+    arrange();
     serveOwnEmployee(anEmployee());
     server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
     const calls = servePunch(() => HttpResponse.error());
@@ -265,6 +277,64 @@ describe("EmployeeHome", () => {
     expect(sent).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(sent).toEqual([{ last_punch_id: null }, { last_punch_id: "p9" }]));
+  });
+
+  it.each([
+    ["a refusal", "month_closed", "Este mês está fechado."],
+    ["a list that changed", "punches_changed", "Seus pontos mudaram. Confira a lista antes de registrar de novo."],
+  ])("still remembers an earlier unconfirmed punch after %s of the next tap", async (_, code, message) => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+    const calls = servePunch(() => {
+      server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+      return calls() === 1 ? HttpResponse.error() : HttpResponse.json(errorBody(code, message), { status: 409 });
+    });
+    const first = renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Saída às 11:30");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText(message);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    expect(calls()).toBe(2);
+    first.unmount();
+
+    renderPage(<EmployeeHome />);
+    await screen.findByText("Não foi possível carregar o ponto de hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+    expect(calls()).toBe(2);
+  });
+
+  it("sends the last punch of a list loaded after the one just confirmed", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    const sent: unknown[] = [];
+    const failReadings = () => server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        sent.push(await request.json());
+        failReadings();
+        return HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 });
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Ponto registrado às 16:00.");
+    vi.setSystemTime(new Date("2026-10-16T19:20:00Z"));
+    const pair = aPair("2026-10-16T19:00:00Z", "2026-10-16T19:10:00Z");
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [pair])] }), "2026-10-16T19:20:00Z");
+    await user.click(await screen.findByRole("button", { name: "Atualizar" }));
+    await screen.findByLabelText("Saída às 16:10");
+    failReadings();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    await waitFor(() => expect(sent).toEqual([{ last_punch_id: null }, { last_punch_id: pair.saida?.punch_id }]));
   });
 
   it.each([

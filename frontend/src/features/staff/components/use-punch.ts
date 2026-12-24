@@ -7,7 +7,7 @@ import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
 
 import { ownTimeSheetOptions, useRegisterPunch, type OwnTimeSheetBody, type RegisteredPunch } from "../api/time-clock";
-import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchOwner } from "../lib/punch-mark";
+import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchMark, type PunchOwner } from "../lib/punch-mark";
 import { lastPunchAt, todayView } from "../lib/today";
 
 const NOT_REGISTERED = "O ponto não foi registrado.";
@@ -108,6 +108,11 @@ export function usePunch(onNotAnEmployee: () => void) {
   const known = ({ company, today }: PunchTarget): OwnTimeSheetBody[] =>
     sheetMonths(today).flatMap((month) => queryClient.getQueryData(ownTimeSheetOptions(company.id, month).queryKey) ?? []);
 
+  const isListNewerThan = (mark: PunchMark, { company, today }: PunchTarget): boolean =>
+    sheetMonths(today).every(
+      (month) => (queryClient.getQueryState(ownTimeSheetOptions(company.id, month).queryKey)?.dataUpdatedAt ?? 0) > mark.sentAt,
+    );
+
   const readAgain = async (target: PunchTarget): Promise<OwnTimeSheetBody[] | null> => {
     const { company, today } = target;
     const read = await withinReadTimeout(
@@ -132,6 +137,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     const before = known(target);
     const offline = isOffline();
     const tappedAt = Date.now();
+    const earlier = readPunchMark(ownerOf(target));
     setOutcome(null);
     keepPunchMark(ownerOf(target), { sentAt: tappedAt, saved: null });
     try {
@@ -140,7 +146,10 @@ export function usePunch(onNotAnEmployee: () => void) {
       settle({ kind: "registered", punch: saved });
       await readAgain(target);
     } catch (error) {
-      if (!isUncertain(error, offline)) clearPunchMark(ownerOf(target));
+      if (!isUncertain(error, offline)) {
+        if (earlier) keepPunchMark(ownerOf(target), earlier);
+        else clearPunchMark(ownerOf(target));
+      }
       if (isApiError(error) && isHandledByTheShell(error)) return;
       if (isUncertain(error, offline)) {
         const after = await readAgain(target);
@@ -176,7 +185,8 @@ export function usePunch(onNotAnEmployee: () => void) {
   const check = async (target: PunchTarget) => {
     const { company } = target;
     const read = unread.current.has(company.id) || readPunchMark(ownerOf(target)) ? await readAgain(target) : null;
-    const mark = readPunchMark(ownerOf(target));
+    const kept = readPunchMark(ownerOf(target));
+    const mark = kept?.saved && isListNewerThan(kept, target) ? null : kept;
     const sheets = read ?? known(target);
     const latest = sheets.at(-1);
     if (!latest && mark && !mark.saved) {
