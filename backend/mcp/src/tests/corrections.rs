@@ -403,6 +403,18 @@ async fn a_correction_names_the_card_before_and_after() {
             json!(CARD),
         ),
         (WITH_CARD, json!({ "amount": 250 }), None, Value::Null),
+        (
+            WITH_CARD,
+            json!({ "account_id": ACCOUNT.to_uppercase(), "card_id": CARD.to_uppercase() }),
+            None,
+            json!(CARD),
+        ),
+        (
+            WITH_CARD,
+            json!({ "account_id": ACCOUNT.to_uppercase(), "amount": 250 }),
+            None,
+            Value::Null,
+        ),
     ] {
         let (error, answer) = preview(&server, json!([correct(id, body.clone())])).await;
         assert!(!error, "{answer}");
