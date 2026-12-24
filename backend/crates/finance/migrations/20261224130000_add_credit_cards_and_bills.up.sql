@@ -533,6 +533,9 @@ BEGIN
   ) uses;
   IF v_live <> v_valid
      OR t.deleted_at IS NOT NULL AND v_live > 0
+     OR t.deleted_at IS NOT NULL AND EXISTS (
+       SELECT 1 FROM finance.card_bill_payments p
+       WHERE p.interest_transaction_id = t.id AND p.reversed_at IS NULL)
      OR t.deleted_at IS NULL AND v_live <> 1 AND EXISTS (
        SELECT 1 FROM finance.credit_cards c
        WHERE c.account_id = t.account_id AND t.occurred_on >= c.controlled_from)

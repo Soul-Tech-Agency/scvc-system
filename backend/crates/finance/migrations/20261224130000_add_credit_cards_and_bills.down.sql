@@ -5,7 +5,8 @@ LOCK TABLE finance.cards, finance.accounts, finance.transactions,
 
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM finance.cards WHERE kind = 'credit') THEN
+  IF EXISTS (SELECT 1 FROM finance.cards WHERE kind = 'credit')
+     OR EXISTS (SELECT 1 FROM finance.credit_cards) THEN
     RAISE EXCEPTION 'finance.cards holds credit cards: roll forward';
   END IF;
   IF EXISTS (SELECT 1 FROM finance.transactions WHERE origin IN ('card_bill', 'card_refund')) THEN

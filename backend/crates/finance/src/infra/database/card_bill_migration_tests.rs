@@ -320,6 +320,13 @@ async fn the_way_back_refuses_while_there_is_a_card_a_payment_a_link_or_a_close(
 
     for (sql, reason) in [
         (CREDIT_CARD.to_string(), "holds credit cards"),
+        (
+            CREDIT_CARD
+                .replace("'credit',", "'debit',")
+                .replace("company_id, kind, brand", "company_id, kind, name, brand")
+                .replace("'Bandeira'", "'Outro', 'Bandeira'"),
+            "holds credit cards",
+        ),
         (transaction("card_bill"), "holds card bill payments"),
         (transaction("card_refund"), "holds card bill payments"),
         (LINK.to_string(), "holds links to bill payments"),
