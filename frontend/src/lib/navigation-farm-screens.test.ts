@@ -27,6 +27,7 @@ describe("navigation by company kind", () => {
       expect.arrayContaining([
         "/comercial/contratos",
         "/comercial/vendas",
+        "/comercial/posicao-da-safra",
         "/financeiro/contas-a-pagar",
         "/fiscal/notas",
       ]),

@@ -1,6 +1,6 @@
 # Abrir turno
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/turnos/novo` (optional `?secador={id}`) · **Layout:** App · **Users:** the dryer's operator on the **phone** at the start of the shift; the office clerk typing a paper sheet later · **Permission to open:** owner or `drying_shift:create` (a person: an integration key cannot open a shift, the operator is a member); the dryer and silo pickers need `dryer:read`, the grain `product:read`; choosing another operator needs no permission (`GET /member-names`, any member) · **Company kind:** grain merchant only
 

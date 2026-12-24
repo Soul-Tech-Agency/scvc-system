@@ -1,6 +1,6 @@
 # Silos
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/silos` · **Layout:** App · **Users:** the cerealista's owner or manager (sets up the silos once), the office clerk · **Permission to open:** owner or `dryer:read` (the module covers dryers and silos with `dryer:*`); the actions need `dryer:create`, `dryer:update`, `dryer:delete` · **Company kind:** grain merchant only
 

@@ -159,7 +159,7 @@ describe("ContractsTotalsPanel", () => {
     expect(grid.queryByRole("rowheader", { name: "Situação" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Situação indisponível/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Compra/)).not.toBeInTheDocument();
-    expect(screen.getByText("Soma dos contratos de venda do filtro.")).toBeInTheDocument();
+    expect(screen.getByText("Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender.")).toBeInTheDocument();
   });
 
   it("says 'Valor muito grande' for a value the server could not fit", async () => {
@@ -254,7 +254,7 @@ describe("ContractsTotalsPanel", () => {
     expect(lastQuery(served).get("status")).toBe("open");
     expect(lastQuery(served).get("page")).toBeNull();
   });
-  it("names a removed safra and a removed product, with no empty name", async () => {
+  it("names a removed safra and a removed product, with no position link and no empty name", async () => {
     serveContractsTotals(() => ({
       company_kind: "farm",
       groups: [aTotalsGroup({ harvest_name: "", products: [aTotalsProduct({ product_name: "" })] })],
@@ -268,6 +268,7 @@ describe("ContractsTotalsPanel", () => {
       screen.getByRole("table", { name: "Totais de Produto removido em uma safra removida: venda, compra e situação" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Produto removido, Safra removida" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver posição da safra" })).not.toBeInTheDocument();
   });
 
   it("keeps the name of a safra that exists when only its product was removed", async () => {

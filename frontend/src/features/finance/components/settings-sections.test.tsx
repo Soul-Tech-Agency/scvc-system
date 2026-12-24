@@ -191,6 +191,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(
       await screen.findByText("Valores da retirada, quem são os sócios e os prazos de pagamento."),
     ).toBeInTheDocument();
+    expect(await screen.findByText(/nem no fechamento de safra\.$/)).toBeInTheDocument();
     expect(screen.queryByText("Valores da retirada e quem são os sócios.")).not.toBeInTheDocument();
   });
 
@@ -200,7 +201,14 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
     expect(screen.getByText(/Nenhum sócio informado: todo o grão/)).toBeInTheDocument();
+    expect(screen.getByText(/nem na posição da safra\.$/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Prazos de pagamento" })).not.toBeInTheDocument();
+  });
+
+  it("names the closing, and not the removed position, in the confirmation of a grain merchant", () => {
+    expect(shareholdersConfirmText([MARCO], [CARLITO], { grainMerchant: true }).at(-1)).toBe(
+      "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros do fechamento de safra. Os fechamentos de safra que já foram feitos não mudam.",
+    );
   });
 
   it("writes the confirmation for a farm without the panel", () => {

@@ -287,6 +287,37 @@ describe("ContractEditPage, the standard", () => {
   });
 });
 
+describe("ContractEditPage, items taken off or refused", () => {
+  it("sends an empty list when every item is removed", async () => {
+    const patches = editSetup(aSaleContract({ quality_items: [aQualityItem()] }));
+    renderPage(<ContractEditPage id="c" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remover o item 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ quality_items: [] }]));
+  });
+
+  it("puts the refusal of an item of a closed contract in an alert at the top with a way to reload", async () => {
+    editSetup(aSaleContract({ quality_items: [aQualityItem()] }));
+    server.use(
+      http.patch("/contracts/{id}", ({ response }) =>
+        response(422).json(
+          errorBody("contract_closed", "O contrato está encerrado e não recebe novas entregas, fixações ou ligações."),
+        ),
+      ),
+    );
+    renderPage(<ContractEditPage id="c" />);
+    const limit = await screen.findByRole("textbox", { name: "Limite do item 1" });
+    await userEvent.clear(limit);
+    await userEvent.type(limit, "13");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    const alert = (
+      await screen.findByText(/O contrato está encerrado e não recebe novas entregas, fixações ou ligações\./)
+    ).closest<HTMLElement>("[role='alert']");
+    expect(alert).not.toBeNull();
+    expect(within(alert as HTMLElement).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+});
+
 describe("contract changes", () => {
   const values = {
     kind: "purchase" as const,

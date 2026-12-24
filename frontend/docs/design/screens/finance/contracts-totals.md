@@ -154,7 +154,7 @@ Only the sale side; **no Compra row, no Situação row, no situation badge**. Th
 |   Encerrados   Venda 0,00 sc · R$ 0,00                                        |
 ```
 
-Labels: the row "Contratos de venda", the column "A entregar nas vendas". The helper under the heading is "Soma dos contratos de venda do filtro.", with no link. The farm does not read purchase contracts, so the block does not mention them.
+Labels: the row "Contratos de venda", the column "A entregar nas vendas". The helper under the heading is "Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender." with the link "Ver posição da safra" to `/comercial/posicao-da-safra?safra={id}` only for owner or `finance_report:read`. The farm does not read purchase contracts, so the block does not mention them.
 
 ### Phone (360 px)
 
@@ -236,7 +236,7 @@ A contract can keep a safra or a product that was later removed from the catalog
 | Product heading (`h4`), the table caption, the summary line, the `section` name | **"Produto removido"** in place of the empty name ("Totais de Produto removido na safra Soja 2025/26: venda, compra e situação") |
 | Both removed | "Safra removida" with "Produto removido" inside; nothing else changes |
 | Two removed products in one safra | two blocks, each "Produto removido" (the ids differ, so they are never merged; the figures tell them apart). Not worth a counter: it is a rare state of old data |
-| Links | **none**: nothing in the block links by a removed id |
+| Links | **none**: "Ver posição da safra" (farm) is not drawn for a removed safra, because the position screen cannot open a safra that is not in the catalog. Nothing in the block links by a removed id |
 | Filters | the `Safra` and `Produto` filters list only the catalog, so a removed one can only be reached by the unfiltered panel (a saved link with a removed id is dropped, Q106, and the panel shows everything) |
 | Home card | the row title reads "Produto removido · Soja 2025/26" (or "… · Safra removida"); **the row has no "Ver contratos" link** (the list would drop the removed id and open unfiltered, which would not agree with the row's numbers); "Ver todos os contratos" in the footer stays. The row's badge and figures are unchanged |
 | Not an error | no `Alert`, no icon, no tooltip: the label is the whole message. "Removida" is for a safra (feminine) and "removido" for a product |

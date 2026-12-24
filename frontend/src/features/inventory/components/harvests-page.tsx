@@ -29,13 +29,14 @@ import { cropLabel } from "@/lib/product-categories";
 import type { Harvest, HarvestListParams } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useHarvestClosingLinks } from "../api/harvest-closings";
+import { useCanReadHarvestClosings, useHarvestClosingLinks } from "../api/harvest-closings";
 import { useHarvests } from "../api/harvests";
 import { harvestCountText, harvestSeasonText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { HARVEST_CLOSING_ENTRY_TEXTS } from "./harvest-closing-notice";
+import { HarvestClosingsList } from "./harvest-closings-list";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CropFilter } from "./stock-filters";
@@ -327,5 +328,7 @@ function HarvestsList() {
 
 export function HarvestsPage() {
   const canRead = useCan("harvest:read");
-  return canRead ? <HarvestsList /> : <ForbiddenState />;
+  const canReadClosings = useCanReadHarvestClosings();
+  if (canRead) return <HarvestsList />;
+  return canReadClosings ? <HarvestClosingsList /> : <ForbiddenState />;
 }

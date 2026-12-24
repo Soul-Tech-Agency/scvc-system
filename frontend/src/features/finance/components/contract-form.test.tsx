@@ -354,4 +354,23 @@ describe("ContractCreatePage, the classification standard", () => {
       { name: "Umidade", limit: { kind: "maximum", value: "13.00", unit: "percent" } },
     ]);
   });
+  it("never sends the items of a sale contract that became a purchase contract", async () => {
+    const { bodies } = setupContractForm();
+    renderPage(<ContractCreatePage />);
+    await reachExtras("Venda");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome do item 1" }), "Umidade");
+    await userEvent.type(screen.getByRole("textbox", { name: "Limite do item 1" }), "13");
+    for (let step = 0; step < 5; step += 1) await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Compra" }));
+    await choose("Produtor", "Produtor A");
+    await continueTo(STEP_NAMES.price);
+    await continueTo(STEP_NAMES.payment);
+    await continueTo(STEP_NAMES.delivery);
+    await continueTo(STEP_NAMES.purchaseExtras);
+    expect(screen.queryByRole("group", { name: "Padrão de classificação" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("quality_items");
+  });
 });

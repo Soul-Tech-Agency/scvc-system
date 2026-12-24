@@ -1,6 +1,6 @@
 # Registrar ou editar leitura
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Routes:** `/secagem/turnos/{id}/leituras/nova` (add a reading; optional `?hora=HH:mm`, the slot an empty row of the sheet asks for) and `/secagem/turnos/{id}/leituras/{leitura_id}` (edit; also the read-only view) · **Layout:** App · **Users:** the dryer's operator on the **phone**, outdoors, every 30 minutes; the office clerk typing a paper sheet later, many readings in a row; the owner · **Permission to open:** owner or `drying_shift:create` (new; a person: an integration key cannot add a reading), `drying_shift:read` (view), `drying_shift:update` (edit and remove); the silo picker needs `dryer:read` · **Company kind:** grain merchant only
 

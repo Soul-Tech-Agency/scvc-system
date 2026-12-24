@@ -56,6 +56,34 @@ describe("QualityItemsField: accessibility and keyboard", () => {
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
+  it("clears the limit when its kind changes, and says so", async () => {
+    renderPage(<Harness items={[MOISTURE]} />);
+    const pick = async (option: string) => {
+      await userEvent.click(await screen.findByRole("combobox", { name: "Tipo de limite do item 1" }));
+      await userEvent.click(await screen.findByRole("option", { name: option }));
+    };
+    await pick("Texto");
+    expect(await screen.findByText("Limite limpo: o tipo mudou.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Texto do item 1" })).toHaveValue("");
+    await pick("Máximo");
+    expect(screen.getByRole("textbox", { name: "Limite do item 1" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Unidade do item 1" })).toHaveTextContent("%");
+  });
+
+  it("stops at 50 items and says so, also for the laudo", async () => {
+    renderPage(
+      <Harness items={Array.from({ length: 50 }, (_, index) => blankRow({ name: `Item ${index + 1}`, value: "1,00" }))} />,
+    );
+    await screen.findByRole("textbox", { name: "Nome do item 50" });
+    expect(screen.getByRole("button", { name: "Adicionar item" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Adicionar do laudo" })).toBeDisabled();
+    expect(screen.getByText("No máximo 50 itens.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remover o item 50" }));
+    expect(screen.getByRole("button", { name: "Adicionar item" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Adicionar do laudo" })).toBeEnabled();
+    expect(screen.queryByText("No máximo 50 itens.")).not.toBeInTheDocument();
+  });
+
   it("reorders and removes items with the keyboard alone, with the focus following the item", async () => {
     renderPage(<Harness items={[MOISTURE, INSECTS]} />);
     const down = await screen.findByRole("button", { name: "Descer o item 1" });

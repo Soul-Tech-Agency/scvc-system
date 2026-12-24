@@ -1,13 +1,14 @@
 "use client";
 
 import { ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
+import Link from "next/link";
 import { useId, useRef, useState } from "react";
 
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ import { useContractsTotals, type TotalsGroup } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
 import { TOTALS_TEXTS, harvestLabel, isRemovedName, productLabel, productLine, totalsSummary } from "../lib/contracts-totals";
 import { isForbidden } from "../lib/page-errors";
+import { harvestPositionPath } from "../lib/paths";
 import { ProductBlock } from "./contracts-totals-product";
 
 function GroupBlock({
@@ -23,11 +25,13 @@ function GroupBlock({
   defaultOpen,
   farm,
   statusOpen,
+  canSeePosition,
 }: {
   group: TotalsGroup;
   defaultOpen: boolean;
   farm: boolean;
   statusOpen: boolean;
+  canSeePosition: boolean;
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen} className="flex flex-col gap-3">
@@ -56,6 +60,11 @@ function GroupBlock({
         </CollapsibleTrigger>
       </h3>
       <CollapsibleContent className="flex flex-col gap-6 pl-2 md:pl-6">
+        {farm && canSeePosition && !isRemovedName(group.harvest_name) ? (
+          <Button asChild variant="link" className="h-auto w-fit p-0 max-md:min-h-11">
+            <Link href={harvestPositionPath(group.harvest_id)}>{TOTALS_TEXTS.positionLink}</Link>
+          </Button>
+        ) : null}
         {group.products.map((product) => (
           <ProductBlock
             key={product.product_id}
@@ -92,6 +101,7 @@ function EmptyTotals({ params, farm }: { params: ContractsTotalsParams; farm: bo
 
 export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams }) {
   const company = useActiveCompany();
+  const canSeePosition = useCan("finance_report:read");
   const totals = useContractsTotals(params);
   const [open, setOpen] = useState(false);
   const headingId = useId();
@@ -134,6 +144,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
             defaultOpen={index === 0}
             farm={farm}
             statusOpen={params.status === "open"}
+            canSeePosition={canSeePosition}
           />
         ))}
         <p className="text-sm text-muted-foreground">{TOTALS_TEXTS.grossNote}</p>

@@ -1,6 +1,6 @@
 # Uma ficha de turno (as leituras, as médias e os dados do turno)
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/turnos/{id}` · **Layout:** App · **Users:** the dryer's operator on the **phone** (adds the next reading, checks the last ones), the owner or manager (reads the sheet like the paper one), the office clerk (fixes a reading typed wrong) · **Permission to open:** owner or `drying_shift:read`; "Adicionar leitura" needs `drying_shift:create`, changing the shift or one of its readings needs `drying_shift:update`, removing the shift needs `drying_shift:delete` · **Company kind:** grain merchant only
 

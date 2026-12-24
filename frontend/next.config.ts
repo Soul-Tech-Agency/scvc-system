@@ -76,14 +76,8 @@ const securityHeaders = [
 ];
 
 const REMOVED_SCREENS = [
-  { source: "/secagem/:path*", destination: "/balanca/tickets" },
+  { source: "/secagem/:path*", destination: "/" },
   { source: "/comercial/capacidade-de-recebimento", destination: "/painel" },
-  {
-    source: "/comercial/posicao-da-safra",
-    has: [{ type: "query" as const, key: "safra", value: "(?<harvest>[0-9a-fA-F-]{36})" }],
-    destination: "/estoque/safras/:harvest",
-  },
-  { source: "/comercial/posicao-da-safra", destination: "/estoque/safras" },
   { source: "/comercial/padroes-de-classificacao/:path*", destination: "/comercial/contratos" },
   { source: "/financeiro/resumo-por-categoria", destination: "/financeiro/categorias" },
   { source: "/financeiro/relatorio-de-gastos/:path*", destination: "/financeiro/lancamentos" },

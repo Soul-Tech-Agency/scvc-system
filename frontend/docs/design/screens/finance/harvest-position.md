@@ -1,6 +1,6 @@
 # Posição da safra
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/estoque/safras` (or to the harvest, with `?safra=`). The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): the grain merchant's screen no longer exists and its address leads to `/estoque/safras` (or to the harvest, with `?safra=`). The farm keeps its own (`harvest-position-farm.md`). The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/comercial/posicao-da-safra` (the harvest in `?safra={id}`) · **Layout:** App · **Users:** the owner or manager (what did we buy and sell this harvest, at what prices, what is uncovered, whose grain is in the silo), the grain buyer and the financial clerk (check the unpriced operations); read-only for everyone, the only action is "Fechar safra" · **Permission to open:** owner or `finance_report:read`; the list of owners needs `stock_balance:read`; "Fechar safra" needs `harvest_closing:create`; the harvest picker needs `harvest:read` · **Company kinds:** grain merchant; a farm has the read-only version, `harvest-position-farm.md` (same route)
 

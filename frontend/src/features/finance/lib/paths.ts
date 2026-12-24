@@ -97,6 +97,12 @@ export const COMMERCIAL_PATHS = {
   withdrawals: "/comercial/retiradas",
 } as const;
 
+export const HARVEST_POSITION_PATH = "/comercial/posicao-da-safra";
+
+export function harvestPositionPath(harvestId: string): string {
+  return `${HARVEST_POSITION_PATH}?safra=${harvestId}`;
+}
+
 export const COMMISSIONS_PATH = "/financeiro/comissoes";
 
 export function contractCommissionsPath(contractId: string): string {

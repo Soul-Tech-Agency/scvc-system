@@ -396,11 +396,12 @@ export const HIDDEN_RESOURCES: ReadonlySet<string> = new Set([
 export function permissionsForKind(
   catalog: readonly string[],
   kind: CompanyKind,
+  held: readonly string[] = [],
 ): string[] {
   return catalog.filter((code) => {
     const separator = code.lastIndexOf(":");
     if (separator <= 0) return true;
     const resource = code.slice(0, separator);
-    return !HIDDEN_RESOURCES.has(resource) && servesKind(resource, kind);
+    return (!HIDDEN_RESOURCES.has(resource) || held.includes(code)) && servesKind(resource, kind);
   });
 }

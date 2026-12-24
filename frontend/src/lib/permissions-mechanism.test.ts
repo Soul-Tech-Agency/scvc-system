@@ -38,6 +38,14 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     expect(permissionsForKind([...hidden, ...kept], "farm")).toEqual(["finance_report:read"]);
   });
 
+  it("keeps a hidden permission only for who already has it, code by code", () => {
+    const catalog = ["dryer:create", "dryer:read", "quality_standard:read", "quality_standard:update", "partner:read"];
+    const held = ["dryer:read", "quality_standard:update"];
+
+    expect(permissionsForKind(catalog, "grain_merchant", held)).toEqual([...held, "partner:read"]);
+    expect(permissionsForKind(catalog, "farm", held)).toEqual(["quality_standard:update", "partner:read"]);
+  });
+
   it("gives a hint line only to a resource that has one", () => {
     const hints = { purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços." };
     expect(resourceHint("purchase_request", hints)).toBe(

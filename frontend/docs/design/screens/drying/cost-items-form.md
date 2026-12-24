@@ -1,6 +1,6 @@
 # O que entra no custo da secagem
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/custo/o-que-entra` · **Layout:** App · **Users:** the cerealista's owner or manager (sets once, revisits when a bill changes) · **Permission to open:** owner or `drying_cost:read` (view); changing needs `drying_cost:update`; the picker of categories needs `category:read` · **Company kind:** grain merchant only
 

@@ -162,7 +162,7 @@ test.describe("Contracts totals (QA)", () => {
       farmOwner,
     );
     const panel = page.getByRole("region", { name: "Totais dos contratos" });
-    await expect(panel.getByText("Soma dos contratos de venda do filtro.")).toBeVisible();
+    await expect(panel.getByText("Soma dos contratos de venda do filtro. A posição da safra mostra o que falta vender.")).toBeVisible();
     await expect(panel.getByText(/Compra|Mais venda|Mais compra|Situação indisponível/)).toHaveCount(0);
     expect(queries.at(-1)?.get("kind")).toBe("sale");
     await clean(page);

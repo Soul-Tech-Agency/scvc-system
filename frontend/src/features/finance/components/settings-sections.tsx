@@ -37,6 +37,8 @@ import {
 export const SETTINGS_SECTION_TEXTS = {
   shareholdersTitle: "Sócios",
   shareholdersSentence:
+    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na capacidade de recebimento nem no fechamento de safra.",
+  farmShareholdersSentence:
     "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na capacidade de recebimento nem na posição da safra.",
   noShareholders: "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros.",
   noShareholdersReadOnly: "Nenhum sócio informado.",
@@ -107,7 +109,7 @@ export function shareholdersConfirmText(
   const entering = next.filter((item) => !storedIds.has(item.partner_id));
   const leaving = stored.filter((item) => !nextIds.has(item.partner_id));
   const where = grainMerchant
-    ? "na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra"
+    ? "na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros do fechamento de safra"
     : "na linha Terceiros da posição da safra";
   const consequence =
     leaving.length === 0
@@ -263,7 +265,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
       <SectionHeading
         id={SHAREHOLDERS_SECTION_ID}
         title={SETTINGS_SECTION_TEXTS.shareholdersTitle}
-        sentence={SETTINGS_SECTION_TEXTS.shareholdersSentence}
+        sentence={grainMerchant ? SETTINGS_SECTION_TEXTS.shareholdersSentence : SETTINGS_SECTION_TEXTS.farmShareholdersSentence}
       />
       {stored.length === 0 ? (
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.noShareholders}</p>
@@ -527,7 +529,7 @@ export function ShareholdersReadOnly({ settings, grainMerchant }: { settings: Fi
       <SectionHeading
         id={SHAREHOLDERS_SECTION_ID}
         title={SETTINGS_SECTION_TEXTS.shareholdersTitle}
-        sentence={SETTINGS_SECTION_TEXTS.shareholdersSentence}
+        sentence={grainMerchant ? SETTINGS_SECTION_TEXTS.shareholdersSentence : SETTINGS_SECTION_TEXTS.farmShareholdersSentence}
       />
       {settings.shareholders.length === 0 ? (
         <p>{SETTINGS_SECTION_TEXTS.noShareholdersReadOnly}</p>

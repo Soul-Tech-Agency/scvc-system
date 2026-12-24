@@ -29,7 +29,7 @@ describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Compras", "Vendas"],
+    ["Contratos", "Compras", "Vendas", "Posição da safra"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
@@ -123,7 +123,7 @@ describe("visibleNavigation", () => {
       ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
-      ["/estoque/safras", "harvest:read"],
+      ["/estoque/safras", ["harvest:read", "finance_report:read"]],
       ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],
       ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
@@ -185,13 +185,37 @@ describe("visibleNavigation", () => {
     expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
   });
 
+  it("keeps Posição da safra on the farm, for whoever reads the production or the contracts, and not on the grain merchant", () => {
+    const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
+      visibleNavigation(kind, restricted(...permissions))
+        .find((section) => section.label === "Comercial")
+        ?.items.map((item) => item.label) ?? [];
+
+    expect(commercial("farm", "field_cost:read")).toEqual(["Posição da safra"]);
+    expect(commercial("farm", "contract:read")).toContain("Posição da safra");
+    expect(commercial("farm", "finance_report:read")).not.toContain("Posição da safra");
+    expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
+    expect(commercial("grain_merchant", "field_cost:read", "contract:read", "finance_report:read")).not.toContain(
+      "Posição da safra",
+    );
+  });
+
+  it("keeps Safras in the menu of a grain merchant's member who only reads the reports", () => {
+    const stock = (kind: "farm" | "grain_merchant") =>
+      visibleNavigation(kind, restricted("finance_report:read"))
+        .find((section) => section.label === "Estoque")
+        ?.items.map((item) => item.label) ?? [];
+
+    expect(stock("grain_merchant")).toEqual(["Safras"]);
+    expect(stock("farm")).toEqual([]);
+  });
+
   it.each(["farm", "grain_merchant"] as const)("leads to no removed screen in the menu of a %s", (kind) => {
     const hrefs = visibleNavigation(kind, owner).flatMap((section) => section.items.map((item) => item.href));
 
     for (const removed of [
       "/secagem",
       "/comercial/capacidade-de-recebimento",
-      "/comercial/posicao-da-safra",
       "/comercial/padroes-de-classificacao",
       "/financeiro/resumo-por-categoria",
     ]) {

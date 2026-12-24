@@ -1,6 +1,6 @@
 # Turnos de secagem
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/turnos` · **Layout:** App · **Users:** the dryer's operator on the **phone**, outdoors, during the shift (opens the app to add the next reading); the owner or manager (follows the drying and finds problems); the office clerk typing a paper sheet · **Permission to open:** owner or `drying_shift:read`; "Abrir turno" and "Adicionar leitura" need `drying_shift:create`, removing needs `drying_shift:delete` · **Company kind:** grain merchant only
 

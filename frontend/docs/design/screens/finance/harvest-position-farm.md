@@ -1,7 +1,5 @@
 # Posição da safra (fazenda)
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/estoque/safras`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
-
 **Route:** `/comercial/posicao-da-safra` (the safra in `?safra={id}`) · **Layout:** App · **Users:** the farm's owner or manager (how much of the safra is produced, how much is already sold, what is left to sell) · **Permission to open:** owner, or any of `field_cost:read` (produced) and `contract:read` (sold); the safra picker needs `harvest:read` · **Company kinds:** `farm` only; a grain merchant's page is `harvest-position.md` (same route, chosen by the company's kind)
 Rules: `backend/crates/finance/docs/harvest-position.md` ("The farm's harvest position"), `backend/crates/finance/docs/company-kinds.md`, `backend/crates/farming/docs/costs-and-yield.md` (harvest comparison), `backend/crates/finance/docs/contracts.md`. Feature spec: `docs/product/features/farm-vs-grain-merchant.md` (slice 2, AC-9 to AC-11). Patterns: `design-system.md` 3.5, 6.2, 6.6, 6.7, 7.1.
 

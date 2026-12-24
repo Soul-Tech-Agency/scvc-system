@@ -44,7 +44,7 @@ Entries defined by the stock and audit specs (backlog #4 and #5); both groups se
 | Estoque | Saldos | `/estoque/saldos` | `Boxes` | `stock_balance:read` |
 | Estoque | Movimentos | `/estoque/movimentos` | `ArrowLeftRight` | `movement:read` |
 | Estoque | Produtos | `/estoque/produtos` | `Package` | `product:read` |
-| Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read` |
+| Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read`; on a `grain_merchant` also `finance_report:read` (the closings only) |
 | Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
 | Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |
 
@@ -85,6 +85,8 @@ Entries added by the batch-1 specs (taxes withheld from purchases, brokers on co
 | Financeiro | Comissões | `/financeiro/comissoes` | `BadgePercent` | `commission:read` | both |
 
 **Removed screens** (user, 2026-12-24, improvement round item 2): the group Secagem ("Turnos", "Custo da secagem", "Secadores e silos"), "Capacidade de recebimento", "Posição da safra", "Padrões de classificação", "Resumo por categoria" and "Relatório de gastos" are out of the menu and have no page. `REMOVED_SCREENS` in `next.config.ts` redirects each old address to the closest living screen; the data, the API reads, the exports and the assistants' operations stay.
+
+**Of these, "Posição da safra" left only the grain merchant** (user, 2026-12-24): on a farm it stays, after "Vendas" (`/comercial/posicao-da-safra`, icon `ChartNoAxesCombined`, group Comercial, any of `field_cost:read` and `contract:read`; `screens/finance/harvest-position-farm.md`). The page itself takes a grain merchant to Safras, so this address is not in `REMOVED_SCREENS`. Old Secagem addresses lead to `/`, the home of each person, because a farm has no Tickets.
 
 The closing pages (`/comercial/fechamentos-de-safra/novo?safra=` and `/comercial/fechamentos-de-safra/{id}`) are `grain_merchant` only (on a farm they show "not available", 6.7, without calling the API) and are not in the sidebar: they are reached from "Safras" (group Estoque; the row's actions and the harvest's page), which stays the active item on them (`alsoActiveFor`, 3.2).
 

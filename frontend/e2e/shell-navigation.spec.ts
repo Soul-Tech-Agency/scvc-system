@@ -127,7 +127,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
@@ -184,7 +184,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual(["Geral", "Comercial", "Tarefas", "Companhia"]);
     expect(texts(groups, "Geral")).toEqual(["Resumo"]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas", "Posição da safra"]);
     expect(texts(groups, "Companhia")).toEqual(["Dados da companhia", "Assistentes conectados"]);
   });
 

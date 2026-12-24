@@ -73,6 +73,11 @@ export const employeePaymentSummaryKeys = {
   summary: (params: EmployeePaymentSummaryParams) => [FINANCE_SCOPE, "employee-payment-summary", params] as const,
 };
 
+export const farmPositionKeys = {
+  production: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "production", harvestId] as const,
+  contracts: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "contracts", harvestId] as const,
+};
+
 export const employmentKindKeys = {
   all: [FINANCE_SCOPE, "employment-kind"] as const,
   detail: (partnerId: string) => [FINANCE_SCOPE, "employment-kind", partnerId] as const,

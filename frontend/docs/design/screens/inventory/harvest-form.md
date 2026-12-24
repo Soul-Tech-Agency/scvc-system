@@ -77,7 +77,7 @@ Read with `GET /harvest-closings?harvest_id={id}&per_page=1`, only by the owner 
 
 | Situation | What the page shows |
 |---|---|
-| No closing in force | "Fechar safra" (`outline`, in the header) for the owner or `harvest_closing:create`, to `/comercial/fechamentos-de-safra/novo?safra={id}` |
+| No closing in force | "Fechar safra" (`outline`, in the header) for the owner or `harvest_closing:create` with `finance_report:read`, to `/comercial/fechamentos-de-safra/novo?safra={id}` |
 | A closing in force | `Alert` info "Safra fechada em {dd/MM/yyyy}", the badge "Parcial" when it is partial, "O fechamento guarda os números da safra nesse dia.", and "Ver o fechamento" |
 | Closed and reopened before | "Esta safra já foi fechada e reaberta antes." with "Ver o histórico de fechamentos", and "Fechar safra" as above |
 

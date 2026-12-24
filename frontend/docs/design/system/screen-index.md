@@ -191,6 +191,7 @@ Harvest position, receiving capacity, and harvest closing (backlog #21, #31, #32
 
 | Screen | Route | Spec |
 |---|---|---|
+| Posição da safra on a farm (read-only: Produzido, Vendido em contrato, Fixado, A vender) | `/comercial/posicao-da-safra` | `screens/finance/harvest-position-farm.md` |
 | Fechar safra (the preview and the confirmation) | `/comercial/fechamentos-de-safra/novo` | `screens/finance/harvest-closing-form.md` |
 | Fechamento da safra (with the reopening, the history of the harvest's closings) | `/comercial/fechamentos-de-safra/{id}` | `screens/finance/harvest-closing.md` |
 
@@ -262,6 +263,8 @@ Tasks, routines, and daily inspections (backlog #35), both company kinds. The ro
 | Uma execução da rotina | `/tarefas/execucoes/{id}` | `screens/tasks/routine-run.md` |
 
 Removed screens (user, 2026-12-24, improvement round item 2): their specs stay as history, marked **Removed** at the top (`screens/drying/`, and in `screens/finance/` `receiving-capacity.md`, `harvest-position.md`, `harvest-position-farm.md`, `quality-standards.md`, `quality-standard-form.md`, `category-report.md`, `expense-report.md` and `expense-report-print.md`). The old addresses redirect (`REMOVED_SCREENS` in `next.config.ts`).
+
+`harvest-position-farm.md` is in use: Posição da safra left only the grain merchant.
 
 Farming (backlog #39), **farms only**. The routes and bodies are the modules' docs (`backend/crates/farming/docs/`, `backend/crates/drying/docs/`); the modules are not in `openapi.json` yet, so each spec's operation names follow the pattern `farming_<entity>_<usecase>` and `drying_<entity>_<usecase>` and are confirmed when the backends are built.
 

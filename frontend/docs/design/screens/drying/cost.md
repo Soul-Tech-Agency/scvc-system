@@ -1,6 +1,6 @@
 # Custo da secagem e limpeza
 
-> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/balanca/tickets`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
 
 **Route:** `/secagem/custo` · **Layout:** App · **Users:** the cerealista's owner or manager (does the fee pay for drying?); the financial clerk who feeds the bills · **Permission to open:** owner or `drying_cost:read`; changing what counts needs `drying_cost:update` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
