@@ -29,7 +29,7 @@ For the user on resume: approve the AC-71 golden PDF/PNG of #87; the #87 review 
 | Switch `main` to `build/first-round` (G3) | Maestro | done 2026-11-26: origin/main = ed520ad6 (force-with-lease; backup/main-antes-troca, archive branch and tag hold 0240a25f) | origin/main ed520ad6 | — | user: default branch and force-push protection on GitHub |
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
-| #89 SEC-04 constant-time login | — | in review, ported to main (user, 2026-12-24) | agent/login-constant-time c40a2e1c8 | two questions to the user (below) | Phase 2 |
+| #89 SEC-04 constant-time login | — | slice 1 merged (PR #56, d7f2ed98a, 2026-12-24); not deployed | main | | Phase 2 |
 | Phase 1 e2e follow-up (1.F-13) | frontend-dev (session scvc-system-20, agent/e2e13), user OK 2026-12-02 09:45 | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4; lists.spec:607 tablet 44 px check fails at 43.99997 by sub-pixel) | — | WIP slot | test-only fix branch after fdue |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
