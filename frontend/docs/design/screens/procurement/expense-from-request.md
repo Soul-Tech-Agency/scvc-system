@@ -31,7 +31,7 @@ flowchart TD
     G -->|"Registrar"| H["POST com purchase_request_id"]
     H -->|"201"| I["Toast do formulário e volta ao pedido com despesa=lancada"]
     I --> J["O pedido espera o financeiro avisar: a cada 3 s, até 40 vezes"]
-    J --> K["O pedido mostra o Pago e sai de Falta lançar"]
+    J --> K["O pedido mostra a situação da despesa e sai de Falta lançar"]
     H -->|"422 purchase_request_not_bought ou has_expense"| L["Alert no formulário, com o botão Ver o pedido"]
 ```
 
@@ -149,10 +149,10 @@ As each form. The notice and the kind `Alert` are full-width `Alert`s above the 
 
 | AC | Where |
 |---|---|
-| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Pago R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
+| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
 | AC-21 (a stock product: the input purchase form opens with the product, the cost, and the date; the quantity is typed in liters) | the table of the purchase of supplies |
 | AC-21a (the clerk chooses a plain payable for a stock product, or an input purchase for a request without one: accepted) | "Entry points": the suggested kind, the other button, the kind `Alert` |
-| AC-22, AC-22a ("Pago" with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |
+| AC-22, AC-22a (the expense's state with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |
 | AC-23 (not bought: `purchase_request_not_bought`; a second expense: `purchase_request_has_expense`) | "What the form reads and checks"; the 422 states |
 | AC-24 (the payable removed or the purchase canceled: "Despesa desfeita", back to "Falta lançar") | the request's page; "Lançar despesa" is offered again |
 | AC-26 (without the permission the button is not shown; the expense follows `finance`'s rules) | "Entry points" |
