@@ -14,7 +14,14 @@ const CHECK_PDF: &str = "Confira os dados do PDF na página de envio.";
 const UNKNOWN_FILE: &str = "Há um item para um arquivo que não está no lote.";
 const MAX_TEXT: usize = 120;
 
-/// A free text as shown: control and bidi characters dropped, at most
+pub(crate) fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// A free text as shown: control, bidi and invisible characters dropped, at most
 /// `MAX_TEXT` characters, ending in "…" when cut.
 pub(crate) fn clean(value: &Value) -> String {
     let kept: Vec<char> = value
@@ -23,6 +30,7 @@ pub(crate) fn clean(value: &Value) -> String {
         .chars()
         .filter(|character| {
             !character.is_control()
+                && !is_invisible(*character)
                 && !matches!(
                     character,
                     '\u{061c}'
@@ -316,5 +324,18 @@ mod tests {
         assert!(clean(&json!(long)).ends_with('…'));
         assert_eq!(clean(&json!("a".repeat(MAX_TEXT))), "a".repeat(MAX_TEXT));
         assert!(clean(&json!("x\u{2067}y\n")).eq("xy"));
+        for hidden in [
+            '\u{ad}',
+            '\u{200b}',
+            '\u{200c}',
+            '\u{200d}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{e0000}',
+            '\u{e0041}',
+            '\u{e007f}',
+        ] {
+            assert_eq!(clean(&json!(format!("São{hidden} João"))), "São João");
+        }
     }
 }

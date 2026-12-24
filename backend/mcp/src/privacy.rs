@@ -254,12 +254,12 @@ impl Employees {
     }
 
     /// A write that touches the payroll (AC-8c): one naming a payroll title or settlement in
-    /// its path or body, one that sets a category's `is_payroll`, or a title in a payroll
-    /// category.
+    /// its path or body, one that sets a category's `is_payroll`, or a title or an
+    /// input purchase in a payroll category.
     pub fn payroll_write(&self, path: &str, path_args: &Map<String, Value>, body: &Value) -> bool {
         let collection = path.trim_start_matches('/').split('/').next();
         (collection == Some("categories") && body.get("is_payroll").is_some())
-            || (collection == Some("titles")
+            || (matches!(collection, Some("titles" | "input-purchases"))
                 && body["category_id"]
                     .as_str()
                     .is_some_and(|id| self.payroll_categories.contains(&canonical(id))))

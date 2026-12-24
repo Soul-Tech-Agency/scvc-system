@@ -7757,6 +7757,14 @@ mod tests {
         };
         let edit = |title: &Value| json!({ "description": "Mudado pelo assistente", "version": title["data"]["version"] });
         let path_of = |title: &Value| format!("/titles/{}", title["data"]["id"].as_str().unwrap());
+        let input_purchase = |category: &str| {
+            json!({
+                "supplier_id": Uuid::now_v7(), "purchased_on": "2026-11-05",
+                "category_id": category,
+                "items": [{ "product_id": Uuid::now_v7(), "quantity": 10, "cost": 100 }],
+                "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
         let cases = [
             (
                 "PATCH",
@@ -7772,6 +7780,11 @@ mod tests {
             ("PATCH", path_of(&payroll_title), edit(&payroll_title)),
             ("POST", "/settlements".to_string(), settle(&employee_title)),
             ("POST", "/settlements".to_string(), settle(&payroll_title)),
+            (
+                "POST",
+                "/input-purchases".to_string(),
+                input_purchase(&salaries),
+            ),
         ];
 
         for (method, path, body) in cases {
@@ -7792,6 +7805,15 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "POST",
+            "/input-purchases",
+            input_purchase(&energy),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
         let changed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
         )

@@ -270,6 +270,14 @@ fn write_server(resource: String, ledger: Shared) -> Router {
         .fallback_service(write_api(resource, ledger))
 }
 
+fn input_purchase(category: &str) -> Value {
+    json!({ "operation_id": "finance_input_purchase_register", "body": {
+        "supplier_id": OPEN_SETTLEMENT, "purchased_on": "2026-11-05", "category_id": category,
+        "items": [{ "product_id": OPEN_TITLE, "quantity": 10, "cost": 100 }],
+        "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+    } })
+}
+
 #[tokio::test]
 async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
     let ledger = Shared::default();
@@ -282,6 +290,7 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "kind": "payable", "description": "INSS", "category_id": PAYROLL_CATEGORY,
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
+        input_purchase(PAYROLL_CATEGORY),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
         json!({ "operation_id": "finance_settlement_update", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "amount": 100 } }),
@@ -304,6 +313,7 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "kind": "payable", "description": "Luz", "category_id": ENERGY_CATEGORY,
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
+        input_purchase(ENERGY_CATEGORY),
     ] {
         let (_, text) = server
             .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
