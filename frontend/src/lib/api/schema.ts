@@ -66976,7 +66976,10 @@ export interface operations {
     app_upload_open: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -67081,7 +67084,10 @@ export interface operations {
     app_upload_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
             path: {
                 /** @description The upload's id */
                 id: string;
@@ -67150,7 +67156,10 @@ export interface operations {
     app_upload_cancel: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
             path: {
                 /** @description The upload's id */
                 id: string;
@@ -67227,6 +67236,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
                 /** @description The part's SHA-256, in lowercase hex */
                 "Part-Sha256": string;
             };

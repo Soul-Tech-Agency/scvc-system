@@ -12,6 +12,7 @@ use utoipa::{Modify, OpenApi};
 
 pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
+const UPLOADS: &str = "/uploads";
 const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
 const OWN_503_TIMEOUT: &str = "; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
@@ -71,6 +72,25 @@ impl Modify for Conventions {
                 .build()
                 .into(),
         );
+        for (path, item) in &mut openapi.paths.paths {
+            if !path.starts_with(UPLOADS) {
+                continue;
+            }
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation.parameters.get_or_insert_default().insert(
+                    0,
+                    RefOr::Ref(Ref::new(format!(
+                        "#/components/parameters/{COMPANY_HEADER_PARAMETER}"
+                    ))),
+                );
+            }
+        }
     }
 }
 

@@ -64990,6 +64990,11 @@
           "app"
         ],
         "operationId": "app_upload_open",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -65117,6 +65122,9 @@
         "operationId": "app_upload_get",
         "parameters": [
           {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
             "name": "id",
             "in": "path",
             "description": "The upload's id",
@@ -65204,6 +65212,9 @@
         ],
         "operationId": "app_upload_cancel",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
           {
             "name": "id",
             "in": "path",
@@ -65297,6 +65308,9 @@
         ],
         "operationId": "app_upload_part_put",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
           {
             "name": "id",
             "in": "path",
