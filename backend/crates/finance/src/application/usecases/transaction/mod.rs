@@ -33,6 +33,7 @@ pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> Lab
     let mut ids = LabelIds::default();
     for entry in entries {
         ids.accounts.push(entry.transaction.account_id());
+        ids.transaction_cards.push(entry.transaction.id());
         ids.accounts.extend(entry.counterpart_account_id);
         ids.categories.extend(entry.category_id);
         ids.plantings.extend(entry.transaction.planting_id());

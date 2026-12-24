@@ -34,6 +34,9 @@ finance_account_transfer transaction:create
 finance_account_update account:update
 finance_board_price_register board_price:create
 finance_board_price_remove board_price:delete
+finance_card_register account:create
+finance_card_remove account:delete
+finance_card_update account:update
 finance_category_register category:create
 finance_category_remove category:delete
 finance_category_update category:update

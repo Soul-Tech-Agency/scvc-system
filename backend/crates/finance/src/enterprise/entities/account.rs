@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::card_number::check_no_card_number;
 use crate::enterprise::value_objects::text::{ACCOUNT_NUMBER, BANK_CODE, BRANCH, NAME};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +91,7 @@ impl Account {
         opening_on: NaiveDate,
     ) -> Result<Self, DomainError> {
         let name = NAME.required(name)?;
+        check_no_card_number(NAME.field, &name)?;
         check_bank(kind, bank.as_ref())?;
         Ok(Self {
             id: Uuid::now_v7(),
@@ -172,7 +174,9 @@ impl Account {
     }
 
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
-        self.name = NAME.required(name)?;
+        let name = NAME.required(name)?;
+        check_no_card_number(NAME.field, &name)?;
+        self.name = name;
         Ok(())
     }
 
