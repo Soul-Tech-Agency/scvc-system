@@ -106,5 +106,8 @@ DROP FUNCTION finance.card_installments_period_guard();
 DROP FUNCTION finance.check_card_bill_month(uuid, uuid, date);
 DROP FUNCTION finance.card_bill_figures(uuid);
 
-ALTER TABLE finance.cards DROP CONSTRAINT cards_kind_check;
+ALTER TABLE finance.accounts DROP CONSTRAINT accounts_id_company_kind_key;
+ALTER TABLE finance.cards
+  DROP CONSTRAINT cards_id_company_kind_key,
+  DROP CONSTRAINT cards_kind_check;
 ALTER TABLE finance.cards ADD CONSTRAINT cards_kind_check CHECK (kind = 'debit');

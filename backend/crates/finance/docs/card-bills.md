@@ -16,6 +16,8 @@ The database of credit cards and their bills (ADR 0053, D4, D5 and D7, #146). No
 
 `finance.card_bill_figures(card_id)` gives each bill's total, paid, taken, credit in and out, and open amount. `document_links` has a third target, `card_bill_payment`; no code may save it before the views read it.
 
+Only a card of kind `credit` on an account of kind `card` has a `credit_cards` row: its foreign keys carry both kinds, so neither changes afterwards.
+
 ## Guards
 
 | SQLSTATE | Message | When |

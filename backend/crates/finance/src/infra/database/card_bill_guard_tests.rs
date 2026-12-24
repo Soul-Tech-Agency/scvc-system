@@ -585,6 +585,81 @@ async fn the_rows_refuse_another_company(pool: PgPool) {
     .await;
 }
 
+async fn refuse_by(tx: &mut Transaction<'static, Postgres>, sql: String, constraint: &str) {
+    run(tx, "SAVEPOINT attempt").await.unwrap();
+    let outcome = run(tx, sql.clone()).await;
+    let error = outcome.expect_err(&format!("the database accepted: {sql}"));
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.constraint()),
+        Some(constraint),
+        "{sql}"
+    );
+    run(tx, "ROLLBACK TO SAVEPOINT attempt").await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_a_credit_card_on_a_card_account_has_bills(pool: PgPool) {
+    let mut tx = started(&pool).await;
+    let (company, bank) = (company(), id("a1"));
+    let (debit, credit, card_account) = (id("d3"), id("d4"), id("a5"));
+    keep(
+        &mut tx,
+        format!(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ('{card_account}', '{company}', 'Cartão 3', 'card', 0, '2026-01-01', now());
+             INSERT INTO finance.cards
+               (id, company_id, kind, name, brand, last_digits, bank_account_id, created_at)
+             VALUES ('{debit}', '{company}', 'debit', 'Débito', 'Bandeira', '0000', '{bank}', now()),
+                    ('{credit}', '{company}', 'credit', NULL, 'Bandeira', '0000', '{bank}', now());"
+        ),
+    )
+    .await;
+    let bills = |card: Uuid, account: Uuid| {
+        format!(
+            "INSERT INTO finance.credit_cards (card_id, company_id, account_id, controlled_from)
+             VALUES ('{card}', '{company}', '{account}', '2026-01-01');"
+        )
+    };
+
+    refuse_by(
+        &mut tx,
+        bills(debit, card_account),
+        "credit_cards_card_fkey",
+    )
+    .await;
+    refuse_by(&mut tx, bills(credit, bank), "credit_cards_account_fkey").await;
+    accept(&mut tx, bills(credit, card_account)).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_kinds_of_a_card_with_bills_never_change(pool: PgPool) {
+    let mut tx = started(&pool).await;
+    let (card, account) = (id("d1"), id("a2"));
+
+    refuse_by(
+        &mut tx,
+        format!("UPDATE finance.cards SET kind = 'debit', name = 'x' WHERE id = '{card}';"),
+        "credit_cards_card_fkey",
+    )
+    .await;
+    for kind in ["bank", "cash"] {
+        refuse_by(
+            &mut tx,
+            format!("UPDATE finance.accounts SET kind = '{kind}' WHERE id = '{account}';"),
+            "credit_cards_account_fkey",
+        )
+        .await;
+    }
+    accept(
+        &mut tx,
+        format!("UPDATE finance.accounts SET name = 'Outro nome' WHERE id = '{account}';"),
+    )
+    .await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_payment_and_its_undoing_pass_with_the_cards_month_closed(pool: PgPool) {
     let mut tx = started(&pool).await;

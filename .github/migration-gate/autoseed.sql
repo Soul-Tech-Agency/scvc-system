@@ -7,6 +7,8 @@
 -- Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). A CHECK violation moves to the
 -- next candidate of that constraint's columns; a missing parent row waits for the next pass. When no pass
 -- adds a row, a nullable key to a table that stayed empty is left NULL.
+-- A key column with a default takes a parent row that has that value.
+-- The second account is a card's, so a credit card finds one.
 -- What could not be seeded is listed in ci_gate.seed_report (status <> 'seeded').
 -- Last, a few domain invariants production data always holds are applied to the generated rows, so the
 -- new migrations' guards see data like production's: every note with an issue record is an issued NF-e
@@ -122,6 +124,7 @@ BEGIN
     gen := 'ci-' || replace(tbl, '.', '-') || '-' || col || '-' || k;
     lits := ci_gate.check_literals(p_rel, p_att, true);
     IF p_n > 1 THEN SELECT coalesce(array_agg(x ORDER BY o DESC), '{}') INTO lits FROM unnest(lits) WITH ORDINALITY AS u(x, o); END IF;
+    IF p_n > 1 AND tbl = 'finance.accounts' AND col = 'kind' THEN out := ARRAY[quote_literal('card')]; END IF;
     FOREACH v IN ARRAY lits LOOP out := out || quote_literal(v); END LOOP;
     IF col ~ 'email' THEN out := out || quote_literal('ci' || k || '@example.com'); END IF;
     IF col ~ '(document|cpf|cnpj|tax_id)' THEN out := out || ARRAY[quote_literal('52998224725'), quote_literal('11222333000181')]; END IF;
@@ -170,6 +173,7 @@ DECLARE
   idx int[];
   fk record;
   parent_vals text[];
+  matches text;
   i int;
   j int;
   attempt int;
@@ -207,17 +211,22 @@ BEGIN
       END LOOP;
       CONTINUE;
     END IF;
-    EXECUTE format('SELECT ARRAY[%s] FROM %s ORDER BY 1 OFFSET %s LIMIT 1',
+    SELECT coalesce(string_agg(format('%I = %s', parent.attname, pg_get_expr(def.adbin, def.adrelid)), ' AND '), 'true')
+      INTO matches
+    FROM unnest(fk.conkey, fk.confkey) AS k(own, other)
+    JOIN pg_attrdef def ON def.adrelid = p_rel AND def.adnum = k.own
+    JOIN pg_attribute parent ON parent.attrelid = fk.parent AND parent.attnum = k.other;
+    EXECUTE format('SELECT ARRAY[%s] FROM %s WHERE %s ORDER BY 1 OFFSET %s LIMIT 1',
       (SELECT string_agg(format('quote_literal(%I::text)', att.attname), ', ' ORDER BY k.o)
          FROM unnest(fk.confkey) WITH ORDINALITY AS k(attnum, o)
          JOIN pg_attribute att ON att.attrelid = fk.parent AND att.attnum = k.attnum),
-      fk.parent, p_n - 1) INTO parent_vals;
+      fk.parent, matches, p_n - 1) INTO parent_vals;
     IF parent_vals IS NULL THEN
-      EXECUTE format('SELECT ARRAY[%s] FROM %s ORDER BY 1 LIMIT 1',
+      EXECUTE format('SELECT ARRAY[%s] FROM %s WHERE %s ORDER BY 1 LIMIT 1',
         (SELECT string_agg(format('quote_literal(%I::text)', att.attname), ', ' ORDER BY k.o)
            FROM unnest(fk.confkey) WITH ORDINALITY AS k(attnum, o)
            JOIN pg_attribute att ON att.attrelid = fk.parent AND att.attnum = k.attnum),
-        fk.parent) INTO parent_vals;
+        fk.parent, matches) INTO parent_vals;
     END IF;
     IF parent_vals IS NULL THEN
       IF p_skip_empty AND EXISTS (SELECT 1 FROM pg_attribute att

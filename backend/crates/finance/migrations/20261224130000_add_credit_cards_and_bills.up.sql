@@ -5,7 +5,10 @@ LOCK TABLE finance.cards, finance.accounts, finance.transactions,
 
 ALTER TABLE finance.cards DROP CONSTRAINT cards_kind_check;
 ALTER TABLE finance.cards
-  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit'));
+  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit')),
+  ADD CONSTRAINT cards_id_company_kind_key UNIQUE (id, company_id, kind);
+ALTER TABLE finance.accounts
+  ADD CONSTRAINT accounts_id_company_kind_key UNIQUE (id, company_id, kind);
 
 CREATE TABLE finance.credit_cards (
   card_id         UUID PRIMARY KEY,
@@ -13,13 +16,17 @@ CREATE TABLE finance.credit_cards (
   account_id      UUID NOT NULL,
   controlled_from DATE NOT NULL,
   limit_amount    BIGINT,
+  card_kind       TEXT NOT NULL DEFAULT 'credit',
+  account_kind    TEXT NOT NULL DEFAULT 'card',
   CONSTRAINT credit_cards_card_company_key UNIQUE (card_id, company_id),
   CONSTRAINT credit_cards_account_key UNIQUE (account_id),
   CONSTRAINT credit_cards_limit_check CHECK (limit_amount > 0),
-  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id)
-    REFERENCES finance.cards (id, company_id),
-  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id)
-    REFERENCES finance.accounts (id, company_id)
+  CONSTRAINT credit_cards_card_kind_check CHECK (card_kind = 'credit'),
+  CONSTRAINT credit_cards_account_kind_check CHECK (account_kind = 'card'),
+  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id, card_kind)
+    REFERENCES finance.cards (id, company_id, kind),
+  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id, account_kind)
+    REFERENCES finance.accounts (id, company_id, kind)
 );
 CREATE INDEX credit_cards_company_idx ON finance.credit_cards (company_id);
 
