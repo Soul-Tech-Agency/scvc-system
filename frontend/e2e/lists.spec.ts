@@ -109,6 +109,7 @@ test.describe("list: the state lives in the URL", () => {
     await expect.poll(() => urlParams(page)).toEqual({ por_pagina: "50" });
     await expect(page.getByRole("link", { name: /^Parceiro \d+$/ })).toHaveCount(50);
     await page.getByRole("button", { name: "Página 2", exact: true }).click();
+    await expect(page).toHaveURL(/pagina=2/);
     await page.reload();
     await loaded(page);
     expect(urlParams(page)).toEqual({ por_pagina: "50", pagina: "2" });
@@ -299,7 +300,7 @@ test.describe("list: loading, fetching, empty, and error states", () => {
     await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
     await page.getByRole("button", { name: "Limpar filtros" }).first().click();
     await loaded(page);
-    expect(urlParams(page)).toEqual({});
+    await expect.poll(() => urlParams(page)).toEqual({});
   });
 });
 
