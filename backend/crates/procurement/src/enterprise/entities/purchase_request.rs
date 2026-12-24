@@ -9,6 +9,7 @@ use crate::enterprise::value_objects::bought::Bought;
 use crate::enterprise::value_objects::cancellation::Cancellation;
 use crate::enterprise::value_objects::choice::Choice;
 use crate::enterprise::value_objects::expense_link::ExpenseLink;
+use crate::enterprise::value_objects::mark::Mark;
 use crate::enterprise::value_objects::purchase_unit::PurchaseUnit;
 use crate::enterprise::value_objects::quantity::Quantity;
 use crate::enterprise::value_objects::request_number::RequestNumber;
@@ -163,6 +164,7 @@ pub struct RestoredPurchaseRequest {
     pub notes: Option<String>,
     pub status: PurchaseRequestStatus,
     pub quotes: Vec<Quote>,
+    pub mark: Option<Mark>,
     pub choice: Option<Choice>,
     pub approval: Option<Approval>,
     pub bought: Option<Bought>,
@@ -187,6 +189,7 @@ pub struct PurchaseRequest {
     status: PurchaseRequestStatus,
     quotes: Vec<Quote>,
     totals: Vec<i64>,
+    mark: Option<Mark>,
     choice: Option<Choice>,
     approval: Option<Approval>,
     bought: Option<Bought>,
@@ -215,11 +218,12 @@ const QUANTITY_TOTAL: TotalRules = TotalRules {
 };
 
 fn priced(quote: &Quote, quantity: Quantity, rules: &TotalRules) -> Result<i64, DomainError> {
-    match quote.total(quantity) {
-        None => Err(invalid(rules.field, rules.too_large)),
-        Some(0) => Err(invalid(rules.field, rules.zero)),
-        Some(total) => Ok(total),
+    if quote.goods_total(quantity) == Some(0) {
+        return Err(invalid(rules.field, rules.zero));
     }
+    quote
+        .total(quantity)
+        .ok_or_else(|| invalid(rules.field, rules.too_large))
 }
 
 impl PurchaseRequest {
@@ -250,6 +254,7 @@ impl PurchaseRequest {
             status: Waiting,
             quotes: Vec::new(),
             totals: Vec::new(),
+            mark: None,
             choice: None,
             approval: None,
             bought: None,
@@ -285,6 +290,7 @@ impl PurchaseRequest {
             status: data.status,
             quotes: data.quotes,
             totals,
+            mark: data.mark,
             choice: data.choice,
             approval: data.approval,
             bought: data.bought,
@@ -293,7 +299,11 @@ impl PurchaseRequest {
             version: data.version,
             created_at: data.created_at,
         };
-        if !request.is_consistent() {
+        let mark_is_known = request
+            .mark
+            .as_ref()
+            .is_none_or(|mark| request.quote(mark.quote_id()).is_some());
+        if !mark_is_known || !request.is_consistent() {
             return Err(invalid(
                 "status",
                 "A situação do pedido não confere com os seus dados.",
@@ -372,6 +382,10 @@ impl PurchaseRequest {
 
     pub fn quotes(&self) -> &[Quote] {
         &self.quotes
+    }
+
+    pub fn mark(&self) -> Option<&Mark> {
+        self.mark.as_ref()
     }
 
     pub fn choice(&self) -> Option<&Choice> {
@@ -547,6 +561,10 @@ impl PurchaseRequest {
             self.quantity = quantity;
         }
         if let Some(totals) = totals {
+            let marked = self.marked_index();
+            if marked.is_some_and(|index| self.totals.get(index) != totals.get(index)) {
+                self.mark = None;
+            }
             self.totals = totals;
         }
         if let Some(unit) = new_unit {
@@ -598,6 +616,11 @@ impl PurchaseRequest {
         let mut changed = self.quotes[index].clone();
         let differs = changed.change(changes)?;
         let total = priced(&changed, self.quantity, &QUOTE_TOTAL)?;
+        let another_offer =
+            changed.store_name() != self.quotes[index].store_name() || total != self.totals[index];
+        if another_offer && self.marked_index() == Some(index) {
+            self.mark = None;
+        }
         self.quotes[index] = changed;
         self.totals[index] = total;
         Ok(differs)
@@ -606,12 +629,57 @@ impl PurchaseRequest {
     pub fn remove_quote(&mut self, quote_id: Uuid) -> Result<Quote, DomainError> {
         self.check_open()?;
         let index = self.position(quote_id)?;
+        if self.marked_index() == Some(index) {
+            self.mark = None;
+        }
         let removed = self.quotes.remove(index);
         self.totals.remove(index);
         if self.status == Quoting && self.quotes.is_empty() {
             self.status = Waiting;
         }
         Ok(removed)
+    }
+
+    fn marked_index(&self) -> Option<usize> {
+        let marked = self.mark.as_ref()?.quote_id();
+        self.quotes.iter().position(|quote| quote.id() == marked)
+    }
+
+    pub fn mark_quote(
+        &mut self,
+        quote_id: Uuid,
+        reason: Option<&str>,
+        marked_by: Option<Uuid>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        self.check_open()?;
+        self.position(quote_id)?;
+        let reason = CHOICE_REASON.optional(reason)?;
+        let same = self
+            .mark
+            .as_ref()
+            .is_some_and(|mark| mark.quote_id() == quote_id && mark.reason() == reason.as_deref());
+        if same {
+            return Ok(false);
+        }
+        self.mark = Some(Mark::new(quote_id, reason, marked_by, now));
+        Ok(true)
+    }
+
+    pub fn unmark(&mut self) -> Result<bool, DomainError> {
+        self.check_open()?;
+        Ok(self.mark.take().is_some())
+    }
+
+    fn take_choice(&mut self, choice: Choice) {
+        if self
+            .mark
+            .as_ref()
+            .is_some_and(|mark| Some(mark.quote_id()) != choice.quote_id())
+        {
+            self.mark = None;
+        }
+        self.choice = Some(choice);
     }
 
     fn select(
@@ -664,7 +732,7 @@ impl PurchaseRequest {
     ) -> Result<(), DomainError> {
         self.check_choose(approval_required)?;
         let choice = self.select(selection, chosen_by, now)?;
-        self.choice = Some(choice);
+        self.take_choice(choice);
         self.approval = None;
         self.status = AwaitingApproval;
         Ok(())
@@ -797,7 +865,7 @@ impl PurchaseRequest {
         if !self.buys_approved_choice() {
             self.approval = None;
         }
-        self.choice = Some(choice);
+        self.take_choice(choice);
         self.bought = Some(Bought::new(date, bought_by));
         self.status = BoughtStatus;
         Ok(())

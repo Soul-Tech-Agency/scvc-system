@@ -47526,7 +47526,7 @@
           }
         ],
         "requestBody": {
-          "description": "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional)",
+          "description": "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number)",
           "content": {
             "application/json": {
               "schema": {
@@ -47538,7 +47538,7 @@
         },
         "responses": {
           "201": {
-            "description": "The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`",
+            "description": "The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`",
             "content": {
               "application/json": {
                 "schema": {
@@ -47568,7 +47568,7 @@
             }
           },
           "403": {
-            "description": "Missing `purchase_request:create` (`forbidden`)",
+            "description": "Missing `purchase_request:create`, or `quote:create` when `quote` comes (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47598,7 +47598,7 @@
             }
           },
           "422": {
-            "description": "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters",
+            "description": "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47824,7 +47824,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `total`, the quantity times both unit prices rounded half up to the cent, and `lowest` for the lowest total, every tie marked), `lowest_total` (`null` without quotes), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`. `product_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them",
+            "description": "The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them",
             "content": {
               "application/json": {
                 "schema": {
@@ -47917,7 +47917,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing",
+          "description": "Only the fields that change; `null` clears `product_id` and `notes`. A change of `quantity` that changes the marked quote's total takes the mark off. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing",
           "content": {
             "application/json": {
               "schema": {
@@ -48533,6 +48533,133 @@
         ]
       }
     },
+    "/purchase-requests/{id}/mark": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_purchase_request_mark",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Marks one of the request's quotes as \"Escolhida\" (`quote_id`), with an optional `reason`: buying above the lowest total still requires one. It changes no status and locks nothing; the last mark wins. The same quote with the same reason writes nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The whole request, with `mark`, as in `procurement_purchase_request_get`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequestBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `quote:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in the company, or no such quote in it (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request changed since `version` was read, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or an invalid reason (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/purchase-requests/{id}/quotes": {
       "post": {
         "tags": [
@@ -48555,7 +48682,7 @@
           }
         ],
         "requestBody": {
-          "description": "One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Any number of stores; the first quote moves `waiting` to `quoting`",
+          "description": "One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Optional: `link` (an `http` or `https` address without user or password, stored normalized, up to 2,000 characters), `model` (up to 200 characters), `quantity` (a decimal string above 0 with up to 3 places; without it, the request's), `freight` (cents for the whole quote, 0 when absent), and `notes` (up to 2,000 characters, line breaks allowed). Any number of stores; the first quote moves `waiting` to `quoting`",
           "content": {
             "application/json": {
               "schema": {
@@ -48627,7 +48754,7 @@
             }
           },
           "422": {
-            "description": "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents)",
+            "description": "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long)",
             "content": {
               "application/json": {
                 "schema": {
@@ -48703,7 +48830,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`. The quote is deleted, and its audit record keeps it",
+            "description": "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it",
             "content": {
               "application/json": {
                 "schema": {
@@ -48826,7 +48953,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change, while no store is chosen (`quoting` or `rejected`)",
+          "description": "Only the fields that change, while no store is chosen (`quoting` or `rejected`); `null` clears `link`, `model`, `quantity`, and `notes`; `freight` takes 0. When the quote is the marked one and its store or total changes, the mark falls (`mark` comes `null`)",
           "content": {
             "application/json": {
               "schema": {
@@ -49295,6 +49422,139 @@
           },
           "422": {
             "description": "No store is chosen (`purchase_request_no_choice`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-requests/{id}/unmark": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_purchase_request_unmark",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional: the request's `version` the client read. Takes the mark off; without a mark it writes nothing",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The whole request, with `mark` `null`, as in `procurement_purchase_request_get`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequestBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `quote:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request changed since `version` was read, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77832,6 +78092,68 @@
           }
         }
       },
+      "FirstQuoteBody": {
+        "type": "object",
+        "required": [
+          "product_unit_price",
+          "service_unit_price"
+        ],
+        "properties": {
+          "freight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 8000
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://loja-a.example/modelo-1"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Modelo 1"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_unit_price": {
+            "type": "integer",
+            "format": "int64",
+            "example": 25000
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2"
+          },
+          "service_unit_price": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "store_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Loja A"
+          }
+        },
+        "additionalProperties": false
+      },
       "FiscalMissingFieldData": {
         "type": "string",
         "enum": [
@@ -82139,6 +82461,75 @@
           "paper_ticket",
           "other"
         ]
+      },
+      "MarkBody": {
+        "type": "object",
+        "required": [
+          "quote_id"
+        ],
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Entrega no mesmo dia"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "MarkData": {
+        "type": "object",
+        "required": [
+          "quote_id",
+          "reason",
+          "marked_by",
+          "marked_by_name",
+          "marked_at"
+        ],
+        "properties": {
+          "marked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "marked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "marked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana"
+          },
+          "quote_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Entrega no mesmo dia"
+          }
+        }
       },
       "MatchedDocumentData": {
         "type": "object",
@@ -88584,6 +88975,7 @@
           "pending_expense",
           "quotes",
           "lowest_total",
+          "mark",
           "choice",
           "approval",
           "bought",
@@ -88662,6 +89054,16 @@
             ],
             "format": "int64",
             "example": 41000
+          },
+          "mark": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MarkData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "notes": {
             "type": [
@@ -88760,6 +89162,7 @@
           "pending_expense",
           "quotes_count",
           "lowest_total",
+          "mark",
           "choice",
           "approval",
           "bought",
@@ -88838,6 +89241,16 @@
             ],
             "format": "int64",
             "example": 41000
+          },
+          "mark": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MarkData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "notes": {
             "type": [
@@ -89119,21 +89532,61 @@
           "store_name",
           "product_unit_price",
           "service_unit_price",
+          "link",
+          "model",
+          "quantity",
+          "freight",
+          "notes",
           "total",
           "lowest"
         ],
         "properties": {
+          "freight": {
+            "type": "integer",
+            "format": "int64",
+            "example": 8000,
+            "minimum": 0
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://loja-a.example/modelo-1"
+          },
           "lowest": {
             "type": "boolean"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Modelo 1",
+            "maxLength": 200
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
           },
           "product_unit_price": {
             "type": "integer",
             "format": "int64",
             "example": 3800
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2"
           },
           "service_unit_price": {
             "type": "integer",
@@ -91910,6 +92363,16 @@
             ],
             "example": "10"
           },
+          "quote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FirstQuoteBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requested_by": {
             "type": [
               "string",
@@ -91941,10 +92404,45 @@
           "service_unit_price"
         ],
         "properties": {
+          "freight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 8000
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://loja-a.example/modelo-1"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Modelo 1"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_unit_price": {
             "type": "integer",
             "format": "int64",
             "example": 3800
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2"
           },
           "service_unit_price": {
             "type": "integer",
@@ -104343,6 +104841,32 @@
       "UpdateQuoteBody": {
         "type": "object",
         "properties": {
+          "freight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 8000
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_unit_price": {
             "type": [
               "integer",
@@ -104350,6 +104874,13 @@
             ],
             "format": "int64",
             "example": 3700
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2"
           },
           "service_unit_price": {
             "type": [

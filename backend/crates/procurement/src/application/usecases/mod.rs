@@ -91,6 +91,17 @@ pub async fn find_for_change(
     Ok(request)
 }
 
+pub async fn find_for_quoting(
+    repositories: &Repositories,
+    actor: &Actor,
+    permission: &'static str,
+    id: Uuid,
+    version: Option<i64>,
+) -> Result<PurchaseRequest, UseCaseError> {
+    actor.require(permission)?;
+    find_for_change(repositories, actor, id, version).await
+}
+
 pub fn quote_known(request: &PurchaseRequest, quote_id: Option<Uuid>) -> Result<(), UseCaseError> {
     match quote_id {
         Some(id) if request.quote(id).is_none() => Err(UseCaseError::NotFound("quote")),
@@ -148,6 +159,7 @@ pub async fn labels(
                     .and_then(|choice| choice.chosen_by())
                     .into_iter()
                     .chain(request.approval().map(|approval| approval.decided_by()))
+                    .chain(request.mark().and_then(|mark| mark.marked_by()))
             })
             .collect()
     } else {
@@ -184,7 +196,18 @@ pub fn request_json(request: &PurchaseRequest) -> Value {
             "store_name": quote.store_name(),
             "product_unit_price": quote.product_unit_price(),
             "service_unit_price": quote.service_unit_price(),
+            "link": quote.link(),
+            "model": quote.model(),
+            "quantity": quote.quantity().map(|quantity| quantity.value().to_string()),
+            "freight": quote.freight(),
+            "notes": quote.notes(),
         })).collect::<Vec<_>>(),
+        "mark": request.mark().map(|mark| json!({
+            "quote_id": mark.quote_id(),
+            "reason": mark.reason(),
+            "marked_by": mark.marked_by(),
+            "marked_at": mark.marked_at(),
+        })),
         "choice": request.choice().map(|choice| json!({
             "quote_id": choice.quote_id(),
             "store_name": choice.store_name(),
@@ -225,7 +248,21 @@ fn personal_paths(request: &PurchaseRequest) -> Vec<String> {
     if request.notes().is_some() {
         paths.push("/notes".to_string());
     }
-    paths.extend((0..request.quotes().len()).map(|index| format!("/quotes/{index}/store_name")));
+    for (index, quote) in request.quotes().iter().enumerate() {
+        paths.push(format!("/quotes/{index}/store_name"));
+        for (field, value) in [
+            ("link", quote.link()),
+            ("model", quote.model()),
+            ("notes", quote.notes()),
+        ] {
+            if value.is_some() {
+                paths.push(format!("/quotes/{index}/{field}"));
+            }
+        }
+    }
+    if request.mark().is_some_and(|mark| mark.reason().is_some()) {
+        paths.push("/mark/reason".to_string());
+    }
     if let Some(choice) = request.choice() {
         paths.push("/choice/store_name".to_string());
         if choice.reason().is_some() {
@@ -362,6 +399,7 @@ mod tests {
                     unit: Some("bag".to_string()),
                     requested_by: Some("Zé (oficina)".to_string()),
                     notes: Some("Para a obra".to_string()),
+                    quote: None,
                 },
             )
             .await
@@ -374,6 +412,7 @@ mod tests {
             store_name: Some(store.to_string()),
             product_unit_price: price,
             service_unit_price: 0,
+            details: Default::default(),
         };
         let register_quote = RegisterQuoteUseCase::new(repositories(), ports());
         register_quote
@@ -396,6 +435,11 @@ mod tests {
                     store_name: None,
                     product_unit_price: Some(4_000),
                     service_unit_price: None,
+                    link: None,
+                    model: None,
+                    quantity: None,
+                    freight: None,
+                    notes: None,
                 },
             )
             .await

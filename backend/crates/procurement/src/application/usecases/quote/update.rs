@@ -1,8 +1,9 @@
+use rust_decimal::Decimal;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::quote_action;
-use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
+use crate::application::usecases::{Labels, Ports, Repositories, find_for_quoting, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::entities::quote::QuoteChanges;
 
@@ -13,6 +14,11 @@ pub struct UpdateQuoteRequest {
     pub store_name: Option<String>,
     pub product_unit_price: Option<i64>,
     pub service_unit_price: Option<i64>,
+    pub link: Option<Option<String>>,
+    pub model: Option<Option<String>>,
+    pub quantity: Option<Option<Decimal>>,
+    pub freight: Option<i64>,
+    pub notes: Option<Option<String>>,
 }
 
 pub struct UpdateQuoteResponse {
@@ -38,11 +44,10 @@ impl UpdateQuoteUseCase {
         actor: &Actor,
         request: UpdateQuoteRequest,
     ) -> Result<UpdateQuoteResponse, UseCaseError> {
-        actor.require("quote:update")?;
-
-        let mut purchase_request = find_for_change(
+        let mut purchase_request = find_for_quoting(
             &self.repositories,
             actor,
+            "quote:update",
             request.request_id,
             request.version,
         )
@@ -58,6 +63,11 @@ impl UpdateQuoteUseCase {
                 store_name: request.store_name,
                 product_unit_price: request.product_unit_price,
                 service_unit_price: request.service_unit_price,
+                link: request.link,
+                model: request.model,
+                quantity: request.quantity,
+                freight: request.freight,
+                notes: request.notes,
             },
         )?;
         if changed {
@@ -102,6 +112,11 @@ mod tests {
             store_name: None,
             product_unit_price: price,
             service_unit_price: None,
+            link: None,
+            model: None,
+            quantity: None,
+            freight: None,
+            notes: None,
         }
     }
 
@@ -362,5 +377,33 @@ mod tests {
                 .contains(&"/quotes/0/store_name".to_string())
         );
         assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_changed_total_takes_the_mark_off_in_the_same_write() {
+        let kit = Kit::new();
+        let (mut stored, [a, ..]) = kit.quoted_request();
+        stored
+            .mark_quote(a, Some("Entrega"), None, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&stored);
+
+        let changed = usecase(&kit)
+            .handle(
+                &kit.owner(),
+                UpdateQuoteRequest {
+                    freight: Some(500),
+                    ..change(stored.id(), a, None)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(changed.mark().is_none());
+        assert_eq!(changed.total_of(&changed.quotes()[0]), Some(43_500));
+        let action = &kit.store.actions()[0];
+        assert!(action.before.as_ref().unwrap()["mark"].is_object());
+        assert!(action.after.as_ref().unwrap()["mark"].is_null());
     }
 }

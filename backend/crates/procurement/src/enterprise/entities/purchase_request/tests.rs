@@ -3,6 +3,7 @@ use std::str::FromStr;
 use chrono::Duration;
 
 use super::*;
+use crate::enterprise::entities::quote::QuoteDetails;
 use crate::enterprise::value_objects::expense_link::ExpenseOrigin;
 
 fn date(text: &str) -> NaiveDate {
@@ -628,9 +629,8 @@ fn a_chosen_request_refuses_quantity_and_quote_changes() {
         .change_quote(
             a,
             &QuoteChanges {
-                store_name: None,
                 product_unit_price: Some(1),
-                service_unit_price: None,
+                ..QuoteChanges::default()
             },
         )
         .unwrap_err();
@@ -914,6 +914,7 @@ fn restoring_a_status_that_does_not_match_its_data_fails() {
         notes: None,
         status: BoughtStatus,
         quotes: Vec::new(),
+        mark: None,
         choice: None,
         approval: None,
         bought: None,
@@ -1321,9 +1322,8 @@ fn changing_a_quote_to_a_total_out_of_cents_or_of_zero_is_refused() {
         .change_quote(
             id,
             &QuoteChanges {
-                store_name: None,
                 product_unit_price: Some(9_999_999_999),
-                service_unit_price: None,
+                ..QuoteChanges::default()
             },
         )
         .unwrap_err();
@@ -1331,9 +1331,8 @@ fn changing_a_quote_to_a_total_out_of_cents_or_of_zero_is_refused() {
         .change_quote(
             cheap_id,
             &QuoteChanges {
-                store_name: None,
                 product_unit_price: Some(1),
-                service_unit_price: None,
+                ..QuoteChanges::default()
             },
         )
         .unwrap_err();
@@ -1458,6 +1457,7 @@ fn restoring_a_quote_whose_total_does_not_fit_fails() {
         notes: None,
         status: Quoting,
         quotes: vec![quote("Loja A", 9_999_999_999, 0)],
+        mark: None,
         choice: None,
         approval: None,
         bought: None,
@@ -1469,4 +1469,368 @@ fn restoring_a_quote_whose_total_does_not_fit_fails() {
 
     assert!(PurchaseRequest::restore(restored("999999999999")).is_err());
     assert!(PurchaseRequest::restore(restored("10")).is_ok());
+}
+
+fn marked(reason: Option<&str>) -> (PurchaseRequest, [Uuid; 3]) {
+    let (mut request, ids) = quoted();
+    assert!(
+        request
+            .mark_quote(ids[1], reason, Some(Uuid::now_v7()), Utc::now())
+            .unwrap()
+    );
+    (request, ids)
+}
+
+fn quantity_change(quantity: i64) -> RequestChanges {
+    RequestChanges {
+        quantity: Some(Decimal::from(quantity)),
+        ..RequestChanges::default()
+    }
+}
+
+#[test]
+fn the_mark_changes_no_status_and_needs_no_reason_above_the_lowest() {
+    let (mut request, [a, b, _]) = marked(None);
+
+    assert_eq!(request.status(), Quoting);
+    assert!(request.choice().is_none());
+    assert_eq!(request.mark().unwrap().quote_id(), b);
+    assert!(request.mark_quote(a, None, None, Utc::now()).unwrap());
+    let mark = request.mark().unwrap();
+    assert_eq!((mark.quote_id(), mark.reason()), (a, None));
+    assert_eq!(mark.marked_by(), None);
+}
+
+#[test]
+fn the_same_mark_changes_nothing_and_another_reason_changes_it() {
+    let (mut request, [_, b, _]) = marked(Some("Entrega"));
+    let before = request.clone();
+
+    assert!(
+        !request
+            .mark_quote(b, Some(" Entrega "), None, Utc::now())
+            .unwrap()
+    );
+    assert_eq!(request, before);
+    assert!(request.mark_quote(b, None, None, Utc::now()).unwrap());
+    assert_eq!(request.mark().unwrap().reason(), None);
+}
+
+#[test]
+fn a_quote_of_another_request_is_not_marked() {
+    let (mut request, _) = quoted();
+    let (_, [foreign, ..]) = quoted();
+
+    assert!(request.mark_quote(foreign, None, None, Utc::now()).is_err());
+    assert!(request.mark().is_none());
+}
+
+#[test]
+fn unmarking_takes_the_mark_off_once() {
+    let (mut request, _) = marked(None);
+
+    assert!(request.unmark().unwrap());
+    assert!(request.mark().is_none());
+    assert!(!request.unmark().unwrap());
+}
+
+#[test]
+fn only_an_open_request_is_marked_or_unmarked() {
+    let (mut request, [a, b, _]) = marked(None);
+    awaiting(&mut request, &pick(b, None));
+    for expected in [
+        "purchase_request_choice_made",
+        "purchase_request_choice_made",
+        "purchase_request_bought",
+    ] {
+        assert_eq!(
+            code(request.mark_quote(a, None, None, Utc::now()).unwrap_err()),
+            expected
+        );
+        assert_eq!(code(request.unmark().unwrap_err()), expected);
+        match request.status() {
+            AwaitingApproval => {
+                request.approve(None, Uuid::now_v7(), Utc::now()).unwrap();
+            }
+            Approved => request
+                .buy(&purchase(pick(b, None)), true, None, today(), Utc::now())
+                .unwrap(),
+            _ => {}
+        }
+    }
+    let (mut canceled, [a, ..]) = marked(None);
+    canceled.cancel(Some("Desistiu"), Utc::now()).unwrap();
+    assert_eq!(
+        code(canceled.mark_quote(a, None, None, Utc::now()).unwrap_err()),
+        "purchase_request_canceled"
+    );
+    assert_eq!(
+        code(canceled.unmark().unwrap_err()),
+        "purchase_request_canceled"
+    );
+}
+
+#[test]
+fn the_mark_falls_when_its_quotes_store_or_total_changes() {
+    let changes = [
+        QuoteChanges {
+            store_name: Some("Loja Z".to_string()),
+            ..QuoteChanges::default()
+        },
+        QuoteChanges {
+            product_unit_price: Some(4_000),
+            ..QuoteChanges::default()
+        },
+        QuoteChanges {
+            service_unit_price: Some(1),
+            ..QuoteChanges::default()
+        },
+        QuoteChanges {
+            freight: Some(1),
+            ..QuoteChanges::default()
+        },
+        QuoteChanges {
+            quantity: Some(Some(Decimal::from(9))),
+            ..QuoteChanges::default()
+        },
+    ];
+
+    for change in changes {
+        let (mut request, [_, b, _]) = marked(None);
+        assert!(request.change_quote(b, &change).unwrap());
+        assert!(request.mark().is_none());
+        assert_eq!(request.status(), Quoting);
+    }
+}
+
+#[test]
+fn the_mark_stays_when_the_store_and_the_total_do_not_change() {
+    let (mut request, [a, b, c]) = marked(None);
+    let details = QuoteChanges {
+        link: Some(Some("https://loja-b.example/".to_string())),
+        model: Some(Some("Modelo 2".to_string())),
+        quantity: Some(Some(Decimal::from(10))),
+        notes: Some(Some("Entrega em 5 dias".to_string())),
+        ..QuoteChanges::default()
+    };
+
+    assert!(request.change_quote(b, &details).unwrap());
+    assert!(request.mark().is_some());
+    request
+        .change_quote(
+            a,
+            &QuoteChanges {
+                product_unit_price: Some(1),
+                ..QuoteChanges::default()
+            },
+        )
+        .unwrap();
+    request.remove_quote(c).unwrap();
+    assert_eq!(request.mark().unwrap().quote_id(), b);
+}
+
+#[test]
+fn a_refused_quote_change_keeps_the_mark() {
+    let (mut request, [_, b, _]) = marked(None);
+
+    let result = request.change_quote(
+        b,
+        &QuoteChanges {
+            freight: Some(-1),
+            ..QuoteChanges::default()
+        },
+    );
+
+    assert!(result.is_err());
+    assert!(request.mark().is_some());
+}
+
+#[test]
+fn removing_the_marked_quote_takes_the_mark_off() {
+    let (mut request, [_, b, _]) = marked(None);
+
+    request.remove_quote(b).unwrap();
+
+    assert!(request.mark().is_none());
+}
+
+#[test]
+fn the_requests_quantity_moves_the_mark_only_with_the_marked_total() {
+    let (mut follows, _) = marked(None);
+    assert!(follows.update(quantity_change(12), today()).unwrap());
+    assert!(follows.mark().is_none());
+
+    let (mut own, [_, b, _]) = quoted();
+    own.change_quote(
+        b,
+        &QuoteChanges {
+            quantity: Some(Some(Decimal::from(2))),
+            ..QuoteChanges::default()
+        },
+    )
+    .unwrap();
+    own.mark_quote(b, None, None, Utc::now()).unwrap();
+    assert!(own.update(quantity_change(12), today()).unwrap());
+    assert_eq!(own.total_of(&own.quotes()[1]), Some(8_200));
+    assert!(own.mark().is_some());
+}
+
+#[test]
+fn choosing_or_buying_another_quote_takes_the_mark_off() {
+    let (mut chosen, [a, ..]) = marked(None);
+    awaiting(&mut chosen, &pick(a, Some("Entrega")));
+    assert!(chosen.mark().is_none());
+
+    let (mut bought, [a, ..]) = marked(None);
+    bought
+        .buy(
+            &purchase(pick(a, Some("Entrega"))),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    assert!(bought.mark().is_none());
+}
+
+#[test]
+fn a_mark_that_remained_counts_again_after_an_undo_or_a_rejection() {
+    let (mut request, [_, b, _]) = marked(None);
+    awaiting(&mut request, &pick(b, None));
+    assert!(request.mark().is_some());
+    request.undo_choice().unwrap();
+    assert_eq!(request.mark().unwrap().quote_id(), b);
+
+    awaiting(&mut request, &pick(b, None));
+    request.reject(None, Uuid::now_v7(), Utc::now()).unwrap();
+    assert_eq!(request.status(), Rejected);
+    assert!(request.mark().is_some());
+    assert!(request.unmark().unwrap());
+    assert!(request.mark_quote(b, None, None, Utc::now()).unwrap());
+
+    request
+        .buy(&purchase(pick(b, None)), false, None, today(), Utc::now())
+        .unwrap();
+    request.undo_buy().unwrap();
+    assert!(request.mark().is_some());
+}
+
+#[test]
+fn buying_the_marked_quote_above_the_lowest_of_any_model_still_needs_a_reason() {
+    let mut request = request();
+    let cheap = quote("Loja A", 100, 0)
+        .with_details(QuoteDetails {
+            model: Some("Modelo 1".to_string()),
+            ..QuoteDetails::default()
+        })
+        .unwrap();
+    let dear = quote("Loja B", 200, 0)
+        .with_details(QuoteDetails {
+            model: Some("Modelo 2".to_string()),
+            ..QuoteDetails::default()
+        })
+        .unwrap();
+    let id = dear.id();
+    request.add_quote(cheap).unwrap();
+    request.add_quote(dear).unwrap();
+    request
+        .mark_quote(id, Some("Melhor imagem"), None, Utc::now())
+        .unwrap();
+
+    let refused = request
+        .buy(&purchase(pick(id, None)), false, None, today(), Utc::now())
+        .unwrap_err();
+
+    assert_eq!(
+        invalid_field(refused),
+        (
+            "reason",
+            "Informe por que não escolheu o menor preço.".to_string()
+        )
+    );
+    assert!(request.mark().is_some());
+}
+
+#[test]
+fn the_freight_decides_the_lowest_and_is_what_is_bought() {
+    let mut request = request_of("8");
+    let far = quote("Loja A", 25_000, 0)
+        .with_details(QuoteDetails {
+            freight: Some(8_000),
+            ..QuoteDetails::default()
+        })
+        .unwrap();
+    let near = quote("Loja B", 25_500, 0);
+    let (far_id, near_id) = (far.id(), near.id());
+    request.add_quote(far).unwrap();
+    request.add_quote(near).unwrap();
+
+    assert_eq!(request.lowest_total(), Some(204_000));
+    assert!(request.is_lowest(request.quote(near_id).unwrap()));
+    request
+        .buy(
+            &purchase(pick(far_id, Some("Garantia"))),
+            false,
+            None,
+            today(),
+            Utc::now(),
+        )
+        .unwrap();
+    assert_eq!(request.choice().unwrap().amount(), 208_000);
+}
+
+#[test]
+fn freight_alone_is_not_a_quote_and_the_sum_must_fit() {
+    let mut small = request_of("0.001");
+    let mut large = request_of("1000000000");
+    let with_freight = |product: i64| {
+        quote("Loja A", product, 0)
+            .with_details(QuoteDetails {
+                freight: Some(9_999_999_999),
+                ..QuoteDetails::default()
+            })
+            .unwrap()
+    };
+
+    assert_eq!(
+        invalid_field(small.add_quote(with_freight(1)).unwrap_err()),
+        ("product_unit_price", ZERO.to_string())
+    );
+    assert_eq!(
+        invalid_field(large.add_quote(with_freight(9_223_372_036)).unwrap_err()),
+        ("product_unit_price", TOO_LARGE.to_string())
+    );
+}
+
+#[test]
+fn restoring_a_mark_of_a_quote_that_is_not_the_requests_fails() {
+    let (request, _) = quoted();
+    let restored = |quote_id: Uuid| {
+        PurchaseRequest::restore(RestoredPurchaseRequest {
+            id: request.id(),
+            company_id: request.company_id(),
+            number: request.number(),
+            requested_on: request.requested_on(),
+            item: request.item().to_string(),
+            product_id: None,
+            quantity: request.quantity().value(),
+            unit: request.unit(),
+            requested_by: request.requested_by().to_string(),
+            notes: None,
+            status: Quoting,
+            quotes: request.quotes().to_vec(),
+            mark: Some(Mark::new(quote_id, None, None, Utc::now())),
+            choice: None,
+            approval: None,
+            bought: None,
+            cancellation: None,
+            expense: None,
+            version: 3,
+            created_at: request.created_at(),
+        })
+    };
+
+    assert!(restored(request.quotes()[0].id()).is_ok());
+    assert!(restored(Uuid::now_v7()).is_err());
 }

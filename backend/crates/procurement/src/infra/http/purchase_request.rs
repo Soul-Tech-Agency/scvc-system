@@ -31,11 +31,12 @@ use crate::application::usecases::purchase_request::get::{
 use crate::application::usecases::purchase_request::list::{
     ListPurchaseRequestsRequest, ListPurchaseRequestsUseCase,
 };
+use crate::application::usecases::purchase_request::mark::{MarkQuoteRequest, MarkQuoteUseCase};
 use crate::application::usecases::purchase_request::person_names::{
     PersonNamesRequest, PersonNamesUseCase,
 };
 use crate::application::usecases::purchase_request::register::{
-    RegisterPurchaseRequestRequest, RegisterPurchaseRequestUseCase,
+    FirstQuote, RegisterPurchaseRequestRequest, RegisterPurchaseRequestUseCase,
 };
 use crate::application::usecases::purchase_request::reject::{
     RejectPurchaseRequestRequest, RejectPurchaseRequestUseCase,
@@ -44,9 +45,33 @@ use crate::application::usecases::purchase_request::undo_buy::{UndoBuyRequest, U
 use crate::application::usecases::purchase_request::undo_choice::{
     UndoChoiceRequest, UndoChoiceUseCase,
 };
+use crate::application::usecases::purchase_request::unmark::{
+    UnmarkQuoteRequest, UnmarkQuoteUseCase,
+};
 use crate::application::usecases::purchase_request::update::{
     UpdatePurchaseRequestRequest, UpdatePurchaseRequestUseCase,
 };
+use crate::enterprise::entities::quote::QuoteDetails;
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FirstQuoteBody {
+    #[schema(example = "Loja A")]
+    store_name: Option<String>,
+    #[schema(example = 25_000)]
+    product_unit_price: i64,
+    #[schema(example = 0)]
+    service_unit_price: i64,
+    #[schema(example = "https://loja-a.example/modelo-1")]
+    link: Option<String>,
+    #[schema(example = "Modelo 1")]
+    model: Option<String>,
+    #[schema(value_type = Option<String>, example = "2")]
+    quantity: Option<Decimal>,
+    #[schema(example = 8_000)]
+    freight: Option<i64>,
+    notes: Option<String>,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterPurchaseRequestBody {
@@ -62,6 +87,7 @@ pub struct RegisterPurchaseRequestBody {
     #[schema(example = "Zé (oficina)")]
     requested_by: Option<String>,
     notes: Option<String>,
+    quote: Option<FirstQuoteBody>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -89,6 +115,16 @@ pub struct UpdatePurchaseRequestBody {
 pub struct VersionBody {
     #[schema(example = 3)]
     version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkBody {
+    #[schema(example = 3)]
+    version: Option<i64>,
+    quote_id: Uuid,
+    #[schema(example = "Entrega no mesmo dia")]
+    reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -172,16 +208,16 @@ pub struct NamesQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterPurchaseRequestBody,
-        description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional)"
+        description = "One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number)"
     ),
     responses(
-        (status = 201, description = "The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 201, description = "The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `purchase_request:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase_request:create`, or `quote:create` when `quote` comes (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The product doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -204,6 +240,18 @@ pub async fn register(
             unit: body.unit,
             requested_by: body.requested_by,
             notes: body.notes,
+            quote: body.quote.map(|quote| FirstQuote {
+                store_name: quote.store_name,
+                product_unit_price: quote.product_unit_price,
+                service_unit_price: quote.service_unit_price,
+                details: QuoteDetails {
+                    link: quote.link,
+                    model: quote.model,
+                    quantity: quote.quantity,
+                    freight: quote.freight,
+                    notes: quote.notes,
+                },
+            }),
         },
     )
     .await?;
@@ -347,7 +395,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The request's id")),
     request_body(
         content = UpdatePurchaseRequestBody,
-        description = "Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing"
+        description = "Only the fields that change; `null` clears `product_id` and `notes`. A change of `quantity` that changes the marked quote's total takes the mark off. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing"
     ),
     responses(
         (status = 200, description = "The whole request, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
@@ -387,6 +435,91 @@ pub async fn update(
         },
     )
     .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/mark",
+    operation_id = "procurement_purchase_request_mark",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = MarkBody, description = "Marks one of the request's quotes as \"Escolhida\" (`quote_id`), with an optional `reason`: buying above the lowest total still requires one. It changes no status and locks nothing; the last mark wins. The same quote with the same reason writes nothing"),
+    responses(
+        (status = 200, description = "The whole request, with `mark`, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company, or no such quote in it (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or an invalid reason (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn mark(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<MarkBody>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let response =
+        MarkQuoteUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+            .handle(
+                &actor,
+                MarkQuoteRequest {
+                    id,
+                    version: body.version,
+                    quote_id: body.quote_id,
+                    reason: body.reason,
+                },
+            )
+            .await?;
+    Ok(Json(PurchaseRequestBody::new(
+        &response.data,
+        &response.labels,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/purchase-requests/{id}/unmark",
+    operation_id = "procurement_purchase_request_unmark",
+    tag = "procurement",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The request's id")),
+    request_body(content = Option<VersionBody>, description = "Optional: the request's `version` the client read. Takes the mark off; without a mark it writes nothing"),
+    responses(
+        (status = 200, description = "The whole request, with `mark` `null`, as in `procurement_purchase_request_get`", body = PurchaseRequestBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `quote:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such request in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The request changed since `version` was read, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn unmark(
+    State(procurement): ProcurementState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<VersionBody>>,
+) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
+    let body = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let response =
+        UnmarkQuoteUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
+            .handle(
+                &actor,
+                UnmarkQuoteRequest {
+                    id,
+                    version: body.version,
+                },
+            )
+            .await?;
     Ok(Json(PurchaseRequestBody::new(
         &response.data,
         &response.labels,

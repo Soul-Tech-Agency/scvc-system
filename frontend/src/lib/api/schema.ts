@@ -4838,6 +4838,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-requests/{id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-requests/{id}/quotes": {
         parameters: {
             query?: never;
@@ -4912,6 +4928,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["procurement_purchase_request_undo_choice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/unmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_unmark"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9956,6 +9988,32 @@ export interface components {
             /** Format: int64 */
             overdue: number;
         };
+        FirstQuoteBody: {
+            /**
+             * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            /** @example https://loja-a.example/modelo-1 */
+            link?: string | null;
+            /** @example Modelo 1 */
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
+             * @example 25000
+             */
+            product_unit_price: number;
+            /** @example 2 */
+            quantity?: string | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            service_unit_price: number;
+            /** @example Loja A */
+            store_name?: string | null;
+        };
         /** @enum {string} */
         FiscalMissingFieldData: "address" | "state_registration";
         FixationBody: {
@@ -11334,6 +11392,29 @@ export interface components {
         };
         /** @enum {string} */
         ManualReasonData: "scale_down" | "other_scale" | "paper_ticket" | "other";
+        MarkBody: {
+            /** Format: uuid */
+            quote_id: string;
+            /** @example Entrega no mesmo dia */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
+        MarkData: {
+            /** Format: date-time */
+            marked_at: string;
+            /** Format: uuid */
+            marked_by: string | null;
+            /** @example Ana */
+            marked_by_name: string | null;
+            /** Format: uuid */
+            quote_id: string;
+            /** @example Entrega no mesmo dia */
+            reason: string | null;
+        };
         MatchedDocumentData: {
             /** Format: uuid */
             id: string;
@@ -13456,6 +13537,7 @@ export interface components {
              * @example 41000
              */
             lowest_total: number | null;
+            mark: components["schemas"]["MarkData"] | null;
             notes: string | null;
             /** @example 012/2026 */
             number: string;
@@ -13499,6 +13581,7 @@ export interface components {
              * @example 41000
              */
             lowest_total: number | null;
+            mark: components["schemas"]["MarkData"] | null;
             notes: string | null;
             /** @example 012/2026 */
             number: string;
@@ -13587,14 +13670,26 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         QuoteData: {
+            /**
+             * Format: int64
+             * @example 8000
+             */
+            freight: number;
             /** Format: uuid */
             id: string;
+            /** @example https://loja-a.example/modelo-1 */
+            link: string | null;
             lowest: boolean;
+            /** @example Modelo 1 */
+            model: string | null;
+            notes: string | null;
             /**
              * Format: int64
              * @example 3800
              */
             product_unit_price: number;
+            /** @example 2 */
+            quantity: string | null;
             /**
              * Format: int64
              * @example 500
@@ -14613,6 +14708,7 @@ export interface components {
             product_id?: string | null;
             /** @example 10 */
             quantity?: string | null;
+            quote?: components["schemas"]["FirstQuoteBody"] | null;
             /** @example Zé (oficina) */
             requested_by?: string | null;
             /**
@@ -14626,9 +14722,21 @@ export interface components {
         RegisterQuoteBody: {
             /**
              * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            /** @example https://loja-a.example/modelo-1 */
+            link?: string | null;
+            /** @example Modelo 1 */
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
              * @example 3800
              */
             product_unit_price: number;
+            /** @example 2 */
+            quantity?: string | null;
             /**
              * Format: int64
              * @example 500
@@ -18570,9 +18678,19 @@ export interface components {
         UpdateQuoteBody: {
             /**
              * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            link?: string | null;
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
              * @example 3700
              */
             product_unit_price?: number | null;
+            /** @example 2 */
+            quantity?: string | null;
             /** Format: int64 */
             service_unit_price?: number | null;
             store_name?: string | null;
@@ -54506,14 +54624,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional) */
+        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseRequestBody"];
             };
         };
         responses: {
-            /** @description The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
+            /** @description The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -54540,7 +54658,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:create` (`forbidden`) */
+            /** @description Missing `purchase_request:create`, or `quote:create` when `quote` comes (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54567,7 +54685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters */
+            /** @description A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54729,7 +54847,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `total`, the quantity times both unit prices rounded half up to the cent, and `lowest` for the lowest total, every tie marked), `lowest_total` (`null` without quotes), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`. `product_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
+            /** @description The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked "Escolhida", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54799,7 +54917,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing */
+        /** @description Only the fields that change; `null` clears `product_id` and `notes`. A change of `quantity` that changes the marked quote's total takes the mark off. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseRequestBody"];
@@ -55261,6 +55379,101 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    procurement_purchase_request_mark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Marks one of the request's quotes as "Escolhida" (`quote_id`), with an optional `reason`: buying above the lowest total still requires one. It changes no status and locks nothing; the last mark wins. The same quote with the same reason writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkBody"];
+            };
+        };
+        responses: {
+            /** @description The whole request, with `mark`, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or no such quote in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or an invalid reason (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     procurement_quote_register: {
         parameters: {
             query?: never;
@@ -55274,7 +55487,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Any number of stores; the first quote moves `waiting` to `quoting` */
+        /** @description One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Optional: `link` (an `http` or `https` address without user or password, stored normalized, up to 2,000 characters), `model` (up to 200 characters), `quantity` (a decimal string above 0 with up to 3 places; without it, the request's), `freight` (cents for the whole quote, 0 when absent), and `notes` (up to 2,000 characters, line breaks allowed). Any number of stores; the first quote moves `waiting` to `quoting` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterQuoteBody"];
@@ -55335,7 +55548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents) */
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55376,7 +55589,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`. The quote is deleted, and its audit record keeps it */
+            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55466,7 +55679,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change, while no store is chosen (`quoting` or `rejected`) */
+        /** @description Only the fields that change, while no store is chosen (`quoting` or `rejected`); `null` clears `link`, `model`, `quantity`, and `notes`; `freight` takes 0. When the quote is the marked one and its store or total changes, the mark falls (`mark` comes `null`) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateQuoteBody"];
@@ -55813,6 +56026,101 @@ export interface operations {
                 };
             };
             /** @description No store is chosen (`purchase_request_no_choice`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_unmark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: the request's `version` the client read. Takes the mark off; without a mark it writes nothing */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VersionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The whole request, with `mark` `null`, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`) */
             422: {
                 headers: {
                     [name: string]: unknown;

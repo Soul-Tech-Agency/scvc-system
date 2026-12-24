@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::export::export_company;
-use super::purchase_request_repository::PgPurchaseRequestRepository;
+use super::purchase_request_repository::{PgPurchaseRequestRepository, load_company};
 use super::queries::find_purchase_requests;
 use super::settings_repository::PgSettingsRepository;
 use super::testing::migrate;
@@ -17,7 +17,7 @@ use crate::application::repositories::traits::settings_repository::SettingsRepos
 use crate::application::usecases::fixtures::{Kit, pick, year};
 use crate::application::usecases::today;
 use crate::enterprise::entities::purchase_request::{Purchase, PurchaseRequest, RequestChanges};
-use crate::enterprise::entities::quote::Quote;
+use crate::enterprise::entities::quote::{Quote, QuoteChanges, QuoteDetails};
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::expense_link::{ExpenseLink, ExpenseOrigin};
 use crate::enterprise::value_objects::request_number::RequestNumber;
@@ -409,10 +409,13 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
         "{row}"
     );
     assert!(row.contains(";Marquinho;;;Compra de insumos;"), "{row}");
-    assert!(row.ends_with(";110,00;Lançada"), "{row}");
+    assert!(row.ends_with(";110,00;Lançada;;;;"), "{row}");
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert_eq!(quotes.lines().count(), 4);
-    assert!(quotes.contains(";Loja B;41,00;0,00;102,50\r"), "{quotes}");
+    assert!(
+        quotes.contains(";Loja B;41,00;0,00;102,50;;;0,00;;\r"),
+        "{quotes}"
+    );
     let settings = file(&entries, "compras_internas/configuracoes.csv");
     assert!(
         settings.ends_with("Exige aprovação\r\nNão\r\n"),
@@ -890,6 +893,7 @@ async fn requests_registered_at_the_same_time_get_consecutive_numbers(pool: PgPo
                 unit: Some("unit".to_string()),
                 requested_by: Some("Zé".to_string()),
                 notes: None,
+                quote: None,
             },
         )
     };
@@ -977,7 +981,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
         "{}",
         rows[0]
     );
-    assert!(rows[0].ends_with(";375,00;Desfeita"), "{}", rows[0]);
+    assert!(rows[0].ends_with(";375,00;Desfeita;;;;"), "{}", rows[0]);
     assert!(
         rows[1].contains(";Não aprovado;Loja C;445,00;Compre na Loja B;"),
         "{}",
@@ -1054,6 +1058,7 @@ async fn a_request_saved_under_another_company_changes_nothing(pool: PgPool) {
             notes: None,
             status: request.status(),
             quotes: Vec::new(),
+            mark: None,
             choice: None,
             approval: None,
             bought: None,
@@ -1108,4 +1113,307 @@ async fn the_quote_price_check_never_overflows(pool: PgPool) {
         zero.map_err(RepositoryError::from),
         Err(RepositoryError::Unexpected(_))
     ));
+}
+
+fn detailed_and_marked(kit: &Kit) -> PurchaseRequest {
+    let mut request = kit.new_request(1, "Câmera externa");
+    let quote = Quote::new(Some("Loja A"), 25_000, 0, Utc::now())
+        .unwrap()
+        .with_details(QuoteDetails {
+            link: Some("https://loja-a.example/modelo-1".to_string()),
+            model: Some("Modelo 1".to_string()),
+            quantity: Some(rust_decimal::Decimal::new(25, 1)),
+            freight: Some(8_000),
+            notes: Some("Entrega em 5 dias\nGarantia de 1 ano".to_string()),
+        })
+        .unwrap();
+    let id = quote.id();
+    request.add_quote(quote).unwrap();
+    request
+        .add_quote(Quote::new(Some("Loja B"), 30_000, 0, Utc::now()).unwrap())
+        .unwrap();
+    request
+        .mark_quote(id, Some("Melhor imagem"), Some(kit.owner_id), Utc::now())
+        .unwrap();
+    request
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_quote_details_and_the_mark_round_trip_and_clear(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let request = detailed_and_marked(&kit);
+    registered(&repository, &kit, &request).await;
+
+    let mut found = repository
+        .find(kit.company_id, request.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let quote = &found.quotes()[0];
+    assert_eq!(quote.link(), Some("https://loja-a.example/modelo-1"));
+    assert_eq!(quote.model(), Some("Modelo 1"));
+    assert_eq!(quote.quantity().unwrap().value().to_string(), "2.5");
+    assert_eq!(quote.freight(), 8_000);
+    assert_eq!(quote.notes(), Some("Entrega em 5 dias\nGarantia de 1 ano"));
+    assert_eq!(found.total_of(quote), Some(70_500));
+    assert_eq!(found.quotes()[1].quantity(), None);
+    let mark = found.mark().unwrap();
+    assert_eq!(mark.quote_id(), quote.id());
+    assert_eq!(mark.reason(), Some("Melhor imagem"));
+    assert_eq!(mark.marked_by(), Some(kit.owner_id));
+
+    let id = quote.id();
+    found
+        .change_quote(
+            id,
+            &QuoteChanges {
+                link: Some(None),
+                model: Some(None),
+                quantity: Some(None),
+                freight: Some(0),
+                notes: Some(None),
+                ..QuoteChanges::default()
+            },
+        )
+        .unwrap();
+    repository
+        .save(&found, &action(&kit.owner(), found.id()), &[])
+        .await
+        .unwrap();
+    let cleared = repository
+        .find(kit.company_id, request.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleared.quotes(), found.quotes());
+    assert!(cleared.mark().is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn removing_the_marked_quote_deletes_its_mark_before_the_quote(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let mut request = detailed_and_marked(&kit);
+    registered(&repository, &kit, &request).await;
+    let marked = request.mark().unwrap().quote_id();
+
+    request.remove_quote(marked).unwrap();
+    repository
+        .save(&request, &action(&kit.owner(), request.id()), &[])
+        .await
+        .unwrap();
+
+    let (marks, quotes): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM procurement.request_marks),
+                (SELECT COUNT(*) FROM procurement.quotes)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((marks, quotes), (0, 1));
+}
+
+#[sqlx::test(migrations = false)]
+async fn saving_a_request_keeps_the_task_the_database_has(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let mut request = detailed_and_marked(&kit);
+    registered(&repository, &kit, &request).await;
+    let task_id = Uuid::now_v7();
+    sqlx::query("UPDATE procurement.purchase_requests SET task_id = $1")
+        .bind(task_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    request.unmark().unwrap();
+    repository
+        .save(&request, &action(&kit.owner(), request.id()), &[])
+        .await
+        .unwrap();
+
+    let stored: Option<Uuid> =
+        sqlx::query_scalar("SELECT task_id FROM procurement.purchase_requests")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, Some(task_id));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_writes_the_quote_details_and_the_mark(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let request = detailed_and_marked(&kit);
+    registered(&repository, &kit, &request).await;
+
+    let entries = export_company(&pool, kit.company_id).await.unwrap();
+
+    let quotes = file(&entries, "compras_internas/cotacoes.csv");
+    assert!(
+        quotes
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("Total;Produto ou modelo;Quantidade nesta loja;Frete;Link;Anotação"),
+        "{quotes}"
+    );
+    assert!(
+        quotes.contains(";705,00;Modelo 1;2,5;80,00;https://loja-a.example/modelo-1;"),
+        "{quotes}"
+    );
+    assert!(quotes.contains("Garantia de 1 ano"), "{quotes}");
+    let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
+    assert!(
+        requests.contains(&format!(
+            ";{};Melhor imagem;{};",
+            request.quotes()[0].id(),
+            kit.owner_id
+        )),
+        "{requests}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_new_columns_and_the_mark_enforce_their_constraints(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let request = detailed_and_marked(&kit);
+    registered(&repository, &kit, &request).await;
+
+    for statement in [
+        "UPDATE procurement.quotes SET quantity = 0",
+        "UPDATE procurement.quotes SET freight = -1",
+        "UPDATE procurement.quotes SET freight = NULL",
+        "UPDATE procurement.request_marks SET quote_id = NULL",
+        "UPDATE procurement.request_marks SET quote_id = gen_random_uuid()",
+    ] {
+        assert!(
+            sqlx::query(statement).execute(&pool).await.is_err(),
+            "{statement}"
+        );
+    }
+    let index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'purchase_requests_task_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        index.ends_with("(company_id, task_id) WHERE (task_id IS NOT NULL)"),
+        "{index}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn rows_from_before_the_quote_details_keep_every_total(pool: PgPool) {
+    const BEFORE: i64 = 20_261_224_150_000;
+    sqlx::query("CREATE SCHEMA procurement")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let migrator = sqlx::migrate!();
+    for migration in migrator
+        .iter()
+        .filter(|migration| migration.migration_type.is_up_migration())
+        .filter(|migration| migration.version < BEFORE)
+    {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let company_id = Uuid::now_v7();
+    let cases = [
+        (
+            "10",
+            vec![
+                (3_800_i64, 500_i64, 43_000_i64),
+                (4_100, 0, 41_000),
+                (3_650, 800, 44_500),
+            ],
+        ),
+        ("2.5", vec![(3_333, 0, 8_333), (0, 15_000, 37_500)]),
+        (
+            "100000000",
+            vec![(9_999_999_999, 9_999_999_999, 1_999_999_999_800_000_000)],
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (sequence, (quantity, quotes)) in (1..).zip(cases) {
+        let request_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO procurement.purchase_requests
+               (id, company_id, year, sequence, requested_on, item, quantity, unit, requested_by,
+                status, version, created_at)
+             VALUES ($1, $2, 2026, $3, '2026-10-01', 'Item', $4::numeric, 'bag', 'Ana', 'quoting',
+                     $5, now())",
+        )
+        .bind(request_id)
+        .bind(company_id)
+        .bind(sequence)
+        .bind(quantity)
+        .bind(quotes.len() as i64)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (product, service, total) in quotes {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO procurement.quotes
+                   (id, request_id, company_id, store_name, product_unit_price,
+                    service_unit_price, created_at)
+                 VALUES ($1, $2, $3, 'Loja', $4, $5, now())",
+            )
+            .bind(id)
+            .bind(request_id)
+            .bind(company_id)
+            .bind(product)
+            .bind(service)
+            .execute(&pool)
+            .await
+            .unwrap();
+            expected.push((id, total));
+        }
+    }
+
+    for migration in migrator
+        .iter()
+        .filter(|migration| migration.migration_type.is_up_migration())
+        .filter(|migration| migration.version >= BEFORE)
+    {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let mut conn = pool.acquire().await.unwrap();
+    let requests = load_company(&mut conn, company_id).await.unwrap();
+    let totals: Vec<(Uuid, i64)> = requests
+        .iter()
+        .flat_map(|request| request.quote_totals())
+        .map(|(quote, total)| (quote.id(), total))
+        .collect();
+    assert_eq!(totals, expected);
+    assert_eq!(requests[0].lowest_total(), Some(41_000));
+    for request in &requests {
+        assert!(request.mark().is_none());
+        for quote in request.quotes() {
+            assert_eq!(quote.freight(), 0);
+            assert!(quote.link().is_none() && quote.model().is_none());
+            assert!(quote.quantity().is_none() && quote.notes().is_none());
+        }
+    }
 }

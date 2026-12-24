@@ -52,6 +52,11 @@ pub fn router(
             "/purchase-requests/{id}/quotes/{quote_id}",
             patch(quote::update).delete(quote::remove),
         )
+        .route("/purchase-requests/{id}/mark", post(purchase_request::mark))
+        .route(
+            "/purchase-requests/{id}/unmark",
+            post(purchase_request::unmark),
+        )
         .route(
             "/purchase-requests/{id}/choose",
             post(purchase_request::choose),
@@ -92,6 +97,8 @@ pub fn router(
         purchase_request::person_names,
         purchase_request::get,
         purchase_request::update,
+        purchase_request::mark,
+        purchase_request::unmark,
         purchase_request::choose,
         purchase_request::undo_choice,
         purchase_request::approve,
@@ -108,6 +115,7 @@ pub fn router(
     ),
     components(schemas(
         common::QuoteData,
+        common::MarkData,
         common::ChoiceData,
         common::ApprovalData,
         common::BoughtData,
@@ -118,9 +126,11 @@ pub fn router(
         common::PurchaseRequestBody,
         common::PurchaseRequestListBody,
         common::NamesBody,
+        purchase_request::FirstQuoteBody,
         purchase_request::RegisterPurchaseRequestBody,
         purchase_request::UpdatePurchaseRequestBody,
         purchase_request::VersionBody,
+        purchase_request::MarkBody,
         purchase_request::ChooseBody,
         purchase_request::DecisionBody,
         purchase_request::BuyBody,

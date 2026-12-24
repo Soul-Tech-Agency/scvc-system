@@ -34,9 +34,31 @@ pub struct QuoteData {
     product_unit_price: i64,
     #[schema(example = 500)]
     service_unit_price: i64,
+    #[schema(required = true, example = "https://loja-a.example/modelo-1")]
+    link: Option<String>,
+    #[schema(required = true, max_length = 200, example = "Modelo 1")]
+    model: Option<String>,
+    #[schema(required = true, example = "2")]
+    quantity: Option<String>,
+    #[schema(minimum = 0, example = 8_000)]
+    freight: i64,
+    #[schema(required = true, max_length = 2_000)]
+    notes: Option<String>,
     #[schema(example = 43_000)]
     total: i64,
     lowest: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MarkData {
+    quote_id: Uuid,
+    #[schema(required = true, example = "Entrega no mesmo dia")]
+    reason: Option<String>,
+    #[schema(required = true)]
+    marked_by: Option<Uuid>,
+    #[schema(required = true, example = "Ana")]
+    marked_by_name: Option<String>,
+    marked_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -128,6 +150,8 @@ pub struct PurchaseRequestData {
     #[schema(required = true, example = 41_000)]
     lowest_total: Option<i64>,
     #[schema(required = true)]
+    mark: Option<MarkData>,
+    #[schema(required = true)]
     choice: Option<ChoiceData>,
     #[schema(required = true)]
     approval: Option<ApprovalData>,
@@ -169,6 +193,8 @@ pub struct PurchaseRequestListItemData {
     #[schema(required = true, example = 41_000)]
     lowest_total: Option<i64>,
     #[schema(required = true)]
+    mark: Option<MarkData>,
+    #[schema(required = true)]
     choice: Option<ChoiceData>,
     #[schema(required = true)]
     approval: Option<ApprovalData>,
@@ -180,6 +206,19 @@ pub struct PurchaseRequestListItemData {
     expense: Option<ExpenseData>,
     version: i64,
     created_at: DateTime<Utc>,
+}
+
+fn mark_data(request: &PurchaseRequest, labels: &Labels) -> Option<MarkData> {
+    request.mark().map(|mark| MarkData {
+        quote_id: mark.quote_id(),
+        reason: mark.reason().map(str::to_string),
+        marked_by: mark.marked_by(),
+        marked_by_name: mark
+            .marked_by()
+            .and_then(|id| labels.user(id))
+            .map(str::to_string),
+        marked_at: mark.marked_at(),
+    })
 }
 
 fn choice_data(request: &PurchaseRequest, labels: &Labels) -> Option<ChoiceData> {
@@ -261,12 +300,20 @@ impl PurchaseRequestData {
                         store_name: quote.store_name().to_string(),
                         product_unit_price: quote.product_unit_price(),
                         service_unit_price: quote.service_unit_price(),
+                        link: quote.link().map(str::to_string),
+                        model: quote.model().map(str::to_string),
+                        quantity: quote
+                            .quantity()
+                            .map(|quantity| quantity.value().to_string()),
+                        freight: quote.freight(),
+                        notes: quote.notes().map(str::to_string),
                         total,
                         lowest: request.lowest_total() == Some(total),
                     })
                     .collect()
             }),
             lowest_total: request.lowest_total().filter(|_| prices),
+            mark: mark_data(request, labels).filter(|_| prices),
             choice: choice_data(request, labels).filter(|_| prices),
             approval: approval_data(request, labels).filter(|_| prices),
             bought: bought_data(request),
@@ -299,6 +346,7 @@ impl PurchaseRequestListItemData {
             pending_expense: request.pending_expense(),
             quotes_count: prices.then(|| request.quotes().len()),
             lowest_total: request.lowest_total().filter(|_| prices),
+            mark: mark_data(request, labels).filter(|_| prices),
             choice: choice_data(request, labels).filter(|_| prices),
             approval: approval_data(request, labels).filter(|_| prices),
             bought: bought_data(request),
@@ -334,4 +382,4 @@ pub struct NamesBody {
     pub data: Vec<String>,
 }
 
-pub const REQUEST: &str = "The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `total`, the quantity times both unit prices rounded half up to the cent, and `lowest` for the lowest total, every tie marked), `lowest_total` (`null` without quotes), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`. `product_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them";
+pub const REQUEST: &str = "The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them";
