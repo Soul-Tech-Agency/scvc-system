@@ -880,6 +880,7 @@ function TitleView({
       />
       <ReverseSettlementDialog
         settlement={reversing}
+        companyId={companyId}
         open={reversing !== null}
         onOpenChange={(open) => {
           if (!open) setReversing(null);

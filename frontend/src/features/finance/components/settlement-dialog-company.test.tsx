@@ -14,7 +14,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
-import { CARD_OFFER, failure } from "../shared-accounts/test/serve";
+import { CARD_OFFER, PAYMENT_ID, failure } from "../shared-accounts/test/serve";
 import { aSettlement, aTitle, anAccount } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
@@ -281,6 +281,39 @@ describe("the pages behind the settlement window", () => {
     await waitFor(() => expect(accountOf(dialog)).toHaveTextContent("Caixa da primeira"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
     await waitFor(() => expect(asked).toContain("settle first"));
+  });
+
+  it.each([
+    ["an ordinary baixa", aSettlement(), "settlement"],
+    [
+      "a baixa paid with an offered account",
+      {
+        ...aSettlement({ account_id: null, kind: "intercompany" }),
+        intercompany: { payment_id: PAYMENT_ID, account_name: "Cartão SCVC", company_name: "Fazenda São Carlos" },
+      },
+      "payment",
+    ],
+  ])("reverses %s in the company of the page", async (_name, settlement, route) => {
+    server.use(
+      http.get("/titles/{id}", ({ response }) =>
+        response(200).json({ data: aTitle({ has_settlements: true, settlements: [settlement] }) }),
+      ),
+      http.delete("/settlements/{id}", ({ request, response }) => {
+        asked.push(`settlement ${companyOf(request)}`);
+        return response(200).json({ data: settlement });
+      }),
+      http.delete("/intercompany-payments/{id}", ({ request, response }) => {
+        asked.push(`payment ${companyOf(request)}`);
+        return response(204).empty();
+      }),
+    );
+    renderPage(<TitlePage id={aTitle().id} kind="payable" />);
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Estornar a baixa/ }))[0]);
+    const dialog = await screen.findByRole("alertdialog");
+    switchCompany();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
+
+    await waitFor(() => expect(asked.filter((each) => /^(settlement|payment) /.test(each))).toEqual([`${route} first`]));
   });
 
   it("follows the permission of its own company", async () => {

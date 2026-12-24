@@ -741,6 +741,7 @@ export function reverseSettlementDescription(
 
 export function ReverseSettlementDialog({
   settlement,
+  companyId,
   open,
   onOpenChange,
   undone,
@@ -749,6 +750,7 @@ export function ReverseSettlementDialog({
   onCloseAutoFocus,
 }: {
   settlement: Settlement | null;
+  companyId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   undone: boolean;
@@ -756,7 +758,7 @@ export function ReverseSettlementDialog({
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const remove = useRemoveSettlement();
+  const remove = useRemoveSettlement(companyId);
   const offset = settlement?.offset != null;
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
   if (settlement && intercompany) {
@@ -764,6 +766,7 @@ export function ReverseSettlementDialog({
       <ReverseIntercompanyDialog
         side="expense"
         paymentId={intercompany.payment_id}
+        companyId={companyId}
         company={intercompany.company_name}
         title={expenseReverseTitle(formatCalendarDate(settlement.settled_on))}
         description={expenseReverseDescription(

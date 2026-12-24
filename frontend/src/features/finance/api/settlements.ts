@@ -26,8 +26,10 @@ export async function registerSettlement({
   return dataOf(await api.POST("/settlements", { body, headers: companyHeaders(companyId) })).data;
 }
 
-export async function removeSettlement(id: string): Promise<Settlement> {
-  return dataOf(await api.DELETE("/settlements/{id}", { params: { path: { id } } })).data;
+export async function removeSettlement(id: string, companyId?: string): Promise<Settlement> {
+  return dataOf(
+    await api.DELETE("/settlements/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
 export async function updateSettlement(id: string, body: UpdateSettlementBody): Promise<Settlement> {
@@ -68,10 +70,10 @@ export function useRegisterSettlement() {
   });
 }
 
-export function useRemoveSettlement() {
+export function useRemoveSettlement(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeSettlement,
+    mutationFn: (id: string) => removeSettlement(id, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterSettlement(queryClient),
   });

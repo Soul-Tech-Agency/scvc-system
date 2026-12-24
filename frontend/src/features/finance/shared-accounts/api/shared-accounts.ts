@@ -114,11 +114,11 @@ export function useRegisterIntercompanyPayment() {
   });
 }
 
-export function useRemoveIntercompanyPayment() {
+export function useRemoveIntercompanyPayment(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await api.DELETE("/intercompany-payments/{id}", { params: { path: { id } } });
+      await api.DELETE("/intercompany-payments/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterSettlement(queryClient),
