@@ -310,7 +310,10 @@ LOCK TABLE finance.cards, finance.accounts, finance.transactions,
 
 ALTER TABLE finance.cards DROP CONSTRAINT cards_kind_check;
 ALTER TABLE finance.cards
-  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit'));
+  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit')),
+  ADD CONSTRAINT cards_id_company_kind_key UNIQUE (id, company_id, kind);
+ALTER TABLE finance.accounts
+  ADD CONSTRAINT accounts_id_company_kind_key UNIQUE (id, company_id, kind);
 
 CREATE TABLE finance.credit_cards (
   card_id         UUID PRIMARY KEY,
@@ -318,13 +321,17 @@ CREATE TABLE finance.credit_cards (
   account_id      UUID NOT NULL,
   controlled_from DATE NOT NULL,
   limit_amount    BIGINT,
+  card_kind       TEXT NOT NULL DEFAULT 'credit',
+  account_kind    TEXT NOT NULL DEFAULT 'card',
   CONSTRAINT credit_cards_card_company_key UNIQUE (card_id, company_id),
   CONSTRAINT credit_cards_account_key UNIQUE (account_id),
   CONSTRAINT credit_cards_limit_check CHECK (limit_amount > 0),
-  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id)
-    REFERENCES finance.cards (id, company_id),
-  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id)
-    REFERENCES finance.accounts (id, company_id)
+  CONSTRAINT credit_cards_card_kind_check CHECK (card_kind = 'credit'),
+  CONSTRAINT credit_cards_account_kind_check CHECK (account_kind = 'card'),
+  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id, card_kind)
+    REFERENCES finance.cards (id, company_id, kind),
+  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id, account_kind)
+    REFERENCES finance.accounts (id, company_id, kind)
 );
 CREATE INDEX credit_cards_company_idx ON finance.credit_cards (company_id);
 
@@ -1000,6 +1007,8 @@ CREATE TRIGGER credit_card_terms_dates_check BEFORE UPDATE ON finance.credit_car
 
 **M2 is two files, each in its own transaction and with its own `lock_timeout`:** the one above, then the one that validates what it added as `NOT VALID` (the `CHECK`s of `transactions`, `account_period_closes` and `document_links`, and the foreign key of `document_links`). The down of the second does nothing.
 
+**Only a credit card on a `card` account has bills.** `credit_cards` keeps both kinds as fixed columns, and its foreign keys carry them, so the database refuses a debit card, a bank or cash account, and a later change of either kind. The unique key this needs on `finance.accounts` covers rows in production: it can't fail, because `id` alone is already unique, and the user approved it on 2026-12-24.
+
 **The views come in a migration of C2's own, before any code saves the third target.** It replaces `document_visible_links` and `restricted_documents`; their text is written with C2 and reviewed with it.
 
 - **Order:** M2, its validation, the views, and only then the code that links a document to a bill's payment. They are released together, never the code without the views. A test of C2 proves that such a link can't be saved while the views don't read it.
@@ -1248,7 +1257,7 @@ CREATE TRIGGER intercompany_refunds_guard_truncate BEFORE TRUNCATE ON finance.in
   FOR EACH STATEMENT EXECUTE FUNCTION finance.intercompany_refunds_guard();
 ```
 
-**Down files,** for development, one per migration. M2's refuses to run when there is a card of kind `credit`, any row in `credit_cards`, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
+**Down files,** for development, one per migration. M2's refuses to run when there is a card of kind `credit`, any row in `credit_cards`, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it drops the unique keys with the kind and restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
 
 **Forward-fix only from the first credit card on.** The previous binary refuses an unknown `cards.kind` and an unknown transaction `origin`. Credit cards are registered only when no older binary is serving.
 
