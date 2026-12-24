@@ -1586,3 +1586,13 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - **Charts with names** of people and companies: only to who already sees them on their own screens (C-6 of [custom-dashboard](../product/features/custom-dashboard.md#s2-charts)).
   - **"Monte o seu gráfico"** comes after the money and the grain charts (C-7).
   - **Text approved** for the assistant: "O texto tem "[funcionário]", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema."
+- **Texts and screens approved (user, 2026-12-24, "eu aprovo"), items 3 to 15 of the evening's list:**
+  - **Screens removed:** the new texts of the improvement round, among them "Fechamentos de safra", "Nenhuma safra fechada", "Os fechamentos de safra da companhia aparecem aqui." and "Fechada em".
+  - **Invoice prepared by the assistant:** "O texto desta nota tem um nome ou CPF que o assistente não mostra. Confira a nota na tela do sistema antes de aprovar."
+  - **Cards (#146):** "Este cartão tem faturas a partir de {data}. Para acertar algo de antes, lance um encargo ou um reembolso na fatura." and, for an account's name, "Este nome parece ter um número de cartão. Se for agência e conta, separe com letras: Ag 1234 CC 12345-6."
+  - **Time clock:** T-3 to T-5, T-7 to T-11 and T-13, the WhatsApp message as shown, and "O navegador bloqueou o WhatsApp. Toque no botão para abrir." When the last tap was not confirmed and the list brings a new punch, the screen asks "Você já registrou o ponto às 08:00. Registrar outro?", with the punch's own time.
+  - **Quotes (#147):** the texts for the link, the freight, the product or model, the note and the mark "escolhida", as shown.
+  - **A card this version doesn't know:** "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.", and "Card sem título".
+  - **The assistant during an update:** the three texts shown, among them "Já gravado."
+  - **Money charts (S2a of #80):** the screens and texts shown. A "Médio" chart takes the whole line when the next card does not fit beside it.
+  - **Accounts:** a removed account can be restored; its screen is shown to the user before it goes live.
