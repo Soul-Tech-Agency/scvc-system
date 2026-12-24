@@ -285,7 +285,7 @@ test.describe("Editar chave when something goes wrong", () => {
     await expect(page).toHaveURL(/\/chaves-de-integracao$/);
   });
 
-  test("shows a conflict at the top, with the way back to the list", async ({ page }) => {
+  test("shows a conflict at the top, with Atualizar, which loads the key again", async ({ page }) => {
     await open(page, `/chaves-de-integracao/${scale.id}`, { "PATCH /integration-keys/*": conflict });
 
     await page.getByRole("textbox", { name: "Nome da chave" }).fill("Outro nome");
@@ -293,8 +293,11 @@ test.describe("Editar chave when something goes wrong", () => {
 
     const alert = page.getByRole("alert").filter({ hasText: "O registro foi alterado ao mesmo tempo." });
     await expect(alert).toBeVisible();
-    await expect(alert.getByRole("link", { name: "Voltar para chaves" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Nome da chave" })).toHaveValue("Outro nome");
+    await alert.getByRole("button", { name: "Atualizar" }).click();
+
+    await expect(page.getByRole("textbox", { name: "Nome da chave" })).toHaveValue(scale.name);
+    await expect(alert).toHaveCount(0);
   });
 
   test("keeps the edits after a server failure", async ({ page }) => {

@@ -404,7 +404,11 @@ describe("MemberEditPage, the permissions a restricted editor does not hold", { 
     await userEvent.click(submit("Salvar"));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
-    expect(sent).toEqual({ permissions: ["partner:create", "partner:read", "ticket:update"] });
+    expect(sent).toEqual({
+      permissions: ["partner:create", "partner:read", "ticket:update"],
+      current_role: "restricted",
+      current_permissions: ["partner:read", "ticket:update"],
+    });
   });
 
   it("does not let a restricted editor choose Dono", async () => {
@@ -458,7 +462,13 @@ describe("MemberEditPage, leaving and errors", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Dono" }));
     await userEvent.click(submit("Salvar"));
 
-    await waitFor(() => expect(sent).toEqual({ role: "owner" }));
+    await waitFor(() =>
+      expect(sent).toEqual({
+        role: "owner",
+        current_role: "restricted",
+        current_permissions: ["partner:read"],
+      }),
+    );
   });
 
   it("shows a server failure in a toast and keeps the edit", async () => {
@@ -509,6 +519,63 @@ describe("MemberEditPage, leaving and errors", { timeout: 20_000 }, () => {
     );
     expect(screen.getByRole("checkbox", { name: "Criar Parceiros" })).not.toBeChecked();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["stays open", false],
+    ["reads the member again", true],
+  ])("sends the values it opened with and keeps a concurrent change when the page %s", async (_name, again) => {
+    const opened = ["partner:read", "partner:create"];
+    let stored = opened;
+    let reads = 0;
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/members/{id}", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: aMember({ id: "m9", permissions: stored }) });
+      }),
+      http.patch("/members/{id}", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        if (JSON.stringify(body.current_permissions) !== JSON.stringify(stored)) {
+          return response(409).json(errorBody("conflict", "alterado por outra pessoa"));
+        }
+        stored = body.permissions ?? stored;
+        return response(200).json({ data: { ...record, permissions: stored } });
+      }),
+    );
+    renderEdit();
+    await screen.findByRole("checkbox", { name: "Editar Parceiros" });
+
+    stored = ["partner:read"];
+    if (again) {
+      const before = reads;
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      await waitFor(() => expect(reads).toBeGreaterThan(before));
+    }
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Parceiros" }));
+    await userEvent.click(submit("Salvar"));
+
+    const alert = await screen.findByRole("alert");
+    expect(bodies).toEqual([
+      {
+        permissions: ["partner:create", "partner:read", "partner:update"],
+        current_role: "restricted",
+        current_permissions: opened,
+      },
+    ]);
+    expect(stored).toEqual(["partner:read"]);
+    expect(router.push).not.toHaveBeenCalled();
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: "Criar Parceiros" })).not.toBeChecked(),
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Parceiros" }));
+    await userEvent.click(submit("Salvar"));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
+    expect(stored).toEqual(["partner:read", "partner:update"]);
   });
 
   it("shows a member already gone in a toast and stays on the form", async () => {
