@@ -6,15 +6,24 @@
 - **Decisions of the user:** the issued PDF is not stored by the browser (`no-store`); the AC-71 golden PDF is approved.
 - **Migration:** one, additive (`printable_forms`).
 
-## Before the production deploy
+## Verification before the production deploy
 
-1. Full e2e matrix of §10 on the exact `main` revision.
-2. Migration gate on the revision to deploy.
-3. `build/first-round` and the redeploy are the user's.
+On main 203508eae, in the cloud, reported by QA agents:
+
+| Check | Result |
+|---|---|
+| e2e desktop (identical content, ed786b14c) | 2,074 passed, 80 ignored; `printable-forms-pdf.spec.ts` rerun on main with the full Chromium: 2 passed |
+| e2e desktop-dark (`@visual`) | 1,207 passed, 29 ignored |
+| e2e tablet | 2,048 passed, 108 ignored |
+| e2e mobile | 2,023 passed, 133 ignored |
+| migration gate vs 786f489ec, on Linux, no wrappers | passed, 0 blocking |
+| `real-backend` specs, desktop, not part of the matrix | 25 of 29 pass; the 4 failures (`real-backend-employee-salary.spec.ts` 268, 495, 636, 702) also happen on 786f489ec; cause under study |
+| release binary, 786f489ec to main | `app` 128.7 to 183.9 MB (+55.2; ADR 0035 estimated 20 to 30), `mcp` +1.2 MB; cause under study |
+
+Ready for the user's decision. `build/first-round` and the redeploy are the user's.
 
 ## Follow-ups
 
 - "R$" and "CEP" separated from their value by a line break in the PDF.
-- Size of the binary with the PDF engine.
 - Study of `rsa` 0.10 (RUSTSEC-2023-0071), started in the cloud.
 - The three documentation notes of QA [Security].

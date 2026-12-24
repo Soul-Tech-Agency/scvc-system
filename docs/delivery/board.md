@@ -12,8 +12,8 @@ Production: `build/first-round` = main 786f489ec (PR #49, #129 deploy 2 + Sicred
 
 | Slice | Status | Branch / head | Next step on resume |
 |---|---|---|---|
-| #87 slice 1 release | merged: PR #53, main 203508eae (tested revision ed786b14c) | — | user: `build/first-round` and redeploy; before it, the full e2e matrix of §10 on the exact main revision; then the binary size; log `log/2026-12-24-printable-forms-slice-1.md` |
-| #80 custom dashboard S1 | wave 1 approved in every gate: S1-D d3006aa8f, S1-Q inventory edb260780, S1-Q finance ca1826241 | agent/dash-core, agent/dash-q-inventory, agent/dash-q-finance | the three plus main on agent/dash-core, verified in the cloud; then S1-K, S1-P, S1-A; S1-FE waits for the user's go |
+| #87 slice 1 release | merged: PR #53, main 203508eae (tested revision ed786b14c) | — | user: `build/first-round` and redeploy; the §10 matrix before production is green on 203508eae; log `log/2026-12-24-printable-forms-slice-1.md` |
+| #80 custom dashboard S1 | wave 1 approved in every gate: S1-D d3006aa8f, S1-Q inventory edb260780, S1-Q finance ca1826241 | agent/dash-core, agent/dash-q-inventory, agent/dash-q-finance | the three plus main are on agent/dash-core b2740df5e (14,344 backend tests passed); PR after the deploy decision on #87; then S1-K, S1-P, S1-A; S1-FE waits for the user's go |
 | Docs follow-ups | open | — | 0045 fragment `removed` "always false"; errors-and-http.md `ErrorDetail.differences` widened from u16; printable_forms index.md:215 "ticks Ver" leftover; data_export LEIA-ME `formularios`; issue.md picker needs `partner:read`; #87 binary size delta |
 
 For the user on resume: approve the AC-71 golden PDF/PNG of #87; the #87 review lists (24 h PDF cache) and the earlier #129 rulings listed in decisions.md under "for the user's review".
