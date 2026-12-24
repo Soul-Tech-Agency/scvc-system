@@ -503,6 +503,7 @@ fn kind_of(error: &UseCaseError) -> String {
         UseCaseError::Refused { code, .. } | UseCaseError::CloseRefused { code, .. } => {
             format!("rule:{code}")
         }
+        UseCaseError::Detailed(detailed) => format!("rule:{}", detailed.code),
         UseCaseError::NotFound(entity) => format!("not_found:{entity}"),
         UseCaseError::Conflict { code, .. } => format!("conflict:{code}"),
         UseCaseError::RateLimited { code, .. } => format!("rate_limited:{code}"),

@@ -50,6 +50,10 @@ const FOLDERS: &[(&str, &str)] = &[
         "secagem",
         "os itens do custo da secagem, os secadores, os silos, os turnos e as suas leituras.",
     ),
+    (
+        "formularios",
+        "os modelos de fichas e documentos, com as versões publicadas e o rascunho, em formularios/modelos/, os documentos emitidos com os dados impressos (emitidos.csv), e o PDF de cada um, em formularios/emitidos/.",
+    ),
     ("auditoria", "os registros de alterações da companhia."),
 ];
 
@@ -212,6 +216,7 @@ mod tests {
     fn lists_the_purchases_tasks_staff_and_drying_folders_before_the_audit() {
         let text = readme(&[
             "auditoria",
+            "formularios",
             "secagem",
             "funcionarios",
             "tarefas",
@@ -227,6 +232,7 @@ mod tests {
             "tarefas/: áreas, setores",
             "funcionarios/: os funcionários, as suas batidas de ponto",
             "secagem/: os itens do custo da secagem",
+            "formularios/: os modelos de fichas e documentos",
             "auditoria/: ",
         ]
         .iter()

@@ -39,6 +39,89 @@ pub struct StockShortfall {
     pub resulting: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+pub struct PathMessage {
+    pub path: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<usize>,
+}
+
+impl PathMessage {
+    pub fn new(path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+            offset: None,
+        }
+    }
+
+    pub fn at_offset(mut self, offset: usize) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailedStatus {
+    Conflict,
+    UnprocessableEntity,
+    ServiceUnavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detailed {
+    pub status: DetailedStatus,
+    pub code: &'static str,
+    pub message: String,
+    pub field: Option<String>,
+    pub details: Vec<PathMessage>,
+    pub fields: Vec<Option<String>>,
+    pub block: Option<String>,
+    pub excess_mm: Option<String>,
+    pub conflicting_template_id: Option<uuid::Uuid>,
+    pub page_count: Option<u32>,
+}
+
+impl Detailed {
+    pub fn new(status: DetailedStatus, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            field: None,
+            details: Vec::new(),
+            fields: Vec::new(),
+            block: None,
+            excess_mm: None,
+            conflicting_template_id: None,
+            page_count: None,
+        }
+    }
+
+    pub fn with_field(mut self, field: impl Into<String>) -> Self {
+        self.field = Some(field.into());
+        self
+    }
+
+    pub fn with_details(mut self, details: Vec<PathMessage>) -> Self {
+        self.details = details;
+        self
+    }
+
+    pub fn with_page_count(mut self, page_count: u32) -> Self {
+        self.page_count = Some(page_count);
+        self
+    }
+}
+
+impl From<Detailed> for UseCaseError {
+    fn from(detailed: Detailed) -> Self {
+        UseCaseError::Detailed(Box::new(detailed))
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RepositoryError {
     #[error("conflict: {0}")]
@@ -94,6 +177,8 @@ pub enum UseCaseError {
         reason: Option<&'static str>,
         harvest_id: Option<uuid::Uuid>,
     },
+    #[error("{}", .0.message)]
+    Detailed(Box<Detailed>),
     /// ADR 0045 R8.2: a write into a closed period (422 `period_closed`); `month` is the
     /// refused month, `account_id` is set only for `PeriodScope::Account`.
     #[error("{message}")]
@@ -247,6 +332,41 @@ mod tests {
         };
 
         assert_eq!(error.to_string(), "Saldo insuficiente.");
+    }
+
+    #[test]
+    fn a_detailed_error_displays_its_message_and_starts_with_no_optional_field() {
+        let detailed = Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "document_too_long",
+            "O documento passa de 10 páginas.",
+        );
+        assert_eq!(detailed.field, None);
+        assert!(detailed.details.is_empty() && detailed.fields.is_empty());
+        assert_eq!(
+            (detailed.block.as_ref(), detailed.excess_mm.as_ref()),
+            (None, None)
+        );
+        assert_eq!(
+            (detailed.conflicting_template_id, detailed.page_count),
+            (None, None)
+        );
+
+        let error = UseCaseError::from(detailed);
+
+        assert_eq!(error.to_string(), "O documento passa de 10 páginas.");
+        assert!(matches!(error, UseCaseError::Detailed(_)));
+    }
+
+    #[test]
+    fn on_field_leaves_a_detailed_error_as_it_is() {
+        let error = UseCaseError::from(Detailed::new(
+            DetailedStatus::Conflict,
+            "conflict",
+            "Mensagem.",
+        ))
+        .on_field("name");
+        assert!(matches!(error, UseCaseError::Detailed(detailed) if detailed.field.is_none()));
     }
 
     #[test]

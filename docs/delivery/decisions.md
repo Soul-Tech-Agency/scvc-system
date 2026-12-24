@@ -1477,3 +1477,12 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Context: QA [Security] found no exploitation path. The engine only processes templates and fonts the system controls, never XML or font files uploaded by users. Update when fixed versions are published.
 - Rejected: keeping #87 out of main until upstream fixes; a per-advisory briefing first.
 - Canonical: deny.toml / audit configuration on the #87 integration branch.
+
+## 2026-12-23: #87 PDF cache (user) and QA round 4 rulings (Maestro)
+
+- **#87 issued PDF, browser cache (user, 2026-12-23):** `GET /printable-forms/issued/{id}/pdf` answers `Cache-Control: no-store`, instead of `private, max-age=86400` (ADR 0035 D12). The file holds personal data and prices, and could stay readable on a shared computer after the member signs out or loses the permission. Cost: the file is downloaded again at each opening.
+- **#87 `issued_count` for who only issues (Maestro, from the user's decision of 2026-12-22):** the API sends `null` to a member without `printable_form_template:manage` and `printable_form:read`, since the number is company-wide. A member with `manage` and without `read` sees the number without the link.
+- **#87 LEIA-ME line for `formularios/` and the permission hint's two added sentences (Maestro; the LEIA-ME text was proposed by the PO):** as in `readme.rs` and `texts.md`.
+- **#87 AC-71 golden PDF/PNG (user, 2026-12-23):** approved as rendered (`tests/golden/documents/ac_71_0001`). Known finish detail, fixed later: a line may break between "R$" and the amount, and between "CEP" and the number.
+- **RUSTSEC-2023-0071, `rsa` 0.9 (user, 2026-12-23):** stays as it is in #87 (it is already in production); right after #87, a task of its own checks the upgrade to 0.10.0, which the advisory now lists as fixed.
+- **#87 full verification in the cloud (user, 2026-12-23):** `agent/forms-int` may be pushed before the local tests, after a content check, and the heavy verification runs on cloud servers instead of the user's Mac. `main` and production do not change until everything is approved.

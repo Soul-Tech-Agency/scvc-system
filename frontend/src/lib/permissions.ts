@@ -121,6 +121,8 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   dryer: "Secadores e silos",
   drying_shift: "Turnos de secagem",
   camera: "Câmeras",
+  printable_form_template: "Modelos de formulário",
+  printable_form: "Formulários",
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -142,6 +144,8 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
   camera: "Editar também gera uma nova chave para a câmera.",
+  printable_form:
+    "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
   finance_report:
     "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
@@ -151,7 +155,7 @@ export type ExtraPermission = {
   resource: string;
   label: string;
   description: string;
-  lockHelp: string;
+  lockHelp?: string;
 };
 
 export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
@@ -161,6 +165,18 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     label: "Assistir às câmeras ao vivo",
     description: "Abre o vídeo ao vivo das câmeras. Já inclui Ver em Câmeras.",
     lockHelp: "Com Assistir marcado, Ver em Câmeras fica marcado e não pode ser desmarcado.",
+  },
+  {
+    code: "printable_form:issue",
+    resource: "printable_form",
+    label: "Preencher e emitir",
+    description: "Emitir fichas e documentos e ver só os que você emitiu",
+  },
+  {
+    code: "printable_form_template:manage",
+    resource: "printable_form_template",
+    label: "Montar e publicar",
+    description: "Cria, edita, publica, copia e arquiva os modelos de documento.",
   },
 ];
 
@@ -268,7 +284,8 @@ export type AppModule =
   | "procurement"
   | "farming"
   | "drying"
-  | "monitoring";
+  | "monitoring"
+  | "printable_forms";
 
 export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> = {
   party: ["farm", "grain_merchant"],
@@ -284,6 +301,7 @@ export const MODULE_KINDS: Readonly<Record<AppModule, readonly CompanyKind[]>> =
   farming: ["farm"],
   drying: ["grain_merchant"],
   monitoring: ["farm", "grain_merchant"],
+  printable_forms: ["farm", "grain_merchant"],
 };
 
 export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
@@ -344,6 +362,8 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   dryer: "drying",
   drying_shift: "drying",
   camera: "monitoring",
+  printable_form_template: "printable_forms",
+  printable_form: "printable_forms",
 };
 
 export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {

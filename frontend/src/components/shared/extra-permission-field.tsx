@@ -32,13 +32,15 @@ export function ExtraPermissionField({
   const id = useId();
   const helpId = `${id}-help`;
   const unavailable = disabled || !canGrant;
+  const showLock = checked && Boolean(permission.lockHelp);
+  const hasHelp = Boolean(permission.description) || showLock || !canGrant || notConfigured;
   return (
     <Field orientation="horizontal" className="min-h-11">
       <Checkbox
         id={id}
         checked={checked}
         aria-disabled={unavailable || undefined}
-        aria-describedby={helpId}
+        aria-describedby={hasHelp ? helpId : undefined}
         className={unavailable ? "opacity-50" : undefined}
         onCheckedChange={(next) => {
           if (!unavailable) onChange(next === true);
@@ -51,12 +53,14 @@ export function ExtraPermissionField({
           </FieldLabel>
           {notConfigured ? <NotConfiguredBadge /> : null}
         </span>
-        <FieldDescription id={helpId} className="wrap-anywhere">
-          {permission.description}
-          {checked ? <span className="mt-1 block">{permission.lockHelp}</span> : null}
-          {!canGrant ? <span className="mt-1 block">{EXTRA_NOT_GRANTABLE_HELP}</span> : null}
-          {notConfigured ? <span className="mt-1 block">{NOT_CONFIGURED_HELP}</span> : null}
-        </FieldDescription>
+        {hasHelp ? (
+          <FieldDescription id={helpId} className="wrap-anywhere">
+            {permission.description}
+            {showLock ? <span className="mt-1 block">{permission.lockHelp}</span> : null}
+            {!canGrant ? <span className="mt-1 block">{EXTRA_NOT_GRANTABLE_HELP}</span> : null}
+            {notConfigured ? <span className="mt-1 block">{NOT_CONFIGURED_HELP}</span> : null}
+          </FieldDescription>
+        ) : null}
       </FieldContent>
     </Field>
   );

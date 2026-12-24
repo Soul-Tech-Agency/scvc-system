@@ -6,7 +6,10 @@ mod drying_company_data;
 mod farming_company_data;
 mod farming_field_directory;
 mod farming_planting_directory;
+mod file_storage_pdf_store;
 mod finance_company_data;
+mod finance_contract_picker;
+mod finance_contract_print_source;
 mod finance_cost_directory;
 mod finance_document_directory;
 mod finance_grain_debt_directory;
@@ -29,15 +32,18 @@ mod party_auth_actor_directory;
 mod party_company_data;
 mod party_company_directory;
 mod party_company_document;
+mod party_company_print_source;
 mod party_member_directory;
 mod party_membership_directory;
 mod party_owner_count;
 mod party_owner_directory;
 mod party_partner_details;
 mod party_partner_directory;
+mod party_partner_print_source;
 mod party_recipient_directory;
 mod party_user_directory;
 mod payroll_company_data;
+mod printable_forms_company_data;
 mod procurement_company_data;
 mod staff_company_data;
 mod staff_employee_directory;
@@ -60,7 +66,10 @@ pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
 pub use farming_field_directory::FarmingFieldDirectory;
 pub use farming_planting_directory::FarmingPlantingDirectory;
+pub use file_storage_pdf_store::FileStoragePdfStore;
 pub use finance_company_data::{FinanceCompanyData, FinanceStatementsData};
+pub use finance_contract_picker::FinanceContractPicker;
+pub use finance_contract_print_source::FinanceContractPrintSource;
 pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_document_directory::FinanceDocumentDirectory;
 pub use finance_grain_debt_directory::FinanceGrainDebtDirectory;
@@ -82,15 +91,18 @@ pub use party_auth_actor_directory::PartyAuthActorDirectory;
 pub use party_company_data::PartyCompanyData;
 pub use party_company_directory::PartyCompanyDirectory;
 pub use party_company_document::PartyCompanyDocument;
+pub use party_company_print_source::PartyCompanyPrintSource;
 pub use party_member_directory::PartyMemberDirectory;
 pub use party_membership_directory::PartyMembershipDirectory;
 pub use party_owner_count::PartyOwnerCount;
 pub use party_owner_directory::PartyOwnerDirectory;
 pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
+pub use party_partner_print_source::PartyPartnerPrintSource;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
 pub use payroll_company_data::PayrollCompanyData;
+pub use printable_forms_company_data::PrintableFormsCompanyData;
 pub use procurement_company_data::ProcurementCompanyData;
 pub use staff_company_data::StaffCompanyData;
 pub use staff_employee_directory::StaffEmployeeDirectory;
@@ -112,6 +124,27 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
     }
 }
 
+pub fn printable_forms_pdfs(
+    file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
+) -> Arc<dyn printable_forms::PdfStore> {
+    Arc::new(FileStoragePdfStore::new(file_storage))
+}
+
+pub fn printable_forms_ports(
+    pool: &PgPool,
+    file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
+) -> printable_forms::PrintableFormsPorts {
+    printable_forms::PrintableFormsPorts {
+        company_directory: Arc::new(PartyCompanyDirectory::new(pool.clone())),
+        companies: Arc::new(PartyCompanyPrintSource::new(pool.clone())),
+        partners: Arc::new(PartyPartnerPrintSource::new(pool.clone())),
+        contracts: Arc::new(FinanceContractPrintSource::new(pool.clone())),
+        contract_picker: Arc::new(FinanceContractPicker::new(pool.clone())),
+        pdfs: printable_forms_pdfs(file_storage),
+        members: Arc::new(PartyMemberDirectory::new(pool.clone())),
+    }
+}
+
 pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDataSource>> {
     vec![
         Arc::new(PartyCompanyData::new(pool.clone())),
@@ -127,6 +160,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(PayrollCompanyData::new(pool.clone())),
         Arc::new(DryingCompanyData::new(pool.clone())),
         Arc::new(MonitoringCompanyData::new(pool.clone())),
+        Arc::new(PrintableFormsCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
 }
@@ -158,6 +192,7 @@ mod tests {
                 "folha",
                 "secagem",
                 "cameras",
+                "formularios",
                 "auditoria"
             ]
         );

@@ -1,4 +1,4 @@
-use shared_kernel::value_objects::{Address, Document, PartnerType};
+use shared_kernel::value_objects::{Address, Document, PartnerType, Phone};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +29,17 @@ pub struct PartnerDetails {
     pub document: Option<Document>,
     pub state_registration: Option<String>,
     pub address: Option<Address>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerPrint {
+    pub id: Uuid,
+    pub name: String,
+    pub document: Option<Document>,
+    pub state_registration: Option<String>,
+    pub address: Option<Address>,
+    pub phone: Option<Phone>,
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

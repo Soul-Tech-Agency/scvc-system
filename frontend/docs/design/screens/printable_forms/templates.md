@@ -44,7 +44,7 @@ Member who only fills (`issue` and `read`, no `manage`):
 | | POP de limpeza          v1                      [ Preencher ] [ ... ]       | |
 ```
 
-Phone (360 px): the table becomes rows (6.1). Line 1: the name (link), line 2: the badges and "v2 · 41 emitidas", then a full-width "Preencher" button (44 px) for who may fill; the menu button is at the top right of the row.
+Phone (360 px): the table becomes rows (6.1). Line 1: the name (link), line 2: the badges and "v2 · 41 emitidas" (only "v2" for who only issues), then a full-width "Preencher" button (44 px) for who may fill; the menu button is at the top right of the row.
 
 ```
 +--------------------------------+
@@ -68,7 +68,7 @@ Filter: with only a search and one `Select`, "Situação" is main and there is n
 | Nome | the template's current name, a link | left | the link goes to **Preencher** when the member may fill and the template is fillable (published, not archived); else to the **Construtor** when the member may build; else the name is plain text. Truncated with `title` |
 | Situação | `TemplateStatusBadge`: `Publicado`, `Rascunho` (never published), `Arquivado`; plus `Rascunho da v{n}` when a published template has a new draft | left | `manage` only. Never color alone: each badge has icon and word |
 | Versão | "v{published_version}" or "—" | right, `tabular-nums` | |
-| Emitidas | `issued_count` (a number; the link "Ver" goes to `/formularios/emitidos?modelo={id}` when the member has `printable_form:read` and the count is above 0) | right, `tabular-nums` | the number is a link to the issued list filtered by the template |
+| Emitidas (only for a member with `printable_form_template:manage` or `printable_form:read`; the API sends `null` to who only issues) | `issued_count` (a number; the link "Ver" goes to `/formularios/emitidos?modelo={id}` when the member has `printable_form:read` and the count is above 0) | right, `tabular-nums` | the number is a link to the issued list filtered by the template |
 | (actions) | "Preencher" `outline` `sm` button (when allowed) + the row menu | right | the header is hidden text "Ações" |
 
 Archived rows are `text-muted-foreground` apart from the badge. The API's order is kept: by name ascending, case and accents ignored (ADR 0035 Amendment 1), so a rename moves the row to its new place after the list reloads.

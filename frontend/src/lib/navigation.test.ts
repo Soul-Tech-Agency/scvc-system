@@ -87,6 +87,7 @@ describe("visibleNavigation", () => {
   ];
   const REST = [
     ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
+    ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
     ["Cadastros", ["Parceiros"]],
     ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
@@ -166,6 +167,8 @@ describe("visibleNavigation", () => {
       ["/tarefas", "task:read"],
       ["/tarefas/observacoes", "observation:read"],
       ["/tarefas/areas", ["sector:create", "sector:update", "sector:delete"]],
+      ["/formularios/modelos", ["printable_form:read", "printable_form:issue", "printable_form_template:manage"]],
+      ["/formularios/emitidos", ["printable_form:read", "printable_form:issue"]],
       ["/funcionarios", "employee:read"],
       ["/ponto", "time_punch:read"],
       ["/parceiros", "partner:read"],

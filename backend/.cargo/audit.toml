@@ -2,8 +2,24 @@
 ignore = [
     # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/docs/profile-and-certificate.md
     "RUSTSEC-2023-0071",
-    # rustybuzz is unmaintained; it only shapes the fixed fonts of the DANFE PDF (krilla), never text from outside
+    # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2026-0194",
+    # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2026-0195",
+    # rustybuzz: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
     "RUSTSEC-2026-0206",
-    # ttf-parser is unmaintained; it only reads the fixed fonts of the DANFE PDF (krilla), never a font from outside
+    # ttf-parser: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
     "RUSTSEC-2026-0192",
+    # bincode (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2025-0141",
+    # yaml-rust (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0320",
+    # unsafe-libyaml (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0449",
+    # paste (unmaintained): Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
+    "RUSTSEC-2024-0436",
+    # chrono: unmaintained, no fix available; accepted by the user 2026-12-16, review later
+    "RUSTSEC-2026-0543",
+    # chrono-tz: unmaintained, no fix available; accepted by the user 2026-12-16, review later
+    "RUSTSEC-2026-0555",
 ]
