@@ -124,6 +124,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Assistant enabled, no such connection | a button that opens the dialog "Conecte o Claude antes": "O seu Claude ainda não tem acesso à companhia {companhia}. Você conecta uma vez só; depois, este botão abre o Claude direto.", three steps, `Ver assistentes conectados` (`outline`, `/assistentes`) and `Abrir o Claude` (`default`, the same link) |
 | Assistant disabled, owner | a button that opens the dialog "O assistente está desativado": "Para usar o Claude com os dados da companhia {companhia}, ative o assistente de IA em Dados da companhia. Só o dono pode ativar." and `Ativar em Dados da companhia` (`/companhia`) |
 | Assistant disabled, any other member | nothing |
+| A member without any permission, the assistant enabled or not | nothing (time-clock-invite AC-8) |
 
 The steps: (1) "No Claude, abra a página Conectores e adicione um conector personalizado."; (2) "Use o nome {APP_NAME} e cole este endereço:" with `ConnectorAddress` under it, or, when the API gives no address, "Use o nome {APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema."; (3) "Toque em Conectar, entre com a sua conta do {APP_NAME} e escolha a companhia {companhia}.". The dialog does not link to `/conectar-assistente`: that page only answers a request that Claude started, and opened by itself it says "Este pedido não vale mais".
 

@@ -56,6 +56,7 @@ import {
 import { purgeExpiredDrafts } from "@/lib/drafts";
 import { isUnauthenticated } from "@/lib/query-client";
 import { isActiveHref } from "@/lib/navigation";
+import { hasAnyPermission } from "@/lib/permissions";
 import {
   ALWAYS_BARE_PATHS,
   ASSISTANT_ATTACH_PATH,
@@ -156,7 +157,9 @@ function ActiveFrame({
         }
         userMenu={
           <>
-            <OpenClaudeButton key={company.id} company={company} isOwner={isOwner} />
+            {hasAnyPermission(value.membership) ? (
+              <OpenClaudeButton key={company.id} company={company} isOwner={isOwner} />
+            ) : null}
             {userMenu}
           </>
         }

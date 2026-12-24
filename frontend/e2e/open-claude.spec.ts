@@ -38,11 +38,13 @@ async function enter(
     enabled = true,
     connected = false,
     role = "owner",
+    permissions = ["partner:read"],
     address = ADDRESS,
   }: {
     enabled?: boolean;
     connected?: boolean;
     role?: "owner" | "restricted";
+    permissions?: string[];
     address?: string | null;
   } = {},
 ) {
@@ -50,7 +52,7 @@ async function enter(
     id: "c1",
     name: NAME,
     assistant_enabled: enabled,
-    membership: { member_id: "m1", role, permissions: [], effective_permissions: [] },
+    membership: { member_id: "m1", role, permissions, effective_permissions: permissions },
   });
   await storeActiveCompany(page, "c1");
   await mockApi(page, {
@@ -140,6 +142,13 @@ test.describe("Abrir o Claude", () => {
 
   test("with the assistant disabled, a member who is not the owner sees no button", async ({ page }) => {
     await enter(page, { enabled: false, role: "restricted" });
+
+    await expect(header(page).getByRole("button", { name: "Abrir ou fechar o menu" })).toBeVisible();
+    await expect(header(page).getByText("Abrir o Claude")).toHaveCount(0);
+  });
+
+  test("an employee without any permission sees no button", async ({ page }) => {
+    await enter(page, { connected: true, role: "restricted", permissions: [] });
 
     await expect(header(page).getByRole("button", { name: "Abrir ou fechar o menu" })).toBeVisible();
     await expect(header(page).getByText("Abrir o Claude")).toHaveCount(0);
