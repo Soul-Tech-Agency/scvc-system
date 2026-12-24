@@ -1,10 +1,14 @@
 use chrono::Days;
 
+use serde_json::{Value, json};
+
 use super::*;
 use crate::application::layout_state::cards_state;
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::repositories::fakes::dashboard_repository::FakeDashboardRepository;
-use crate::application::usecases::fixtures::{SACK, World, card, harvest, layout, product, today};
+use crate::application::usecases::fixtures::{
+    SACK, World, card, harvest, layout, metric, op, product, today,
+};
 
 const MERCHANT: CompanyKind = CompanyKind::GrainMerchant;
 
@@ -78,6 +82,60 @@ async fn a_merchant_gets_the_list_in_order_without_an_empty_card() {
     let actions = suggesting.repository.actions();
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].action, "dashboard.dashboard.suggest");
+}
+
+#[tokio::test]
+async fn the_stored_formulas_carry_their_parameters() {
+    let suggesting = Suggesting::new();
+    let world = &suggesting.world;
+    suggesting
+        .suggest(&world.owner(), MERCHANT, 0)
+        .await
+        .unwrap();
+
+    let stored = suggesting
+        .repository
+        .find(world.company_id, world.user_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let state = cards_state(stored.layout().cards());
+    let formulas: Vec<Value> = state["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| card["formula"].clone())
+        .collect();
+    let plain = |id: &str| json!({ "metric": id });
+    let current = |id: &str| metric(id, json!({ "product_id": world.soy, "harvest": "current" }));
+    let stock = |product_id| world.stock(product_id, json!({ "harvest": "current", "unit": "sc" }));
+    let incoming = op(
+        "add",
+        &[
+            plain("finance.account_balance"),
+            plain("finance.receivable_open"),
+        ],
+    );
+    assert_eq!(
+        formulas,
+        [
+            plain("finance.account_balance"),
+            plain("finance.receivable_open"),
+            plain("finance.payable_open"),
+            op("sub", &[incoming, plain("finance.payable_open")]),
+            stock(world.corn),
+            stock(world.soy),
+            current("finance.contracts_to_deliver"),
+            current("finance.contracts_to_receive"),
+            metric(
+                "finance.receiving_capacity",
+                json!({ "product_id": world.soy }),
+            ),
+            current("finance.average_purchase_price"),
+            plain("inventory.negative_count"),
+        ]
+    );
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use super::product_rules::{self, product_ids};
 use super::values::distinct_leaves;
 use super::{member, open_reader};
 use crate::application::evaluation::card_value::CardValue;
-use crate::application::evaluation::evaluator::evaluate;
+use crate::application::evaluation::evaluator::{evaluate, without_permission};
 use crate::application::evaluation::needs::check_source_calls;
 use crate::application::evaluation::timings::EvaluationTimings;
 use crate::application::ports::evaluation_sources::EvaluationSources;
@@ -60,6 +60,9 @@ impl PreviewCardUseCase {
             PreviewedCard::Unsaved(card) => (*card, true),
             PreviewedCard::Stored(id) => (self.stored_card(actor, user_id, id).await?, false),
         };
+        if let Some(hidden) = without_permission(actor, &card) {
+            return Ok(PreviewCardResponse { data: hidden });
+        }
         let started = Instant::now();
         let mut reader = open_reader(&self.sources, actor, now()).await?;
         let cards = std::slice::from_ref(&card);

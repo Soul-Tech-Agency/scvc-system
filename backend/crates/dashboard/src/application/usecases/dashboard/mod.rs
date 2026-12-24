@@ -2,7 +2,8 @@ pub mod catalog;
 pub mod get;
 pub mod preview;
 pub mod product_rules;
-pub mod purge;
+pub mod purge_of_company;
+pub mod purge_of_user;
 pub mod reset;
 pub mod suggest;
 pub mod update;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -42,6 +43,14 @@ impl From<&Dashboard> for StoredLayout {
 
 fn member(actor: &Actor) -> Result<Uuid, UseCaseError> {
     actor.caller().require_user()
+}
+
+fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
+    if *caller.kind() == CallerKind::System {
+        Ok(())
+    } else {
+        Err(UseCaseError::Forbidden("system"))
+    }
 }
 
 fn stale() -> UseCaseError {

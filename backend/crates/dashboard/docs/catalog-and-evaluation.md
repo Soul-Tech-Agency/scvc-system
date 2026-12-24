@@ -37,7 +37,7 @@ The first that applies to any leaf, in this order:
 | State | When |
 |---|---|
 | `no_permission` | a metric the member cannot read; no source is called for the card |
-| `unavailable` | `not_found`, `no_board_price` (with the `product_id` when the missing price is the leaf's own) or `not_served` (the kind does not have the metric) |
+| `unavailable` | `not_found`, `no_board_price` (with the `product_id` of the product without a price: the leaf's own when it is one of them, else the first by id) or `not_served` (the kind does not have the metric) |
 | `failed` | `source_failed` or `deadline`; only the cards that use the source |
 | `no_current_harvest` | no harvest of the crop and type in progress |
 | `division_by_zero`, `too_large` | the arithmetic |

@@ -100,6 +100,14 @@ fn readable(leaves: &[MetricLeaf], actor: &Actor) -> bool {
     leaves.iter().all(|leaf| leaf.metric().readable_by(actor))
 }
 
+pub fn without_permission(actor: &Actor, card: &Card) -> Option<CardValue> {
+    (!readable(&card.formula().metrics(), actor)).then(|| CardValue {
+        id: card.id(),
+        state: CardState::NoPermission,
+        harvests: Vec::new(),
+    })
+}
+
 pub fn leaf_unit(leaf: &MetricLeaf, products: &HashMap<Uuid, Product>) -> Option<Unit> {
     let product = match leaf.params().product_id {
         Some(id) => Some(products.get(&id)?),
@@ -139,10 +147,10 @@ async fn card_value(
         state,
         harvests,
     };
-    let leaves = card.formula().metrics();
-    if !readable(&leaves, actor) {
-        return answer(CardState::NoPermission, Vec::new());
+    if let Some(hidden) = without_permission(actor, card) {
+        return hidden;
     }
+    let leaves = card.formula().metrics();
 
     let single = card.formula().single_metric().is_some();
     let mut readings: HashMap<MetricLeaf, Reading> = HashMap::new();
@@ -397,15 +405,20 @@ async fn capacity(
 ) -> Result<Amount, CardState> {
     let capacity = reader.receiving_capacity().await?;
     let without_price = |product_id| CardState::Unavailable(Unavailable::NoBoardPrice(product_id));
+    let first_missing = capacity.missing_board_prices.iter().min().copied();
     let Some(product) = product else {
-        return Ok(money(capacity.total.ok_or(without_price(None))?)?);
+        return Ok(money(capacity.total.ok_or(without_price(first_missing))?)?);
     };
     match capacity.per_product.get(&product.id) {
         Some(quantity) => Ok(sacks(*quantity)?),
         None => {
             let own_price_is_missing =
                 capacity.total.is_some() || capacity.missing_board_prices.contains(&product.id);
-            Err(without_price(own_price_is_missing.then_some(product.id)))
+            Err(without_price(if own_price_is_missing {
+                Some(product.id)
+            } else {
+                first_missing
+            }))
         }
     }
 }

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use shared_kernel::{Actor, now};
 use uuid::Uuid;
 
-use crate::application::ports::fakes::FakeSources;
+use crate::application::ports::fakes::{FakeSources, Figures, OpenTitle};
 use crate::application::ports::finance_figures::{OpenContracts, Position, Traded};
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::{Product, ProductMeasure};
@@ -28,6 +28,16 @@ pub struct World {
     pub old_soy_harvest: Uuid,
     pub corn_first: Uuid,
     pub corn_untyped: Uuid,
+    pub fertilizer: Uuid,
+    pub tarp: Uuid,
+    pub neighbour: Neighbour,
+}
+
+pub struct Neighbour {
+    pub company_id: Uuid,
+    pub grain: Uuid,
+    pub fuel: Uuid,
+    pub harvest: Uuid,
 }
 
 pub fn today() -> NaiveDate {
@@ -82,6 +92,11 @@ impl World {
         let soy = product("Soja", Some("soybean"), ProductMeasure::Kilogram);
         let corn = product("Milho", Some("corn"), ProductMeasure::Kilogram);
         let diesel = product("Diesel", None, ProductMeasure::Liter);
+        let fertilizer = product("Adubo", None, ProductMeasure::Kilogram);
+        let tarp = product("Lona", None, ProductMeasure::Unit);
+        let neighbour_grain = product("Soja vizinha", Some("soybean"), ProductMeasure::Kilogram);
+        let neighbour_fuel = product("Diesel vizinho", None, ProductMeasure::Liter);
+        let neighbour_harvest = harvest("Safra vizinha", "soybean", Some("first"), 30, 30);
         let soy_harvest = harvest("Soja atual", "soybean", Some("first"), 30, 30);
         let mut old_soy = harvest("Soja antiga", "soybean", Some("first"), 400, 0);
         old_soy.ends_on = today() - Days::new(100);
@@ -99,12 +114,37 @@ impl World {
             old_soy_harvest: old_soy.id,
             corn_first: corn_first.id,
             corn_untyped: corn_untyped.id,
+            fertilizer: fertilizer.id,
+            tarp: tarp.id,
+            neighbour: Neighbour {
+                company_id: Uuid::now_v7(),
+                grain: neighbour_grain.id,
+                fuel: neighbour_fuel.id,
+                harvest: neighbour_harvest.id,
+            },
         };
         world.sources.change(|figures| {
             figures.company_id = world.company_id;
             figures.accounts.insert(world.account, 100_000);
-            figures.titles.receivable_open = 50_000;
-            figures.titles.payable_open = 30_055;
+            figures.titles = [
+                (true, today() - Days::new(10), 12_000),
+                (true, today(), 8_000),
+                (true, today() + Days::new(20), 30_000),
+                (false, today() - Days::new(1), 7_700),
+                (false, today() + Days::new(1), 22_355),
+            ]
+            .map(|(receivable, due_on, amount)| OpenTitle {
+                receivable,
+                due_on,
+                amount,
+            })
+            .into();
+            figures.neighbour = Some(Box::new(Figures {
+                company_id: world.neighbour.company_id,
+                products: vec![neighbour_grain, neighbour_fuel],
+                harvests: vec![neighbour_harvest],
+                ..Figures::default()
+            }));
             figures.negative = 3;
             figures.unsigned = 2;
             let own = StockOwner::Company;
@@ -114,6 +154,12 @@ impl World {
                 ((Some(world.corn_first), own, world.corn), 20 * SACK),
                 ((Some(world.corn_untyped), own, world.corn), 5 * SACK),
                 ((None, own, world.diesel), 1_500),
+                ((None, own, world.fertilizer), 2_500_000),
+                ((None, own, world.tarp), 12),
+                (
+                    (Some(world.soy_harvest), StockOwner::ThirdParties, world.soy),
+                    40 * SACK,
+                ),
             ]);
             figures.contracts.insert(
                 (world.soy_harvest, world.soy),
@@ -140,7 +186,7 @@ impl World {
             figures.capacity.total = Some(987_654);
             figures.capacity.per_product.insert(world.soy, 75 * SACK);
             figures.capacity.missing_board_prices.push(world.corn);
-            figures.products = vec![soy, corn, diesel];
+            figures.products = vec![soy, corn, diesel, fertilizer, tarp];
             figures.harvests = vec![corn_untyped, corn_first, soy_harvest, old_soy];
         });
         world

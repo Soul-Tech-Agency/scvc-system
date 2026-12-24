@@ -2,16 +2,16 @@ use async_trait::async_trait;
 use shared_kernel::Actor;
 use shared_kernel::events::{CompanyPurged, Event, EventEnvelope, EventSubscriber, InboxEntry};
 
-use crate::application::usecases::dashboard::purge::{
-    PurgeDashboardsRequest, PurgeDashboardsUseCase,
+use crate::application::usecases::dashboard::purge_of_company::{
+    PurgeCompanyDashboardsRequest, PurgeCompanyDashboardsUseCase,
 };
 
 pub struct CompanyPurgedSubscriber {
-    usecase: PurgeDashboardsUseCase,
+    usecase: PurgeCompanyDashboardsUseCase,
 }
 
 impl CompanyPurgedSubscriber {
-    pub fn new(usecase: PurgeDashboardsUseCase) -> Self {
+    pub fn new(usecase: PurgeCompanyDashboardsUseCase) -> Self {
         Self { usecase }
     }
 }
@@ -33,7 +33,7 @@ impl EventSubscriber for CompanyPurgedSubscriber {
         let payload: CompanyPurged = event
             .decode()
             .map_err(|_| "could not decode the CompanyPurged payload")?;
-        let request = PurgeDashboardsRequest {
+        let request = PurgeCompanyDashboardsRequest {
             inbox: InboxEntry {
                 event_id: event.id,
                 subscriber: self.name(),
@@ -41,7 +41,7 @@ impl EventSubscriber for CompanyPurgedSubscriber {
         };
         let response = self
             .usecase
-            .of_company(
+            .handle(
                 &Actor::system(event.request_id, payload.company_id),
                 request,
             )

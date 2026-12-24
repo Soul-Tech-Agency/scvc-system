@@ -74,4 +74,4 @@ All need a person (`require_user`) and no permission.
 | `update` | replaces the layout; a stale `version` is 409 `conflict`. A row that disappears after it was read is also 409 |
 | `reset` | empties the layout; version 0 without a row answers version 0 and writes nothing |
 | `suggest` | see `catalog-and-evaluation.md` |
-| `purge` | `System` only, from the events |
+| `purge_of_user`, `purge_of_company` | `System` only, from the events |

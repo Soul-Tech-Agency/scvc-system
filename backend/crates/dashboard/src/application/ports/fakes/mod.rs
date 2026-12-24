@@ -17,11 +17,18 @@ use super::product_catalog::{Product, ProductCatalog};
 use super::stock_figures::{StockFigures, ThirdPartyGrain};
 use crate::enterprise::value_objects::formula::StockOwner;
 
+pub struct OpenTitle {
+    pub receivable: bool,
+    pub due_on: NaiveDate,
+    pub amount: i128,
+}
+
 #[derive(Default)]
 pub struct Figures {
     pub company_id: Uuid,
     pub accounts: HashMap<Uuid, i128>,
-    pub titles: TitlesTotals,
+    pub neighbour: Option<Box<Figures>>,
+    pub titles: Vec<OpenTitle>,
     pub contracts: HashMap<(Uuid, Uuid), OpenContracts>,
     pub unsigned: i64,
     pub positions: HashMap<(Uuid, Uuid), Position>,
@@ -76,11 +83,12 @@ impl FakeSources {
             if figures.failing.contains(source) {
                 return Err(RepositoryError::Unexpected("the source failed".into()).into());
             }
-            Ok(if call.company_id == figures.company_id {
-                answer(figures)
-            } else {
-                T::default()
-            })
+            Ok([Some(figures), figures.neighbour.as_deref()]
+                .into_iter()
+                .flatten()
+                .find(|figures| figures.company_id == call.company_id)
+                .map(answer)
+                .unwrap_or_default())
         })
     }
 }
@@ -110,11 +118,28 @@ impl FinanceFigures for FakeSources {
     async fn titles_totals(
         &mut self,
         call: SourceCall,
-        _due_until: Option<NaiveDate>,
-        _today: NaiveDate,
+        due_until: Option<NaiveDate>,
+        today: NaiveDate,
     ) -> Result<TitlesTotals, UseCaseError> {
-        self.answer("titles_totals", call, |figures| figures.titles)
-            .await
+        self.answer("titles_totals", call, |figures| {
+            let sum = |receivable: bool, counts: &dyn Fn(NaiveDate) -> bool| {
+                figures
+                    .titles
+                    .iter()
+                    .filter(|title| title.receivable == receivable && counts(title.due_on))
+                    .map(|title| title.amount)
+                    .sum()
+            };
+            let open = |due_on| due_until.is_none_or(|until| due_on <= until);
+            let overdue = |due_on| due_on < today;
+            TitlesTotals {
+                receivable_open: sum(true, &open),
+                payable_open: sum(false, &open),
+                receivable_overdue: sum(true, &overdue),
+                payable_overdue: sum(false, &overdue),
+            }
+        })
+        .await
     }
 
     async fn open_contracts(

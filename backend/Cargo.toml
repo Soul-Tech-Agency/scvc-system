@@ -54,6 +54,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 num-rational = { version = "0.4", default-features = false, features = ["std"] }
+num-traits = { version = "0.2", default-features = false }
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
 rand_core = "0.6"

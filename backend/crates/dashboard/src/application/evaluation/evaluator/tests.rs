@@ -62,6 +62,8 @@ async fn each_metric_reads_its_figure_in_its_unit() {
         ),
         (metric("finance.receivable_open", json!({})), "500.00"),
         (metric("finance.payable_open", json!({})), "300.55"),
+        (metric("finance.receivable_overdue", json!({})), "120.00"),
+        (metric("finance.payable_overdue", json!({})), "77.00"),
         (metric("inventory.negative_count", json!({})), "3"),
         (metric("finance.unsigned_contracts", json!({})), "2"),
         (
@@ -90,9 +92,44 @@ async fn each_metric_reads_its_figure_in_its_unit() {
             ),
             "6.00",
         ),
+        (
+            world.stock(
+                world.soy,
+                json!({ "harvest": world.soy_harvest, "unit": "kg" }),
+            ),
+            "6000",
+        ),
         (world.stock(world.diesel, json!({})), "1.50"),
+        (world.stock(world.fertilizer, json!({})), "2500.00"),
+        (world.stock(world.tarp, json!({})), "12.00"),
     ] {
         assert_eq!(value(&world, formula.clone()).await, expected, "{formula}");
+    }
+}
+
+#[tokio::test]
+async fn the_due_date_and_today_reach_the_titles() {
+    let world = World::new();
+    for (days, receivable, payable) in [(0, "200.00", "77.00"), (1, "200.00", "300.55")] {
+        let until = json!({ "due_until": today() + chrono::Days::new(days) });
+        for (id, expected) in [
+            ("finance.receivable_open", receivable),
+            ("finance.payable_open", payable),
+        ] {
+            assert_eq!(value(&world, metric(id, until.clone())).await, expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_stock_is_the_chosen_owners() {
+    let world = World::new();
+    for (owner, expected) in [("company", "100.00"), ("third_parties", "40.00")] {
+        let formula = world.stock(
+            world.soy,
+            json!({ "harvest": world.soy_harvest, "owner": owner }),
+        );
+        assert_eq!(value(&world, formula).await, expected, "{owner}");
     }
 }
 
@@ -303,7 +340,7 @@ async fn another_company_reads_nothing_of_this_one() {
 }
 
 #[tokio::test]
-async fn a_missing_board_price_names_the_product_only_when_it_is_its_own() {
+async fn a_missing_board_price_names_the_product_that_has_none() {
     let world = World::new();
     let no_price = |id| CardState::Unavailable(Unavailable::NoBoardPrice(id));
     let capacity = |params| card(metric("finance.receiving_capacity", params));
@@ -321,11 +358,23 @@ async fn a_missing_board_price_names_the_product_only_when_it_is_its_own() {
         figures.capacity.total = None;
         figures.capacity.per_product.clear();
     });
-    assert_eq!(state(&world, capacity(json!({}))).await, no_price(None));
-    assert_eq!(
-        state(&world, capacity(json!({ "product_id": world.soy }))).await,
-        no_price(None)
-    );
+    for params in [json!({}), json!({ "product_id": world.soy })] {
+        assert_eq!(
+            state(&world, capacity(params)).await,
+            no_price(Some(world.corn))
+        );
+    }
+
+    let first = Uuid::from_u128(1);
+    for missing in [[world.corn, first], [first, world.corn]] {
+        world
+            .sources
+            .change(|figures| figures.capacity.missing_board_prices = missing.to_vec());
+        assert_eq!(
+            state(&world, capacity(json!({}))).await,
+            no_price(Some(first))
+        );
+    }
 }
 
 #[tokio::test]

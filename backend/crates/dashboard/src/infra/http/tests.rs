@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
@@ -8,7 +9,10 @@ use shared_kernel::{Caller, CallerKind};
 use tower::ServiceExt;
 
 use super::*;
-use crate::application::usecases::fixtures::{World, card, formatted, metric, op};
+use crate::application::ports::product_catalog::ProductMeasure;
+use crate::application::usecases::fixtures::{
+    World, card, formatted, harvest, metric, op, product,
+};
 use crate::infra::database::testing::{actions, migrate};
 use crate::infra::events::subscribers;
 
@@ -20,6 +24,10 @@ struct Api {
 
 async fn api(pool: &PgPool) -> Api {
     migrate(pool).await;
+    without_tables(pool)
+}
+
+fn without_tables(pool: &PgPool) -> Api {
     let world = World::new();
     let sources = Arc::new(world.sources.clone());
     Api {
@@ -457,24 +465,30 @@ async fn the_values_have_the_contracts_shape(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_member_who_loses_a_permission_keeps_the_card_without_the_value(pool: PgPool) {
+async fn a_card_follows_the_permission_when_it_goes_and_comes_back(pool: PgPool) {
     let api = api(&pool).await;
     api.put(0, &[card(cash())]).await;
 
-    let (_, body) = api
-        .send(
-            api.world.member(&["title:read"]),
-            CompanyKind::GrainMerchant,
-            Method::GET,
-            "/dashboard/values",
-            None,
-        )
-        .await;
+    for (permission, state, shown) in [
+        ("account:read", "ok", json!("1000.00")),
+        ("title:read", "no_permission", Value::Null),
+        ("account:read", "ok", json!("1000.00")),
+    ] {
+        let (_, body) = api
+            .send(
+                api.world.member(&[permission]),
+                CompanyKind::GrainMerchant,
+                Method::GET,
+                "/dashboard/values",
+                None,
+            )
+            .await;
 
-    let value = &body["data"]["cards"][0];
-    assert_eq!(value["state"], "no_permission");
-    assert_eq!(value["value"], Value::Null);
-    assert_eq!(value["reason"], Value::Null);
+        let value = &body["data"]["cards"][0];
+        assert_eq!(value["state"], state);
+        assert_eq!(value["value"], shown);
+        assert_eq!(value["reason"], Value::Null);
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -631,6 +645,239 @@ async fn a_purge_deletes_its_dashboards_once(pool: PgPool) {
         purges,
         ["dashboard.user_purged", "dashboard.company_purged"]
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_without_permission_reads_no_source(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let untyped = op("add", &[cash(), world.stock(world.corn, json!({}))]);
+    let fuel = world.stock(world.diesel, json!({ "harvest": "current" }));
+
+    for hidden in [card(untyped), card(fuel), formatted("percent", cash())] {
+        let (status, body) = api
+            .send(
+                world.member(&["title:read", "product:read"]),
+                CompanyKind::GrainMerchant,
+                Method::POST,
+                "/dashboard/preview",
+                Some(json!({ "card": hidden })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["state"], "no_permission");
+        assert_eq!(body["data"]["value"], Value::Null);
+    }
+    assert!(world.sources.calls().is_empty());
+    assert_eq!(world.sources.read(|figures| figures.opened), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_companys_ids_answer_as_unknown_ones(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let neighbour = &world.neighbour;
+    let cards = |grain: Uuid, fuel: Uuid, harvest: Uuid| {
+        [
+            card(world.stock(fuel, json!({ "harvest": "current" }))),
+            card(world.stock(fuel, json!({ "harvest": harvest }))),
+            card(op("add", &[cash(), world.stock(grain, json!({}))])),
+            formatted("percent", world.stock(grain, json!({}))),
+            card(world.stock(world.soy, json!({ "harvest": harvest }))),
+        ]
+    };
+    let foreign = cards(neighbour.grain, neighbour.fuel, neighbour.harvest);
+    let unknown = cards(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+    for own in &foreign[..4] {
+        let owner = Actor::user(
+            None,
+            Uuid::now_v7(),
+            neighbour.company_id,
+            true,
+            BTreeSet::new(),
+        );
+        let (status, _) = api
+            .send(
+                owner,
+                CompanyKind::GrainMerchant,
+                Method::POST,
+                "/dashboard/preview",
+                Some(json!({ "card": own })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{own}");
+    }
+
+    for (foreign, unknown) in foreign.iter().zip(&unknown) {
+        let mut answers = Vec::new();
+        for card in [foreign, unknown] {
+            let (status, mut body) = api.preview(json!({ "card": card })).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(!body.to_string().contains("vizinh"), "{body}");
+            body["data"].as_object_mut().unwrap().remove("id");
+            answers.push(body);
+        }
+        assert_eq!(answers[0], answers[1]);
+        assert_eq!(answers[0]["data"]["state"], "unavailable");
+        assert_eq!(answers[0]["data"]["reason"], json!({ "code": "not_found" }));
+    }
+
+    let (status, body) = api.put(0, &foreign).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.to_string().contains("vizinh"), "{body}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_source_that_fails_is_named_by_its_code(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let fixed = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    api.put(
+        0,
+        &[
+            card(cash()),
+            card(world.stock(world.diesel, json!({}))),
+            card(fixed),
+        ],
+    )
+    .await;
+
+    for (source, states) in [
+        ("products", ["ok", "failed", "failed"]),
+        ("harvests", ["ok", "ok", "failed"]),
+    ] {
+        world
+            .sources
+            .change(|figures| figures.failing = [source].into());
+        let (status, body) = api.owner(Method::GET, "/dashboard/values", None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        let values = body["data"]["cards"].as_array().unwrap();
+        assert_eq!(values.len(), states.len());
+        for (value, state) in values.iter().zip(states) {
+            assert_eq!(value["state"], state, "{source}: {value}");
+            let reason = if state == "failed" {
+                json!({ "code": "source_failed" })
+            } else {
+                Value::Null
+            };
+            assert_eq!(value["reason"], reason);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_card_past_the_deadline_says_so() {
+    let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+    let api = without_tables(&pool);
+    api.world.sources.change(|figures| {
+        figures.slow.extend([
+            ("account_balance", Duration::from_secs(6)),
+            ("titles_totals", Duration::from_secs(7)),
+            ("unsigned_contracts", Duration::from_secs(7)),
+        ]);
+    });
+    let formula = op(
+        "add",
+        &[
+            cash(),
+            metric("finance.receivable_open", json!({})),
+            metric("finance.unsigned_contracts", json!({})),
+            metric("inventory.negative_count", json!({})),
+        ],
+    );
+
+    let (status, body) = api.preview(json!({ "card": card(formula) })).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["state"], "failed");
+    assert_eq!(body["data"]["reason"], json!({ "code": "deadline" }));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_metric_the_kind_does_not_have_says_so(pool: PgPool) {
+    let api = api(&pool).await;
+    let price = metric(
+        "finance.board_price",
+        json!({ "product_id": api.world.soy }),
+    );
+
+    let (_, body) = api
+        .send(
+            api.world.owner(),
+            CompanyKind::Farm,
+            Method::POST,
+            "/dashboard/preview",
+            Some(json!({ "card": card(price) })),
+        )
+        .await;
+
+    assert_eq!(body["data"]["state"], "unavailable");
+    assert_eq!(body["data"]["reason"], json!({ "code": "not_served" }));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_refuses_a_formula_without_the_type_of_the_harvest(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let formula = op("add", &[cash(), world.stock(world.corn, json!({}))]);
+
+    let (status, body) = api.preview(json!({ "card": card(formula) })).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "card/formula");
+    assert_eq!(
+        error(&body, "message"),
+        "Escolha o tipo de safra para Milho."
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_with_a_call_for_each_of_12_crops_fits_in_the_limit(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut leaves = Vec::new();
+    api.world.sources.change(|figures| {
+        for index in 0..12 {
+            let crop = format!("crop-{index}");
+            let grain = product(&crop, Some(&crop), ProductMeasure::Kilogram);
+            leaves.push(metric(
+                "finance.position_uncovered",
+                json!({ "product_id": grain.id, "harvest": "current", "season": "none" }),
+            ));
+            figures.products.push(grain);
+            figures.harvests.push(harvest(&crop, &crop, None, 1, 1));
+        }
+    });
+    let formula = op("add", &[op("add", &leaves[..6]), op("add", &leaves[6..])]);
+
+    let (status, body) = api.preview(json!({ "card": card(formula) })).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "ok");
+    assert_eq!(api.world.sources.calls().len(), 37);
+}
+
+#[sqlx::test(migrations = false)]
+async fn cards_are_reordered_by_a_save(pool: PgPool) {
+    let api = api(&pool).await;
+    let first = card(cash());
+    let second = card(metric("finance.payable_open", json!({})));
+    api.put(0, &[first.clone(), second.clone()]).await;
+
+    api.put(1, &[second.clone(), first.clone()]).await;
+
+    for uri in ["/dashboard", "/dashboard/values"] {
+        let (_, body) = api.owner(Method::GET, uri, None).await;
+        let ids: Vec<&Value> = body["data"]["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| &card["id"])
+            .collect();
+        assert_eq!(ids, [&second["id"], &first["id"]], "{uri}");
+    }
 }
 
 #[test]
