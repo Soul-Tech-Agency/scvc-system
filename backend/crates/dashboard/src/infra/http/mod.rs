@@ -14,7 +14,8 @@ use shared_kernel::http::{ApiJson, ErrorBody, error_response};
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use sqlx::PgPool;
-use utoipa::{OpenApi, ToSchema};
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::application::evaluation::timings::EvaluationTimings;
@@ -396,5 +397,32 @@ async fn preview(
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(read, update, reset, suggest, catalog, values, preview))]
+#[openapi(
+    paths(read, update, reset, suggest, catalog, values, preview),
+    modifiers(&ActiveCompanyHeader)
+)]
 pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}

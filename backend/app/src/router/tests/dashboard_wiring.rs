@@ -131,7 +131,7 @@ async fn a_saved_dashboard_shows_the_figures_of_every_source(pool: PgPool) {
     let desk = desk(&api).await;
     let soy = desk.grain("Soja", "soybean").await;
     let harvest = desk.harvest_in_progress("soybean").await;
-    desk.account(1_234_56).await;
+    desk.account(123_456).await;
     desk.balance(&soy, None, &harvest, 6_000_000).await;
     desk.balance(&soy, Some(Uuid::now_v7()), &harvest, 1_200_000)
         .await;
@@ -411,7 +411,7 @@ async fn a_stored_card_is_previewed_by_its_id_without_the_permission_and_shows_n
 ) {
     let api = Running::start(pool).await;
     let owner = desk(&api).await;
-    owner.account(777_00).await;
+    owner.account(77_700).await;
     let (_, ana) = ana(&owner).await;
     let card = balance_card("Saldo");
     ana.save(0, std::slice::from_ref(&card)).await;
@@ -528,4 +528,33 @@ async fn the_purge_of_a_company_leaves_no_card_title_in_the_audit_nor_a_dashboar
 
     assert_eq!(titles_in_the_audit(&api).await, 0);
     assert_eq!(dashboards_of(&api, &desk.company).await, 0);
+}
+
+#[sqlx::test]
+async fn a_removed_member_leaves_no_dashboard_in_the_company(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let owner = desk(&api).await;
+    owner.save(0, &[balance_card("Do dono")]).await;
+    let (user_id, ana) = ana(&owner).await;
+    ana.save(0, &[balance_card(TITLE)]).await;
+    let member: Uuid = sqlx::query_scalar("SELECT id FROM party.members WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    assert_eq!(dashboards_of(&api, &owner.company).await, 2);
+
+    owner
+        .ok("DELETE", &format!("/members/{member}"), None)
+        .await;
+    api.dispatcher.deliver_pending().await;
+
+    assert_eq!(dashboards_of(&api, &owner.company).await, 1);
+    let deleted: Option<Uuid> = sqlx::query_scalar(
+        "SELECT company_id FROM audit.change_records WHERE action = 'dashboard.dashboard.delete'",
+    )
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(deleted.unwrap().to_string(), owner.company);
 }

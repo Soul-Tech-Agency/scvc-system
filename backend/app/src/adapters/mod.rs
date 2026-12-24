@@ -3,6 +3,7 @@ mod audit_tax_rule_history;
 mod auth_integration_key_directory;
 mod closed_harvests;
 mod dashboard_catalog_options;
+mod dashboard_company_data;
 mod dashboard_evaluation_sources;
 mod drying_company_data;
 mod farming_company_data;
@@ -65,6 +66,7 @@ pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use closed_harvests::InventoryFinanceClosedHarvests;
 pub use dashboard_catalog_options::DashboardCatalogOptions;
+pub use dashboard_company_data::DashboardCompanyData;
 pub use dashboard_evaluation_sources::DashboardEvaluationSources;
 pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
@@ -165,6 +167,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(DryingCompanyData::new(pool.clone())),
         Arc::new(MonitoringCompanyData::new(pool.clone())),
         Arc::new(PrintableFormsCompanyData::new(pool.clone())),
+        Arc::new(DashboardCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
 }
@@ -197,6 +200,7 @@ mod tests {
                 "secagem",
                 "cameras",
                 "formularios",
+                "paineis",
                 "auditoria"
             ]
         );
