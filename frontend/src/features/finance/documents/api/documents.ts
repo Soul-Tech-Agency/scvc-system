@@ -1,5 +1,5 @@
 import { createApiClient, API_BASE_URL, dataOf } from "@/lib/api/client";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { singleUpload, uploadWithProgress, type UploadOptions, type UploadProgress } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
 import type { DocumentPaths } from "./paths";
@@ -20,7 +20,7 @@ const documentsApi = createApiClient<DocumentPaths>(API_BASE_URL);
 
 type Wrapped<T> = { data: T };
 
-type SendOptions = { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string };
+type SendOptions = Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId">;
 
 function companyHeaders(companyId: string | undefined): { "X-Company-Id": string } | undefined {
   return companyId ? { "X-Company-Id": companyId } : undefined;
@@ -41,11 +41,13 @@ export async function checkDuplicates(
 }
 
 export async function previewXml(file: File, signal?: AbortSignal, companyId?: string): Promise<XmlPreview> {
-  const body = await uploadWithProgress<XmlPreview | Wrapped<XmlPreview>>("/documents/xml-preview", file, {
-    signal,
-    companyId,
-    fileName: file.name,
-  });
+  const body = await singleUpload(
+    uploadWithProgress<XmlPreview | Wrapped<XmlPreview>>("/documents/xml-preview", file, {
+      signal,
+      companyId,
+      fileName: file.name,
+    }),
+  );
   return "data" in body ? body.data : body;
 }
 
@@ -111,6 +113,7 @@ export async function createDocument(input: CreateDocumentInput, options: SendOp
     fileName: file.name,
     parts: createFormParts(rest),
     headers: { "Idempotency-Key": idempotencyKey },
+    staged: { purpose: "finance_document", target: { links: rest.links, type: rest.type } },
   });
   return body.data;
 }
@@ -125,6 +128,7 @@ export async function replaceDocument(
     fileName: input.file.name,
     parts: input.capturedAt ? [["captured_at", input.capturedAt]] : [],
     headers: { "Idempotency-Key": input.idempotencyKey },
+    staged: { purpose: "finance_document_replace", target: { document_id: id } },
   });
   return body.data;
 }

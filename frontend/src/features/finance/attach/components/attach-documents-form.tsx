@@ -5,6 +5,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { FileInput } from "@/components/shared/file-input";
 import { PendingButton } from "@/components/shared/pending-button";
+import { UploadFileRow } from "@/components/shared/upload-file-row";
+import { UploadQueueFooter, UploadQueueSummary, UploadsInterruptedAlert } from "@/components/shared/upload-queue-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,7 +25,7 @@ import {
   specsOf,
   type FieldValue,
 } from "../../documents/lib/field-specs";
-import { ACCEPT_ALL, ACCEPT_NO_XML, FILE_MESSAGES, MAX_BYTES, TYPE_LABELS } from "../../documents/lib/labels";
+import { ACCEPT_ALL, ACCEPT_NO_XML, FILE_MESSAGES, MAX_BYTES, TYPE_LABELS, kindLabelOf } from "../../documents/lib/labels";
 import type { DocumentTarget, DocumentType, FinanceDocument } from "../../documents/api/types";
 import type { AttachTargetItem } from "../api/paths";
 import { effectiveType, useAttachQueue, type AttachRow, type Blocked } from "../lib/attach-queue";
@@ -53,15 +55,6 @@ function statusText(row: AttachRow): string {
   }
 }
 
-function kindText(file: File): string {
-  const name = file.name.toLowerCase();
-  if (name.endsWith(".xml")) return "XML da nota";
-  if (name.endsWith(".pdf")) return "PDF";
-  if (name.endsWith(".png")) return "PNG";
-  if (name.endsWith(".heic") || name.endsWith(".heif")) return "HEIC";
-  return "JPG";
-}
-
 function Row({
   row,
   type,
@@ -69,6 +62,7 @@ function Row({
   locked,
   onRemove,
   onRetry,
+  onCancel,
   onAnyway,
   onChange,
   onPatch,
@@ -79,11 +73,27 @@ function Row({
   locked: boolean;
   onRemove: (row: AttachRow) => void;
   onRetry: (key: number) => void;
+  onCancel: (row: AttachRow) => Promise<void>;
   onAnyway: (key: number) => void;
   onChange: (row: AttachRow, name: string, value: FieldValue) => void;
   onPatch: (key: number, patch: Partial<AttachRow>) => void;
 }) {
   const kind = effectiveType(row, type);
+  if (row.view) {
+    return (
+      <UploadFileRow
+        name={row.file.name}
+        kindLabel={kindLabelOf(row.file)}
+        view={row.view}
+        onRetry={() => onRetry(row.key)}
+        onRestart={() => onRetry(row.key)}
+        onCancel={() => onCancel(row)}
+        onRemove={() => onRemove(row)}
+      >
+        {row.status === "sent" && row.document?.linked_existing ? <p className="text-sm">{ATTACH_TEXTS.linkedExisting}</p> : null}
+      </UploadFileRow>
+    );
+  }
   const lockedNames = row.preview ? new Set(specsOf("nota_fiscal").map((spec) => spec.name)) : new Set<string>();
   const derived = derivedNames(kind, row.values);
   const hasErrors = Object.values(row.errors).some(Boolean);
@@ -99,7 +109,7 @@ function Row({
           <div className="min-w-0">
             <p className="font-medium wrap-anywhere" title={name}>{name}</p>
             <p className="text-sm text-muted-foreground">
-              {`${kindText(row.file)} · ${formatFileSize(row.file.size)}`}
+              {`${kindLabelOf(row.file)} · ${formatFileSize(row.file.size)}`}
               {row.preview ? " · Nota fiscal (lida do XML)" : ""}
             </p>
           </div>
@@ -227,7 +237,9 @@ export function AttachDocumentsForm({
     missingMessage: "",
     onBlocked: (blocked) => blockedRef.current.onBlocked(blocked, sentRef.current),
   });
-  const { rows, busy } = queue;
+  const { rows, busy, staged } = queue;
+  const uploads = rows.map((row) => ({ key: row.key, name: row.file.name, view: row.view }));
+  const interrupted = rows.filter((row) => row.view?.status === "interrupted").length;
   useEffect(() => {
     sentRef.current = rows.filter((row) => row.status === "sent").map((row) => row.file.name);
   }, [rows]);
@@ -332,6 +344,7 @@ export function AttachDocumentsForm({
         <p className="text-sm text-muted-foreground">{FILE_TYPE_TEXT(kind === "title")}</p>
         {fileError ? <p role="alert" className="text-sm text-destructive">{fileError}</p> : null}
         <p className="sr-only">{FILE_MESSAGES.type}</p>
+        {staged ? <UploadQueueSummary uploads={uploads} /> : null}
         {rows.length > 0 ? (
           <ul className="flex flex-col gap-2" aria-label="Arquivos escolhidos">
             {rows.map((row) => (
@@ -343,6 +356,7 @@ export function AttachDocumentsForm({
                 locked={busy || row.status === "sent"}
                 onRemove={(each) => queue.remove(each.key)}
                 onRetry={queue.retry}
+                onCancel={queue.cancel}
                 onAnyway={queue.attachAnyway}
                 onChange={(each, name, value) => queue.patch(each.key, { values: { ...each.values, [name]: value }, errors: { ...each.errors, [name]: "" } })}
                 onPatch={queue.patch}
@@ -352,11 +366,12 @@ export function AttachDocumentsForm({
         ) : null}
       </section>
 
-      <p role="status" className="sr-only">{polite}</p>
-      {failed > 0 && !busy ? (
+      {staged ? <UploadQueueFooter uploads={uploads} /> : <p role="status" className="sr-only">{polite}</p>}
+      {busy ? null : <UploadsInterruptedAlert uploads={uploads} />}
+      {failed > interrupted && !busy ? (
         <Alert variant="warning" role="alert">
           <CircleAlert aria-hidden="true" />
-          <AlertDescription>{ATTACH_TEXTS.notSent(failed)}</AlertDescription>
+          <AlertDescription>{ATTACH_TEXTS.notSent(failed - interrupted)}</AlertDescription>
         </Alert>
       ) : null}
 

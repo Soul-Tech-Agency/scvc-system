@@ -2,11 +2,13 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, ShieldAlert, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FileInput } from "@/components/shared/file-input";
 import { PendingButton } from "@/components/shared/pending-button";
+import { UploadFileRow } from "@/components/shared/upload-file-row";
+import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +22,10 @@ import { LICENSES_PATH } from "@/lib/routes";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import type { FileFieldValue } from "@/lib/form-schemas";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { keptUntil } from "@/lib/upload-view";
+import { useFileUpload } from "@/lib/use-file-upload";
+import { useUploadComeback } from "@/lib/use-upload-session";
 
 import { checkDuplicates, createDocument, previewXml, replaceDocument } from "../api/documents";
 import { refreshAfterDocumentChange, useLinkDocument, useUpdateDocumentFields } from "../api/hooks";
@@ -47,6 +53,7 @@ import {
   SETTLEMENT_DOCUMENT_TYPES,
   TITLE_DOCUMENT_TYPES,
   TYPE_LABELS,
+  kindLabelOf,
 } from "../lib/labels";
 import { useKeyRing } from "../lib/idempotency";
 import { HEIC_LICENSE_LINK_LABEL } from "../lib/third-party-licenses";
@@ -93,6 +100,7 @@ export const ATTACH_DIALOG_TEXTS = {
   cancelled: "Envio cancelado.",
   discardTitle: "Descartar o documento?",
   discardBody: "O arquivo e os dados digitados ainda não foram enviados.",
+  discardKept: (until: string) => `O envio fica guardado até ${until}.`,
   discard: "Descartar",
   keep: "Continuar editando",
   replaceNote: "O arquivo anterior fica guardado como versão anterior. Só o dono vê as versões anteriores.",
@@ -116,6 +124,12 @@ function titleOf(target: AttachTarget, mode: AttachMode): string {
   return target.kind === "title" ? `Anexar documento a ${target.label}` : `Anexar comprovante à baixa de ${target.dateLabel}`;
 }
 
+const CLEAN: LeaveState = { dirty: false, sending: false, until: null };
+
+type LeaveState = { dirty: boolean; sending: boolean; until: string | null };
+
+type SubmitFlags = { confirmDuplicate?: boolean; linkExisting?: boolean; upgradeExisting?: boolean };
+
 type Prompt = { kind: "duplicate"; hits: DuplicateHit[] } | { kind: "conflicting_content" | "verified_xml_available" | "conflict"; message: string } | null;
 
 function Form({
@@ -124,7 +138,7 @@ function Form({
   existingCount,
   onClose,
   onCancel,
-  onDirty,
+  onLeaveState,
   onDone,
 }: {
   target: AttachTarget;
@@ -132,7 +146,7 @@ function Form({
   existingCount: number;
   onClose: () => void;
   onCancel: () => void;
-  onDirty: (dirty: boolean) => void;
+  onLeaveState: (state: LeaveState) => void;
   onDone: (document: FinanceDocument | null, next: boolean) => void;
 }) {
   const queryClient = useQueryClient();
@@ -178,14 +192,18 @@ function Form({
     ? new Set(specsOf("nota_fiscal").map((spec) => spec.name))
     : new Set((current?.locked_fields ?? []).filter(Boolean));
   const derived = derivedNames(type, values);
-  const busy = submitting || preparing || previewing;
+  const last = useRef<{ next: boolean; flags: SubmitFlags }>({ next: false, flags: {} });
+  const upload = useFileUpload(replacing ? "finance_document_replace" : "finance_document");
+  const { view, moving } = upload;
+  const uploadUntil = view?.status === "interrupted" ? keptUntil(view) : null;
+  const busy = submitting || preparing || previewing || moving;
   const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial, values, locked)).length > 0;
   const dirty = editing ? fieldsChanged : replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
   const link_kind = pickerKind(type);
 
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => onLeaveState({ dirty, sending: moving, until: uploadUntil }), [dirty, moving, uploadUntil, onLeaveState]);
   useEffect(() => {
     if (focusTick === 0) return;
     const invalid = formRef.current?.querySelector<HTMLElement>("[aria-invalid='true']");
@@ -370,7 +388,7 @@ function Form({
     setPercent(step * 10);
   };
 
-  const submit = async (next: boolean, flags: { confirmDuplicate?: boolean; linkExisting?: boolean; upgradeExisting?: boolean } = {}) => {
+  const submit = async (next: boolean, flags: SubmitFlags = {}) => {
     if (busy) return;
     setAlert(null);
     setPrompt(null);
@@ -378,8 +396,10 @@ function Form({
     setSubmitting(true);
     lastStep.current = -1;
     setPercent(null);
-    const controller = new AbortController();
+    last.current = { next, flags };
+    const controller = editing || !file ? new AbortController() : upload.start(file.size);
     abort.current = controller;
+    const sendOptions = { signal: controller.signal, onProgress: upload.staged ? undefined : progressHandler, onUpload: upload.onUpload };
     try {
       if (editing && current) {
         const changes = changedFields(current.type, initial, values, locked);
@@ -395,7 +415,7 @@ function Form({
       const identity = fileSha ?? `${file?.name}:${file?.size}:${file?.lastModified}`;
       const idempotencyKey = ring.keyFor(JSON.stringify([identity, type, values, links, flags, confirmUnverified]));
       if (replacing && current && file) {
-        const saved = await replaceDocument(current.id, { file, capturedAt, idempotencyKey }, { signal: controller.signal, onProgress: progressHandler });
+        const saved = await replaceDocument(current.id, { file, capturedAt, idempotencyKey }, sendOptions);
         const changes = preview ? {} : changedFields(current.type, initial, values, locked);
         if (Object.keys(changes).length > 0) {
           try {
@@ -423,12 +443,13 @@ function Form({
           upgradeExisting: flags.upgradeExisting,
           idempotencyKey,
         },
-        { signal: controller.signal, onProgress: progressHandler },
+        sendOptions,
       );
       await refreshAfterDocumentChange(queryClient);
       notify.success(created.linked_existing ? ATTACH_DIALOG_TEXTS.linkedExisting : next ? ATTACH_DIALOG_TEXTS.attachedNext : ATTACH_DIALOG_TEXTS.attached);
       onDone(created, next);
     } catch (error) {
+      if (upload.staged && !editing && upload.stopped(error)) return;
       if (error instanceof DOMException && error.name === "AbortError") {
         announce(ATTACH_DIALOG_TEXTS.cancelled);
         return;
@@ -440,6 +461,9 @@ function Form({
       setPercent(null);
     }
   };
+
+  const again = () => void submit(last.current.next, last.current.flags);
+  useUploadComeback(view?.status === "interrupted", again);
 
   const linkSame = async (hit: DuplicateHit) => {
     setSubmitting(true);
@@ -462,6 +486,7 @@ function Form({
     onCancel();
   };
 
+  const cannotSend = view !== null && !moving && view.action === null;
   const showData = type !== null;
   const dataVisible = dataOpen || (type !== null && OPEN_BY_DEFAULT.has(type)) || Object.values(errors).some(Boolean);
   const submitLabel = editing ? ATTACH_DIALOG_TEXTS.save : replacing ? ATTACH_DIALOG_TEXTS.replace : ATTACH_DIALOG_TEXTS.attach;
@@ -516,21 +541,37 @@ function Form({
       {!editing ? (
         <section aria-labelledby="doc-file" className="flex flex-col gap-2">
           <h3 id="doc-file" className="text-sm font-medium">{ATTACH_DIALOG_TEXTS.file}</h3>
-          <FieldBox label="Arquivo" hideLabel error={fileError}>
-            {(props) => (
-              <FileInput
-                {...props}
-                aria-required={undefined}
-                autoFocus
-                value={fileError && !file ? { invalid: fileError } : file}
-                onChange={(value) => void chooseFile(value)}
-                accept={allowXml ? ACCEPT_ALL : ACCEPT_NO_XML}
-                maxBytes={MAX_BYTES}
-                messages={{ type: (allowXml ? FILE_MESSAGES : FILE_MESSAGES_NO_XML).type, tooLarge: FILE_MESSAGES.tooLarge, empty: FILE_MESSAGES.empty }}
-                disabled={busy}
-              />
-            )}
-          </FieldBox>
+          {view && file ? (
+            <UploadFileRow
+              as="div"
+              name={file.name}
+              kindLabel={kindLabelOf(file)}
+              view={view}
+              onRetry={again}
+              onRestart={again}
+              onCancel={upload.cancel}
+              onRemove={() => {
+                upload.reset();
+                void chooseFile(null);
+              }}
+            />
+          ) : (
+            <FieldBox label="Arquivo" hideLabel error={fileError}>
+              {(props) => (
+                <FileInput
+                  {...props}
+                  aria-required={undefined}
+                  autoFocus
+                  value={fileError && !file ? { invalid: fileError } : file}
+                  onChange={(value) => void chooseFile(value)}
+                  accept={allowXml ? ACCEPT_ALL : ACCEPT_NO_XML}
+                  maxBytes={MAX_BYTES}
+                  messages={{ type: (allowXml ? FILE_MESSAGES : FILE_MESSAGES_NO_XML).type, tooLarge: FILE_MESSAGES.tooLarge, empty: FILE_MESSAGES.empty }}
+                  disabled={busy}
+                />
+              )}
+            </FieldBox>
+          )}
           <p className="text-sm text-muted-foreground">
             {allowXml ? "PDF, JPG, PNG, HEIC ou XML da nota, até 20 MB" : "PDF, JPG, PNG ou HEIC, até 20 MB"}
             {". "}
@@ -663,16 +704,18 @@ function Form({
 
       {percent !== null ? <p className="text-sm text-muted-foreground">{ATTACH_DIALOG_TEXTS.progress(percent)}</p> : null}
       <p role="status" className="sr-only">{polite}</p>
+      {upload.staged ? <UploadQueueFooter uploads={view && file ? [{ key: "file", name: file.name, view }] : []} /> : null}
       </div>
 
       <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end">
-        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11 max-sm:flex-1">{CANCEL_LABEL}</Button>
+        {moving ? <p className="text-sm text-muted-foreground max-sm:w-full sm:mr-auto sm:self-center">{UPLOAD_TEXTS.waitToLeave}</p> : null}
+        <Button type="button" variant="outline" disabled={moving} onClick={cancel} className="max-sm:h-11 max-sm:flex-1">{CANCEL_LABEL}</Button>
         {canContinue ? (
-          <PendingButton type="button" variant="outline" pending={submitting && clicked === "next"} pendingLabel={pendingLabel} disabled={busy} onClick={() => { setClicked("next"); void submit(true); }} className={`max-sm:order-first max-sm:h-11 max-sm:w-full ${file === null ? "max-sm:hidden" : ""}`}>
+          <PendingButton type="button" variant="outline" pending={submitting && clicked === "next"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => { setClicked("next"); void submit(true); }} className={`max-sm:order-first max-sm:h-11 max-sm:w-full ${file === null ? "max-sm:hidden" : ""}`}>
             {ATTACH_DIALOG_TEXTS.attachNext}
           </PendingButton>
         ) : null}
-        <PendingButton type="submit" pending={submitting && clicked === "submit"} pendingLabel={pendingLabel} disabled={busy} onClick={() => setClicked("submit")} className="max-sm:h-11 max-sm:flex-1">
+        <PendingButton type="submit" pending={submitting && clicked === "submit"} pendingLabel={pendingLabel} disabled={busy || cannotSend} onClick={() => setClicked("submit")} className="max-sm:h-11 max-sm:flex-1">
           {submitLabel}
         </PendingButton>
       </DialogFooter>
@@ -701,11 +744,16 @@ export function AttachDocumentDialog({
 }) {
   const [round, setRound] = useState(0);
   const [guard, setGuard] = useState(false);
-  const dirtyRef = useRef(false);
+  const [keptText, setKeptText] = useState<string | null>(null);
+  const leave = useRef<LeaveState>(CLEAN);
+  const onLeaveState = useCallback((state: LeaveState) => {
+    leave.current = state;
+  }, []);
 
   const request = (next: boolean) => {
-    if (next) return;
-    if (dirtyRef.current) {
+    if (next || leave.current.sending) return;
+    if (leave.current.dirty) {
+      setKeptText(leave.current.until);
       setGuard(true);
       return;
     }
@@ -729,11 +777,11 @@ export function AttachDocumentDialog({
               target={target}
               mode={mode}
               existingCount={existingCount}
-              onDirty={(dirty) => { dirtyRef.current = dirty; }}
+              onLeaveState={onLeaveState}
               onClose={() => onOpenChange(false)}
               onCancel={() => request(false)}
               onDone={(document, next) => {
-                dirtyRef.current = false;
+                leave.current = CLEAN;
                 onAttached?.(document);
                 if (next) setRound((value) => value + 1);
                 else onOpenChange(false);
@@ -746,11 +794,11 @@ export function AttachDocumentDialog({
         open={guard}
         onOpenChange={setGuard}
         title={ATTACH_DIALOG_TEXTS.discardTitle}
-        description={ATTACH_DIALOG_TEXTS.discardBody}
+        description={keptText ? `${ATTACH_DIALOG_TEXTS.discardBody} ${ATTACH_DIALOG_TEXTS.discardKept(keptText)}` : ATTACH_DIALOG_TEXTS.discardBody}
         confirmLabel={ATTACH_DIALOG_TEXTS.discard}
         cancelLabel={ATTACH_DIALOG_TEXTS.keep}
         onConfirm={() => {
-          dirtyRef.current = false;
+          leave.current = CLEAN;
           setGuard(false);
           onOpenChange(false);
         }}

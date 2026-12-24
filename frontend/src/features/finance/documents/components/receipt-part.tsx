@@ -12,6 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { FileFieldValue } from "@/lib/form-schemas";
 import { notify } from "@/lib/notify";
+import { useUploadComeback } from "@/lib/use-upload-session";
 
 import { checkDuplicates, createDocument } from "../api/documents";
 import { refreshAfterDocumentChange, useLinkDocument } from "../api/hooks";
@@ -51,6 +52,7 @@ export const RECEIPT_TEXTS = {
   retrying: "Enviando…",
   registered: "Baixa registrada",
   linked: "Comprovante vinculado.",
+  interrupted: (percent: number) => `O envio do comprovante foi interrompido em ${percent}%. A baixa está salva.`,
 } as const;
 
 export type ReceiptSnapshot = {
@@ -313,6 +315,8 @@ export function ReceiptRetryView({
     });
   };
 
+  useUploadComeback(current.kind === "interrupted" && !pending, () => void send(false));
+
   const linkSame = (hit: DuplicateHit) =>
     run(async () => {
       await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }] });
@@ -327,9 +331,15 @@ export function ReceiptRetryView({
       <Alert ref={alert} variant="warning" role="alert" tabIndex={-1}>
         <TriangleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col gap-1">
-          <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
-          <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
-          {current.kind !== "duplicate" && !editable ? <p>{current.message}</p> : null}
+          {current.kind === "interrupted" ? (
+            <p className="font-medium">{RECEIPT_TEXTS.interrupted(current.percent)}</p>
+          ) : (
+            <>
+              <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
+              <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
+              {current.kind !== "duplicate" && !editable ? <p>{current.message}</p> : null}
+            </>
+          )}
         </AlertDescription>
       </Alert>
       {current.kind === "duplicate" ? (

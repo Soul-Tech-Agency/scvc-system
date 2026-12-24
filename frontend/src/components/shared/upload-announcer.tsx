@@ -3,11 +3,13 @@
 import { useState } from "react";
 
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
-import { viewPercent, type UploadView } from "@/lib/upload-view";
+import { viewPercent, type UploadRowStatus, type UploadView } from "@/lib/upload-view";
 
 export type AnnouncedUpload = { key: number | string; name: string; view: UploadView | null };
 
 type Seen = { signature: string; uploads: AnnouncedUpload[]; polite: string; alert: string };
+
+const ADDED: ReadonlySet<UploadRowStatus> = new Set<UploadRowStatus>(["preparing", "refused"]);
 
 function signatureOf(uploads: readonly AnnouncedUpload[]): string {
   return uploads.map(({ key, view }) => `${key}:${view?.status ?? "ready"}:${view?.resumedFrom ?? ""}`).join("|");
@@ -37,7 +39,7 @@ function politeText(before: readonly AnnouncedUpload[], now: readonly AnnouncedU
       (view?.status === "checking" || view?.status === "sending" || view?.status === "attaching"),
   );
   if (back) return UPLOAD_TEXTS.online;
-  const added = now.filter(({ key }) => !previous.has(key)).length;
+  const added = now.filter(({ key, view }) => !previous.has(key) && (view === null || ADDED.has(view.status))).length;
   if (added > 0) return added === 1 ? "1 arquivo adicionado." : `${added} arquivos adicionados.`;
   return null;
 }

@@ -12,6 +12,7 @@ import {
 } from "../api/contract-attachments";
 import { attachmentsOf, type ContractAttachment } from "../api/contract-attachments-contract";
 import type { Contract } from "../api/contracts";
+import type { QueueRules } from "./signed-copies-queue";
 
 export type SendAttachmentOptions = Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId">;
 
@@ -22,9 +23,10 @@ export type SignedCopiesSource = {
   updatePermission: string;
   purpose: UploadPurpose;
   fetchFile: (attachmentId: string, options?: { preview?: boolean; signal?: AbortSignal }) => Promise<DownloadedAttachment>;
-  send: (file: Blob, options: SendAttachmentOptions) => Promise<unknown>;
+  send: (file: Blob, options: SendAttachmentOptions, key: number) => Promise<unknown>;
   remove: (attachmentId: string) => Promise<void>;
   refresh: (queryClient: QueryClient) => Promise<unknown>;
+  rules?: QueueRules;
 };
 
 export function contractSignedCopies(contract: Contract): SignedCopiesSource {

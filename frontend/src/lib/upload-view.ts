@@ -111,6 +111,10 @@ export function holdsRoom(view: UploadView | null): boolean {
   return isMoving(view) || view.status === "interrupted";
 }
 
+export function openSizes(uploads: readonly { key: number; view: UploadView | null }[], except: number): number[] {
+  return uploads.flatMap(({ key, view }) => (key !== except && view && holdsRoom(view) ? [view.sizeBytes] : []));
+}
+
 const MOVING: ReadonlySet<UploadRowStatus> = new Set<UploadRowStatus>([
   "waiting",
   "checking",

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 
 import { BUSY_CODE, isApiError, isNetworkError } from "@/lib/api/api-error";
+import { UPLOAD_BUDGET_CODE, cancelUpload, isUploadError } from "@/lib/api/chunked-upload";
+import { isReleased } from "@/lib/api/upload-release";
 import { formatFileSize } from "@/lib/files";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { againView, cancelingView, failedView, hasRoom, openSizes, plainView, viewOf, viewOfError, type UploadView } from "@/lib/upload-view";
+import { useScreenAwake, useUploadComeback } from "@/lib/use-upload-session";
 
 import { checkDuplicates, createDocument, previewXml } from "../../documents/api/documents";
 import type { DocumentTarget, DocumentType, DuplicateHit, FinanceDocument, XmlPreview } from "../../documents/api/types";
@@ -41,6 +46,8 @@ export type AttachRow = {
   retryAt: number | null;
   document: FinanceDocument | null;
   open: boolean;
+  view: UploadView | null;
+  startsAfter: number;
 };
 
 export type Blocked = { kind: "forbidden" | "gone"; message: string };
@@ -111,6 +118,10 @@ export function failureOfRow(error: unknown, where: string, forbiddenMessage: st
   }
 }
 
+function waitingView(row: Pick<AttachRow, "view" | "file">): UploadView {
+  return row.view ? againView(row.view) : plainView("waiting", row.file.size);
+}
+
 export function useAttachQueue({
   companyId,
   links,
@@ -130,7 +141,9 @@ export function useAttachQueue({
   missingMessage: string;
   onBlocked: (blocked: Blocked) => void;
 }) {
+  const staged = isReleased("finance_document");
   const [rows, dispatch] = useReducer(reducer, []);
+  const ends = useRef(0);
   const keys = useRef(0);
   const inFlight = useRef(new Map<number, AbortController>());
   const rings = useRef(new Map<number, ReturnType<typeof createKeyRing>>());
@@ -218,6 +231,8 @@ export function useAttachQueue({
           retryAt: null,
           document: null,
           open: false,
+          view: null,
+          startsAfter: 0,
         };
       });
       dispatch({ type: "add", rows: created });
@@ -230,8 +245,20 @@ export function useAttachQueue({
   const remove = useCallback((key: number) => {
     inFlight.current.get(key)?.abort();
     inFlight.current.delete(key);
+    ends.current += 1;
     dispatch({ type: "remove", key });
   }, []);
+  const cancel = useCallback(
+    async (row: AttachRow) => {
+      inFlight.current.get(row.key)?.abort();
+      if (row.view?.uploadId) {
+        dispatch({ type: "patch", key: row.key, patch: { status: "sending", view: cancelingView(row.view) } });
+        await cancelUpload(row.view.uploadId, companyId);
+      }
+      remove(row.key);
+    },
+    [companyId, remove],
+  );
   const clear = useCallback(() => {
     for (const controller of inFlight.current.values()) controller.abort();
     inFlight.current.clear();
@@ -245,8 +272,8 @@ export function useAttachQueue({
   const send = useCallback((): boolean => {
     if (rows.some((row) => row.status === "preparing")) return false;
     let valid = true;
-    const staged = rows.filter((row) => row.status === "ready" || row.status === "failed" || row.status === "duplicate");
-    for (const row of staged) {
+    const chosen = rows.filter((row) => row.status === "ready" || row.status === "failed" || row.status === "duplicate");
+    for (const row of chosen) {
       const kind = effectiveType(row, type);
       const locked = row.preview ? new Set(specsOf("nota_fiscal").map((spec) => spec.name)) : derivedNames(kind, row.values);
       const errors = row.status === "ready" ? validateFields(kind, row.values, locked) : {};
@@ -257,34 +284,44 @@ export function useAttachQueue({
       }
     }
     if (!valid) return false;
-    for (const row of staged) {
-      if (row.status === "ready") dispatch({ type: "patch", key: row.key, patch: { status: "waiting", errors: {}, message: null } });
-      if (row.status === "failed" && row.canRetry) dispatch({ type: "patch", key: row.key, patch: { status: "waiting", message: null, retries: 0, retryAt: null } });
+    for (const row of chosen) {
+      const view = staged ? waitingView(row) : null;
+      if (row.status === "ready") dispatch({ type: "patch", key: row.key, patch: { status: "waiting", errors: {}, message: null, view } });
+      if (row.status === "failed" && row.canRetry) dispatch({ type: "patch", key: row.key, patch: { status: "waiting", message: null, retries: 0, retryAt: null, view } });
     }
     return true;
-  }, [rows, type]);
+  }, [rows, type, staged]);
 
-  const retry = useCallback((key: number) => {
-    dispatch({ type: "patch", key, patch: { status: "waiting", message: null, percent: 0, retries: 0, retryAt: null } });
-  }, []);
+  const again = useCallback(
+    (key: number, patch: Partial<AttachRow>) =>
+      dispatch({
+        type: "patchAll",
+        patch: (row) => (row.key === key ? { status: "waiting", message: null, percent: 0, view: staged ? waitingView(row) : null, ...patch } : {}),
+      }),
+    [staged],
+  );
 
-  const attachAnyway = useCallback((key: number) => {
-    dispatch({ type: "patch", key, patch: { status: "waiting", confirmDuplicate: true, message: null, percent: 0 } });
-  }, []);
+  const retry = useCallback((key: number) => again(key, { retries: 0, retryAt: null }), [again]);
+
+  const attachAnyway = useCallback((key: number) => again(key, { confirmDuplicate: true }), [again]);
 
   useEffect(() => {
     let running = inFlight.current.size;
     const now = Date.now();
+    const starting: number[] = [];
     for (const row of rows) {
       if (running >= MAX_CONCURRENT_SENDS) break;
       if (row.status !== "waiting" || inFlight.current.has(row.key)) continue;
       if (row.retryAt !== null && row.retryAt > now) continue;
       const kind = effectiveType(row, latest.current.type);
       if (!kind) continue;
+      if (row.startsAfter > ends.current) continue;
+      if (staged && !hasRoom([...openSizes(rows, row.key), ...starting], row.file.size)) continue;
+      starting.push(row.file.size);
       running += 1;
       const controller = new AbortController();
       inFlight.current.set(row.key, controller);
-      dispatch({ type: "patch", key: row.key, patch: { status: "sending", percent: 0, retryAt: null } });
+      dispatch({ type: "patch", key: row.key, patch: { status: "sending", percent: 0, retryAt: null, view: staged ? { ...waitingView(row), status: "checking" } : null } });
       const locked = row.preview ? new Set<string>() : derivedNames(kind, row.values);
       const body = {
         type: kind,
@@ -308,23 +345,42 @@ export function useAttachQueue({
         {
           signal: controller.signal,
           companyId,
+          onUpload: (snapshot) => {
+            if (!controller.signal.aborted) dispatch({ type: "patch", key: row.key, patch: { view: viewOf(snapshot) } });
+          },
           onProgress: ({ loaded, total }) =>
             dispatch({ type: "patch", key: row.key, patch: { percent: total > 0 ? Math.floor((loaded / total) * 100) : 0 } }),
         },
       ).then(
         (document) => {
           inFlight.current.delete(row.key);
-          dispatch({ type: "patch", key: row.key, patch: { status: "sent", percent: 100, document, message: null } });
+          ends.current += 1;
+          const view = staged ? plainView("done", row.file.size) : null;
+          dispatch({ type: "patch", key: row.key, patch: { status: "sent", percent: 100, document, message: null, view } });
         },
         (error: unknown) => {
-          inFlight.current.delete(row.key);
           if (controller.signal.aborted) return;
-          const failure = failureOfRow(error, where, forbiddenMessage, missingMessage);
+          inFlight.current.delete(row.key);
+          ends.current += 1;
           const key = row.key;
+          const size = row.file.size;
+          if (isUploadError(error)) {
+            if (error.code === UPLOAD_BUDGET_CODE && inFlight.current.size > 0) {
+              const view = plainView("waiting", size, UPLOAD_TEXTS.waitingForRoom);
+              dispatch({ type: "patch", key, patch: { status: "waiting", view, startsAfter: ends.current + 1 } });
+              return;
+            }
+            const view = viewOfError(error);
+            const status = view.status === "refused" ? "refused" : "failed";
+            dispatch({ type: "patch", key, patch: { status, canRetry: view.action !== null, message: error.message, view } });
+            return;
+          }
+          const failure = failureOfRow(error, where, forbiddenMessage, missingMessage);
+          const failed = (message: string, canRetry: boolean) => (staged ? failedView(size, message, canRetry) : null);
           switch (failure.kind) {
             case "blocked":
-              dispatch({ type: "patch", key, patch: { status: "failed", canRetry: false, message: failure.blocked.message } });
-              dispatch({ type: "patchAll", patch: (each) => (each.status === "waiting" ? { status: "ready" } : {}) });
+              dispatch({ type: "patch", key, patch: { status: "failed", canRetry: false, message: failure.blocked.message, view: failed(failure.blocked.message, false) } });
+              dispatch({ type: "patchAll", patch: (each) => (each.status === "waiting" ? { status: "ready", view: null } : {}) });
               latest.current.onBlocked(failure.blocked);
               return;
             case "busy":
@@ -340,24 +396,24 @@ export function useAttachQueue({
               }
               return;
             case "retry":
-              dispatch({ type: "patch", key, patch: { status: "failed", canRetry: true, message: failure.message } });
+              dispatch({ type: "patch", key, patch: { status: "failed", canRetry: true, message: failure.message, view: failed(failure.message, true) } });
               return;
             case "duplicate":
-              dispatch({ type: "patch", key, patch: { status: "duplicate", hits: failure.hits } });
+              dispatch({ type: "patch", key, patch: { status: "duplicate", hits: failure.hits, view: null } });
               return;
             case "unverified":
-              dispatch({ type: "patch", key, patch: { status: "ready", needsUnverified: true, errors: { unverified: failure.message }, open: true } });
+              dispatch({ type: "patch", key, patch: { status: "ready", needsUnverified: true, errors: { unverified: failure.message }, open: true, view: null } });
               return;
             case "field":
-              dispatch({ type: "patch", key, patch: { status: "ready", errors: { [failure.field]: failure.message }, open: true } });
+              dispatch({ type: "patch", key, patch: { status: "ready", errors: { [failure.field]: failure.message }, open: true, view: null } });
               return;
             case "refused":
-              dispatch({ type: "patch", key, patch: { status: "refused", message: failure.message } });
+              dispatch({ type: "patch", key, patch: { status: "refused", message: failure.message, view: staged ? plainView("refused", size, failure.message) : null } });
           }
         },
       );
     }
-  }, [rows, tick, companyId, where, forbiddenMessage, missingMessage]);
+  }, [rows, tick, companyId, where, forbiddenMessage, missingMessage, staged]);
 
   useEffect(() => {
     const controllers = inFlight.current;
@@ -369,8 +425,19 @@ export function useAttachQueue({
   }, []);
 
   const busy = rows.some(isRowBusy);
+  const interrupted = rows.filter((row) => row.view?.status === "interrupted");
+  useUploadComeback(interrupted.length > 0, () => {
+    for (const row of interrupted) retry(row.key);
+  });
+  useScreenAwake(staged && busy);
 
-  return { rows, add, patch, remove, clear, resetFields, send, retry, attachAnyway, busy };
+  const shown = rows.map((row): AttachRow => {
+    if (!staged || row.status !== "waiting" || row.view?.message) return row;
+    if (hasRoom(openSizes(rows, row.key), row.file.size)) return row;
+    return { ...row, view: plainView("waiting", row.file.size, UPLOAD_TEXTS.waitingForRoom) };
+  });
+
+  return { rows: shown, add, patch, remove, cancel, clear, resetFields, send, retry, attachAnyway, busy, staged };
 }
 
 export function rowSummary(row: AttachRow): string {

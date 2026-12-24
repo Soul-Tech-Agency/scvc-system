@@ -47,6 +47,7 @@ export const UPLOAD_TEXTS = {
   interruptedAlert: (name: string, percent: number) =>
     `O envio de ${name} foi interrompido em ${percent}%. Você pode tentar de novo.`,
   manyInterruptedAlert: (count: number) => `${count} envios foram interrompidos. Você pode tentar de novo.`,
+  cut: "O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.",
   remove: "Remover da lista",
   cancelNamed: (name: string) => `Cancelar envio de ${name}`,
   retryNamed: (name: string) => `Tentar de novo o envio de ${name}`,

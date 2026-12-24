@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, FileText, Image as ImageIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { FileInput } from "@/components/shared/file-input";
 import { LeaveUploadDialog, keptUploads } from "@/components/shared/leave-upload-dialog";
@@ -49,9 +49,23 @@ export const SIGNED_COPIES_SHEET_TEXTS = {
   manySent: "Vias enviadas.",
 } as const;
 
+export type SignedCopiesSheetTexts = {
+  title: string;
+  description: string;
+  limit: string;
+  overflow: string;
+  oneSent: string;
+  manySent: string;
+  count: (used: number) => string;
+  legend?: string;
+  takePhoto?: string;
+};
+
 export function countText(used: number): string {
   return `Vias: ${used} de ${SIGNED_COPIES_LIMIT}`;
 }
+
+const DEFAULT_TEXTS: SignedCopiesSheetTexts = { ...SIGNED_COPIES_SHEET_TEXTS, count: countText };
 
 function statusText(item: QueueItem): string {
   switch (item.status) {
@@ -76,10 +90,12 @@ function QueueRow({
   item,
   onResend,
   onRemove,
+  children,
 }: {
   item: QueueItem;
   onResend: (key: number) => void;
   onRemove: (key: number) => void;
+  children?: ReactNode;
 }) {
   const Icon = item.kind === "pdf" ? FileText : ImageIcon;
   const canRemove = item.status !== "sending" && item.status !== "waiting" && item.status !== "sent";
@@ -100,6 +116,7 @@ function QueueRow({
           </p>
         </div>
       </div>
+      {item.status === "ready" ? children : null}
       {item.status === "sending" ? <Progress value={item.percent} aria-hidden="true" /> : null}
       {item.status === "failed" || item.status === "refused" || item.status === "ready" ? (
         <div className="flex flex-wrap gap-2">
@@ -139,12 +156,16 @@ export function SignedCopiesSheet({
   existing,
   open,
   onOpenChange,
+  texts = DEFAULT_TEXTS,
+  readyFields,
 }: {
   contract: Pick<Contract, "id">;
   source?: SignedCopiesSource;
   existing: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  texts?: SignedCopiesSheetTexts;
+  readyFields?: (item: QueueItem) => ReactNode;
 }) {
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
@@ -154,6 +175,7 @@ export function SignedCopiesSheet({
     contractId: contract.id,
     sendFile: source?.send,
     purpose: source?.purpose,
+    rules: source?.rules,
     onSent: () => {
       anySent.current = true;
       setSentOnce(true);
@@ -178,7 +200,7 @@ export function SignedCopiesSheet({
       anySent.current = false;
       setSentOnce(false);
       void (source ? source.refresh(queryClient) : refreshAfterAttachmentChange(queryClient, contract.id));
-      if (count > 0) notify.success(count === 1 ? SIGNED_COPIES_SHEET_TEXTS.oneSent : SIGNED_COPIES_SHEET_TEXTS.manySent);
+      if (count > 0) notify.success(count === 1 ? texts.oneSent : texts.manySent);
     }
   };
 
@@ -216,8 +238,8 @@ export function SignedCopiesSheet({
         }}
       >
         <SheetHeader>
-          <SheetTitle>{SIGNED_COPIES_SHEET_TEXTS.title}</SheetTitle>
-          <SheetDescription>{SIGNED_COPIES_SHEET_TEXTS.description}</SheetDescription>
+          <SheetTitle>{texts.title}</SheetTitle>
+          <SheetDescription>{texts.description}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-3 px-4">
           <FileInput
@@ -227,10 +249,11 @@ export function SignedCopiesSheet({
             existing={used}
             onFiles={queue.add}
             disabled={busy}
-            messages={{ limit: SIGNED_COPIES_SHEET_TEXTS.limit, overflow: SIGNED_COPIES_SHEET_TEXTS.overflow }}
+            messages={{ limit: texts.limit, overflow: texts.overflow }}
+            texts={{ legend: texts.legend, takePhoto: texts.takePhoto }}
           />
           <p role="status" className="text-sm text-muted-foreground">
-            {countText(used)}
+            {texts.count(used)}
           </p>
           {staged ? <UploadQueueSummary uploads={uploads} /> : null}
           {busy ? null : <UploadsInterruptedAlert uploads={uploads} />}
@@ -259,7 +282,9 @@ export function SignedCopiesSheet({
                     onRemove={() => queue.remove(item.key)}
                   />
                 ) : (
-                  <QueueRow key={item.key} item={item} onResend={queue.resend} onRemove={queue.remove} />
+                  <QueueRow key={item.key} item={item} onResend={queue.resend} onRemove={queue.remove}>
+                    {readyFields?.(item)}
+                  </QueueRow>
                 ),
               )}
             </ul>

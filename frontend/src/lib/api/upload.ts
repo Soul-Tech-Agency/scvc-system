@@ -5,11 +5,13 @@ import {
   isSessionGateClosed,
   openSessionGate,
 } from "@/lib/session-gate";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 
 import {
   INTERNAL_ERROR_MESSAGE,
   ApiError,
   apiErrorFromResponse,
+  isNetworkError,
   networkError,
   sessionEndedError,
 } from "./api-error";
@@ -35,6 +37,14 @@ export type UploadOptions = {
   staged?: StagedTarget;
   onUpload?: (snapshot: UploadSnapshot) => void;
 };
+
+export async function singleUpload<T>(sent: Promise<T>): Promise<T> {
+  try {
+    return await sent;
+  } catch (error) {
+    throw isNetworkError(error) ? networkError(UPLOAD_TEXTS.cut) : error;
+  }
+}
 
 function abortError(): DOMException {
   return new DOMException("The upload was aborted.", "AbortError");

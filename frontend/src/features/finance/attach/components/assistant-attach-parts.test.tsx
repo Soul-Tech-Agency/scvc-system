@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ACTIVE_COMPANY_KEY } from "@/lib/active-company";
 import { aCompany, pageOf } from "@/test/factories";
-import { parseMultipart, URL_OF, type ParsedForm } from "@/test/finance-documents/factories";
+import { aDocument, parseMultipart, URL_OF, type ParsedForm } from "@/test/finance-documents/factories";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { server } from "@/test/msw/server";
 import { PART_SIZE, serveUploads, type UploadServer } from "@/test/msw/uploads";
@@ -114,5 +114,60 @@ describe("AssistantAttachPage sending a contract's copy in parts", () => {
     expect(posted).toHaveLength(1);
     expect(posted[0].company).toBe(COMPANY);
     expect(posted[0].form.has("upload_id")).toBe(true);
+  });
+});
+
+describe("AssistantAttachPage sending documents in parts", () => {
+  const created = () => HttpResponse.json({ data: aDocument({ id: "new" }) }, { status: 201 });
+
+  it("keeps an interrupted file while the other one is attached, then continues it with the same key", async () => {
+    const posted = openPage("baixa", "/documents", created);
+    let first: string | null = null;
+    api.failPart = ({ id, n }) => {
+      if (n === 1) return null;
+      first ??= id;
+      return id === first ? "network" : null;
+    };
+    await attach([fileOf(2 * PART_SIZE, "pix-1.pdf"), fileOf(600, "pix-2.pdf")]);
+    expect(await within(await row("pix-1.pdf")).findByText("Envio interrompido em 50%.")).toBeInTheDocument();
+    expect(await within(await row("pix-2.pdf")).findByText("Enviado")).toBeInTheDocument();
+    expect(screen.getByText("1 arquivo com envio interrompido. Tente de novo ou cancele.")).toBeInTheDocument();
+    expect(screen.getByText("1 de 2 arquivos enviados")).toBeInTheDocument();
+    expect(posted).toHaveLength(1);
+
+    api.failPart = () => null;
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo o envio de pix-1.pdf" }));
+    await screen.findByRole("heading", { name: DONE });
+    expect(posted.map(({ form }) => form.get("file_name"))).toEqual(["pix-2.pdf", "pix-1.pdf"]);
+    expect(api.opens[0].input).toMatchObject({
+      purpose: "finance_document",
+      target: { type: "comprovante", links: [{ target: "settlement", id: TARGET }] },
+    });
+  });
+
+  it("gives the page's own duplicate question back after the parts, and does not send them again", async () => {
+    let asked = false;
+    const posted = openPage("baixa", "/documents", () => {
+      if (asked) return created();
+      asked = true;
+      return HttpResponse.json({ error: { code: "possible_duplicate", message: "x", field: null, duplicates: [] } }, { status: 409 });
+    });
+    await attach([fileOf(2 * PART_SIZE, "pix-1.pdf")]);
+    const anyway = await screen.findByRole("button", { name: "Anexar mesmo assim" });
+    api.partCalls.length = 0;
+    await userEvent.click(anyway);
+    await screen.findByRole("heading", { name: DONE });
+    expect(api.partCalls).toEqual([]);
+    expect(posted[1].form.get("confirm_duplicate")).toBe("true");
+  });
+
+  it("takes a canceled file off the list and discards it on the server", async () => {
+    openPage("baixa", "/documents", created);
+    api.failPart = ({ n }) => (n > 1 ? "network" : null);
+    await attach([fileOf(2 * PART_SIZE, "pix-1.pdf")]);
+    await screen.findByText("Envio interrompido em 50%.");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar envio de pix-1.pdf" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Arquivos escolhidos" })).not.toBeInTheDocument());
+    expect(api.canceled).toHaveLength(1);
   });
 });

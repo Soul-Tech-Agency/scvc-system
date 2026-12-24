@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 import type { DownloadedFile } from "@/lib/records/invoices";
 
@@ -147,7 +147,11 @@ export function useRunDiff(id: string, number: number, against: number | null) {
 export async function attachRunDocument(
   runId: string,
   file: File,
-  onProgress?: (progress: UploadProgress) => void,
+  options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal"> = {},
 ): Promise<void> {
-  await uploadWithProgress(`/payroll/runs/${runId}/documents`, file, { fileName: file.name, onProgress });
+  await uploadWithProgress(`/payroll/runs/${runId}/documents`, file, {
+    ...options,
+    fileName: file.name,
+    staged: { purpose: "payroll_run_document", target: { run_id: runId } },
+  });
 }

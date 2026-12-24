@@ -12,7 +12,7 @@ import {
   cancelingView,
   failedView,
   hasRoom,
-  holdsRoom,
+  openSizes,
   plainView,
   viewOf,
   viewOfError,
@@ -99,6 +99,15 @@ export function failureOf(error: unknown): SendFailure {
   return { message: SIGNED_COPY_MESSAGES.network, canResend: true, busy: false };
 }
 
+export type QueueRules = {
+  labelOf?: (file: File) => string;
+  reducePhotos: boolean;
+  typeMessage: string;
+  failureOf: (error: unknown) => SendFailure;
+};
+
+const SIGNED_COPY_RULES: QueueRules = { reducePhotos: true, typeMessage: SIGNED_COPY_MESSAGES.type, failureOf };
+
 type Action =
   | { type: "add"; items: QueueItem[] }
   | { type: "patch"; key: number; patch: Partial<QueueItem> }
@@ -137,24 +146,20 @@ export function isBusy(item: Pick<QueueItem, "status">): boolean {
   return item.status === "sending" || item.status === "waiting";
 }
 
-function openSizes(items: readonly QueueItem[], except: number): number[] {
-  return items.flatMap((item) =>
-    item.key !== except && item.view && holdsRoom(item.view) ? [item.view.sizeBytes] : [],
-  );
-}
-
 export function useSignedCopiesQueue({
   contractId,
   onSent,
   companyId,
   sendFile,
   purpose = "finance_contract_attachment",
+  rules = SIGNED_COPY_RULES,
 }: {
   contractId: string;
   onSent: () => void;
   companyId?: string;
   sendFile?: SignedCopiesSource["send"];
   purpose?: UploadPurpose;
+  rules?: QueueRules;
 }) {
   const staged = isReleased(purpose);
   const [items, dispatch] = useReducer(reducer, []);
@@ -176,11 +181,11 @@ export function useSignedCopiesQueue({
       const base = { key, file, percent: 0, retries: 0, retryAt: null, canResend: false, view: null, startsAfter: 0 };
       const refused = (message: string) => (staged ? plainView("refused", file.size, message) : null);
       if (kind === null) {
-        return { ...base, kind: "pdf", label: "Arquivo", file: null, status: "refused", message: SIGNED_COPY_MESSAGES.type, view: refused(SIGNED_COPY_MESSAGES.type) };
+        return { ...base, kind: "pdf", label: rules.labelOf?.(file) ?? "Arquivo", file: null, status: "refused", message: rules.typeMessage, view: refused(rules.typeMessage) };
       }
       counters.current[kind] += 1;
-      const label = `${kind === "pdf" ? "PDF" : "Foto"} ${counters.current[kind]}`;
-      if (kind === "pdf") {
+      const label = rules.labelOf?.(file) ?? `${kind === "pdf" ? "PDF" : "Foto"} ${counters.current[kind]}`;
+      if (kind === "pdf" || !rules.reducePhotos) {
         const problem = pdfProblem(file);
         return problem
           ? { ...base, kind, label, file: null, status: "refused", message: problem, view: refused(problem) }
@@ -216,7 +221,7 @@ export function useSignedCopiesQueue({
           }),
       );
     }
-  }, [staged]);
+  }, [staged, rules]);
 
   const send = useCallback(() => {
     for (const item of items) {
@@ -280,7 +285,7 @@ export function useSignedCopiesQueue({
         onUpload: (snapshot) => dispatch({ type: "patch", key, patch: { view: viewOf(snapshot) } }),
         onProgress: ({ loaded, total }) =>
           dispatch({ type: "patch", key, patch: { percent: total > 0 ? Math.floor((loaded / total) * 100) : 0 } }),
-      }).then(
+      }, key).then(
         () => {
           inFlight.current.delete(key);
           ends.current += 1;
@@ -303,7 +308,7 @@ export function useSignedCopiesQueue({
             dispatch({ type: "patch", key, patch: { status, message: error.message, canResend: view.action !== null, view } });
             return;
           }
-          const failure = failureOf(error);
+          const failure = rules.failureOf(error);
           if (failure.busy && retries < BUSY_MAX_RETRIES) {
             dispatch({
               type: "patch",
@@ -330,7 +335,7 @@ export function useSignedCopiesQueue({
         },
       );
     }
-  }, [items, tick, contractId, onSent, companyId, staged]);
+  }, [items, tick, contractId, onSent, companyId, staged, rules]);
 
   useEffect(() => {
     const controllers = inFlight.current;

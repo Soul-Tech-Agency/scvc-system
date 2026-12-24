@@ -18,11 +18,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { isReleased } from "@/lib/api/upload-release";
 import { formatFileSize, saveBlob } from "@/lib/files";
 import { formatCalendarDate, formatDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import { SignedCopiesSheet, type SignedCopiesSheetTexts } from "../../components/signed-copies-sheet";
+import type { QueueRules } from "../../lib/signed-copies-queue";
+import type { SignedCopiesSource } from "../../lib/signed-copies-source";
 import {
   LoadNotSetError,
   PARTNER_NOTES_LIMIT,
@@ -43,6 +47,11 @@ export const NOTES_TEXTS = {
   sheetTitle: "Adicionar notas do sócio",
   readOnly: "Você pode ver as notas, mas não anexar nem remover.",
   full: "Este contrato já tem 10 arquivos.",
+  legend: "Adicionar notas do sócio",
+  takePhoto: "Fotografar a nota",
+  overflow: "Só cabem 10 arquivos por contrato. Os primeiros foram adicionados.",
+  oneSent: "Nota enviada.",
+  manySent: "Notas enviadas.",
   type: "Envie a nota em PDF ou foto (JPG, PNG ou WEBP).",
   removeTitle: "Remover esta nota?",
   removed: "Nota removida.",
@@ -110,17 +119,14 @@ type Pending = {
 
 const PDF_OR_PHOTO = /^(application\/pdf|image\/(jpeg|png|webp))$/;
 
-function NotesSheet({
-  contract,
-  existing,
-  open,
-  onOpenChange,
-}: {
+type NotesSheetProps = {
   contract: PartnerContract;
   existing: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}) {
+};
+
+function NotesSheet({ contract, existing, open, onOpenChange }: NotesSheetProps) {
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [items, setItems] = useState<Pending[]>([]);
@@ -152,7 +158,7 @@ function NotesSheet({
     onOpenChange(false);
     if (sent > 0) {
       void refreshAfterNoteChange(queryClient, contract.id);
-      notify.success(sent === 1 ? "Nota enviada." : "Notas enviadas.");
+      notify.success(sent === 1 ? NOTES_TEXTS.oneSent : NOTES_TEXTS.manySent);
     }
   };
 
@@ -208,8 +214,8 @@ function NotesSheet({
             existing={used}
             onFiles={add}
             disabled={busy}
-            texts={{ legend: "Adicionar notas do sócio", takePhoto: "Fotografar a nota" }}
-            messages={{ limit: NOTES_TEXTS.full, overflow: "Só cabem 10 arquivos por contrato. Os primeiros foram adicionados." }}
+            texts={{ legend: NOTES_TEXTS.legend, takePhoto: NOTES_TEXTS.takePhoto }}
+            messages={{ limit: NOTES_TEXTS.full, overflow: NOTES_TEXTS.overflow }}
           />
           <p role="status" className="text-sm text-muted-foreground">{`Notas: ${used} de ${PARTNER_NOTES_LIMIT}`}</p>
           {failed > 0 && !busy ? (
@@ -266,6 +272,69 @@ function NotesSheet({
         </SheetFooter>
       </SheetContent>
     </Sheet>
+  );
+}
+
+const NOTE_RULES: QueueRules = {
+  labelOf: (file) => file.name,
+  reducePhotos: false,
+  typeMessage: NOTES_TEXTS.type,
+  failureOf: (error) => ({ message: errorMessage(error), canResend: !isApiError(error) || error.status >= 500, busy: false }),
+};
+
+const NOTES_SHEET_TEXTS: SignedCopiesSheetTexts = {
+  title: NOTES_TEXTS.sheetTitle,
+  description: NOTES_TEXTS.help,
+  limit: NOTES_TEXTS.full,
+  overflow: NOTES_TEXTS.overflow,
+  oneSent: NOTES_TEXTS.oneSent,
+  manySent: NOTES_TEXTS.manySent,
+  count: (used) => `Notas: ${used} de ${PARTNER_NOTES_LIMIT}`,
+  legend: NOTES_TEXTS.legend,
+  takePhoto: NOTES_TEXTS.takePhoto,
+};
+
+function NotesInPartsSheet({ contract, existing, open, onOpenChange }: NotesSheetProps) {
+  const [chosenLoads, setChosenLoads] = useState<Record<number, string | null>>({});
+  const loads = contract.loads ?? [];
+  const source: SignedCopiesSource = {
+    id: contract.id,
+    number: contract.number,
+    attachments: [],
+    updatePermission: "partner_contract:update",
+    purpose: "finance_partner_contract_attachment",
+    rules: NOTE_RULES,
+    fetchFile: (attachmentId, options) => fetchPartnerAttachmentFile(contract.id, attachmentId, options),
+    send: async (file, { onUpload, signal }, key) => {
+      try {
+        await sendPartnerAttachment(contract.id, file, { withdrawalId: chosenLoads[key] ?? null, onUpload, signal });
+      } catch (error) {
+        if (!(error instanceof LoadNotSetError)) throw error;
+        notify.error(error.message);
+      }
+    },
+    remove: () => Promise.resolve(),
+    refresh: (queryClient) => refreshAfterNoteChange(queryClient, contract.id),
+  };
+  return (
+    <SignedCopiesSheet
+      contract={contract}
+      source={source}
+      existing={existing}
+      open={open}
+      onOpenChange={onOpenChange}
+      texts={NOTES_SHEET_TEXTS}
+      readyFields={(item) =>
+        loads.length > 0 ? (
+          <LoadSelect
+            loads={loads}
+            value={chosenLoads[item.key] ?? null}
+            onChange={(withdrawalId) => setChosenLoads((old) => ({ ...old, [item.key]: withdrawalId }))}
+            label={`${NOTES_TEXTS.loadLabel} de ${item.label}`}
+          />
+        ) : null
+      }
+    />
   );
 }
 
@@ -520,7 +589,11 @@ export function PartnerContractNotes({
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      <NotesSheet contract={contract} existing={active.length} open={adding} onOpenChange={setAdding} />
+      {isReleased("finance_partner_contract_attachment") ? (
+        <NotesInPartsSheet contract={contract} existing={active.length} open={adding} onOpenChange={setAdding} />
+      ) : (
+        <NotesSheet contract={contract} existing={active.length} open={adding} onOpenChange={setAdding} />
+      )}
       <ChangeLoadDialog contract={contract} attachment={changing} onClose={() => setChanging(null)} />
       <ConfirmDialog
         open={removing !== null}
