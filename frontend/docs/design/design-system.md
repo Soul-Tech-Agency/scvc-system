@@ -48,9 +48,9 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 The product is an instrument, not a showcase: the clerk reads tables for hours, the scale operator reads a ticket in the sun, the farm manager types with one thumb. The look follows the work.
 
 - **Field green and grain amber.** The primary color is a deep silo-and-lavoura green. The only second color of the brand is a grain amber, used in one place: the marker of the active item in the sidebar, and the brand mark. Everything else is green-tinted gray, white, and the status colors.
-- **Firm edges.** Inputs have visible borders (3:1 against the page, on purpose): a field must be findable in sunlight. Dividers are light; controls are not.
+- **Firm fields.** Inputs have visible borders (3:1 against the page, on purpose): a field must be findable in sunlight. Dividers are light; the edge of a field is not.
 - **Numbers first.** Plex Sans has clean tabular figures. Money, weights, and dates are always right-aligned and tabular; units always follow the number.
-- **Quiet chrome.** No gradients, no decorative shadows, no cards inside cards. Borders do the structuring; shadows exist only on layers that float (menus, dialogs, sheets, toasts).
+- **The look of an app** (approved by the user, 2026-12-24). Rounded cards on a quiet page, with a soft shadow in the light theme and a thin line in the dark one, in place of borders everywhere. No gradients, no cards inside cards. The colors are the ones of 2.1, unchanged. On the computer a list never shows fewer rows than before.
 - **One memorable thing:** the amber marker. Nothing else competes with the data.
 
 ---
