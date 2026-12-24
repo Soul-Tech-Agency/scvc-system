@@ -315,7 +315,11 @@ impl Assistant {
         let operation = self.write_operation(identity, id)?;
         let empty = Map::new();
         let path_args = args(item, "path_params", &empty)?;
-        let (path, query) = operation.build_request(path_args, args(item, "query", &empty)?)?;
+        let query_args = args(item, "query", &empty)?;
+        if privacy::any_mark([path_args, query_args], item.get("body")) {
+            return Err(privacy::MARKED.to_owned());
+        }
+        let (path, query) = operation.build_request(path_args, query_args)?;
         let body = match &operation.body {
             Some(schema) => {
                 let body = item.get("body").cloned().unwrap_or_else(|| json!({}));
@@ -332,14 +336,6 @@ impl Assistant {
                 Value::Null
             }
         };
-        if privacy::carries_mark(&body)
-            || path_args.values().any(privacy::carries_mark)
-            || query
-                .iter()
-                .any(|(_, value)| privacy::carries_mark(&Value::from(value.as_str())))
-        {
-            return Err(privacy::MARKED.to_owned());
-        }
         if is_employee_type(&body) {
             return Err(NO_EMPLOYEES.to_owned());
         }
@@ -749,6 +745,7 @@ impl Assistant {
                         if let Some(balance) = error["error"].get("balance") {
                             refused["balance"] = balance.clone();
                         }
+                        employees.mask(&mut refused);
                         check = Some((index, refused));
                     }
                     _ => check = Some((0, unavailable())),
@@ -799,12 +796,12 @@ impl Assistant {
             "summary": [format!("{} ({})", operation.label, bodies.len())],
             "items": items,
         });
-        privacy::check_preview(&mut shown, employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&shown, employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
             let unchanged = shown.clone();
-            if privacy::apply("", &mut shown, employees).is_err() || shown != unchanged {
+            if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
         }
@@ -928,6 +925,13 @@ impl Assistant {
                     .is_some_and(|before| before["origin"] != "manual")
             {
                 return Err(at(ToolFailure::new(ONLY_MANUAL)));
+            }
+            if matches!(operation.method.as_str(), "patch" | "put")
+                && before
+                    .as_ref()
+                    .is_some_and(|before| privacy::replaces_mark(&item.body, before))
+            {
+                return Err(at(ToolFailure::new(privacy::MARKED)));
             }
             if matches!(operation.method.as_str(), "patch" | "put")
                 && operation
@@ -1067,12 +1071,12 @@ impl Assistant {
             summary.push(total);
         }
         let mut shown = json!({ "summary": summary, "items": shown });
-        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
             let unchanged = shown.clone();
-            if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+            if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
         }

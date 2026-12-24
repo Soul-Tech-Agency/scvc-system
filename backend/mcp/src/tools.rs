@@ -498,6 +498,9 @@ impl Assistant {
         query_args: &Map<String, Value>,
         body: Option<&Value>,
     ) -> Result<Value, ToolFailure> {
+        if privacy::any_mark([path_args, query_args], body) {
+            return Err(ToolFailure::new(privacy::MARKED));
+        }
         let (path, _) = operation
             .build_request(path_args, query_args)
             .map_err(ToolFailure::new)?;
@@ -509,9 +512,6 @@ impl Assistant {
             .filter(|body| !body.is_null())
             .ok_or_else(|| ToolFailure::new("Informe body."))?;
         crate::generic::validate(schema, body, "body").map_err(ToolFailure::new)?;
-        if privacy::carries_mark(body) {
-            return Err(ToolFailure::new(privacy::MARKED));
-        }
         let employees = self.employees(identity).await?;
         if employees.mentioned_in(path_args)
             || body
@@ -524,7 +524,8 @@ impl Assistant {
         }
         let mut answer = self.state.api.post(identity, &path, body).await?.json()?;
         without_preview_tokens(&mut answer);
-        privacy::check_preview(&mut answer, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&answer, &employees).map_err(ToolFailure::new)?;
+        employees.mask(&mut answer);
         privacy::apply_full(&operation.id, &mut answer).map_err(ToolFailure::new)?;
         Ok(answer)
     }
@@ -869,8 +870,8 @@ impl Assistant {
             },
         };
         let result = match result {
-            Err(failure) => Err(self.masked_failure(&scoped, failure).await),
-            done => done,
+            Err(failure) if company.is_some() => Err(self.masked_failure(&scoped, failure).await),
+            result => result,
         };
         let result = result
             .map(|mut value| {
@@ -896,17 +897,18 @@ impl Assistant {
 }
 
 impl Assistant {
-    /// The API's message with its texts masked, as in an answer; a generic one when the employees
-    /// cannot be read.
+    /// The failure with its message masked, as an answer is; a generic one when the employees
+    /// cannot be read, unless that is the failure itself.
     async fn masked_failure(&self, identity: &Identity, failure: ToolFailure) -> ToolFailure {
         if matches!(
             failure.status,
-            None | Some(StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS)
+            Some(StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS)
         ) {
             return failure;
         }
         let message = match self.employees(identity).await {
             Ok(employees) => employees.masked(&failure.message),
+            Err(lookup) if lookup.message == failure.message => return failure,
             Err(_) => REFUSED.to_owned(),
         };
         ToolFailure { message, ..failure }

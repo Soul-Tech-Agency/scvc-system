@@ -328,6 +328,9 @@ impl Assistant {
                             status: failure.status,
                             message: at(&failure.message).message,
                         })?;
+                    if privacy::replaces_mark(&body, &current) {
+                        return Err(at(privacy::MARKED));
+                    }
                     let before: Map<String, Value> = body
                         .as_object()
                         .into_iter()
@@ -365,9 +368,9 @@ impl Assistant {
             }
         }
         let mut shown = json!({ "items": shown });
-        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         let unchanged = shown.clone();
-        if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+        if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let issued = self
@@ -634,7 +637,7 @@ impl Assistant {
             let mut answer = self
                 .apply_stock(identity, confirmation, &batch, item, &employees)
                 .await?;
-            employees.mask(&mut answer);
+            employees.mask(&mut answer["items"]);
             return Ok(answer);
         }
         let mut results = Vec::with_capacity(items.len());
@@ -796,6 +799,7 @@ impl Assistant {
                     .cloned()
             })
             .collect();
+        results.iter_mut().for_each(|result| employees.mask(result));
         let outcome = crate::corrections::outcome(items, &results);
         let mut answer = json!({ "items": results });
         if let Some(outcome) = outcome {
@@ -804,7 +808,6 @@ impl Assistant {
         if !previewed.is_empty() {
             answer["previewed"] = Value::Array(previewed);
         }
-        employees.mask(&mut answer);
         Ok(answer)
     }
 }

@@ -472,7 +472,9 @@ impl Assistant {
             }
             match targets(self, identity, kind, &ids, None).await? {
                 Ok(answer) => answers.push((kind, answer)),
-                Err(refused) => return Ok(blocked("forbidden", &refused.message)),
+                Err(refused) => {
+                    return Ok(blocked("forbidden", &employees.masked(&refused.message)));
+                }
             }
         }
         let mut rows = Vec::with_capacity(links.len());
@@ -588,7 +590,7 @@ fn check_rows(
             } else {
                 "attachment_limit"
             };
-            return Ok(Some(blocked(code, &message)));
+            return Ok(Some(blocked(code, &employees.masked(&message))));
         }
     }
     for row in new() {

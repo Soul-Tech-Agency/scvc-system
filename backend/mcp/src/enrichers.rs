@@ -896,7 +896,7 @@ impl Assistant {
                 }
             }
             INVOICE_ISSUE | INVOICE_RETRY => {
-                self.invoice_preview(identity, &operation.id, path_args, body)
+                self.invoice_preview(identity, employees, &operation.id, path_args, body)
                     .await
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
@@ -921,7 +921,10 @@ impl Assistant {
                         .api
                         .get_json(identity, "/fiscal-profile")
                         .await
-                        .map(|mut answer| answer["data"].take())
+                        .map(|mut answer| {
+                            employees.mask(&mut answer);
+                            answer["data"].take()
+                        })
                         .unwrap_or(Value::Null),
                 };
                 Ok(Enriched {
@@ -1085,6 +1088,7 @@ impl Assistant {
     async fn invoice_preview(
         &self,
         identity: &Identity,
+        employees: &Employees,
         operation_id: &str,
         path_args: &Map<String, Value>,
         body: &Value,
@@ -1112,11 +1116,15 @@ impl Assistant {
             return Ok(blocked(
                 operation_id,
                 code.as_deref().unwrap_or("invalid"),
-                message.as_deref().unwrap_or("A nota não pode ser montada."),
+                &employees.masked(message.as_deref().unwrap_or("A nota não pode ser montada.")),
             ));
         }
         let mut answer = response.json()?;
         let mut data = answer["data"].take();
+        employees.mask_around(
+            &mut data,
+            body["additional_info"].as_str().unwrap_or_default(),
+        );
         let hash = data
             .as_object_mut()
             .and_then(|data| data.remove("document_sha256"))
@@ -1158,7 +1166,11 @@ impl Assistant {
             .await?;
         if response.status == StatusCode::UNPROCESSABLE_ENTITY {
             let (code, message) = response.error();
-            let message = message.unwrap_or_else(|| "A medição não pode ser montada.".to_owned());
+            let message = employees.masked(
+                message
+                    .as_deref()
+                    .unwrap_or("A medição não pode ser montada."),
+            );
             return Ok(Enriched {
                 lines: vec![message.clone()],
                 blocked: Some(json!({
@@ -1169,7 +1181,8 @@ impl Assistant {
                 ..Enriched::default()
             });
         }
-        let preview = response.json()?["data"].take();
+        let mut preview = response.json()?["data"].take();
+        employees.mask(&mut preview);
         if let Some(refusal) = statement_refusal(&preview, &body["ticket_ids"]) {
             return Ok(refusal);
         }
