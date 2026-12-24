@@ -1596,7 +1596,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - **The assistant during an update:** the three texts shown, among them "Já gravado."
   - **Money charts (S2a of #80):** the screens and texts shown. A "Médio" chart takes the whole line when the next card does not fit beside it.
   - **Accounts:** a removed account can be restored; its screen is shown to the user before it goes live.
-- **More answers (user, 2026-12-24, "aprovo os itens 3 a 12, com a recomendação do 9"):**
+- **More answers (user, 2026-12-24, "aprovo os itens 3 a 9, 11 e 12, com a recomendação do 9"):**
   - **Tasks in the assistant's preview (#147):** "Da tarefa nº 12: {título}", "Da tarefa nº 12" and "Da tarefa {id} (nome não disponível)".
   - **Cards (#146):** a new unique key on `finance.accounts` (`id`, `company_id`, `kind`), so the database accepts a credit card only on an account of the card kind; no row changes. For a card's name: "O nome parece ter um número de cartão. Use só um apelido, como Cartão do João."
   - **Time clock:** after a tap that was not confirmed, a new punch in the list is asked about whatever its age (AC-3 of [time-clock-invite](../product/features/time-clock-invite.md)).
