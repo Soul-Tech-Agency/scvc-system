@@ -235,7 +235,7 @@ S1's contract is in [the fragment](0054-tasks-linked-to-purchase-requests.openap
 ## Consequences
 
 - One path for every purchase: approvals, notices, "Falta lançar" and the expense work for a task's quotes. `finance`'s backend changes only for D10.
-- `procurement` gains a dependency on a port of `tasks`, and one read per call on a linked request.
+- `procurement` gains a dependency on a port of `tasks`, and a few reads per call on a linked request, never one per row.
 - Quoting in a task spends a purchase request number, even if nothing is bought. The request can be canceled, as today.
 - Who opens Pedidos de compra sees the requests born in tasks too.
 

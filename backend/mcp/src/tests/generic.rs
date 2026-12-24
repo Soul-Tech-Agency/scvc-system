@@ -1054,6 +1054,36 @@ async fn every_id_an_enricher_reads_from_a_body_must_be_a_uuid() {
 }
 
 #[tokio::test]
+async fn choosing_buying_and_marking_bind_the_version_the_preview_read() {
+    let (server, _) = full().await;
+    let request = "0190a8a8-7b1c-7c3e-8f00-000000000032";
+    for (operation, body) in [
+        ("choose", json!({ "quote_id": QUOTE })),
+        (
+            "buy",
+            json!({ "quote_id": QUOTE, "bought_by": "Marquinho" }),
+        ),
+        ("mark", json!({ "quote_id": QUOTE })),
+    ] {
+        let (error, answer) = preview(
+            &server,
+            FULL,
+            json!([{
+                "operation_id": format!("procurement_purchase_request_{operation}"),
+                "path_params": { "id": request },
+                "body": body,
+            }]),
+        )
+        .await;
+        assert!(!error, "{operation}: {answer}");
+        assert_eq!(
+            answer["apply"]["items"][0]["body"]["version"], 4,
+            "{operation}: {answer}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_nested_removal_shows_its_child_and_binds_the_version_it_read() {
     let (server, _) = full().await;
     let request = "0190a8a8-7b1c-7c3e-8f00-000000000032";

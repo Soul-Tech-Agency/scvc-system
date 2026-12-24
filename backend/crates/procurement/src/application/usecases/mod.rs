@@ -498,6 +498,7 @@ pub fn personal_fields(states: &[&PurchaseRequest]) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::entities::quote::{Quote, QuoteDetails};
 
     #[tokio::test]
     async fn the_personal_fields_cover_every_typed_text_present() {
@@ -517,6 +518,45 @@ mod tests {
                 "/quotes/0/store_name",
                 "/quotes/1/store_name",
                 "/quotes/2/store_name",
+                "/requested_by",
+            ]
+        );
+        let json = request_json(&request);
+        for path in paths {
+            assert!(json.pointer(&path).is_some_and(Value::is_string), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_personal_fields_cover_the_quotes_details_and_the_mark_together() {
+        let kit = Kit::new();
+        let mut request = kit.new_request(1, "Câmera externa");
+        let quote = Quote::new(Some("Loja A"), 25_000, 0, Utc::now())
+            .unwrap()
+            .with_details(QuoteDetails {
+                link: Some("https://loja-a.example/modelo-1".to_string()),
+                model: Some("Modelo 1".to_string()),
+                notes: Some("Garantia de 1 ano".to_string()),
+                ..QuoteDetails::default()
+            })
+            .unwrap();
+        let id = quote.id();
+        request.add_quote(quote).unwrap();
+        request
+            .mark_quote(id, Some("Melhor imagem"), None, Utc::now())
+            .unwrap();
+
+        let paths = personal_fields(&[&request]);
+
+        assert_eq!(
+            paths,
+            [
+                "/item",
+                "/mark/reason",
+                "/quotes/0/link",
+                "/quotes/0/model",
+                "/quotes/0/notes",
+                "/quotes/0/store_name",
                 "/requested_by",
             ]
         );

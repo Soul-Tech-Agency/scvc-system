@@ -723,3 +723,29 @@ async fn choosing_and_buying_on_a_request_of_a_task_need_the_version() {
             .is_ok()
     );
 }
+
+#[tokio::test]
+async fn a_first_quote_without_quote_create_counts_against_the_limit() {
+    let kit = Kit::new();
+    let (joao, task_id) = kit.own_task();
+    for sequence in 1..=20 {
+        kit.seed(&kit.new_request_of(task_id, sequence));
+    }
+    let actor = kit.user(joao, &["purchase_request:create"]);
+
+    let refused = register(&kit, &actor, Some(task_id), Some(first_quote())).await;
+
+    assert_eq!(rule_code(refused), "task_request_limit");
+}
+
+#[tokio::test]
+async fn a_responsible_with_quote_read_still_reads_the_title() {
+    let kit = Kit::new();
+    let (joao, task_id) = kit.own_task();
+    let (request, _) = kit.quoted_of(task_id, 1);
+    let actor = kit.user(joao, &["purchase_request:read", "quote:read"]);
+
+    let read = get(&kit, &actor, request.id()).await.unwrap();
+
+    assert!(read.labels.task(task_id).unwrap().title().is_some());
+}

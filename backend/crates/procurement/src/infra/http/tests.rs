@@ -2121,6 +2121,21 @@ async fn the_quote_details_are_registered_changed_and_cleared(pool: PgPool) {
         .await;
     assert_eq!(kept["quotes"][0]["model"], "Kit");
     assert_eq!(kept["quotes"][0]["total"], 180_500);
+    let repriced = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "product_unit_price": 80_000 })),
+        )
+        .await;
+    assert_eq!(repriced["quotes"][0]["total"], 160_500);
+    for field in ["link", "model", "quantity", "freight", "notes"] {
+        assert_eq!(
+            repriced["quotes"][0][field], kept["quotes"][0][field],
+            "{field}"
+        );
+        assert_ne!(repriced["quotes"][0][field], Value::Null, "{field}");
+    }
     let cleared = api
         .ok(
             Method::PATCH,
@@ -2133,7 +2148,7 @@ async fn the_quote_details_are_registered_changed_and_cleared(pool: PgPool) {
     for field in ["link", "model", "quantity", "notes"] {
         assert_eq!(cleared["quotes"][0][field], Value::Null, "{field}");
     }
-    assert_eq!(cleared["quotes"][0]["total"], 900_000);
+    assert_eq!(cleared["quotes"][0]["total"], 800_000);
     let (status, answer) = api
         .owner_call(
             Method::PATCH,

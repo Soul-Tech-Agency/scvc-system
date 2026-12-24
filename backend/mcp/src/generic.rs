@@ -921,7 +921,13 @@ impl Assistant {
             {
                 return Err(at(ToolFailure::new(ONLY_MANUAL)));
             }
-            if matches!(operation.method.as_str(), "patch" | "put")
+            if (matches!(operation.method.as_str(), "patch" | "put")
+                || matches!(
+                    operation.id.as_str(),
+                    "procurement_purchase_request_buy"
+                        | "procurement_purchase_request_choose"
+                        | "procurement_purchase_request_mark"
+                ))
                 && operation
                     .body
                     .as_ref()

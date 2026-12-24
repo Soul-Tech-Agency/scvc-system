@@ -1838,3 +1838,29 @@ fn restoring_a_mark_of_a_quote_that_is_not_the_requests_fails() {
     assert!(restored(request.quotes()[0].id()).is_ok());
     assert!(restored(Uuid::now_v7()).is_err());
 }
+
+#[test]
+fn choosing_and_buying_take_the_total_of_the_quotes_own_quantity_and_freight() {
+    let mut chosen = request();
+    let own = quote("Loja A", 25_000, 0)
+        .with_details(QuoteDetails {
+            quantity: Some(Decimal::from(2)),
+            freight: Some(8_000),
+            ..QuoteDetails::default()
+        })
+        .unwrap();
+    let id = own.id();
+    chosen.add_quote(own).unwrap();
+    assert_ne!(chosen.quantity().value(), Decimal::from(2));
+    let mut bought = chosen.clone();
+
+    chosen
+        .choose(&pick(id, None), true, None, Utc::now())
+        .unwrap();
+    bought
+        .buy(&purchase(pick(id, None)), false, None, today(), Utc::now())
+        .unwrap();
+
+    assert_eq!(chosen.choice().unwrap().amount(), 58_000);
+    assert_eq!(bought.choice().unwrap().amount(), 58_000);
+}

@@ -1699,3 +1699,26 @@ async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
     assert!(lines[1].ends_with(&format!(";{task_id}")), "{requests}");
     assert!(lines[2].ends_with(";;"), "{requests}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_request_counts_against_the_limit_of_its_task(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repository = PgPurchaseRequestRepository::new(pool.clone());
+    let task_id = Uuid::now_v7();
+    let owner = kit.owner();
+    let mut canceled = kit.new_request_of(task_id, 1);
+    canceled.cancel(Some("Não precisa"), Utc::now()).unwrap();
+    registered(&repository, &kit, &canceled).await;
+
+    let saved = repository
+        .register(
+            &kit.new_request_of(task_id, 2),
+            Some(1),
+            &|numbered: &PurchaseRequest| action(&owner, numbered.id()),
+        )
+        .await
+        .unwrap();
+
+    assert!(saved.is_none());
+}
