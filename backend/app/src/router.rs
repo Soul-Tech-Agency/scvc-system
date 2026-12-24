@@ -4923,6 +4923,65 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn every_refused_login_has_the_same_status_body_and_headers(pool: PgPool) {
+        let api = Running::start(pool).await;
+        api.sign_up_and_log_in().await;
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "dora@example.com" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let sent = api.sent_code().await;
+        let wrong_code = if sent == "000000" { "111111" } else { "000000" };
+        let refused = async |contact: &str, code: &str| {
+            let (status, mut headers, body) = api
+                .call(
+                    "POST",
+                    "/auth/sessions",
+                    None,
+                    None,
+                    Some(json!({ "contact": contact, "code": code })),
+                )
+                .await;
+            assert!(headers.remove("x-request-id").is_some());
+            (status, headers, body)
+        };
+
+        let unknown = refused("ninguem@example.com", wrong_code).await;
+        let unproven = refused("(14) 95555-5555", wrong_code).await;
+        let wrong = refused("dora@example.com", wrong_code).await;
+        let tries: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_code_attempts")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at) \
+             SELECT gen_random_uuid(), user_id, login_code_id, attempted_at \
+             FROM (SELECT * FROM auth.login_code_attempts LIMIT 1) tried, generate_series(1, 20)",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let capped = refused("dora@example.com", &sent).await;
+
+        assert_eq!(unknown.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unknown.2["error"]["code"], "invalid_code");
+        assert!(tries > 0);
+        assert_eq!(unknown, unproven);
+        assert_eq!(unknown, wrong);
+        assert_eq!(unknown, capped);
+    }
+
+    #[sqlx::test]
     async fn ac18_to_ac23_an_unproven_phone_logs_nobody_in_until_a_whatsapp_code_proves_it(
         pool: PgPool,
     ) {
