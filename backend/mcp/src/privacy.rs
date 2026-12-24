@@ -203,6 +203,43 @@ impl Employees {
 
     /// Drops, at any depth, every array item that names a payroll title or one of its
     /// settlements (a planting's expenses, a list's records), after pruning its own arrays.
+    /// A document with at least one link to a payroll title or settlement, whatever else it is
+    /// linked to.
+    pub fn is_payroll_document(&self, value: &Value) -> bool {
+        is_document(value) && self.names_payroll(&value["links"])
+    }
+
+    /// Leaves out the payroll documents, and their items in the `warnings.duplicates` of the
+    /// others. An item with `more_targets` goes too: the targets it does not name are unknown.
+    fn drop_payroll_documents(&self, value: &mut Value) {
+        match value {
+            Value::Array(items) => {
+                items.retain(|item| !self.is_payroll_document(item));
+                items
+                    .iter_mut()
+                    .for_each(|item| self.drop_payroll_documents(item));
+            }
+            Value::Object(_) => {
+                if is_document(value)
+                    && let Some(duplicates) = value
+                        .pointer_mut("/warnings/duplicates")
+                        .and_then(Value::as_array_mut)
+                {
+                    duplicates.retain(|item| {
+                        item["more_targets"].as_u64() == Some(0)
+                            && !self.names_payroll(&item["targets"])
+                    });
+                }
+                if let Some(fields) = value.as_object_mut() {
+                    fields
+                        .values_mut()
+                        .for_each(|field| self.drop_payroll_documents(field));
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn drop_payroll(&self, value: &mut Value) {
         match value {
             Value::Array(items) => {
@@ -582,6 +619,10 @@ fn drop_employees(
             });
         }
     }
+    if employees.is_payroll_document(&body["data"]) {
+        return Err(UNAVAILABLE);
+    }
+    employees.drop_payroll_documents(body);
     employees.drop_payroll(body);
     if employees.names_payroll(body) {
         return Err(UNAVAILABLE);
@@ -624,6 +665,11 @@ pub fn check_preview(shown: &Value, employees: &Employees) -> Result<(), &'stati
 /// `payroll_titles`), or a record that says it belongs to one (AC-8c).
 pub fn is_payroll_record(record: &Value) -> bool {
     record["origin"] == "employee_payment" || record["payroll"] == true
+}
+
+/// A finance document, in any answer: only it has `links_count` beside `links`.
+fn is_document(value: &Value) -> bool {
+    value.get("links").is_some_and(Value::is_array) && value.get("links_count").is_some()
 }
 
 /// A title list asking for the employees' pay or the payroll (AC-8c).

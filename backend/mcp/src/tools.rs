@@ -470,7 +470,11 @@ impl Assistant {
         if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
-        let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
+        let response = self.state.api.get(identity, &path, &query).await?;
+        if operation_id == "finance_document_get" && response.status == StatusCode::NOT_FOUND {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        let mut body = response.json()?;
         self.refuse_payroll_title(
             identity,
             &employees,
