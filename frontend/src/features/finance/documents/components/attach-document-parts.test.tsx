@@ -462,6 +462,27 @@ describe("settlement dialog's comprovante in parts", () => {
     expect(new Set(api.partCalls.map((each) => each.company))).toEqual(new Set([COMPANY]));
   });
 
+  it("links the document that already exists in the company of the first try", async () => {
+    const linked: (string | null)[] = [];
+    server.use(
+      rawHttp.post(URL_OF("/documents/:id/links"), ({ request }) => {
+        linked.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json({ data: aDocument({ id: "dup1" }) });
+      }),
+    );
+    const answer = gate();
+    const duplicate = { error: { code: "possible_duplicate", message: "x", field: null, duplicates: [HIT] } };
+    replies = [() => answer.wait.then(() => HttpResponse.json(duplicate, { status: 409 }))];
+    const success = vi.spyOn(notify, "success");
+    await settle(fileOf(600, "pix.pdf"));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    act(() => setActiveCompanyId(OTHER));
+    answer.open();
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular o mesmo documento" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Comprovante vinculado."));
+    expect(linked).toEqual([COMPANY]);
+  });
+
   it("cancels a second try too and stays on the result", async () => {
     api.failPart = ({ n }) => (n > 1 ? "network" : null);
     await settle(fileOf(3 * PART_SIZE, "pix.pdf"));

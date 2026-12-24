@@ -35,7 +35,8 @@ export function useUnlinkDocument() {
 export function useLinkDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, links }: { id: string; links: DocumentTarget[] }) => linkDocument(id, links),
+    mutationFn: ({ id, links, companyId }: { id: string; links: DocumentTarget[]; companyId?: string }) =>
+      linkDocument(id, links, companyId),
     onSuccess: () => refreshAfterDocumentChange(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });

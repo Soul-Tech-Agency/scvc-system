@@ -60,8 +60,14 @@ export async function updateDocumentFields(
   return dataOf(await documentsApi.PATCH("/documents/{id}", { params: { path: { id } }, body, headers: companyHeaders(companyId) })).data;
 }
 
-export async function linkDocument(id: string, links: DocumentTarget[]): Promise<FinanceDocument> {
-  return dataOf(await documentsApi.POST("/documents/{id}/links", { params: { path: { id } }, body: { links } })).data;
+export async function linkDocument(id: string, links: DocumentTarget[], companyId?: string): Promise<FinanceDocument> {
+  return dataOf(
+    await documentsApi.POST("/documents/{id}/links", {
+      params: { path: { id } },
+      body: { links },
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
 }
 
 export async function unlinkDocument(id: string, linkId: string): Promise<UnlinkResult> {

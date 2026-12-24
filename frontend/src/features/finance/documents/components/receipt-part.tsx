@@ -369,7 +369,7 @@ export function ReceiptRetryView({
 
   const linkSame = (hit: DuplicateHit) =>
     run(async () => {
-      await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }] });
+      await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }], companyId: upload.companyId });
       notify.success(RECEIPT_TEXTS.linked);
     });
 
