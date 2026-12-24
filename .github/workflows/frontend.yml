@@ -41,7 +41,7 @@ defaults:
 jobs:
   dedupe:
     name: Skip a commit already green on build/first-round
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 5
     permissions:
       actions: read
@@ -104,7 +104,7 @@ jobs:
     name: Lint and typecheck
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 20
     steps:
       - name: Check out
@@ -137,7 +137,7 @@ jobs:
     name: Choose the Vitest tests for this push
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.select.outputs.mode }}
@@ -161,7 +161,7 @@ jobs:
     name: Unit and integration tests (Vitest ${{ needs.vitest-select.outputs.mode }}, shard ${{ matrix.shard }}/${{ needs.vitest-select.outputs.mode == 'full' && '8' || '1' }})
     needs: [dedupe, vitest-select]
     if: needs.dedupe.outputs.run == 'true' && needs.vitest-select.outputs.mode != 'none'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -221,7 +221,7 @@ jobs:
     name: Playwright smoke (*-screens specs, desktop)
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, docker]
     timeout-minutes: 30
     steps:
       - name: Check out
