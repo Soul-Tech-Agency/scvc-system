@@ -191,6 +191,7 @@ async fn read(
         (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
         (status = 422, description = "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
     )
 )]
 async fn update(

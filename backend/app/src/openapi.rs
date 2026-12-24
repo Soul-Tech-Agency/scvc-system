@@ -90,6 +90,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         data_export::ApiDoc::openapi(),
         monitoring::ApiDoc::openapi(),
         printable_forms::ApiDoc::openapi(),
+        dashboard::ApiDoc::openapi(),
     ]
 }
 

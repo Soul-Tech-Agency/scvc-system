@@ -130,6 +130,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
+ "dashboard",
  "data_export",
  "dotenvy",
  "drying",
