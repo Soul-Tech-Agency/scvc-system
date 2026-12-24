@@ -27,7 +27,7 @@ impl ChartCard {
         let width = u8::try_from(width)
             .ok()
             .filter(|width| (2..=3).contains(width))
-            .ok_or_else(|| invalid(field.width, "O gráfico ocupa 2 ou 3 colunas."))?;
+            .ok_or_else(|| invalid(field.width, "Gráficos ocupam 2 colunas ou a linha toda."))?;
         Ok(Self {
             id,
             title,
