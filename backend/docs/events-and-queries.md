@@ -17,7 +17,7 @@ Changes reach other modules through events, saved in a transactional outbox in P
 A module reads another module's data only through a port:
 
 1. The consumer declares an `#[async_trait]` trait in `application/ports/`, named after what it needs, returning `Result<_, UseCaseError>`, and exports it in `lib.rs`.
-2. The provider offers read-only functions in `application/queries/`, exported in `lib.rs`. They take the pool and an explicit `company_id`, and return DTOs (`PartnerSummary`), never entities.
+2. The provider offers read-only functions in `application/queries/`, exported in `lib.rs`. They take the pool and an explicit `company_id`, and return DTOs (`PartnerSummary`), never entities. The exception is the custom dashboard (ADR 0030 D3): the queries it reads take the evaluation's connection, never the pool, so every card shows the same moment; each runs one read-only statement and never begins, commits, locks or sets a `statement_timeout`.
 3. `app` implements the trait with an adapter that calls the provider's query. Tests use a fake from `application/ports/fakes/`.
 
 The port `weighing` declares in `application/ports/partner_directory.rs`:

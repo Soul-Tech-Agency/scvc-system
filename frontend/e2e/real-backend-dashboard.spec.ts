@@ -1,0 +1,223 @@
+import { randomUUID } from "node:crypto";
+
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import type { Dashboard, Formula } from "@/features/dashboard/api/types";
+
+import { randomCpf } from "./support/documents";
+import { waitForHydration } from "./support/hydration";
+import { API_URL } from "./support/mock-api";
+import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
+
+test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
+
+const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3100";
+const BALANCE: Formula = { metric: "finance.account_balance" };
+const PAYABLE: Formula = { metric: "finance.payable_open" };
+
+type Method = "get" | "post" | "put";
+type Session = { page: Page; request: APIRequestContext; companyId: string };
+
+async function call<T>(
+  { request, companyId }: { request: APIRequestContext; companyId?: string },
+  method: Method,
+  path: string,
+  data?: unknown,
+): Promise<{ status: number; body: { data: T } }> {
+  const headers: Record<string, string> = companyId
+    ? { Origin: ORIGIN, "X-Company-Id": companyId }
+    : { Origin: ORIGIN };
+  const response = await request[method](`${API_URL}${path}`, { headers, data });
+  return { status: response.status(), body: (await response.json()) as { data: T } };
+}
+
+async function created(
+  session: { request: APIRequestContext; companyId?: string },
+  path: string,
+  data: unknown,
+): Promise<string> {
+  let id = "";
+  await expect
+    .poll(
+      async () => {
+        const answer = await call<{ id: string }>(session, "post", path, data);
+        id = answer.body.data?.id ?? "";
+        return answer.status;
+      },
+      { timeout: 20_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(201);
+  return id;
+}
+
+async function signIn(page: Page, label: string): Promise<string> {
+  const request = page.context().request;
+  const person = await registerViaApi(request, newPerson(label));
+  await logInViaApi(request, person, person.email, "sign_up");
+  return person.email;
+}
+
+async function enter(page: Page, companyId: string): Promise<Session> {
+  await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  return { page, request: page.context().request, companyId };
+}
+
+async function ownerWithAccount(page: Page): Promise<Session> {
+  await signIn(page, "painel");
+  const request = page.context().request;
+  const companyId = await created({ request }, "/companies", {
+    name: "Cerealista Painel E2E",
+    document: randomCpf(),
+    kind: "grain_merchant",
+  });
+  const session = await enter(page, companyId);
+  await created(session, "/accounts", {
+    name: "Caixa QA",
+    kind: "cash",
+    opening_balance: 123_456,
+    opening_on: "2026-01-01",
+  });
+  return session;
+}
+
+async function stored(session: Session): Promise<Dashboard> {
+  return (await call<Dashboard>(session, "get", "/dashboard")).body.data;
+}
+
+function card(title: string, formula: Formula) {
+  return { id: randomUUID(), kind: "number", title, width: 1, format: "auto", formula };
+}
+
+async function store(session: Session, cards: unknown[]): Promise<void> {
+  const { version } = await stored(session);
+  const saved = await call(session, "put", "/dashboard", { version, cards });
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+}
+
+async function open(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+async function titles(session: Session): Promise<string[]> {
+  return (await stored(session)).cards.map((one) => one.title);
+}
+
+test.describe("#80 the custom dashboard against the real API", () => {
+  test("goes from the empty dashboard to a new card, and edits it", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await open(page, "/painel");
+    await expect(page.getByRole("heading", { name: "Seu painel está vazio" })).toBeVisible();
+    await page.getByRole("link", { name: "Adicionar card" }).click();
+    await expect(page).toHaveURL(/\/painel\/novo$/);
+
+    await page.getByRole("combobox", { name: "Número" }).click();
+    await page.getByRole("option", { name: "Saldo das contas R$" }).click();
+    const preview = page.getByRole("region", { name: "Prévia do card" });
+    await expect(preview.getByText("R$ 1.234,56", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await expect(page.getByText("R$ 1.234,56", { exact: true }).filter({ visible: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Ações do card Saldo das contas" }).click();
+    await page.getByRole("menuitem", { name: "Editar" }).click();
+    const title = page.getByRole("textbox", { name: "Título" });
+    await expect(title).toHaveValue("Saldo das contas");
+    await title.fill("Metade do saldo");
+    await page.getByRole("button", { name: "Combinar com…" }).click();
+    await page.getByRole("menuitem", { name: "Valor fixo" }).click();
+    await page.getByRole("combobox", { name: "Operação antes do número 2" }).click();
+    await page.getByRole("option", { name: "× vezes" }).click();
+    await page.getByRole("textbox", { name: "Valor fixo" }).fill("0,5");
+    await expect(preview.getByText("R$ 617,28", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await expect(page.getByText("R$ 617,28", { exact: true }).filter({ visible: true })).toBeVisible();
+
+    const { cards } = await stored(session);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      title: "Metade do saldo",
+      formula: { op: "mul", args: [BALANCE, { const: "0.5" }] },
+    });
+  });
+
+  test("fills the empty dashboard with the suggestions", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await open(page, "/painel");
+    await page.getByRole("button", { name: "Começar com sugestões" }).click();
+    await expect(page.getByText(/cards? adicionados?\./).first()).toBeVisible();
+    expect((await titles(session)).length).toBeGreaterThan(0);
+  });
+
+  test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const first = card("Primeiro", BALANCE);
+    const second = card("Segundo", PAYABLE);
+    await store(session, [first, second]);
+    await open(page, "/painel");
+    await expect(page.getByText("R$ 1.234,56", { exact: true }).filter({ visible: true })).toBeVisible();
+
+    const organize = async () => {
+      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("menuitem", { name: "Organizar cards" }).click();
+    };
+    await organize();
+    await page.getByRole("button", { name: "Descer o card Primeiro" }).click();
+    await page.getByRole("button", { name: "Salvar ordem" }).click();
+    await expect(page.getByText("Ordem salva.").first()).toBeVisible();
+    expect(await titles(session)).toEqual(["Segundo", "Primeiro"]);
+
+    await organize();
+    await store(session, [second, first, card("De outra aba", PAYABLE)]);
+    await page.getByRole("button", { name: "Descer o card Segundo" }).click();
+    await page.getByRole("button", { name: "Salvar ordem" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    await expect(conflict).toBeHidden();
+    await expect(page.getByRole("button", { name: "Ações do card De outra aba" })).toBeVisible();
+    expect(await titles(session)).toEqual(["Segundo", "Primeiro", "De outra aba"]);
+  });
+
+  test("keeps what was typed when the dashboard changed in another tab", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const first = card("Primeiro", BALANCE);
+    await store(session, [first]);
+    await open(page, `/painel/${first.id}`);
+    const title = page.getByRole("textbox", { name: "Título" });
+    await title.fill("Título digitado");
+    await store(session, [first, card("De outra aba", PAYABLE)]);
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    await expect(conflict).toBeHidden();
+    await expect(title).toHaveValue("Título digitado");
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+    expect(await titles(session)).toEqual(["Título digitado", "De outra aba"]);
+  });
+
+  test("hides the numbers a member may not read", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const session = await ownerWithAccount(page);
+    const context = await browser.newContext({ locale: "pt-BR", timezoneId: "America/Sao_Paulo" });
+    const other = await context.newPage();
+    const contact = await signIn(other, "painel-membro");
+    await created(session, "/members", { contact, role: "restricted", permissions: ["partner:read"] });
+    const member = await enter(other, session.companyId);
+
+    await open(other, "/painel");
+    await expect(other.getByText("Você ainda não pode ver dados no painel")).toBeVisible();
+
+    await store(member, [card("Saldo reservado", BALANCE)]);
+    await open(other, "/painel");
+    await expect(other.getByText("Sem permissão para ver este dado.")).toBeVisible();
+    await expect(other.getByText("1.234,56")).toHaveCount(0);
+    expect(await titles(session)).toEqual([]);
+    await context.close();
+  });
+});

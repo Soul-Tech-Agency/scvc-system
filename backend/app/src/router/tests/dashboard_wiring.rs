@@ -400,7 +400,9 @@ async fn capacity(
         company_id: company.parse().unwrap(),
         time_limit: std::time::Duration::from_secs(8),
     };
-    let mut session = dashboard::EvaluationSources::open(sources).await.unwrap();
+    let mut session = dashboard::EvaluationSources::open(sources, shared_kernel::now())
+        .await
+        .unwrap();
     let grain = session.third_party_grain(call).await.unwrap();
     session.receiving_capacity(call, &grain).await.unwrap()
 }
@@ -557,4 +559,134 @@ async fn a_removed_member_leaves_no_dashboard_in_the_company(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(deleted.unwrap().to_string(), owner.company);
+}
+
+#[sqlx::test]
+async fn a_farm_sees_its_own_figures_and_none_of_a_grain_merchants(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let farm = json!({
+        "name": "Fazenda Boa Vista", "document": "11.222.333/0001-81", "kind": "farm"
+    });
+    let (status, _, created) = api
+        .call("POST", "/companies", Some(&token), None, Some(farm))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let desk = Desk {
+        api: &api,
+        token,
+        company: created["data"]["id"].as_str().unwrap().to_string(),
+    };
+    desk.account(50_000).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    desk.harvest_in_progress("soybean").await;
+
+    let catalog = desk.ok("GET", "/dashboard/catalog", None).await;
+    let metrics: Vec<&str> = catalog["data"]["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|metric| metric["id"].as_str().unwrap())
+        .collect();
+    assert!(metrics.contains(&"finance.account_balance"));
+    assert!(!metrics.contains(&"finance.receiving_capacity"));
+    let suggested = desk
+        .ok(
+            "POST",
+            "/dashboard/suggestions",
+            Some(json!({ "version": 0 })),
+        )
+        .await;
+    assert_eq!(suggested["data"]["version"], 1, "{suggested}");
+    desk.save(
+        1,
+        &[
+            balance_card("Saldo"),
+            card(
+                "A entregar",
+                "finance.contracts_to_deliver",
+                json!({ "product_id": soy }),
+            ),
+            card("Capacidade", "finance.receiving_capacity", json!({})),
+        ],
+    )
+    .await;
+
+    let cards = desk.values().await;
+
+    assert_eq!(cards[0]["value"], "500.00", "{cards:?}");
+    assert_eq!(cards[1]["lines"][0]["value"], "0.00", "{cards:?}");
+    assert_eq!(cards[2]["state"], "unavailable", "{cards:?}");
+    assert_eq!(cards[2]["reason"]["code"], "not_served");
+}
+
+#[sqlx::test]
+async fn a_write_with_the_cookie_needs_an_allowed_origin(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    for (method, path) in [
+        ("PUT", "/dashboard"),
+        ("DELETE", "/dashboard"),
+        ("POST", "/dashboard/suggestions"),
+        ("POST", "/dashboard/preview"),
+    ] {
+        for origin in [None, Some("https://evil.example.com")] {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("cookie", format!("session={}", desk.token))
+                .header("x-company-id", &desk.company)
+                .header("content-type", "application/json");
+            if let Some(origin) = origin {
+                request = request.header("origin", origin);
+            }
+            let request = request
+                .body(Body::from(r#"{"version":0,"cards":[]}"#))
+                .unwrap();
+            let response = api.router.clone().oneshot(request).await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {path} {origin:?}"
+            );
+        }
+    }
+    assert_eq!(dashboards_of(&api, &desk.company).await, 0);
+}
+
+#[sqlx::test]
+async fn a_company_of_a_kind_the_dashboard_does_not_serve_gets_404(pool: PgPool) {
+    use crate::middleware::company_kind::{ActiveCompanyKind, serving};
+    use shared_kernel::value_objects::CompanyKind;
+
+    assert_eq!(
+        dashboard::COMPANY_KINDS,
+        [CompanyKind::Farm, CompanyKind::GrainMerchant]
+    );
+    let router = serving(
+        dashboard::router(
+            pool.clone(),
+            Arc::new(DashboardEvaluationSources::new(pool.clone())),
+            Arc::new(DashboardCatalogOptions::new(pool)),
+        ),
+        &[CompanyKind::GrainMerchant],
+    );
+    for (method, path) in [
+        ("GET", "/dashboard"),
+        ("PUT", "/dashboard"),
+        ("DELETE", "/dashboard"),
+        ("POST", "/dashboard/suggestions"),
+        ("GET", "/dashboard/catalog"),
+        ("GET", "/dashboard/values"),
+        ("POST", "/dashboard/preview"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .extension(ActiveCompanyKind(CompanyKind::Farm))
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+    }
 }
