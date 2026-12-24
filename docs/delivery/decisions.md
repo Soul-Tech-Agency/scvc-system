@@ -1470,3 +1470,10 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - Decision (user): merge the Sicredi OFX hotfix without completing its own e2e matrix. Its frontend is byte-identical to main, whose full matrix ran for deploy 1. The run was stopped at 3869 of 7635 after about 6 h, at load 17 to 25.
 - Rejected: run only the desktop projects first (about 3 to 4 h); run the full matrix on a dedicated server (about 6 to 8 h, pausing deploy 2 and #87).
 - Canonical: PR #46, docs/delivery/log/2026-12-22-sicredi-ofx-hotfix.md.
+
+## 2026-12-24: #87 PDF engine advisories accepted (user)
+
+- Decision (user): accept the advisories that come with the Typst PDF engine dependencies as documented exceptions, with periodic review. They are quick-xml RUSTSEC-2026-0194 and 0195, rustybuzz and ttf-parser RUSTSEC-2026-0206 and 0192, and the unmaintained bincode, yaml-rust, unsafe-libyaml and paste.
+- Context: QA [Security] found no exploitation path. The engine only processes templates and fonts the system controls, never XML or font files uploaded by users. Update when fixed versions are published.
+- Rejected: keeping #87 out of main until upstream fixes; a per-advisory briefing first.
+- Canonical: deny.toml / audit configuration on the #87 integration branch.
