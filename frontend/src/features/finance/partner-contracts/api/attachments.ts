@@ -50,7 +50,7 @@ export class LoadNotSetError extends Error {
 
 export async function sendPartnerAttachment(
   contractId: string,
-  file: File,
+  file: Blob,
   options: { withdrawalId?: string | null } & Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<PartnerContractAttachment> {
   const { withdrawalId, ...upload } = options;
@@ -59,7 +59,6 @@ export async function sendPartnerAttachment(
     file,
     {
       ...upload,
-      fileName: file.name,
       staged: { purpose: "finance_partner_contract_attachment", target: { partner_contract_id: contractId } },
     },
   );

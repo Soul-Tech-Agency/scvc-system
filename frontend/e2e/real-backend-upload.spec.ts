@@ -24,7 +24,7 @@ const PURPOSES: UploadPurpose[] = [
 
 type Session = { page: Page; request: APIRequestContext; companyId: string };
 type Json = Record<string, unknown>;
-type Seen = { opened: { status: number; id: string }[]; parts: { number: number; status: number }[]; targets: { path: string; status: number; body: string; file: boolean }[] };
+type Seen = { opened: { status: number; id: string }[]; parts: { number: number; status: number }[]; targets: { path: string; status: number; body: string; file: boolean; name: string | undefined }[] };
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -84,7 +84,7 @@ function watch(page: Page): Seen {
       seen.opened.push({ status: response.status(), id: body.data?.id ?? "" });
     } else if (/\/(documents|attachments|replace)$/.test(path)) {
       const sent = request.postDataBuffer()?.toString("latin1") ?? "";
-      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('name="upload_id"') });
+      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('name="upload_id"'), name: /name="file_name"\r\n\r\n([^\r]*)/.exec(sent)?.[1] });
     }
   });
   return seen;
@@ -204,6 +204,7 @@ test.describe("#81 files sent in parts against the real API", () => {
         api: `/partner-contracts/${partner}/attachments`,
         button: "Adicionar notas",
         title: "Adicionar notas do sócio",
+        name: "arquivo",
         record: { size_bytes: 1.5 * PART },
       },
       {
@@ -211,10 +212,11 @@ test.describe("#81 files sent in parts against the real API", () => {
         api: `/service-contracts/${service}/attachments`,
         button: "Adicionar vias",
         title: "Adicionar vias assinadas",
+        name: "via.pdf",
         record: { size_bytes: 1.5 * PART, original_name: "via.pdf" },
       },
     ];
-    for (const { path, api, button, title, record } of copies) {
+    for (const { path, api, button, title, name, record } of copies) {
       await open(page, path);
       page.removeAllListeners("response");
       const seen = watch(page);
@@ -222,6 +224,7 @@ test.describe("#81 files sent in parts against the real API", () => {
       await chooseCopy(page, file, button, title);
       const data = await sentInParts(seen, 2, 201);
       expect(data).toMatchObject(record);
+      expect(seen.targets[0].name).toBe(name);
       expect(await stored(session, `${api}/${data.id as string}`)).toBe(digest(file));
     }
   });
