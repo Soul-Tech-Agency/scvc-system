@@ -1,6 +1,6 @@
 # Designed document templates (modelos de documento com visual)
 
-**Status:** specified, **v1 (2026-12-24)**, for review. Whoever wrote it does not approve it. No code starts before the review of this spec and of ADR 0035 Amendment 3; the image upload and the assistant part also wait for QA [Security] (see "Gates") · **Track:** Full · **Backlog:** #87, item 7 of the [improvement round of 2026-12-24](improvement-round-2026-12-24.md) · **Modules:** `printable_forms`; `shared_kernel` (`typeset`); `party` (the company logo, ADR 0035 D14); `backend/mcp`; `app`; frontend.
+**Status:** specified, **v2 (2026-12-24)**, for review (v2 folds the Maestro's five corrections; no criterion was removed). Whoever wrote it does not approve it. No code starts before the review of this spec and of ADR 0035 Amendment 3; the image upload and the assistant part also wait for QA [Security] (see "Gates") · **Track:** Full · **Backlog:** #87, item 7 of the [improvement round of 2026-12-24](improvement-round-2026-12-24.md) · **Modules:** `printable_forms`; `shared_kernel` (`typeset`); `party` (the company logo, ADR 0035 D14); `backend/mcp`; `app`; frontend.
 
 **Base:** [printable-forms](printable-forms.md) v6. Its criteria apply as written unless this spec says otherwise. The numbering continues from AC-77. **Design:** [ADR 0035](../../adr/0035-printable-forms.md), Amendment 3.
 
@@ -12,10 +12,10 @@ A document template today is plain text: headings, paragraphs, lists, variables 
 
 | # | Decision | Replaces |
 |---|---|---|
-| V-1 | Documents gain a header with logo, a footer with the company's data, images, tables, and a style | M-3's ban on images, colors, fonts and tables |
-| V-2 | Claude reads templates and creates and edits **drafts**, with preview and confirmation. Publishing and issuing stay with the user on the screen | D-13's "the assistant is out", for document templates only |
-| V-3 | The content stays structured data, never HTML. Issued documents are immutable. Published versions render as they did | nothing: kept |
-| V-4 | A template is not an uploaded PDF with fields on top: in a fixed PDF a long name covers the text and the clauses don't move down | nothing |
+| T-1 | Documents gain a header with logo, a footer with the company's data, images, tables, and a style | M-3's ban on images, colors, fonts and tables |
+| T-2 | Claude reads templates and creates and edits **drafts**, with preview and confirmation. Publishing and issuing stay with the user on the screen | D-13's "the assistant is out", for document templates only |
+| T-3 | The content stays structured data, never HTML. Issued documents are immutable. Published versions render as they did | nothing: kept |
+| T-4 | A template is not an uploaded PDF with fields on top: in a fixed PDF a long name covers the text and the clauses don't move down | nothing |
 
 ## Read by the PO, for review
 
@@ -66,7 +66,7 @@ Ana has `printable_form_template:manage` in Cerealista Rio Verde, a fictitious c
 
 ### Editing on the page
 
-- **AC-88** **The page is the editor:** Ana types on an A4 page with the template's own font, sizes, colors, header, footer, images and tables. Variables and free fields are highlighted and show their names. The place where each page ends is drawn from the last render of the printing engine. "Ver como imprime" shows the engine's pages in the same place, without leaving the screen. What the engine shows is what prints; when the editor and the engine break a line at a different word, the engine is right.
+- **AC-88** **The page is the editor:** Ana types on an A4 page with the template's own font, sizes, colors, header, footer, images and tables. Variables and free fields are highlighted and show their names. The place where each page ends is drawn from the last render of the printing engine. "Ver como imprime" shows the engine's pages in the same place, without leaving the screen. What the engine shows is what prints; when the editor and the engine break a line at a different word, the engine is right. A draft still in the old layout (AC-99) opens on the same page, in the old layout's look, with "Cabeçalho", "Rodapé", "Estilo", images and tables offered as actions that ask AC-99's question first. There the ends of pages are not drawn while she types; "Ver como imprime" shows them, from the old layout's engine.
 - **AC-89** **Keyboard and phone:** every action on images and tables works by keyboard and has a name for screen readers. On a phone, the page fits the width and the settings open in a sheet. Text, style and the size of an image can be edited; column widths can be changed by typing the number.
 - **AC-90** **Paste:** pasting keeps cleaning (M-19). A pasted table now becomes a table, up to AC-83's limits, with only the text; pasted images, colors and fonts are left out, with a notice.
 
@@ -92,6 +92,10 @@ Ana has `printable_form_template:manage` in Cerealista Rio Verde, a fictitious c
   1. Ana adds the logo, a colored quadro resumo and an image by hand, checks "Ver como imprime", publishes and issues for the partner of AC-85. The issued PDF has the same pages as the issue preview, except the number.
   2. From a copy of the same old template, Ana asks Claude for the same three things, sending the image by the link. After her confirmations the draft has them; she publishes it on the screen.
   3. In both, nothing is cut. The document issued before is byte-identical, and the old version still renders the same bytes.
+
+## Going back to the previous release
+
+If the system has to return to the release before the designed documents, a template whose newest published version is designed **can't issue a document until the newer release is back**; the user would have to use a template in the old layout or wait. Templates in the old layout keep issuing, and every document already issued, designed ones included, can still be opened and reprinted. The deploy note tells the user this before the deploy (ADR 0035 A3.10).
 
 ## Limits
 
@@ -141,7 +145,8 @@ One list, all in pt-BR. Texts that exist today and don't change are not repeated
 21. São mudanças demais para conferir de uma vez. Peça em partes. (Claude's answer)
 22. Rascunho alterado por {nome} em {data}. (Claude's preview)
 23. As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor.
-24. O assistente não publica nem emite documentos. Faça isso na tela do modelo. (Claude's answer)
+24. Coluna estreita demais para {campo}. Aumente a largura.
+25. O assistente não publica nem emite documentos. Faça isso na tela do modelo. (Claude's answer)
 
 ## Gates
 

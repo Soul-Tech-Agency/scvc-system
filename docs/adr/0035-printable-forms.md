@@ -792,7 +792,7 @@ Round 3 (the envelope and the build fixes) is A2.17.
 
 ## Amendment 3 (2026-12-24): designed document templates
 
-**Status:** proposed, for the reviews of the Code Reviewer, the Database Architect and QA [Security]. Nothing is built. **Spec:** [designed-document-templates](../product/features/designed-document-templates.md) (AC-78 to AC-101). **Supersedes, for documents:** M-3's closed formatting, D-13's "assistant out" (D12), the header rule of A2.3's slice 2 note (it moves to `format: 2`), D-35's cap. Everything else of D1 to D14 and Amendment 2 stays.
+**Status:** proposed, round 2 (the Maestro's five corrections folded: the user's check, `format: 1` in the editor, search and copy, going back a release), for the reviews of the Code Reviewer, the Database Architect and QA [Security]. Nothing is built. **Spec:** [designed-document-templates](../product/features/designed-document-templates.md) (AC-78 to AC-101). **Supersedes, for documents:** M-3's closed formatting, D-13's "assistant out" (D12), the header rule of A2.3's slice 2 note (it moves to `format: 2`), D-35's cap. Everything else of D1 to D14 and Amendment 2 stays.
 
 Facts below marked *(measured)* come from a throwaway program run on `main` at e8d151a7 against the real `shared_kernel::typeset`, in a debug build. The program is not in the repository.
 
@@ -842,7 +842,7 @@ Rejected: editing `document.typ` with "if there is a header" branches (each late
 Same engine, same rules as A2.7: one fixed program, JSON inputs only, text placed as content, `hyphenate: false`, footer number and page, sticky headings, unbreakable signatures, determinism.
 
 - **"Clássico" keeps A2.7's metrics**, so an old contract moved to the new layout looks the same. It is not promised to be the same bytes.
-- **Long words (AC-85).** *(Measured: in a table cell, a word with no space wider than the column prints over the next column and off the page.)* Revision 2 measures each word against the width it has. A wider one gets break opportunities between its grapheme clusters; other words are untouched. *(Measured: with zero-width spaces, a 66-letter word wraps inside its cell.)* The cost: text copied from the PDF carries those invisible characters in these words only. The build looks first for a way that leaves none.
+- **Long words (AC-85).** *(Measured: in a table cell, a word with no space wider than the column prints over the next column and off the page.)* Revision 2 measures each word against the width it has. A wider one gets break opportunities between its grapheme clusters; other words are untouched. *(Measured: with zero-width spaces, a 66-letter word wraps inside its cell.)* The cost: text copied from the PDF carries those invisible characters in these words only. The build looks first for a way that leaves none. **Search and copy keep working for normal text:** a test extracts the PDF's text and expects a normal name, a CPF, a CNPJ, an address and a money value, each in a paragraph, in a narrow table cell and in the footer, to come out equal to the register's text, with no invisible character. The builder of the tree never treats a CPF, a CNPJ or a money value as a long word: a table column too narrow for one of them (18 characters at the template's size) is refused at publish, "Coluna estreita demais para {campo}. Aumente a largura.".
 - **Rows.** The header row repeats on each page *(measured)*. A row that fits on a page is kept whole; the program measures it, and a taller one may break. *(Measured: an unbreakable row taller than the page is cut at its foot, so "never break" is not an option.)*
 - **Images.** Rust computes width and height in millimetres from the stored pixel size, scaled down to the text area's height, and sends both. The program never measures the file.
 - **Section frames** are built by Rust: a frame opens at a Título and closes before the next Título, a `page_break`, or the signatures, because the engine refuses a page break inside a container. A frame may continue on the next page. The signature block stays outside.
@@ -887,6 +887,7 @@ D14 is a prerequisite of `header.logo.source = company` and isn't on `main` yet.
 
 - **The page is an A4 surface in the present ProseMirror editor**, with the template's fonts, sizes and colors in CSS, plus node types for image, table and frame. It is not HTML storage: the document converts to the definition, as today, and the definition is the only thing sent.
 - **The engine is the judge.** The browser doesn't break lines exactly as the engine does. So page ends are drawn from `page_starts` of the last builder preview, and "Ver como imprime" shows the engine's own pages (SVG in `<img>`, never inline, A2.7). The present preview budget and one-at-a-time rule stay.
+- **A draft in `format: 1`** opens on the same page surface, with revision 1's metrics (they are also "Clássico"'s). Its toolbar holds what `format: 1` allows; the design actions ask AC-99's question and only then convert it. The builder preview renders it with revision 1, and "Ver como imprime" shows those pages. Revision 1 answers `page_starts: null`, because its program is frozen and can't report them, so the page ends are not drawn while typing. Nothing converts by opening, saving or publishing.
 - **Paste (A2.13's rules stay):** still parsed in an inert document. Tables are accepted as text cells; images, links, styles and any HTML node are dropped.
 - **Tables** use `prosemirror-tables` (MIT) if QA [Security] approves the exact version, as 1-F0 did; merged cells turned off.
 
@@ -918,7 +919,7 @@ Everything else stays `closed`: publish, issue, both previews, the contract pick
 
 One additive migration in `printable_forms`: the three columns of A3.5 and A3.9. No table or column is dropped, narrowed or rewritten, and no stored definition is touched. The Database Architect confirms that the guards of published versions and logos accept the new columns.
 
-**Going back a release:** the previous binary doesn't know `format: 2`. Old templates and every stored PDF keep working with it; designed templates wouldn't open until the newer release returns. The build tests what the lists do in this case and the deploy note says it.
+**Going back a release:** the previous binary doesn't know `format: 2`. For the user this means that **a template published in `format: 2` can't issue any document while the previous release is running**, nor be opened or edited. Templates in `format: 1` keep issuing, and every issued document, designed or not, keeps its reprint, because the PDF is stored. The deploy note says it in these words, in pt-BR, before the deploy: "Se for preciso voltar para a versão anterior, os modelos com o novo visual ficam sem emitir até a versão nova voltar. Os modelos antigos e os documentos já emitidos continuam funcionando." The build tests the previous release against a database holding a `format: 2` version: the lists must still open, and a designed template must answer an error, never a wrong document. To keep this window small, the release with the new renderer ships before the one with the design on the screen (A3.12), so while proof 5 is being compared no designed template exists.
 
 ### A3.11 Proof that nothing old changes
 
@@ -928,8 +929,39 @@ Reprints are safe by construction: the PDF is served from storage and nothing re
 2. **Frozen sources.** A test holds the SHA-256 of `document.typ` and of the four DejaVu files, and the list and order of revision 1's faces.
 3. **Same bytes after.** The same tests run unchanged in every later branch. The switch that rewrites the reference files (`PRINTABLE_FORMS_UPDATE_GOLDEN`) refuses to rewrite revision 1's. A change to one of them needs the user's decision, an engine upgrade included.
 4. **Definitions.** Each pinned `format: 1` definition is parsed and written back as the same JSON, and the API's answer for it gains no field inside `definition`.
-5. **Real versions, before the deploy.** `check-printable-templates` (D1) prints, for each published version, ids, page count and the SHA-256 of its PDF with the catalog's sample values, a fixed number and a fixed moment. It only reads, and prints no name and no text. It is built twice, on the release in production plus this command alone and on the new release, and run on the same restored copy of the database. The two lists must be equal. One different line stops the deploy.
-6. **Issued documents.** On the same copy, before and after the migration: the count and the `sha256` column of `issued_forms` are equal, and each stored file still has its recorded hash.
+5. **Real published versions**, on production data, by the user (below).
+6. **Issued documents**, on production data, by the user (below).
+
+**Proofs 5 and 6 are a step the user runs. No agent and no cloud machine gets the production database, a copy of it, or its address.** They need no copy: the command only reads. `check-printable-templates` (D1, extended) runs in a read-only database session, never migrates, reads only columns that exist before A3.10's migration, writes nothing to storage, renders one document at a time, and prints only ids, version numbers, page counts and hashes:
+
+```
+version <template_id> <number> <layout_revision> <page_count> <sha256>
+versions <count> <sha256 of the lines above>
+issued <count> <sha256 of every id and recorded hash, in id order>
+files <count checked> <count missing> <count different>
+```
+
+A version is rendered with the catalog's sample values, a fixed number and a fixed moment. `--issued-until <moment>` limits the `issued` and `files` lines to documents issued up to then, so new issues don't change the comparison; `--skip-files` leaves out the reading of the stored files.
+
+The command enters production in an earlier release, with today's renderer (build V-0b). Then, in the server's terminal, before the deploy of the new renderer:
+
+```bash
+API=$(docker ps --format '{{.Names}}' | grep '<api service name>' | head -1)
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+docker exec "$API" /usr/local/bin/app check-printable-templates --issued-until "$NOW" > before.txt
+docker build --target api -t scvc-check "https://github.com/Soul-Tech-Agency/scvc-system.git#<release commit>:backend"
+docker run --rm --network "container:$API" -e DATABASE_URL="$(docker exec "$API" printenv DATABASE_URL)" \
+  scvc-check check-printable-templates --issued-until "$NOW" --skip-files > after.txt
+diff <(grep '^version\|^issued' before.txt) <(grep '^version\|^issued' after.txt) && echo IGUAL
+tail -3 before.txt
+docker image rm scvc-check
+```
+
+Expected: `IGUAL`, and `files` with 0 missing and 0 different. After the deploy, the first command runs again with the same `NOW` and must give the same file. The user may send the two files to the Maestro: they hold no name, text or value. V-0b rehearses these lines on an invented database, with the real images, and measures the time and memory of the build on a machine like the server's; the Maestro fills in the service's name and the commit before handing them over.
+
+**If a line differs:** no deploy; the difference names the template and the version, and the build goes back to the developer.
+
+**If the user can't use the server's terminal or build there:** the first command alone runs in the API service's console in EasyPanel (`/usr/local/bin/app check-printable-templates`), before the deploy and again right after it, outside working hours. Proofs 1 to 4 must be green. If the two outputs differ, the user returns to the previous release at once; this loses nothing, since that release has no designed template yet, and the documents issued in between are listed by id for a check. This is weaker, because the difference is seen after the deploy, and the deploy note says so. **If neither can be run, the new renderer isn't deployed**, unless the user, told what was not checked, decides otherwise in writing.
 
 A negative test shows the net works: one changed value in a copy of `document.typ` must make proof 1 fail.
 
@@ -942,17 +974,18 @@ Each branch is at most one day, one owner per module at a time (A2.13's rules). 
 | # | Build | Content | Needs |
 |---|---|---|---|
 | V-0 | tests only | A3.11's proofs 1, 2, 4 | this amendment approved |
+| V-0b | command | `check-printable-templates` with today's renderer, and the rehearsal of A3.11's commands; goes to production before V-3 | V-0 |
 | V-1 | `typeset` (Integration) | fonts per program; the new faces and notices | V-0 |
 | V-2 | definition | `format: 2`, both validation levels, limits, budget | V-0 |
 | V-3 | program | `document_v2.typ`, tree, revision chosen by format, long words, tables, style, footer, `page_starts` | V-1, V-2 |
-| V-4 | routes and command | builder preview, publish and issue with revision 2; `check-printable-templates` | V-3 |
+| V-4 | routes | builder preview, publish and issue with revision 2; the command for revision 2. **Its release goes out before V-8's** | V-3, V-0b |
 | V-5 **S** | images | A3.5, migration, purge, export | V-2 |
 | V-6 **S** | images in the engine | A3.6 | V-3, V-5 |
 | V-7 **S** | company logo | D14 in `party` | A3.13 |
 | V-8 | editor | page surface, style, header, footer, tables; then images; then paste | the designer's specs; V-4, V-6 |
 | V-9 **S** | assistant, API | `guard_draft`, `draft_edit`, `image_list`, the mark | V-4 |
 | V-10 **S** | assistant, MCP | classes, enricher, link, the link's page | V-9, V-5 |
-| V-11 | acceptance | AC-101 end to end; A3.11's proofs 5 and 6 | all |
+| V-11 | acceptance | AC-101 end to end; A3.11's proofs 5 and 6 handed to the user | all |
 
 The fragment `0035-printable-forms.openapi.yaml` is updated in V-4, V-5 and V-9, each with its routes; today it still says that every route refuses assistants.
 
