@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::enterprise::value_objects::card_number::{ACCOUNT_NAME_REFUSED, CARD_NAME_REFUSED};
+
 const NUMBER: &str = "4111 1111 1111 1111";
 
 impl Api {
@@ -253,6 +255,14 @@ async fn a_full_card_number_is_refused_in_every_name_and_reaches_no_record(pool:
             answer["error"]["field"], field,
             "{method} {uri} {field}: {answer}"
         );
+        if field == "name" {
+            let refusal = if uri.starts_with("/accounts") {
+                ACCOUNT_NAME_REFUSED
+            } else {
+                CARD_NAME_REFUSED
+            };
+            assert_eq!(answer["error"]["message"], refusal, "{method} {uri}");
+        }
         assert!(!answer.to_string().contains("4111"), "{method} {uri}");
     }
     assert!(!json!(api.payloads().await).to_string().contains("4111"));

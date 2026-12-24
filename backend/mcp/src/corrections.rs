@@ -187,6 +187,7 @@ fn direction_of(title: &Value) -> i64 {
 fn changed<'a>(body: &'a Value, before: &Value, key: &str) -> Option<&'a Value> {
     body.get(key)
         .filter(|value| !value.is_null() && *value != &before[key])
+        .filter(|value| uuid_of(value).is_none_or(|id| uuid_of(&before[key]) != Some(id)))
 }
 
 impl Assistant {
@@ -214,13 +215,26 @@ impl Assistant {
         batch: &mut Batch,
         id: &Value,
     ) -> Result<String, ToolFailure> {
-        let path = record_path("accounts", id)?;
+        self.batch_name(identity, employees, batch, "accounts", id)
+            .await
+    }
+
+    /// A record's name, read once per batch.
+    async fn batch_name(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        collection: &str,
+        id: &Value,
+    ) -> Result<String, ToolFailure> {
+        let path = record_path(collection, id)?;
         let id = uuid_of(id).ok_or_else(|| ToolFailure::new("Identificador inválido."))?;
         if let Some(name) = batch.names.get(&id) {
             return Ok(name.clone());
         }
-        let account = self.record(identity, employees, &path).await?;
-        let name = clean(&account["name"]);
+        let record = self.record(identity, employees, &path).await?;
+        let name = clean(&record["name"]);
         batch.names.insert(id, name.clone());
         Ok(name)
     }
@@ -272,7 +286,10 @@ impl Assistant {
             date(&body["settled_on"])
         )];
         let card = match body.get("card_id").filter(|id| !id.is_null()) {
-            Some(id) => Some(self.name_at(identity, employees, "cards", id).await?),
+            Some(id) => Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            ),
             None => None,
         };
         lines.extend(card.iter().map(|card| format!("Cartão: {card}")));
@@ -366,7 +383,10 @@ impl Assistant {
         let card = match body.get("card_id") {
             Some(Value::Null) => None,
             Some(id) if key_of(id) == key_of(&saved["card"]["id"]) => saved_card.clone(),
-            Some(id) => Some(self.name_at(identity, employees, "cards", id).await?),
+            Some(id) => Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            ),
             None if changed(body, saved, "account_id").is_some() => None,
             None => saved_card.clone(),
         };
