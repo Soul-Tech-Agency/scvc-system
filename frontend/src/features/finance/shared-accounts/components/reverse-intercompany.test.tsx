@@ -2,8 +2,10 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
+import { otherTabChooses } from "@/test/other-tab";
 import { restrictedTo } from "@/test/render";
 
 import { ReverseSettlementDialog } from "../../components/settlement-dialog";
@@ -184,6 +186,26 @@ describe("A's statement line (AC-11, AC-30)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar pagamento" }));
 
     await waitFor(() => expect(calls).toEqual([PAYMENT_ID]));
+  });
+
+  it("reverses in the company shown after another tab chose another company", async () => {
+    setActiveCompanyId("company-1");
+    const companies: (string | null)[] = [];
+    server.use(
+      sharedHttp.delete("/intercompany-payments/{id}", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response.untyped(noContent());
+      }),
+    );
+    renderPage(<TransactionsPage />);
+    await openMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Estornar pagamento" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o pagamento da Cerealista Pioneiro?" });
+
+    otherTabChooses("company-2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar pagamento" }));
+
+    await waitFor(() => expect(companies).toEqual(["company-1"]));
   });
 
   it("shows nothing about a receipt on A's statement line (AC-37)", async () => {

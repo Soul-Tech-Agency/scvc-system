@@ -44,6 +44,7 @@ import {
   clearActiveCompanyId,
   getActiveCompanyId as getStoredCompanyId,
   setActiveCompanyId,
+  shareSessionUser,
   useActiveCompanyId,
 } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
@@ -205,6 +206,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const choiceRequested = useCompanyChoiceRequested();
   const showExports = useHasActiveExports();
 
+  const userId = me.data?.id;
   const list = companies.data;
   const active = list && storedId ? (list.find((company) => company.id === storedId) ?? null) : null;
   const staleStoredId = Boolean(list && storedId && !active);
@@ -218,6 +220,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     purgeExpiredDrafts();
   }, []);
+
+  useEffect(() => {
+    if (userId) shareSessionUser(userId);
+  }, [userId]);
 
   useEffect(() => {
     if (staleStoredId && !goneId) clearActiveCompanyId();

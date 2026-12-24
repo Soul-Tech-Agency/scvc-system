@@ -94,7 +94,7 @@ An item shows only when the active company's `kind` is in the row's `kinds` **an
 
 **CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
 
-Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
+Choosing another company: make it the company of this tab (the other open tabs keep theirs, and a new tab opens on the one of the tab last used; `frontend/CLAUDE.md`, "Active company"), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
 
 **Safra padrão** (user request 2026-11-04). A `ghost` button right after the switcher, with a `CalendarRange` icon; when a safra is chosen, its name follows the icon from 768 px (truncated at `max-w-32`, full name in `title`). Its accessible name is "Safra padrão", or "Safra padrão: {safra}" when one is chosen. It opens a `DropdownMenu` titled "Safra padrão" with the line "A safra que as telas mostram ao abrir. Em cada tela você ainda pode escolher outra." and a radio group: "Todas as safras", then the company's safras (`GET /harvests`, newest first, name and period). Choosing applies at once, closes the menu, and announces "Safra padrão: {safra}" politely. Shown only to members with `harvest:read`.
 
@@ -124,7 +124,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Minhas sessões | `/perfil/sessoes` |
 | Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
 | Falar com o suporte | opens the support dialog (`LifeBuoy`; `screens/admin/support-contact.md`); shown only when the platform has a contact set (`GET /support-contact`), in the App and the Bare layouts. A `Separator` follows it |
-| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
+| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`; the other open tabs drop their company, drafts, and cache too. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
 
 There is no theme item: the colors follow the system (see 2.1).
 
