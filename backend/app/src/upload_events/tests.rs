@@ -213,7 +213,7 @@ async fn a_purged_companys_objects_go_before_its_rows_and_once_more_at_the_end(p
     for _ in 0..2 {
         deliver::<CompanyPurged>(&pool, storage.clone(), &event).await;
 
-        assert_eq!(storage.files.keys(), [theirs.clone()]);
+        assert_eq!(storage.files.keys(), std::slice::from_ref(&theirs));
         assert_eq!(state(&pool, kept).await.as_deref(), Some("open"));
     }
     assert_eq!(*storage.rows.lock().unwrap(), [3, 1, 1, 1]);
