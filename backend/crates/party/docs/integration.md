@@ -43,6 +43,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions, expires codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
+| `MemberRemoved` | whenever an active membership ends, one per membership, in the same transaction: member `remove` (by a manager or the member leaving), user `remove` (one per company, beside `UserRemoved`), member `purge` and user `purge` of a membership still active (see Ended memberships) | `company_id`, `user_id`, `removed_at` (the member's `deleted_at`; the purge's time for a purge) | none yet; `dashboard` (ADR 0030 D8) and `app`'s upload sessions (ADR 0029 D9) when they are built |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `CompanyAssistantDisabled` | after company `update_assistant` turns the assistant off (`true` to `false`); never when turning it on or when nothing changes | `company_id` | `auth` (revokes every assistant connection of the company) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
@@ -52,6 +53,12 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `CompanyPurged` | after company `purge` | `company_id` | `weighing`, `inventory`, `finance`, `fiscal`, `procurement`, `staff`, and `auth` (purge the company's data) and `audit` (clears the company's change records) |
 | `PartnerPurged` | after partner `purge` | `partner_id`, `company_id` | `weighing` (unlinks aliases), `staff` (clears an employee's texts, keeps his records, deletes his photos), and `audit` (anonymizes) |
 | `PartnerPaymentAccountChanged` | after a payment account's `register`, and its `update` when anything changes (see `docs/payment-accounts.md`) | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method` (as stored), `change` (`added` or `updated`), `primary` (whether it is the primary after the change), `changed_by: Option<Uuid>` (the user; `None` for an integration key) | `notification` (tells the owners) |
+
+**Ended memberships** (ADR 0030 D8): every transaction that ends a membership publishes one `MemberRemoved` per membership it ends, in that same transaction. The event is built from the transition from active to ended, never from the rows a `DELETE` returns:
+
+- a membership already ended publishes nothing, so purging a removed member, or the old row of a member added again, publishes no event;
+- `purge_unconfirmed` ends no membership (an unconfirmed user has none), and neither does a company `remove`; a company `purge` publishes only `CompanyPurged`;
+- the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`, not built yet, backlog #88), uses the same save or publishes the same event in its transaction.
 
 **Consumes**
 

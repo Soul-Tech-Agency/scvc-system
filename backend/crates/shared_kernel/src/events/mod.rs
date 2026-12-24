@@ -53,7 +53,8 @@ pub use inventory::{
 pub use party::{
     CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
     CompanyPurgeScheduled, CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
-    PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
+    MemberRemoved, PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered,
+    UserRemoved,
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
