@@ -1,6 +1,6 @@
 # Inviting an employee to the time clock
 
-**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 ready; slice 2 waits for the review's conditions in this design. T-3 to T-5 and T-7 to T-10 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** approved by the user on 2026-12-24 (decisions.md): the punch changes, T-1, T-2, T-6, the short menu, the manager's own WhatsApp, and the new table. Slice 1 in review; the rules of slice 2 are below, read and accepted; its code may start. T-3 to T-5, T-7 to T-11, and T-13 are shown to the user before their merge · **Modules:** `staff` (the invitation, the state, the punch guard), `party` (reading an account by phone), `notification` (the address in "member added"); frontend: the employee's page, "Dar acesso", the company picker, "Início", the menu · **Company kinds:** `Farm`, `GrainMerchant`
 
 Item 6 of [improvement-round-2026-12-24](improvement-round-2026-12-24.md). Builds on [time-clock](time-clock.md) (#36), [employees](employees.md) (#34), [add-member](add-member.md), and [accounts-without-email](accounts-without-email.md).
 
@@ -26,7 +26,8 @@ Problems 1 and 2 of that test (a punch held offline and sent later; the result h
 |---|---|
 | What an invitation is | a note on the employee's record that he was invited, with the phone and the date. It creates no account, no membership, and no permission, and nothing happens by itself when the person signs up |
 | Who sends the message | the manager, from his own WhatsApp: the button opens the conversation with the text ready, as "Enviar pelo WhatsApp" does today. The system sends nothing to a number that has no account. **[default]** |
-| Who may invite | who may give access today: owner, or `employee:update`, `time_punch:update`, and `member:create` together |
+| Who may invite | owner, or a member with `employee:read`, `employee:update`, `time_punch:update`, and `member:create` together; a user only, never an integration key or the assistant |
+| How long it lasts | 30 days |
 | Giving the access | stays the manager's act |
 | Location, photo | out, as decided on 2026-12-24 |
 | Installing on the home screen | with item 8 (app look), not here |
@@ -39,9 +40,9 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 | State | When | Action offered |
 |---|---|---|
-| (none) | never invited, no linked account | "Convidar para bater o ponto" |
+| (none) | never invited, or invited more than 30 days ago, and no linked account | "Convidar para bater o ponto" |
 | **Convidado** | invited, and the invited phone has no confirmed account | "Convidar de novo" |
-| **Cadastrado** | the invited phone has a confirmed account with that phone proven, and no account is linked to the employee | "Liberar o ponto" |
+| **Cadastrado** | invited, and the invited phone has a confirmed account with that phone proven, and no account is linked to the employee | "Liberar o ponto" |
 | **Pronto para bater ponto** | the linked account is a member and the employee is current | none; "Trocar a conta" stays |
 
 - "Convidado" means the manager opened the message. The system can't know if he pressed send, so the text gives the date and the phone and doesn't say "entregue".
@@ -54,7 +55,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 | Slice | Delivers | Waits for |
 |---|---|---|
 | 1 | the time limit of the punch and its guard (3), the waiting screen after sign-up (4), the address in the message (5), "Início" for who is not linked or not admitted yet (8), the short menu (9) | the user's texts |
-| 2 | the invitation, the three states (6), and the account's name before linking (7) | the user's texts, the security review, and the user's approval of the new table |
+| 2 | the invitation, the three states (6), and the account's name before linking (7) | ready; the texts before the merge |
 
 ## Acceptance criteria
 
@@ -80,24 +81,61 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 - **AC-9** Given José without access and with a phone in his register, when the manager taps "Convidar para bater o ponto", confirms the phone, and taps "Abrir o WhatsApp", then the invitation is saved with the phone, who, and when; WhatsApp opens with T-6 to that number; and the page shows "Convidado". No user, member, or permission is created.
 - **AC-10** Given an invitation, when it is made again, with the same phone or another, then the new one replaces it.
 - **AC-11** Given José confirmed his sign-up with the invited phone, then the page shows "Cadastrado". An unconfirmed sign-up, or a phone not proven, is still "Convidado". An account that existed before the invitation shows "Cadastrado" at once.
-- **AC-12** Given "Cadastrado", when the manager taps "Liberar o ponto", then the confirmation shows the phone and part of the account's name (T-8), and the account is linked when he confirms. It adds the member without permissions and links the account, as "Dar acesso" does today, and the page shows "Pronto para bater ponto".
+- **AC-11a** Given an invitation made more than 30 days ago, then the page offers "Convidar para bater o ponto" again, as if it had never been made. The reading decides it by the date, whether or not the daily routine has run.
+- **AC-12** Given "Cadastrado", when the manager taps "Liberar o ponto", then the confirmation shows the phone and part of the account's name (T-8). When he confirms, one operation of the server adds the member without permissions and links the account, and the page shows "Pronto para bater ponto". Someone who is already a member is only linked, and keeps his permissions.
+- **AC-12a** Given the account of that phone changed, the invitation was made again, or 10 minutes passed since the name was shown, when the manager confirms, then the answer is 409 and nothing is written: no member and no link.
 - **AC-13** Given a phone without a confirmed account, then no name and nothing beyond today's `user_not_found` is shown.
-- **AC-14** Given someone without the three permissions, then the state's route answers 403 and the page shows today's text. An integration key and the assistant never reach it.
-- **AC-15** Inviting is audited (`staff.employee.invite`), with the phone as a personal field. Purging the partner deletes the invitation; a company purge deletes them all; the export's `funcionarios.csv` gains the date of the invitation.
+- **AC-14** Given a member without one of the four permissions, an integration key, or the assistant, then every route of the invitation answers 403 and the page shows today's text. An employee of another company answers 404.
+- **AC-15** Inviting is audited as `staff.employee.invite`, with the phone as a personal field; showing the name is audited with the employee and without the name. The invitation is deleted when the account is linked, when the employee is terminated, removed, or purged, when the partner is purged, and when the company is purged. The export doesn't carry it.
+- **AC-16** Given an employee terminated or removed, then he can't be invited.
+- **AC-17** Given the phone typed differs from the one in the employee's register, then the window shows T-11, the invitation is allowed, and the register doesn't change.
+- **AC-18** Over a limit of the table below, the answer is 429 `too_many_requests`.
 
-## For the security review (before slice 2's code)
+## Rules of slice 2
 
-1. How much of the account's name is shown. Proposed: the first name and the initials of the others ("José d. S.").
-2. The limits per hour of the new routes.
-3. Whether the invited phone may differ from the one in the employee's register. Proposed: yes, as today.
+**The four routes** (operation ids starting with `staff_`, `closed` in `assistant-operations.txt`): invite, read the state, show the name, and release. In all of them the employee is found by his id and the active company, and a phone goes in the body, never in the address nor in the logs.
+
+**The name**
+
+- The first name, with at most 30 characters, and the initials of the surnames, without "da", "de", "do", "das", "dos", and "e": "José S. P.". The server cuts it.
+- It is answered only by its own `POST`, sent after the tap on "Liberar o ponto". The state and `GET /employees/{id}` never carry it, nor the `user_id` of someone who isn't a member.
+- With the name comes an opaque reference to what was shown (the invitation and the account), made by the server and valid for 10 minutes. The release sends it back, and the server checks it before adding the member.
+
+**The limits**
+
+| What | Per member | Per company |
+|---|---|---|
+| Inviting | 40 per hour | 80 per hour |
+| Showing the name | 20 per hour and 60 per day | 60 per hour and 120 per day |
+| Reading the state | 300 per hour | 900 per hour |
+| Releasing | shares the hourly limit of adding a member | |
+
+- The limit per member adds up all the companies of the user. The one per company is counted only after the permission check.
+- A name whose release is completed is given back to the daily limits, of the member and of the company, and not to the hourly ones. It is given back once per release, and never for a release that is refused or expires. When the access is undone on the same day, the name counts again in that day's limits.
+
+**The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
+
+**The audit:** `staff.employee.invite` has `/phone` in the personal fields, the partner in `subject_ids`, and `employee:read` as its read permission.
+
+**Tests the code brings**
+
+1. The state and the employee's answer carry no account name, in every state.
+2. The account changed, the invitation made again, and the reference expired, between showing the name and confirming: 409, no member, no link.
+3. On every route: a key with the four permissions, the assistant, and a member without each one of them, 403; an employee of another company, 404.
+4. An invitation older than 30 days, with the routine not run.
+5. The purge of the employee, of the partner, and of the company, with an invitation; the phone anonymized in the audit; the invitation gone after linking, terminating, and removing.
+6. Each limit, per member in two companies and per company with two members; a member without permission doesn't use the company's.
+7. The give-back: 60 released in a day don't block the next one; 60 shown and not released do; one test each for a release repeated, refused, expired, and undone later.
+8. Names with one word, with particles, with a long first word, and of an account with a CNPJ.
+9. The release of someone who is already a member, by a manager without `member:read`.
 
 ## Database
 
-Slice 1: nothing. Slice 2, waiting for the user's approval: one new table, `staff.time_clock_invitations` (employee, company, phone, invited by, invited at), one row per employee. Additive: no existing column changes. Going back follows the rule of the guide ([production-data](../../../backend/docs/production-data.md)).
+Slice 1: nothing. Slice 2, approved by the user on 2026-12-24: one new table, `staff.time_clock_invitations` (employee, company, phone, invited by, invited at), one row per employee. Additive: no existing column changes. Going back follows the rule of the guide ([production-data](../../../backend/docs/production-data.md)).
 
 ## Texts to approve
 
-One list, for the user. `{…}` is filled by the system.
+One list, for the user. `{…}` is filled by the system. There is no T-12: an expired invitation needs no text of its own.
 
 | # | Where | Text |
 |---|---|---|
@@ -111,6 +149,8 @@ One list, for the user. `{…}` is filled by the system.
 | T-8 | "Liberar o ponto" | Title: "Liberar o ponto para {nome}?". Text: "A conta do celular {celular} está no nome de {nome na conta}. Confira se é a mesma pessoa. Ela vai ver só o que é dela." Buttons: "Voltar", "É esta pessoa, liberar" |
 | T-9 | the states on the employee's page | "Convidado em {dd/mm/aaaa}, no celular {celular}. Ainda não criou a conta." · "Cadastrado. Falta você liberar o ponto." · "Pronto para bater ponto, com o celular {celular}." · "Pronto a partir de {dd/mm/aaaa}, com o celular {celular}." |
 | T-10 | buttons on the employee's page | "Convidar para bater o ponto" · "Convidar de novo" · "Liberar o ponto" |
+| T-11 | the invitation's window, when the phone differs from the register | "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." |
+| T-13 | a punch sent from a list that is no longer the current one (AC-3) | "Seus pontos mudaram. Confira a lista antes de registrar de novo." |
 
 ## Docs to change with the code
 
@@ -121,6 +161,7 @@ One list, for the user. `{…}` is filled by the system.
 - An access that opens by itself after the sign-up, and a message to the manager when the person signs up.
 - Inviting several employees at once, and the state in the list of employees.
 - Punching offline.
+- Comparing the CPF of the account with the register.
 
 ## Test with the user
 
