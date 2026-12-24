@@ -84,8 +84,8 @@ async function expectClean(page: Page) {
 test.describe("#80 the custom dashboard", () => {
   test("shows every kind of card and organizes them", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel");
-    await expect(page.getByText("Atualizado às 14:32")).toBeVisible();
-    await expect(page.getByText("1.200,00 sc")).toBeVisible();
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await expect(page.getByText("1.200,00 sc", { exact: true })).toBeVisible();
     await expect(page.getByText("Falta a lousa de Soja.")).toBeVisible();
     await expect(page.getByText("Divisão por zero.")).toBeVisible();
     await expectClean(page);
@@ -112,7 +112,7 @@ test.describe("#80 the custom dashboard", () => {
     await measure.click();
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
     await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Saldo das contas");
-    await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("R$ 182.340,55")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("R$ 182.340,55", { exact: true })).toBeVisible();
     await expectClean(page);
   });
 
