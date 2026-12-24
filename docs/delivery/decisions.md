@@ -1551,3 +1551,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - A card that belongs to someone else or to a partner (sócio) is a label only: no bill and no debt of the company.
   - Text approved: "Filtros da sua última visita.", shown when a list opens with remembered filters.
   - Batches 2 to 5 start. The task screen's design and the pilot of the app look are still approved by the user before their code, and converting today's card accounts waits for a preview and "pode aplicar".
+- **Cards and bills, answers (user, 2026-12-24):**
+  - A purchase on the closing day goes to the next bill; what is left of a bill goes to the next one by the clerk's choice; a store's refund lowers the category's expense in the month of the refund; the card's month closes with the total printed on the bill; a purchase for the other company is one amount between the two, due on the payment date; in Contas a receber a card serves for money a store gives back.
+  - **Someone else's card:** the label is only for money the company will not pay back, and the screen says so. The account becomes paid and the expense counts. When the company will reimburse the person, the expense stays as an account payable to that person and is never counted twice.
+  - **Cash and cards:** the total of Contas e caixa and the dashboard's "Saldo das contas" count only bank and cash accounts, with "Total devido nos cartões" beside them, because the bills are already in Contas a pagar. This changes ADR 0025 U-2 for these two figures. The receiving capacity keeps subtracting everything owed on the cards, under a label that isn't confused with the cash total. A card account not converted yet stays subtracted as today and switches at its own conversion.
+  - Converting today's card accounts still waits for the preview and "pode aplicar".
+- **"Abrir o Claude", texts approved (user, 2026-12-24).**
+- **App look (user, 2026-12-24):** not rolled out. The user approves after seeing the pilot's screens.
