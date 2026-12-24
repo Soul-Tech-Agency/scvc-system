@@ -133,10 +133,10 @@ paths:
       - { name: month, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' } }
     get:
       operationId: finance_card_bill_to_close
-      description: C2. What the owner compares before closing a card's month, with the entries of the month that aren't on the printed bill (AC-32b). The permission of closing.
+      description: C2. What the owner compares before closing a card's month, with the entries of the month that aren't on the printed bill (AC-32b). The permission of closing. Read only. Without a bill row in the month, total is 0, credit_in is what the last bill before it passes on (0 without one) and closes_on comes from the terms. Class closed for the assistant.
       responses:
         "200": { description: The figures, content: { application/json: { schema: { $ref: '#/components/schemas/BillToCloseBody' } } } }
-        "404": { description: "not_found (account, or an account with no bills)" }
+        "404": { description: "not_found (account, another company's account, or an account with no bills)" }
   /finance/reports/receiving-capacity:
     get:
       operationId: finance_receiving_capacity

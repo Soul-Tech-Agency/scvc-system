@@ -36,7 +36,8 @@ Rejected:
   - The screen's form keeps no draft in the browser's storage, uses `autoComplete="off"` and no `cc-*` field name.
 - **Audit:** `/name` and `/last_digits` are in `personal_fields`.
 - **Export:** `cartoes.csv`, the file of the cards, comes with C1.
-- **Bank account:** kind `bank`, of the company, not removed; otherwise 404 or 422 `invalid`. The write locks it `FOR SHARE`. Removing an account takes it `FOR UPDATE`, then refuses with 422 `account_has_card` while a card not removed points to it.
+- **Bank account:** kind `bank`, of the company, not removed; otherwise 404 or 422 `invalid`. The write locks it `FOR SHARE`. Removing an account takes it `FOR UPDATE`, then refuses with 422 `account_has_card` while a card not removed points to it. Changing its kind is refused the same way.
+- **Responses.** A card gains `credit` with C2; in C1 the field isn't there.
 - **Removed with a soft delete.** `POST /accounts/{id}/purge` answers the same `account_has_card` while any card row, removed or not, points to the account.
 - Existing `card` accounts have no `cards` row. That absence is what "not converted" means; they keep every behaviour of today.
 - **C2, C3, C4 and C5 are offered together,** in one release. They merge one by one. With fewer of them, a new card would do less than today's card account, or a month could not be closed. Until C5 is in the release, the form doesn't offer "Cartão de crédito", `POST /cards` refuses `kind: credit` (422 `invalid`, the assistant included), and `POST /accounts` keeps accepting `kind: card`. One constant in `finance` turns the three around, not configuration. From then on `POST /accounts` refuses `kind: card`; reading and changing the existing ones is unchanged. C1 goes out alone.
@@ -47,7 +48,7 @@ A debit payment **is** a payment from the bank account, plus a mark.
 
 - `POST /settlements` gains an optional `card_id`. `account_id` stays required and must be the card's current bank account, otherwise 409 `card_account_changed`: the dialog may have been open while the card changed. A removed card, one of another company, or one that isn't debit answers 404; credit joins in C2.
 - `finance.transaction_cards` marks the **transaction**, not the settlement. The same mark then serves a manual lançamento (C4) and shows on the statement line.
-- **Correction in place** stays (AC-7). `PATCH /settlements/{id}` gains `card_id` (absent keeps, `null` clears). Changing `account_id` without `card_id` clears the mark.
+- **Correction in place** stays (AC-7). `PATCH /settlements/{id}` gains `card_id` (absent keeps, `null` clears). Changing `account_id` without `card_id` clears the mark. Sending the card it already has, on the same account, keeps it without checking the card again.
 - The mark stores the `account_id` it was made for. A reader shows it only while the transaction is still on that account, so an older binary that moves a payment can't leave a wrong card on it.
 - A card whose bank account changes later keeps its old marks: they are about the old account and stay true (AC-5).
 - The payment takes the card's row `FOR SHARE` at the card's step of the lock order (D4), re-reads its bank account there, and only then compares. Changing the card takes it `FOR UPDATE`.
@@ -192,7 +193,7 @@ One commit writes `card_bill_payments` and:
 
 A writer that nobody listed then fails instead of breaking AC-40 in silence.
 
-**Nothing before the start.** On a card with bills, no transaction dated before `controlled_from` is created, corrected or removed: what came before is in the starting debt. The use cases refuse with 422 `card_before_start`, and `transactions_period_guard` is behind them. A change of its text only is free. What was wrong before the start is set right by a charge or a credit on a bill (D8).
+**Nothing before the start.** On a card with bills, no transaction dated before `controlled_from` is created, corrected or removed: what came before is in the starting debt. The use cases refuse with 422 `card_before_start`, and `transactions_period_guard` is behind them. Only its account, direction, amount, date and removal count for this rule: its text, category or planting may still be corrected while its month is open. What was wrong before the start is set right by a charge or a credit on a bill (D8).
 
 **How the guards leave `commit`.** The use cases refuse first, so a guard that fires is a bug or an older binary. `SC003`, and `SC001` with the detail `card_credit:`, answer 409 `conflict` and log an error with the detail, never a silent 500.
 
@@ -222,7 +223,7 @@ The writers that could do it refuse first, with a clear message:
 
 ## D5. Migrations
 
-All additive: new tables, one new nullable column, wider `CHECK`s. The numbers are chosen when each is built. Every widened `CHECK` is added `NOT VALID` and validated by the next migration, in its own transaction. A `CHECK` is replaced only after a `DO` block recognises its present text; a value added by another branch stops the migration instead of being lost.
+All additive: new tables, two new nullable columns, wider `CHECK`s. The numbers are chosen when each is built. Every widened `CHECK` is added `NOT VALID` and validated by the next migration, in its own transaction. A `CHECK` is replaced only after a `DO` block recognises its present text; a value added by another branch stops the migration instead of being lost.
 
 **M1, with C1.** An older binary ignores both tables, so C1 can be rolled back.
 
@@ -299,13 +300,13 @@ DROP FUNCTION finance.transaction_cards_check();
 DROP TABLE finance.cards;
 ```
 
-**M2, with C2.** It starts by locking the four existing tables it changes, so it never upgrades a lock while a writer waits. No table is rewritten.
+**M2, with C2.** It starts by locking the five existing tables it changes, `finance.cards` first, so it never upgrades a lock while a writer waits. No table is rewritten.
 
 ```sql
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE finance.accounts, finance.transactions, finance.account_period_closes,
-  finance.document_links IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE finance.cards, finance.accounts, finance.transactions,
+  finance.account_period_closes, finance.document_links IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE finance.cards DROP CONSTRAINT cards_kind_check;
 ALTER TABLE finance.cards
@@ -674,11 +675,16 @@ BEGIN
      AND OLD.company_id IS NOT DISTINCT FROM NEW.company_id THEN
     RETURN NEW;
   END IF;
-  IF TG_OP IN ('UPDATE', 'DELETE') THEN
-    PERFORM finance.check_card_start(OLD.company_id, OLD.account_id, OLD.occurred_on);
-  END IF;
-  IF TG_OP IN ('INSERT', 'UPDATE') THEN
-    PERFORM finance.check_card_start(NEW.company_id, NEW.account_id, NEW.occurred_on);
+  IF TG_OP <> 'UPDATE'
+     OR (OLD.account_id, OLD.direction, OLD.amount, OLD.occurred_on, OLD.deleted_at)
+        IS DISTINCT FROM
+        (NEW.account_id, NEW.direction, NEW.amount, NEW.occurred_on, NEW.deleted_at) THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      PERFORM finance.check_card_start(OLD.company_id, OLD.account_id, OLD.occurred_on);
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      PERFORM finance.check_card_start(NEW.company_id, NEW.account_id, NEW.occurred_on);
+    END IF;
   END IF;
   IF TG_OP = 'INSERT' AND NEW.origin = 'card_bill' AND NEW.direction = 'in'
      AND EXISTS (SELECT 1 FROM finance.credit_cards c
@@ -718,6 +724,14 @@ BEGIN
     v_card := NEW.card_id;
   ELSE
     SELECT card_id INTO v_card FROM finance.card_bills WHERE id = NEW.bill_id;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM finance.credit_cards c
+    JOIN finance.account_period_closes p
+      ON p.account_id = c.account_id AND p.company_id = c.company_id
+    WHERE c.card_id = v_card AND p.compared_source = 'bill' AND p.reopened_at IS NULL
+  ) THEN
+    RETURN NULL;
   END IF;
   SELECT f.month INTO v_month
   FROM finance.card_bill_figures(v_card) f
@@ -1125,11 +1139,19 @@ END $$;
 ```sql
 SET LOCAL lock_timeout = '5s';
 
+ALTER TABLE finance.intercompany_payments ADD COLUMN payroll BOOLEAN;
+UPDATE finance.intercompany_payments p
+SET payroll = EXISTS (
+  SELECT 1 FROM finance.payroll_titles t
+  WHERE t.title_id = p.payable_title_id AND t.company_id = p.expense_company_id)
+WHERE p.payable_title_id IS NOT NULL;
+
 CREATE TABLE finance.intercompany_refunds (
   id                         UUID PRIMARY KEY,
   payment_id                 UUID NOT NULL REFERENCES finance.intercompany_payments (id),
   amount                     BIGINT NOT NULL,
   reduced_amount             BIGINT NOT NULL,
+  payroll                    BOOLEAN NOT NULL,
   refunded_on                DATE NOT NULL,
   expense_company_id         UUID,
   expense_refund_id          UUID,
@@ -1297,7 +1319,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 ### The assistant
 
-- `find_payroll_record_ids` gains the ids of the card entries that pay or refund a payroll title, with the refund's transaction, and in C5 those of an inter-company payment or refund of a payroll title, on both sides. The read filter and the refusal of writes then cover them by the rule they already apply to titles and settlements.
+- `find_payroll_record_ids` gains the ids of the card entries that pay or refund a payroll title, with the refund's transaction, and in C5, by the mark D10 stores, those of an inter-company payment of a payroll title and of its refund: for A, the transaction, the card entry, the receivable title and its settlements; for B, the payable title and its settlements. The read filter and the refusal of writes then cover them by the rule they already apply to titles and settlements.
 - **A bill with a payroll line** answers the assistant with `lines: null` and `lines_restricted: true`, and keeps only the bill's figures. This hides the line, not the arithmetic: the card's other entries stay in the transaction list, and the bill's total less those gives the payroll part.
 - `finance_payable_list` follows every rule of `finance_title_list` in the filter of `backend/mcp`, totals included. The description of `finance_title_list` says that "what the company owes" is `finance_payable_list`.
 - A bill's total includes payroll paid by card, inside the sum, so whoever adds up the other lines can work it out. **For the user to know.**
@@ -1312,6 +1334,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 - **The figure of a bill** is `total − credit_in`: what the bank prints, with the credit of the bill before. Payments and the rest taken out don't count in it. It may be negative.
 - **Closing [Q-5]:** the owner types the printed total and it must equal that figure. `account_period_closes` stores `compared_source = 'bill'`, with the typed value in `compared_balance` and the system's in `system_balance`. When the month has no bill row, the closing creates it first (`ON CONFLICT DO NOTHING`) and uses the same function: the figure is zero less the credit of the bill before, so a card with a credit of 100,00 and no purchase closes with −100,00. The typed total may be negative. The dialog shows the credit apart. The card's balance isn't compared. Screens and the export label the pair by its source.
 - **A closed bill's figure never changes afterwards.** Only one thing could still change it: undoing a payment of an earlier bill, or a rest taken from it, that shrinks the credit it passed on. That is refused with 422 `card_credit_in_closed_bill`, computed under the card's lock with the same function; a deferred trigger is the net behind it. A payment can't do it (D4). The way out is to reopen the month, as with any correction.
+- **Reading before closing.** `GET /accounts/{id}/bill-to-close/{month}` writes nothing. It asks the permission of closing the month, and answers 404 for another company's account or an account with no bills. When the month has no bill row, it answers `total` 0, `credit_in` equal to the credit the card's last bill before that month passes on (0 without one), and `closes_on` by the terms of the month: the figure the closing itself will find.
 - **AC-32b:** the closing read returns the entries dated from `closes_on` to the month's end that aren't in that bill, with their total and the due date of the bill they are in.
 - The new writers join the catalog of `backend/crates/finance/docs/period-close.md`, each with its refusal test.
 
@@ -1336,7 +1359,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 ## D10. The other company (C5)
 
-- **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. Its records on both sides follow the assistant's payroll rule (D6).
+- **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. The payment stores, when it is recorded, whether the title it pays is a payroll one, and so does its refund: each side answers by the stored mark, also after the other company is purged. M5 fills it on the payments that exist; a payment without it (its title already gone, or recorded by an older binary) follows the payroll rule. Its records on both sides follow the assistant's payroll rule (D6).
 - **Refund (AC-36b).** One commit, one row in `intercompany_refunds`, two-sided like `intercompany_payments`: A's `In` and `credit` entry; B's `expense_refunds` row on its inter-company settlement; the reduction of both titles, a no-bank settlement of purpose `intercompany_refund` on each side, by the smaller open amount; and, for what is left, a pair of titles in the opposite direction, in the same system categories the reports leave out.
 - **Checked against ADR 0025.** It moves no bank account and uses D2.2's checks for each side: B with the live common owner, an owner of A without it. Three of its points change: `intercompany_title_has_settlements` doesn't count a refund's own reduction, but the payment can't be reversed while a refund stands; the purge of either side nulls its side here too; the readers of an inter-company title's other company also know the two new origins.
 - **Who refunds.**
@@ -1399,14 +1422,15 @@ FROM balances
 
 - The preview is a read-only query, with no table and no write. Its input (kind, bank account, days, starting debt by bill) stays in the request.
 - Applying is one commit per card: `cards`, `credit_cards`, terms, bills, `opening` entries for what was owed before `controlled_from`, and one entry of 1 installment for each later purchase. `controlled_from` is the first day after the last month closed on the card, so no closed month is touched. When no month was ever closed, it is the account's opening date: every transaction of the account becomes an entry or a payment, and only the opening balance is starting debt.
-- A `transfer` into the card after `controlled_from` becomes a bill's payment: `card_bill_payments` points at the two existing transactions, whose origin stays `transfer`. The transfer's own routes then refuse them, as they refuse a payment's.
+- A `transfer` into the card from a **bank or cash** account, from `controlled_from` on, becomes a bill's payment: `card_bill_payments` points at the two existing transactions, whose origin stays `transfer`. The transfer's own routes then refuse them, as they refuse a payment's.
+- **What is never guessed (AC-37).** Manual income, a transfer out of the card and a transfer from another card stay "a decidir". A card with any of them dated from `controlled_from` on is not converted.
 - **Opening entries in a bill already closed.** The usual case: the card closed 11/2026 by counted balance, and the bill that closed on 25/11 is still unpaid. Its `opening` entry goes to the bill of 11/2026, which D7's guard allows, since that close never compared a bill.
 - **One transfer against several bills.** A payment has one bill and one pair of transactions, so the transfer goes whole to the oldest bill that owes. The conversion skips the overpaid rule; what passes becomes credit for the next bills, and the preview shows it.
 - **Not convertible while any credit is left after the last bill,** even when the card owes: with 1.000,00 open in one bill and a credit of 100,00 in the next, the balance is 900,00 and "A pagar em aberto" would rise by 1.000,00. The preview says it and stops there.
 - **Locks.** The `credit_cards` row doesn't exist yet, so the order is: period keys, the card's transactions and the other half of each transfer, all by id, the account `FOR UPDATE`, then everything is read again. Any figure different from the approved preview: 409 `preview_changed`. The other writers ask again after their account's `FOR SHARE` (D4), so none slips an entry in between.
 - The commit checks this card's own figures, not the company's: AC-40, and that what leaves the balance equals what enters the bills. A payment on another account at that moment doesn't disturb it.
-- **The preview also shows** how many saved dashboard cards name this account and will stop showing a number, without their titles or owners. It doesn't block the conversion.
-- The deferred checks run once per payment. C6 measures a card with 120 converted transfers before its merge.
+- **The preview also shows** the date each card starts from, how many bills it makes and how many entries, and says that closing old months first moves the start forward. It shows how many saved dashboard cards name this account and will stop showing a number, without their titles or owners. It doesn't block the conversion.
+- The deferred checks run once per payment. C6 measures, before its merge, a card with 12,000 purchases and 120 transfers converted together, starting from empty card tables.
 - Preview and conversion need an owner's own session: never an integration key, never the assistant.
 - **No route of C6 is built or run before the user's "pode aplicar" on the preview.**
 
@@ -1423,6 +1447,7 @@ The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are f
 | `POST`, `PATCH /settlements` with `card_id` | C1 | as today |
 | `GET /payables` | C2 | `title:read` |
 | `GET /cards/{id}/bills`, `GET /card-bills/{id}` | C2 | `title:read` |
+| `GET /accounts/{id}/bill-to-close/{month}` | C2 | as closing the month |
 | `POST /card-bills/{id}/payments` | C2 | `settlement:create` |
 | `DELETE /card-bill-payments/{id}` | C2 | `settlement:delete` |
 | `POST /cards/{id}/charges`, `POST /cards/{id}/refunds` | C3 | `transaction:create` |
@@ -1440,7 +1465,7 @@ The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are f
 | `read` | cards, bills, payables, labels |
 | as `finance_account_register`, `_update`, `_remove` | cards and labels |
 | `write_s` | paying and undoing a bill, charges, refunds, moves, the rest of a bill, `paid-by-other` and its undoing |
-| `closed` | inter-company refund and its undoing; preview and conversion (C6) |
+| `closed` | the bill to close (`finance_card_bill_to_close`); inter-company refund and its undoing; preview and conversion (C6) |
 
 Another company's card, bill, payment, entry, label, partner, account or category is always 404. With `title:read` alone, a member sees a bill's charges and the purchases without an account to pay. **For the user to know.** Balances and limits stay behind `account:read`, the two parts of the receiving capacity included (D11).
 
@@ -1457,7 +1482,11 @@ Another company's card, bill, payment, entry, label, partner, account or categor
 - A payment recorded while the card's month is closed passes; a purchase, a move and the undoing of a carry into that month are refused.
 
 - **Locks,** two connections: a late purchase against the closing of the bill's month; the closing of a month against the undoing of an earlier bill's payment; an inter-company payment on a card against the purge of either company; an employee payment "já pago" on a card against a payment of the same title.
-- The 36 cases of the guards run for this revision, as database tests, with every removal and change going through the repository and not through plain SQL: a transaction before `controlled_from`, a purchase moved off the card, an installment added later, a transfer used as a payment, no entry, moved account, wrong sum, payment without its row, changed amount, closed month in every direction, credit of a closed bill, append-only, purge.
+- The 39 cases of the guards run for this revision, as database tests, with every removal and change going through the repository and not through plain SQL: a transaction before `controlled_from`, a purchase moved off the card, an installment added later, a transfer used as a payment, no entry, moved account, wrong sum, payment without its row, changed amount, closed month in every direction, credit of a closed bill, append-only, purge.
+- The bill to close: the read and the closing find the same figure, with and without the month's bill row, and the read writes nothing.
+- An entry dated before the start: its category and planting may be corrected with the month open; its value, date or card may not.
+- An inter-company payment of a payroll title, B purged: A's list still names A's records.
+- **Measured in C2:** the plan of `check_card_transaction`'s search by `card_transaction_id` or `bank_transaction_id` with 100 thousand payments, custom and generic, since it runs at the commit of every transaction.
 - Two identical payments of a part: one 201, one 409. The same `Idempotency-Key` twice: one entry.
 - The figure at closing: a bill of 500,00 after a credit of 100,00 closes with 400,00; undoing the payment behind that credit is refused.
 - A full card number in each name field, by the API and by the assistant: refused, in no log, audit or stored preview.
