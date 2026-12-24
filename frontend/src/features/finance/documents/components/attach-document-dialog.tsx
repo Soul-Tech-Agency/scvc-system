@@ -261,7 +261,7 @@ function Form({
       setPreviewing(true);
       announce(ATTACH_DIALOG_TEXTS.reading);
       try {
-        const result = await previewXml(ready);
+        const result = await previewXml(ready, undefined, upload.companyId);
         setPreview(result);
         setType("nota_fiscal");
         setValues(valuesFromDocument("nota_fiscal", result.fields));
@@ -277,7 +277,7 @@ function Form({
     }
     if (digest && !editing) {
       try {
-        const found = await checkDuplicates({ sha256: digest });
+        const found = await checkDuplicates({ sha256: digest }, undefined, upload.companyId);
         setHits((old) => ({ ...old, file: found.duplicates, restricted: found.restricted_count }));
         if (found.duplicates.length > 0) announce(DUPLICATE_TEXTS.found);
       } catch {
@@ -313,7 +313,11 @@ function Form({
     const text = String(values[name] ?? "");
     if (text === "" || errors[name]) return;
     try {
-      const found = await checkDuplicates(name === "access_key" ? { access_key: text } : { transaction_id: text });
+      const found = await checkDuplicates(
+        name === "access_key" ? { access_key: text } : { transaction_id: text },
+        undefined,
+        upload.companyId,
+      );
       setHits((old) => (name === "access_key" ? { ...old, key: found.duplicates } : { ...old, tx: found.duplicates }));
       if (found.duplicates.length > 0) announce(DUPLICATE_TEXTS.found);
     } catch {
@@ -411,7 +415,7 @@ function Form({
           onClose();
           return;
         }
-        await update.mutateAsync({ id: current.id, version: current.version, fields: changes });
+        await update.mutateAsync({ id: current.id, version: current.version, fields: changes, companyId: upload.companyId });
         notify.success(ATTACH_DIALOG_TEXTS.saved);
         onDone(current, false);
         return;

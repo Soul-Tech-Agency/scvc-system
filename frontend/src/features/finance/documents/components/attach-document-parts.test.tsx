@@ -350,6 +350,66 @@ describe("AttachDocumentDialog sending in parts", () => {
     expect(linked).toEqual([COMPANY]);
   });
 
+  it("looks for duplicates, by file and by access key, in the company the dialog opened with", async () => {
+    const asked: string[] = [];
+    server.use(
+      rawHttp.get(URL_OF("/documents/duplicates"), ({ request }) => {
+        const by = new URL(request.url).searchParams.has("sha256") ? "file" : "key";
+        asked.push(`${by} ${request.headers.get("X-Company-Id")}`);
+        return HttpResponse.json({ duplicates: [], restricted_count: 0 });
+      }),
+    );
+    renderPage(<Host />);
+    const dialog = await screen.findByRole("dialog");
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.upload(dialog.querySelector("input[type=file]") as HTMLInputElement, fileOf(600, "pix.pdf"));
+    await waitFor(() => expect(asked).toEqual([`file ${COMPANY}`]));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Tipo do documento/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Nota fiscal" }));
+    const toggle = within(dialog).getByRole("button", { name: /Dados do documento/ });
+    if (toggle.getAttribute("aria-expanded") !== "true") await userEvent.click(toggle);
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Chave de acesso/ }), "3526");
+    await userEvent.tab();
+    await waitFor(() => expect(asked).toEqual([`file ${COMPANY}`, `key ${COMPANY}`]));
+  });
+
+  it("reads the XML in the company the dialog opened with", async () => {
+    const read: (string | null)[] = [];
+    server.use(
+      rawHttp.post(URL_OF("/documents/xml-preview"), ({ request }) => {
+        read.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json({ error: { code: "invalid", message: "XML recusado.", field: "file" } }, { status: 422 });
+      }),
+    );
+    renderPage(<Host />);
+    const dialog = await screen.findByRole("dialog");
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.upload(dialog.querySelector("input[type=file]") as HTMLInputElement, fileOf(600, "nota.xml", "text/xml"));
+    expect(await within(dialog).findByText("XML recusado.")).toBeInTheDocument();
+    expect(read).toEqual([COMPANY]);
+  });
+
+  it("saves the edited data in the company the dialog opened with", async () => {
+    const saved: (string | null)[] = [];
+    const document = aDocument({ id: "doc-1", type: "outro", fields: {} });
+    server.use(
+      rawHttp.patch(URL_OF("/documents/:id"), ({ request }) => {
+        saved.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json({ data: document });
+      }),
+    );
+    renderPage(<Host mode={{ kind: "edit", document }} />);
+    const dialog = await screen.findByRole("dialog");
+    act(() => setActiveCompanyId(OTHER));
+    const toggle = within(dialog).getByRole("button", { name: /Dados do documento/ });
+    if (toggle.getAttribute("aria-expanded") !== "true") await userEvent.click(toggle);
+    const field = within(dialog).getAllByRole("textbox").find((each) => !(each as HTMLInputElement).disabled);
+    if (!field) throw new Error("no field to edit");
+    await userEvent.type(field, "1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(saved).toEqual([COMPANY]));
+  });
+
   it("replaces a document's file with the replace purpose", async () => {
     const document = aDocument({ id: "doc-1" });
     await send(fileOf(600, "novo.pdf"), { kind: "replace", document });
@@ -500,6 +560,23 @@ describe("settlement dialog's comprovante in parts", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Vincular o mesmo documento" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Comprovante vinculado."));
     expect(linked).toEqual([COMPANY]);
+  });
+
+  it("looks for a repeated comprovante in the company the dialog opened with", async () => {
+    const asked: (string | null)[] = [];
+    server.use(
+      rawHttp.get(URL_OF("/documents/duplicates"), ({ request }) => {
+        asked.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json({ duplicates: [], restricted_count: 0 });
+      }),
+    );
+    serveAccounts([anAccount()]);
+    renderPage(<SettlementDialog open onOpenChange={vi.fn()} title={aTitle()} />);
+    const dialog = await screen.findByRole("dialog", { name: /Dar baixa em/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: /Comprovante \(opcional\)/ }));
+    act(() => setActiveCompanyId(OTHER));
+    await userEvent.upload(dialog.querySelector("input[type=file]") as HTMLInputElement, fileOf(600, "pix.pdf"));
+    await waitFor(() => expect(asked).toEqual([COMPANY]));
   });
 
   it("cancels a second try too and stays on the result", async () => {

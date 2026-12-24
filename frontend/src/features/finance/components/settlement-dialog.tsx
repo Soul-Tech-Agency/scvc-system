@@ -208,9 +208,9 @@ function SettlementForm({
   onReceiptFailed: (failure: ReceiptFailure) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const receipt = useReceiptDraft();
-  const [sending, setSending] = useState(false);
   const upload = useFileUpload("finance_document");
+  const receipt = useReceiptDraft(upload.companyId);
+  const [sending, setSending] = useState(false);
   const queryClient = useQueryClient();
   const registerIntercompany = useRegisterIntercompanyPayment();
   const kind = kindOf(title);

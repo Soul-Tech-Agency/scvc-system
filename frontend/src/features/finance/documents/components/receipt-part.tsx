@@ -82,7 +82,7 @@ export type ReceiptDraft = ReceiptSnapshot & {
   validate: () => boolean;
 };
 
-export function useReceiptDraft(): ReceiptDraft {
+export function useReceiptDraft(companyId: string | undefined): ReceiptDraft {
   const [file, setFile] = useState<File | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
   const [sha256, setSha256] = useState<string | null>(null);
@@ -120,7 +120,7 @@ export function useReceiptDraft(): ReceiptDraft {
       setSha256(digest);
       if (digest) {
         try {
-          const found = await checkDuplicates({ sha256: digest });
+          const found = await checkDuplicates({ sha256: digest }, undefined, companyId);
           setHits(found.duplicates);
           setRestrictedCount(found.restricted_count);
         } catch {
