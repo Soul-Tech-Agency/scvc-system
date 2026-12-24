@@ -39,7 +39,7 @@ async function open(title: Title = aTitle(), onSettled?: () => void) {
   await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
   const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
   await waitFor(() =>
-    expect(within(dialog).getByRole("combobox", { name: /Pagar com a conta|Receber na conta/ })).toHaveTextContent(
+    expect(within(dialog).getByRole("combobox", { name: /Pagar com|Receber na conta/ })).toHaveTextContent(
       "Sicredi Principal",
     ),
   );
@@ -132,7 +132,7 @@ describe("SettlementDialog: API failures", () => {
     await give(dialog);
 
     await waitFor(() =>
-      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveAccessibleDescription(
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveAccessibleDescription(
         "A conta foi removida.",
       ),
     );
@@ -225,7 +225,7 @@ describe("SettlementDialog: closing and the keyboard", () => {
     renderPage(<Opener title={aTitle()} />);
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveFocus());
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveFocus());
     await give(dialog);
 
     expect(await within(dialog).findByText("Escolha a conta.")).toBeInTheDocument();

@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
+import { onCard } from "../lib/card-texts";
 import {
   BROKERAGE_ORIGIN,
   isIntercompanyOrigin,
@@ -441,9 +442,21 @@ function AccountName({ settlement, kind }: { settlement: Settlement; kind: Title
       </span>
     );
   }
-  if (settlement.account_name === null || settlement.account_id === null) return <>{REMOVED_ACCOUNT_LABEL}</>;
-  if (!canRead) return <>{settlement.account_name}</>;
-  return <TextLink href={statementPath(settlement.account_id)}>{settlement.account_name}</TextLink>;
+  const account =
+    settlement.account_name === null || settlement.account_id === null ? (
+      REMOVED_ACCOUNT_LABEL
+    ) : canRead ? (
+      <TextLink href={statementPath(settlement.account_id)}>{settlement.account_name}</TextLink>
+    ) : (
+      settlement.account_name
+    );
+  if (!settlement.card) return <>{account}</>;
+  return (
+    <span className="flex flex-col wrap-anywhere">
+      <span>{account}</span>
+      <span className="text-sm text-muted-foreground">{onCard(settlement.card.name)}</span>
+    </span>
+  );
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {

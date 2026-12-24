@@ -52,7 +52,7 @@ pub struct Batch {
     opens: HashMap<(Uuid, i64), i64>,
     bound: HashSet<Uuid>,
     settlements: HashSet<Uuid>,
-    names: HashMap<Uuid, String>,
+    names: HashMap<(String, Uuid), String>,
     balances: Vec<(Option<Uuid>, String, i64)>,
     items: usize,
     due: usize,
@@ -230,12 +230,13 @@ impl Assistant {
     ) -> Result<String, ToolFailure> {
         let path = record_path(collection, id)?;
         let id = uuid_of(id).ok_or_else(|| ToolFailure::new("Identificador inválido."))?;
-        if let Some(name) = batch.names.get(&id) {
+        let key = (collection.to_owned(), id);
+        if let Some(name) = batch.names.get(&key) {
             return Ok(name.clone());
         }
         let record = self.record(identity, employees, &path).await?;
         let name = clean(&record["name"]);
-        batch.names.insert(id, name.clone());
+        batch.names.insert(key, name.clone());
         Ok(name)
     }
 

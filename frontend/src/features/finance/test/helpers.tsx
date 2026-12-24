@@ -11,6 +11,7 @@ import { renderInCompany } from "@/test/render";
 import { anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
+type CardData = components["schemas"]["CardData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type TransactionData = components["schemas"]["TransactionData"];
 type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
@@ -60,6 +61,22 @@ export function serveAccounts(rows: AccountData[], total?: number): Served {
     http.get("/accounts/{id}", ({ params, response }) => {
       const account = rows.find((row) => row.id === params.id);
       return account ? response(200).json({ data: anAccountDetail(account) }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return record;
+}
+
+export function serveCards(rows: CardData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/cards", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+    http.get("/cards/{id}", ({ params, response }) => {
+      const card = rows.find((row) => row.id === params.id);
+      return card ? response(200).json({ data: card }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;

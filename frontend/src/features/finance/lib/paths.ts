@@ -1,6 +1,7 @@
 export const FINANCE_PATHS = {
   accounts: "/financeiro/contas",
   newAccount: "/financeiro/contas/nova",
+  newCard: "/financeiro/contas/cartoes/novo",
   transactions: "/financeiro/lancamentos",
   newTransaction: "/financeiro/lancamentos/novo",
   categories: "/financeiro/categorias",
@@ -14,6 +15,10 @@ export const FINANCE_PATHS = {
 
 export function accountPath(id: string): string {
   return `${FINANCE_PATHS.accounts}/${id}`;
+}
+
+export function cardPath(id: string): string {
+  return `${FINANCE_PATHS.accounts}/cartoes/${id}`;
 }
 
 export function titlePath(id: string, direction: "in" | "out"): string {

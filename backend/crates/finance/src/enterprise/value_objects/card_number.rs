@@ -67,7 +67,12 @@ fn joins_digits(character: char) -> bool {
 /// to 19 of a longer block. Spaces, dashes, dots and underscores join groups, invisible characters
 /// are ignored, and anything else, a slash included, ends the run.
 fn holds_card_number(text: &str) -> bool {
-    let text = text.replace(['\u{ad}', '\u{200b}', '\u{2060}'], "");
+    let text = text.replace(
+        [
+            '\u{ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}',
+        ],
+        "",
+    );
     text.split(|character: char| digit_of(character).is_none() && !joins_digits(character))
         .any(|run| {
             let groups: Vec<Vec<u32>> = run
@@ -167,6 +172,7 @@ mod tests {
             "4111 1111 1111 11111228",
             "41111111 11111111228",
             "4111\u{200b}1111\u{ad}1111\u{2060}1111",
+            "4111\u{200c}1111\u{200d}1111\u{feff}1111",
         ] {
             assert!(
                 check_no_card_number("name", text, CARD_NAME_REFUSED).is_err(),

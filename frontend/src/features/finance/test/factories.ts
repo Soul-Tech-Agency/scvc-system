@@ -2,6 +2,7 @@ import type { components } from "@/lib/api/schema";
 
 import type { AccountDetailData, VersionedTransaction } from "../api/correction-contract";
 
+type CardData = components["schemas"]["CardData"];
 type AccountData = components["schemas"]["AccountData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
@@ -157,6 +158,22 @@ export function aCard(overrides: Partial<AccountData> = {}): AccountData {
   });
 }
 
+export const DEBIT_CARD_ID = "01960000-0000-7000-8000-0000000000c5";
+
+export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
+  return {
+    id: DEBIT_CARD_ID,
+    kind: "debit",
+    name: "Cartão da oficina",
+    brand: "Bandeira Exemplo",
+    last_digits: "0042",
+    bank_account_id: ACCOUNT_ID,
+    bank_account_name: "Sicredi Principal",
+    version: 0,
+    ...overrides,
+  };
+}
+
 export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
   return {
     id: "01960000-0000-7000-8000-0000000000d1",
@@ -173,6 +190,7 @@ export function aTransaction(overrides: Partial<VersionedTransaction> = {}): Ver
     category_name: "Outras despesas",
     counterpart_account_id: null,
     counterpart_account_name: null,
+    card: null,
     title_id: null,
     planting_id: null,
     planting_name: null,
@@ -294,6 +312,7 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     installment_number: 1,
     account_id: ACCOUNT_ID,
     account_name: "Sicredi Principal",
+    card: null,
     amount: 1_098_000,
     interest: 0,
     discount: 0,

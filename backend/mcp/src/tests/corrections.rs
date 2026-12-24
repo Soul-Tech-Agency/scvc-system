@@ -62,8 +62,12 @@ async fn server() -> (super::Server, Shared, Sent) {
             .route(
                 "/cards/{id}",
                 get(|Path(id): Path<String>| async move {
-                    let name = if id == CARD { "Cartão da oficina" } else { "Cartão do posto" };
-                    Json(json!({ "data": { "id": id, "kind": "debit", "name": name } }))
+                    let name = match id.as_str() {
+                        CARD => "Cartão da oficina",
+                        OTHER_CARD => "Cartão do posto",
+                        _ => return Err(StatusCode::NOT_FOUND),
+                    };
+                    Ok(Json(json!({ "data": { "id": id, "kind": "debit", "name": name } })))
                 }),
             )
             .route(
@@ -366,6 +370,24 @@ async fn a_register_names_the_card_it_is_paid_with() {
             "Cartão: Cartão da oficina",
         ]
     );
+}
+
+#[tokio::test]
+async fn an_account_sent_as_the_card_is_refused() {
+    let (server, ledger, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([{
+            "operation_id": "finance_settlement_register",
+            "body": {
+                "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
+                "amount": 100, "settled_on": "2026-11-09", "card_id": SICREDI,
+            },
+        }]),
+    )
+    .await;
+    assert!(error, "{answer}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
 #[tokio::test]

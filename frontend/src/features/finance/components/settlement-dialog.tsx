@@ -36,9 +36,11 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
 import { useAccounts } from "../api/accounts";
-import { financeAccountKeys, titleKeys } from "../api/keys";
+import { useCards } from "../api/cards";
+import { cardKeys, financeAccountKeys, titleKeys } from "../api/keys";
 import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../api/settlements";
 import { titleQueryOptions, type Installment, type Title } from "../api/titles";
+import { CARD_TEXTS } from "../lib/card-texts";
 import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
@@ -109,7 +111,7 @@ export const SETTLEMENT_TEXTS = {
 export const DIRECTION_TEXTS: Readonly<
   Record<TitleKind, { account: string; amount: string; net: string; direction: "in" | "out" }>
 > = {
-  payable: { account: "Pagar com a conta", amount: "Valor pago", net: "Sai da conta", direction: "out" },
+  payable: { account: CARD_TEXTS.payWith, amount: "Valor pago", net: "Sai da conta", direction: "out" },
   receivable: {
     account: "Receber na conta",
     amount: "Valor recebido",
@@ -126,6 +128,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     forbidden: "alert",
     network: "alert",
     account_not_offered: "account",
+    card_account_changed: "account",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
     [PERIOD_CLOSED]: "alert",
@@ -136,6 +139,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     interest: "interest",
     discount: "discount",
     account_id: "account",
+    card_id: "account",
     installment_number: "installment",
   },
 };
@@ -221,6 +225,8 @@ function SettlementForm({
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
+  const cards = useCards({ enabled: canReadAccounts, companyId: upload.companyId });
+  const cardRows = cards.data?.data ?? [];
   const open = openInstallments(title);
   const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
   const owedOf = useMemo(() => {
@@ -253,7 +259,7 @@ function SettlementForm({
   const [extrasOpen, setExtrasOpen] = useState(false);
   const list = accounts.data?.data ?? [];
   const accountCount = accounts.data ? accounts.data.meta.total : null;
-  const onlyAccount = accountCount === 1 ? (list[0]?.id ?? null) : null;
+  const onlyAccount = accountCount === 1 && !cards.isPending && cardRows.length === 0 ? (list[0]?.id ?? null) : null;
   const chosen = open.find((installment) => String(installment.number) === values.installment) ?? null;
   const amount = typeof values.amount === "number" ? values.amount : null;
   const interest = typeof values.interest === "number" ? values.interest : 0;
@@ -266,10 +272,11 @@ function SettlementForm({
     mayUseOffered && values.account
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
       : undefined;
+  const cardChoice = cardRows.find((card) => card.id === values.account) ?? null;
   const account = list.find((each) => each.id === values.account) ?? null;
   const offeredSettled = !mayUseOffered || (!offeredRows.isPending && !offeredRows.isFetching);
   const staleAccount =
-    Boolean(values.account) && accounts.data !== undefined && account === null && !offeredChoice && offeredSettled;
+    Boolean(values.account) && accounts.data !== undefined && account === null && !cardChoice && !cards.isPending && !offeredChoice && offeredSettled;
   const showExtras =
     extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
   const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
@@ -283,10 +290,10 @@ function SettlementForm({
 
   useEffect(() => {
     if (focused.current) return;
-    if (canReadAccounts && accountCount === null) return;
+    if (canReadAccounts && (accountCount === null || cards.isPending)) return;
     focused.current = true;
-    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
-  }, [accountCount, canReadAccounts, form]);
+    form.setFocus(canReadAccounts && (accountCount ?? 0) + cardRows.length > 1 ? "account" : "amount");
+  }, [accountCount, cardRows.length, cards.isPending, canReadAccounts, form]);
 
   useEffect(() => {
     if (staleAccount) form.setValue("account", null);
@@ -303,6 +310,7 @@ function SettlementForm({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
   };
 
@@ -356,7 +364,7 @@ function SettlementForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
-    if (!offeredChoice && !list.some((each) => each.id === valid.account)) {
+    if (!offeredChoice && !cardChoice && !list.some((each) => each.id === valid.account)) {
       form.setValue("account", null);
       throw new ApiError({
         status: 422,
@@ -376,7 +384,8 @@ function SettlementForm({
         companyId: upload.companyId,
         title_id: title.id,
         installment_number: valid.installment,
-        account_id: valid.account,
+        account_id: cardChoice?.bank_account_id ?? valid.account,
+        ...(cardChoice ? { card_id: cardChoice.id } : {}),
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
@@ -388,6 +397,10 @@ function SettlementForm({
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+        }
+        if (error.code === "card_account_changed") {
+          form.setValue("account", null);
+          void queryClient.invalidateQueries({ queryKey: cardKeys.all });
         }
         if (isNotFound(error)) {
           notify.error(error.message);
@@ -482,6 +495,7 @@ function SettlementForm({
                 {...controlProps}
                 ref={field.ref}
                 offered={allowOffered}
+                cards
                 companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {
@@ -597,7 +611,7 @@ function SettlementForm({
           {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
           <NetLine
             label={texts.net}
-            accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (account?.name ?? null)}
+            accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (cardChoice?.bank_account_name ?? account?.name ?? null)}
             net={net}
           />
           <DialogFooter>
