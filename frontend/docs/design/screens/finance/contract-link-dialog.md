@@ -37,7 +37,7 @@ Create, opened from a sale contract:
 
 Change the quantity (opened from a link's menu): the title is "Alterar a quantidade da ligação"; the contract field is replaced by two `LabeledValue`s ("Contrato de venda: 004/2026 · Empresa B", "Contrato de compra: 011/2026 · Produtor A"; without a number, the partner's name alone, `contract.md`, "How a contract is named"); the button is "Salvar".
 
-`sm:max-w-lg`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-lg`. Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 

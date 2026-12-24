@@ -58,7 +58,7 @@ The "Parcela" field shows only when the conta has more than one parcela not sett
 
 A conta a receber says "Receber na conta", "Valor recebido", and "Entra na conta Sicredi Principal: R$ …". The button is "Dar baixa" in both.
 
-`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 

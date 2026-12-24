@@ -142,7 +142,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-md`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-md`. Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -209,7 +209,7 @@ As built (flat names; Q34 answered):
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. Dialogs are full width at the bottom, with rounded top corners and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

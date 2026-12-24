@@ -163,7 +163,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`; below 640 px full width with 16 px margins, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
+`sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
 
 - **Title:** "Estornar {registro}?": "a saída de {produto}", "a perda de {produto}", "o ajuste de {produto}" (the product as in the page title).
 - **Body, by case:**
