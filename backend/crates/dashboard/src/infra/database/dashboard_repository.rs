@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::PgPool;
@@ -7,7 +8,7 @@ use uuid::Uuid;
 use super::INBOX;
 use crate::application::layout_state::cards_state;
 use crate::application::repositories::traits::dashboard_repository::{
-    DashboardRepository, PurgeScope,
+    DashboardRepository, EndedDashboard, PurgeScope,
 };
 use crate::enterprise::entities::dashboard::Dashboard;
 use crate::infra::layout_json::stored_layout;
@@ -109,6 +110,58 @@ impl DashboardRepository for PgDashboardRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn find_created_until(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        created_until: DateTime<Utc>,
+    ) -> Result<Option<EndedDashboard>, RepositoryError> {
+        let row: Option<(Uuid, i32, serde_json::Value)> = sqlx::query_as(
+            "SELECT id, version, layout FROM dashboard.dashboards
+             WHERE company_id = $1 AND user_id = $2 AND created_at <= $3",
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .bind(created_until)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(id, version, layout)| EndedDashboard {
+            id,
+            company_id,
+            user_id,
+            version,
+            layout,
+        }))
+    }
+
+    async fn delete(
+        &self,
+        dashboard: &EndedDashboard,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        let deleted = sqlx::query(
+            "DELETE FROM dashboard.dashboards
+             WHERE company_id = $1 AND user_id = $2 AND id = $3 AND version = $4",
+        )
+        .bind(dashboard.company_id)
+        .bind(dashboard.user_id)
+        .bind(dashboard.id)
+        .bind(dashboard.version)
+        .execute(&mut *tx)
+        .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(conflict());
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     async fn count(&self, scope: PurgeScope) -> Result<i64, RepositoryError> {

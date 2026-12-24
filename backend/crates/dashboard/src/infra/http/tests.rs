@@ -625,7 +625,7 @@ async fn a_purge_deletes_its_dashboards_once(pool: PgPool) {
             company_id: other_company,
         },
     );
-    let [user, company] = subscribers(pool.clone()).try_into().ok().unwrap();
+    let [user, company, _] = subscribers(pool.clone()).try_into().ok().unwrap();
 
     user.handle(&user_purged).await.unwrap();
     assert_eq!(api.rows().await, 2);
