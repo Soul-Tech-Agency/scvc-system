@@ -27,16 +27,18 @@ The assistant sends each item with `Assistant-Confirmation: <token>; item=<index
 | Case | Answer |
 |---|---|
 | no header, or not `scc_...; item=<n>; batch=<hex>` | 403 `forbidden` |
-| unknown token, or another member, company, or connection | 404 `not_found` |
-| expired, unless the request is an item of the batch that is `running` | 409 `confirmation_expired`, "A confirmação expirou. Gere uma nova prévia." |
+| unknown token (never issued, or deleted by the clean-up), or another member, company, or connection | `ConfirmedItem::Unknown`, which `app` answers 404 `confirmation_unknown`, "Registro não encontrado.", the same body for every cause |
+| item `done` or `failed` | `ConfirmedItem::Replay`: its stored status and the answer's summary, without running again, expired or not and also after every item finished; it doesn't extend `expires_at` |
+| item `running` for less than 2 minutes (a concurrent repeat), expired or not | 409 `confirmation_running`, "Este item ainda está sendo gravado. Aguarde e confira na tela." |
+| item `running` for 2 minutes or more (interrupted by a failure), expired or not | 409 `confirmation_unconfirmed`, "Não confirmado; confira na tela."; never retried with that token |
+| expired | 409 `confirmation_expired`, "A confirmação expirou. Gere uma nova prévia." |
 | refused by the member on the screen | 409 `confirmation_refused`, "Você recusou esta confirmação na tela do sistema. Nada foi enviado." (the token is spent) |
-| every item `done` or `failed` | 409 `confirmation_used`, "Esta confirmação já foi usada." |
+| every item `done` or `failed`, and the request is none of them | 409 `confirmation_used`, "Esta confirmação já foi usada." |
 | `batch` differs from the stored one, unknown index, or the request hashes to another `item_sha256` | 409 `confirmation_changed`, "O lote mudou depois da prévia. Gere uma nova prévia." |
 | approval `required` (not yet approved) | `ConfirmedItem::AwaitingApproval`, which `app` answers 409 `confirmation_awaiting_approval`, "Aprove esta confirmação na tela do sistema antes de continuar: {app_url}/assistente/aprovar?c={id}", with the link also in `error.url`; the item stays `pending` and the token stays valid until `expires_at` |
 | item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
-| item `running` for less than 2 minutes (a concurrent repeat), expired or not | 409 `confirmation_running`, "Este item ainda está sendo gravado. Aguarde e confira na tela." |
-| item `running` for 2 minutes or more (interrupted by a failure), expired or not | 409 `confirmation_unconfirmed`, "Não confirmado; confira na tela."; never retried with that token |
-| item `done` or `failed` | `ConfirmedItem::Replay`: its stored status and the answer's summary, without running again |
+
+"Item" in the table is the request's item: same `batch`, known index, same `item_sha256`. Before this table, `app` checks the scope, the payroll rules and the member's permission for the operation (403 `forbidden`), so a member who lost the permission never gets a stored answer.
 
 After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, body)` stores the answer. Since the batch hash travels with every item, a batch changed in anything is refused at its first item, before any write.
 

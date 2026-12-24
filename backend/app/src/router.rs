@@ -6932,13 +6932,25 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        let (status, used) = mcp_send(
+        let (status, replayed) = mcp_send(
             &api.router,
             "POST",
             "/partners",
             &access,
             Some(&first),
             &ana,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(replayed, again);
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
+        let (status, used) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&first),
+            &bia,
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -6988,7 +7000,7 @@ mod tests {
         );
 
         let foreign = format!("scc_{}; item=0; batch={batch}", "x".repeat(43));
-        let (status, _) = mcp_send(
+        let (status, body) = mcp_send(
             &api.router,
             "POST",
             "/partners",
@@ -6998,6 +7010,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, unknown_confirmation());
 
         sqlx::query(
             "UPDATE auth.assistant_confirmations SET expires_at = now() - interval '1 second'",
@@ -7018,6 +7031,95 @@ mod tests {
         assert_eq!(body["error"]["code"], "confirmation_expired");
         assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
         assert_eq!(partners_named(&api.pool, "Ana Mudada").await, 0);
+    }
+
+    fn unknown_confirmation() -> Value {
+        json!({ "error": { "code": "confirmation_unknown", "message": "Registro não encontrado." } })
+    }
+
+    #[sqlx::test]
+    async fn a_batch_sent_again_after_the_expiry_answers_each_item_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let partners = [
+            new_partner("Ana Produtora", "529.982.247-25"),
+            new_partner("Bia Produtora", "111.444.777-35"),
+            new_partner("Caio Produtor", "123.456.789-09"),
+        ];
+        let items: Vec<_> = partners
+            .iter()
+            .map(|partner| ("POST", "/partners", partner.clone()))
+            .collect();
+        let (token, batch) = preview(&api.router, &access, &items).await;
+        let send = |index: usize| {
+            let header = format!("{token}; item={index}; batch={batch}");
+            let (router, access, partner) = (&api.router, &access, &partners[index]);
+            async move { mcp_send(router, "POST", "/partners", access, Some(&header), partner).await }
+        };
+        let (status, created) = send(0).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        sqlx::query(
+            "UPDATE auth.assistant_confirmation_items
+             SET state = 'running', started_at = now() - interval '10 minutes' WHERE index = 1",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE auth.assistant_confirmations SET expires_at = now() - interval '1 second'",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let expiry = "SELECT expires_at FROM auth.assistant_confirmations";
+        let expires_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(expiry)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+
+        let (done, replayed) = send(0).await;
+        let (unconfirmed, running) = send(1).await;
+        let (expired, pending) = send(2).await;
+
+        assert_eq!(done, StatusCode::CREATED);
+        assert_eq!(replayed, json!({ "data": { "id": created["data"]["id"] } }));
+        assert_eq!(unconfirmed, StatusCode::CONFLICT);
+        assert_eq!(running["error"]["code"], "confirmation_unconfirmed");
+        assert_eq!(expired, StatusCode::CONFLICT);
+        assert_eq!(pending["error"]["code"], "confirmation_expired");
+        for (name, count) in [
+            ("Ana Produtora", 1),
+            ("Bia Produtora", 0),
+            ("Caio Produtor", 0),
+        ] {
+            assert_eq!(partners_named(&api.pool, name).await, count, "{name}");
+        }
+        let kept: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(expiry)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, expires_at);
+
+        sqlx::query("UPDATE party.members SET role = 'restricted'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, refused) = send(0).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "forbidden");
+
+        sqlx::query("DELETE FROM auth.assistant_confirmations")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.members SET role = 'owner'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, unknown) = send(0).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(unknown, unknown_confirmation());
     }
 
     #[sqlx::test]
@@ -8582,8 +8684,8 @@ mod tests {
         assert_eq!(first, StatusCode::UNPROCESSABLE_ENTITY, "{ran}");
         assert_eq!(ran["error"]["code"], "fiscal_profile_incomplete");
         let (second, again) = apply_issue(&api, &access, &registered, sale).await;
-        assert_eq!(second, StatusCode::CONFLICT, "{again}");
-        assert_eq!(again["error"]["code"], "confirmation_used");
+        assert_eq!(second, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
+        assert_eq!(again["error"]["code"], "fiscal_profile_incomplete");
         assert_eq!(confirmation_items_started(&api.pool).await, 1);
 
         let summaries: i64 = sqlx::query_scalar(
@@ -10392,7 +10494,7 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
-        assert_eq!(refused, unknown_record());
+        assert_eq!(refused, unknown_confirmation());
         assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
         assert_eq!(confirmation_items_started(&api.pool).await, 0);
 

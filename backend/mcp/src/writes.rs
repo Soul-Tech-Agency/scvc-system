@@ -17,9 +17,11 @@ pub const WRITES_PER_HOUR: u32 = 300;
 pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
 pub(crate) const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
 pub(crate) const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
+const EXPIRED: &str = "confirmation_expired";
+const UNKNOWN: &str = "confirmation_unknown";
 const STOPPING: [&str; 4] = [
     "confirmation_changed",
-    "confirmation_expired",
+    EXPIRED,
     "confirmation_used",
     "confirmation_refused",
 ];
@@ -547,6 +549,12 @@ impl Assistant {
         let status = response.status;
         if status.is_success() {
             let mut body = response.json()?;
+            if body["data"].is_null() {
+                return Ok(answer(crate::stock::every(
+                    count,
+                    &json!({ "status": "done", "data": null, "message": ALREADY_WRITTEN }),
+                )));
+            }
             let data = match privacy::apply("", &mut body, employees) {
                 Ok(()) => body["data"].take(),
                 Err(_) => Value::Null,
@@ -575,7 +583,9 @@ impl Assistant {
                     message,
                 });
             }
-            (_, Some("confirmation_unconfirmed" | "confirmation_running")) => unconfirmed(),
+            (_, Some("confirmation_unconfirmed" | "confirmation_running" | UNKNOWN)) => {
+                unconfirmed()
+            }
             (status, _) if status.is_server_error() => unconfirmed(),
             (StatusCode::CONFLICT, Some(crate::stock::CONTENTION_CODE)) => crate::stock::every(
                 count,
@@ -589,8 +599,7 @@ impl Assistant {
                 let failed = error["error"]["index"]
                     .as_u64()
                     .and_then(|index| usize::try_from(index).ok())
-                    .filter(|index| *index < count)
-                    .unwrap_or(0);
+                    .filter(|index| *index < count);
                 crate::stock::refused(count, failed, code, &message)
             }
         };
@@ -636,10 +645,20 @@ impl Assistant {
         }
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<String> = None;
+        let mut unknown = false;
         let titles = crate::corrections::titles_of(items).ok_or_else(|| {
             ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
         })?;
         for (index, item) in items.iter().enumerate() {
+            if unknown {
+                let (method, path) = route(item);
+                let invoice = method
+                    .parse()
+                    .ok()
+                    .and_then(|method| invoice_write(&method, &path));
+                results.push(unconfirmed_item(index, invoice, &path, &item["body"]));
+                continue;
+            }
             if let Some(reason) = &stopped {
                 results.push(json!({ "index": index, "status": "pending", "message": reason }));
                 continue;
@@ -710,7 +729,7 @@ impl Assistant {
             };
             let status = response.status;
             if status.is_success() {
-                let mut body = response.json()?;
+                let mut body = response.json().unwrap_or_default();
                 let data = match privacy::apply("", &mut body, &employees) {
                     Ok(()) => body["data"].take(),
                     Err(_) => Value::Null,
@@ -743,6 +762,21 @@ impl Assistant {
                 (_, Some("confirmation_used")) if invoice.is_some() => {
                     results.push(unconfirmed());
                 }
+                (_, Some(EXPIRED)) => {
+                    results.push(json!({ "index": index, "status": "failed", "code": EXPIRED, "message": message }));
+                    if results.len() == items.len()
+                        && results.iter().all(|result| result["code"] == EXPIRED)
+                    {
+                        return Err(ToolFailure {
+                            status: Some(status),
+                            message,
+                        });
+                    }
+                }
+                (_, Some(UNKNOWN)) => {
+                    results.push(unconfirmed());
+                    unknown = true;
+                }
                 (_, Some(code)) if STOPPING.contains(&code) => {
                     if index == 0 {
                         return Err(ToolFailure {
@@ -753,10 +787,7 @@ impl Assistant {
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
                     stopped = Some(message);
                 }
-                (_, Some("confirmation_unconfirmed")) => {
-                    results.push(unconfirmed());
-                }
-                (_, Some("confirmation_running")) if invoice.is_some() => {
+                (_, Some("confirmation_unconfirmed" | "confirmation_running")) => {
                     results.push(unconfirmed());
                 }
                 (_, Some("confirmation_awaiting_approval")) => {
@@ -810,6 +841,7 @@ impl Assistant {
     }
 }
 
+const ALREADY_WRITTEN: &str = "Já gravado.";
 const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =

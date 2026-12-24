@@ -326,6 +326,9 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),
     }
+    if let Err(refusal) = assistant_gate::check_member(&actor, &call.operation) {
+        return refusal.into_response();
+    }
     let pool = &gate.pool;
     let header = parts
         .headers
@@ -361,6 +364,13 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
                 } })),
             )
                 .into_response();
+        }
+        Ok(auth::ConfirmedItem::Unknown) => {
+            return error_response(
+                StatusCode::NOT_FOUND,
+                "confirmation_unknown",
+                "Registro não encontrado.",
+            );
         }
         Ok(auth::ConfirmedItem::Run(run)) => run,
     };

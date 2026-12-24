@@ -25,6 +25,9 @@ const CONTENDED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e3";
 const BROKEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e4";
 const MOVED_AFTER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
 const PREVIEW_DOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
+const WRITTEN_BEFORE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e8";
+const REFUSED_BEFORE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e9";
+const UNKNOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 /// A product whose name read fails (Peneira N-1).
 const UNNAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
 const QUANTITY: i64 = 75_926_040;
@@ -175,6 +178,15 @@ fn written(header: &str, body: &Value) -> Response {
             json!({ "code": "contention", "message": CONTENTION }),
         ),
         BROKEN => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        WRITTEN_BEFORE => (StatusCode::CREATED, Json(json!({}))).into_response(),
+        REFUSED_BEFORE => error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": "insufficient_stock", "message": "Saldo insuficiente." }),
+        ),
+        UNKNOWN => error(
+            StatusCode::NOT_FOUND,
+            json!({ "code": "confirmation_unknown", "message": "Registro não encontrado." }),
+        ),
         _ => (
             StatusCode::CREATED,
             Json(json!({
@@ -643,6 +655,42 @@ async fn ac18_a_server_error_at_the_apply_reports_the_whole_batch_unconfirmed() 
             item["message"], "Não confirmado; confira na tela.",
             "{applied}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_stock_batch_sent_again_answers_every_movement_alike() {
+    for (product, expected) in [
+        (
+            WRITTEN_BEFORE,
+            json!({ "status": "done", "data": null, "message": "Já gravado." }),
+        ),
+        (
+            REFUSED_BEFORE,
+            json!({ "status": "failed", "code": "insufficient_stock", "message": "Saldo insuficiente." }),
+        ),
+        (
+            UNKNOWN,
+            json!({ "status": "unconfirmed", "message": "Não confirmado; confira na tela." }),
+        ),
+    ] {
+        let (server, _) = server(Shared::default()).await;
+        let shown = ready(
+            &server,
+            json!([
+                adjustment(Some(PARTNER_B), "increase", product),
+                adjustment(Some(PARTNER_B), "increase", product),
+            ]),
+        )
+        .await;
+
+        let applied = apply(&server, &shown["apply"]).await;
+
+        for index in 0..2 {
+            let mut item = expected.clone();
+            item["index"] = json!(index);
+            assert_eq!(applied["items"][index], item, "{applied}");
+        }
     }
 }
 

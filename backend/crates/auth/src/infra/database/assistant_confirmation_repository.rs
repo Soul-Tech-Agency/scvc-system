@@ -307,9 +307,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::secret;
-    use crate::enterprise::entities::assistant_confirmation::{
-        Claim, ItemClaim, ItemInput, Refusal,
-    };
+    use crate::enterprise::entities::assistant_confirmation::{Claim, ItemClaim, ItemInput};
     use crate::infra::database::testing::migrate;
 
     fn owner() -> ConfirmationOwner {
@@ -427,7 +425,7 @@ mod tests {
             found.claim(found.owner, &claim, now),
             Ok(Claim::Replay {
                 status: 201,
-                response: answer
+                response: answer.clone()
             })
         );
         assert!(
@@ -438,7 +436,10 @@ mod tests {
         );
         assert_eq!(
             found.claim(found.owner, &claim, found.expires_at),
-            Err(Refusal::Expired)
+            Ok(Claim::Replay {
+                status: 201,
+                response: answer
+            })
         );
     }
 
