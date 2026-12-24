@@ -104,6 +104,9 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 expect_used = "deny"
 
+[profile.release]
+strip = "symbols"
+
 # RSA key generation and verification in debug builds (the NF-e signature tests generate a test
 # PKI at run time) are about 50 times slower unoptimized.
 [profile.dev.package.num-bigint-dig]

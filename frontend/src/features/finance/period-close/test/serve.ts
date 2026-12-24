@@ -1,3 +1,5 @@
+import { File as NodeFile } from "node:buffer";
+
 import { HttpResponse, http as rawHttp } from "msw";
 import { createOpenApiHttp } from "openapi-msw";
 
@@ -79,13 +81,23 @@ function corsHeaders(request: Request): Record<string, string> {
   };
 }
 
+async function readForm(request: Request): Promise<FormData> {
+  const browserFile = globalThis.File;
+  Object.assign(globalThis, { File: NodeFile });
+  try {
+    return await request.formData();
+  } finally {
+    globalThis.File = browserFile;
+  }
+}
+
 export function serveUpload(answer: (form: FormData) => { status: number; body: unknown }): Served {
   const record = served();
   server.use(
     rawHttp.options(UPLOAD_PATH, ({ request }) => new HttpResponse(null, { status: 204, headers: corsHeaders(request) })),
     rawHttp.post(UPLOAD_PATH, async ({ request }) => {
       record.requests += 1;
-      const form = await request.formData();
+      const form = await readForm(request);
       const { status, body } = answer(form);
       return HttpResponse.json(body as Record<string, unknown>, { status, headers: corsHeaders(request) });
     }),
