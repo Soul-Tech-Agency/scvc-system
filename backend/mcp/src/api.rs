@@ -289,6 +289,7 @@ impl From<ApiError> for ToolFailure {
 }
 
 pub const TOO_LARGE: &str = "Peça uma página menor.";
+pub const REFUSED: &str = "O sistema não conseguiu atender o pedido.";
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
 
 impl ApiResponse {
@@ -315,10 +316,7 @@ impl ApiResponse {
             StatusCode::UNAUTHORIZED => {
                 "A conexão do assistente não vale mais. Conecte o assistente de novo.".to_owned()
             }
-            _ => self
-                .error()
-                .1
-                .unwrap_or_else(|| "O sistema não conseguiu atender o pedido.".to_owned()),
+            _ => self.error().1.unwrap_or_else(|| REFUSED.to_owned()),
         };
         Err(ToolFailure {
             status: Some(status),

@@ -1,10 +1,16 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
 pub const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
+/// What the assistant reads in place of an employee's full name or CPF inside a text.
+pub const MARK: &str = "[funcionário]";
+pub const MARKED: &str = "O texto tem \"[funcionário]\", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema.";
+const CPF_DIGITS: usize = 11;
+const MAX_SEPARATOR: usize = 3;
 const RUNNING_BALANCE: &str = "balance_after";
 const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
@@ -33,17 +39,31 @@ pub fn is_employee_operation(operation_id: &str) -> bool {
 pub struct Employees {
     ids: HashSet<String>,
     names: HashSet<String>,
+    full_names: HashMap<String, Vec<Vec<String>>>,
     documents: HashSet<String>,
     payroll: HashSet<String>,
     payroll_categories: HashSet<String>,
 }
 
-fn normalized(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+/// A combining accent or an invisible format character: part of the word it follows, and left
+/// out of the comparison.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{300}'..='\u{36f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+    )
+}
+
+fn folded(text: &str) -> String {
+    text.to_lowercase()
         .chars()
+        .filter(|c| !is_invisible(*c))
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',
@@ -57,12 +77,49 @@ fn normalized(name: &str) -> String {
         .collect()
 }
 
-fn words(text: &str) -> Vec<String> {
-    normalized(text)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
+fn normalized(name: &str) -> String {
+    folded(&name.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The folded words of `text`, each with its place in it.
+fn words(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut open = false;
+    for (start, c) in text.char_indices() {
+        let end = start + c.len_utf8();
+        if open && (c.is_alphanumeric() || is_invisible(c)) {
+            if let Some(word) = found.last_mut() {
+                word.end = end;
+            }
+        } else {
+            open = c.is_alphanumeric();
+            if open {
+                found.push(start..end);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|place| {
+            let word = folded(&text[place.clone()]);
+            (place, word)
+        })
         .collect()
+}
+
+/// Whether a text sent by the assistant carries `MARK`, at any depth, in any case, accents or
+/// spacing.
+pub fn carries_mark(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.values().any(carries_mark),
+        Value::Array(items) => items.iter().any(carries_mark),
+        Value::String(text) => folded(text)
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '\\')
+            .collect::<String>()
+            .contains(&folded(MARK)),
+        _ => false,
+    }
 }
 
 fn digits(text: &str) -> String {
@@ -143,12 +200,16 @@ impl Employees {
         if let Some(id) = partner["id"].as_str() {
             self.ids.insert(canonical(id));
         }
-        self.names.extend(
-            partner["name"]
-                .as_str()
-                .map(normalized)
-                .filter(|name| !words(name).is_empty()),
-        );
+        if let Some(name) = partner["name"].as_str() {
+            let full: Vec<String> = words(name).into_iter().map(|(_, word)| word).collect();
+            if let Some(first) = full.first() {
+                self.names.insert(normalized(name));
+                let same_start = self.full_names.entry(first.clone()).or_default();
+                if !same_start.contains(&full) {
+                    same_start.push(full);
+                }
+            }
+        }
         self.documents.extend(
             partner["document"]
                 .as_str()
@@ -170,13 +231,107 @@ impl Employees {
             Value::Number(number) => number.to_string(),
             _ => return false,
         };
-        let text_words = words(&text);
         self.is_id(&text)
-            || self.names.iter().any(|employee| {
-                let name = words(employee);
-                text_words.windows(name.len()).any(|window| window == name)
-            })
+            || !self.found_in(&text).is_empty()
             || self.documents.contains(&digits(&text))
+    }
+
+    /// The places of `text` that hold an employee's full name, as whole words with case and
+    /// accents folded, or CPF, with or without punctuation. In order, never overlapping.
+    pub fn found_in(&self, text: &str) -> Vec<Range<usize>> {
+        let mut found = self.names_in(text);
+        found.extend(self.cpfs_in(text));
+        found.sort_by_key(|place| place.start);
+        let mut places: Vec<Range<usize>> = Vec::with_capacity(found.len());
+        for place in found {
+            match places.last_mut() {
+                Some(last) if place.start < last.end => last.end = last.end.max(place.end),
+                _ => places.push(place),
+            }
+        }
+        places
+    }
+
+    fn names_in(&self, text: &str) -> Vec<Range<usize>> {
+        if self.full_names.is_empty() {
+            return Vec::new();
+        }
+        let words = words(text);
+        let mut found = Vec::new();
+        for (at, (place, word)) in words.iter().enumerate() {
+            for name in self.full_names.get(word).into_iter().flatten() {
+                let Some(window) = words.get(at..at + name.len()) else {
+                    continue;
+                };
+                if window.iter().map(|(_, word)| word).eq(name)
+                    && let Some((last, _)) = window.last()
+                {
+                    found.push(place.start..last.end);
+                }
+            }
+        }
+        found
+    }
+
+    fn cpfs_in(&self, text: &str) -> Vec<Range<usize>> {
+        if self.documents.is_empty() {
+            return Vec::new();
+        }
+        let places: Vec<(usize, char)> = text
+            .char_indices()
+            .filter(|(_, c)| c.is_ascii_digit())
+            .collect();
+        places
+            .windows(CPF_DIGITS)
+            .enumerate()
+            .filter(|(at, window)| {
+                let (first, last) = (window[0].0, window[CPF_DIGITS - 1].0);
+                let joined = at
+                    .checked_sub(1)
+                    .is_some_and(|at| places[at].0 + 1 == first)
+                    || places
+                        .get(at + CPF_DIGITS)
+                        .is_some_and(|(next, _)| last + 1 == *next);
+                !joined
+                    && self
+                        .documents
+                        .contains(&window.iter().map(|(_, digit)| digit).collect::<String>())
+                    && window.windows(2).all(|pair| {
+                        let between = &text[pair[0].0 + 1..pair[1].0];
+                        between.chars().count() <= MAX_SEPARATOR
+                            && !between.chars().any(char::is_alphanumeric)
+                    })
+            })
+            .map(|(_, window)| window[0].0..window[CPF_DIGITS - 1].0 + 1)
+            .collect()
+    }
+
+    /// `text` with `MARK` in place of what `found_in` finds. A mark already there stays as it is.
+    pub fn masked(&self, text: &str) -> String {
+        text.split(MARK)
+            .map(|part| {
+                let mut kept = String::with_capacity(part.len());
+                let mut from = 0;
+                for place in self.found_in(part) {
+                    kept.push_str(&part[from..place.start]);
+                    kept.push_str(MARK);
+                    from = place.end;
+                }
+                kept.push_str(&part[from..]);
+                kept
+            })
+            .collect::<Vec<_>>()
+            .join(MARK)
+    }
+
+    /// Masks every text of `value`, at any depth.
+    pub fn mask(&self, value: &mut Value) {
+        match value {
+            Value::Object(fields) => fields.values_mut().for_each(|field| self.mask(field)),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
+            Value::String(text) => *text = self.masked(text),
+            _ => {}
+        }
     }
 
     fn is_id(&self, text: &str) -> bool {
@@ -267,8 +422,19 @@ impl Employees {
     }
 }
 
-/// The employee filter (A5, AC-8c): runs in every scope, before anything else is shown.
+/// The employee filter (A5, AC-8c): runs in every scope, before anything else is shown. What
+/// `drop_employees` leaves has its texts masked.
 pub fn filter_employees(
+    operation_id: &str,
+    body: &mut Value,
+    employees: &Employees,
+) -> Result<(), &'static str> {
+    drop_employees(operation_id, body, employees)?;
+    employees.mask(body);
+    Ok(())
+}
+
+fn drop_employees(
     operation_id: &str,
     body: &mut Value,
     employees: &Employees,
@@ -332,15 +498,16 @@ pub fn filter_employees(
     Ok(())
 }
 
-/// A preview shown in any scope: refused when the employee filter would change it or when any
-/// of its texts holds an employee's id (AC-8c: a write whose target or partner is an employee is
-/// refused before any preview).
-pub fn check_preview(shown: &Value, employees: &Employees) -> Result<(), &'static str> {
+/// A preview shown in any scope: refused when the employee filter would drop part of it or when
+/// any of its texts holds an employee's id (AC-8c: a write whose target or partner is an employee
+/// is refused before any preview). Its texts are then masked.
+pub fn check_preview(shown: &mut Value, employees: &Employees) -> Result<(), &'static str> {
     let mut filtered = shown.clone();
-    filter_employees("", &mut filtered, employees)?;
-    if &filtered != shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
+    drop_employees("", &mut filtered, employees)?;
+    if filtered != *shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
         return Err(UNAVAILABLE);
     }
+    employees.mask(shown);
     Ok(())
 }
 
@@ -871,16 +1038,16 @@ mod tests {
         let in_a_line = json!({ "items": [{ "lines": ["Id da conta a pagar/receber: e1"] }] });
         let by_id = json!({ "items": [{ "after": { "title_id": "t1", "partner_id": "e1" } }] });
         let by_name = json!({ "items": [{ "after": { "partner_name": "José da Silva" } }] });
-        let clean = json!({ "summary": ["Cadastrar parceiro (1)"], "items": [
+        let mut clean = json!({ "summary": ["Cadastrar parceiro (1)"], "items": [
             { "lines": ["Empresa: Fazenda"], "after": { "name": "Produtor Silva" } } ] });
-        for preview in [in_a_line, by_id, by_name] {
+        for mut preview in [in_a_line, by_id, by_name] {
             assert_eq!(
-                check_preview(&preview, &employees()),
+                check_preview(&mut preview, &employees()),
                 Err(UNAVAILABLE),
                 "{preview}"
             );
         }
-        assert_eq!(check_preview(&clean, &employees()), Ok(()));
+        assert_eq!(check_preview(&mut clean, &employees()), Ok(()));
     }
 
     #[test]
@@ -1274,9 +1441,153 @@ mod tests {
     }
 
     #[test]
+    fn a_text_field_keeps_its_text_without_the_employees_name_or_cpf() {
+        let mut body = json!({ "data": {
+            "id": "t1",
+            "title": "Reunião com jose DA silva às 10h",
+            "description": "Adiantamento, José  da Silva (safra 25/26)",
+            "notes": "CPF 111.444.777-35; outro 11144477735.",
+            "tags": ["urgente", "ver José da Silva"],
+            "lines": [{ "detail": { "text": "JOSÉ DA SILVA" } }],
+            "partner_name": "Produtor",
+            "amount": 11144477735_u64,
+        } });
+        full("tasks_task_get", &mut body, &employees()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!({
+                "id": "t1",
+                "title": "Reunião com [funcionário] às 10h",
+                "description": "Adiantamento, [funcionário] (safra 25/26)",
+                "notes": "CPF [funcionário]; outro [funcionário].",
+                "tags": ["urgente", "ver [funcionário]"],
+                "lines": [{ "detail": { "text": "[funcionário]" } }],
+                "partner_name": "Produtor",
+                "amount": 11144477735_u64,
+            })
+        );
+    }
+
+    #[test]
+    fn accents_case_spacing_and_punctuation_do_not_change_the_match() {
+        let employees = employees();
+        for (text, expected) in [
+            ("José da Silva", "[funcionário]"),
+            ("jose da silva", "[funcionário]"),
+            ("Jose\u{301} da Silva!", "[funcionário]!"),
+            ("Jo\u{200b}sé da\nSilva.", "[funcionário]."),
+            ("(José da Silva)", "([funcionário])"),
+            ("José-da-Silva.pdf", "[funcionário].pdf"),
+            ("ç José da Silva ç", "ç [funcionário] ç"),
+            (
+                "José da Silva, José da Silva",
+                "[funcionário], [funcionário]",
+            ),
+            ("CPF:11144477735", "CPF:[funcionário]"),
+            ("111.444.777-35", "[funcionário]"),
+            ("111 444 777 35", "[funcionário]"),
+            ("111.444.777 - 35", "[funcionário]"),
+            ("111444777-35 e 10", "[funcionário] e 10"),
+        ] {
+            assert_eq!(employees.masked(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_longer_word_or_number_that_only_contains_it_stays() {
+        let mut employees = employees();
+        employees.add(&[json!({ "id": "e2", "name": "Ana", "document": null })]);
+        for text in [
+            "José da Silvana",
+            "Joséda Silva",
+            "Maria José da Silveira",
+            "José Silva",
+            "Mariana e Santana",
+            "111444777350",
+            "911144477735",
+            "3511144477735000112345678901234567890123",
+            "111.444.777-36",
+            "0190a8a8-7b1c-7c3e-8f00-000000000004",
+            "",
+        ] {
+            assert_eq!(employees.masked(text), text);
+        }
+        assert_eq!(
+            employees.masked("José da Silva Santos"),
+            "[funcionário] Santos"
+        );
+    }
+
+    #[test]
+    fn overlapping_names_leave_no_piece_and_the_mark_is_not_masked_again() {
+        let mut employees = employees();
+        employees.add(&[
+            json!({ "id": "e2", "name": "José da Silva Neto", "document": null }),
+            json!({ "id": "e3", "name": "Neto Souza", "document": null }),
+            json!({ "id": "e4", "name": "Funcionário", "document": null }),
+        ]);
+        let masked = employees.masked("José da Silva Neto Souza e o funcionário");
+        assert_eq!(masked, "[funcionário] e o [funcionário]");
+        assert_eq!(employees.masked(&masked), masked);
+    }
+
+    #[test]
+    fn the_mark_is_recognized_at_any_depth_and_in_any_spelling() {
+        for body in [
+            json!({ "notes": "Pago a [funcionário] ontem" }),
+            json!({ "lines": [{ "text": "[FUNCIONARIO]" }] }),
+            json!(["[ funcionário ]"]),
+            json!("\\[funciona\u{301}rio\\]"),
+        ] {
+            assert!(carries_mark(&body), "{body}");
+        }
+        for body in [
+            json!({ "notes": "Pago ao funcionário" }),
+            json!(1),
+            json!(null),
+        ] {
+            assert!(!carries_mark(&body), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_payroll_and_whole_record_rules_run_before_the_texts_are_masked() {
+        let mut employees = employees();
+        employees.add_payroll(&[json!("0190a8a8-7b1c-7c3e-8f00-0000000000a1")], &[]);
+        let mut body = json!({ "data": [
+            { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000a1", "description": "José da Silva" },
+            { "id": "t2", "origin": "employee_payment", "description": "José da Silva" },
+            { "id": "t3", "partner_id": "e1", "partner_name": "José da Silva", "description": "Vale de José da Silva" },
+        ] });
+        full("finance_title_list", &mut body, &employees).unwrap();
+        assert_eq!(
+            body["data"],
+            json!([{ "id": "t3", "description": "Vale de [funcionário]" }])
+        );
+    }
+
+    #[test]
+    fn a_preview_shows_its_texts_masked() {
+        let mut shown = json!({ "items": [{
+            "lines": ["Descrição: vale de José da Silva"],
+            "before": { "description": "CPF 111.444.777-35" },
+            "check": { "message": "José da Silva já foi citado." },
+        }] });
+        check_preview(&mut shown, &employees()).unwrap();
+        assert_eq!(
+            shown["items"][0],
+            json!({
+                "lines": ["Descrição: vale de [funcionário]"],
+                "before": { "description": "CPF [funcionário]" },
+                "check": { "message": "[funcionário] já foi citado." },
+            })
+        );
+    }
+
+    #[test]
     fn a_preview_holding_a_running_balance_is_refused() {
-        let shown = json!({ "items": [{ "detail": { "balance_after": 1 } }] });
-        assert_eq!(check_preview(&shown, &employees()), Err(UNAVAILABLE));
+        let mut shown = json!({ "items": [{ "detail": { "balance_after": 1 } }] });
+        assert_eq!(check_preview(&mut shown, &employees()), Err(UNAVAILABLE));
     }
 
     #[test]

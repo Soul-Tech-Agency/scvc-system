@@ -332,6 +332,14 @@ impl Assistant {
                 Value::Null
             }
         };
+        if privacy::carries_mark(&body)
+            || path_args.values().any(privacy::carries_mark)
+            || query
+                .iter()
+                .any(|(_, value)| privacy::carries_mark(&Value::from(value.as_str())))
+        {
+            return Err(privacy::MARKED.to_owned());
+        }
         if is_employee_type(&body) {
             return Err(NO_EMPLOYEES.to_owned());
         }
@@ -791,7 +799,7 @@ impl Assistant {
             "summary": [format!("{} ({})", operation.label, bodies.len())],
             "items": items,
         });
-        privacy::check_preview(&shown, employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&mut shown, employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
@@ -1059,7 +1067,7 @@ impl Assistant {
             summary.push(total);
         }
         let mut shown = json!({ "summary": summary, "items": shown });
-        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
+        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
         if full {
             privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {

@@ -282,6 +282,9 @@ impl Assistant {
                 .get("body")
                 .filter(|body| body.is_object())
                 .ok_or_else(|| at("informe body como objeto."))?;
+            if privacy::carries_mark(item) {
+                return Err(at(privacy::MARKED));
+            }
             if is_employee_type(body) {
                 return Err(at(NO_EMPLOYEES));
             }
@@ -321,7 +324,10 @@ impl Assistant {
                     let (current, body) = self
                         .current(identity, tool, id, body, &employees)
                         .await
-                        .map_err(|failure| at(&failure.message))?;
+                        .map_err(|failure| ToolFailure {
+                            status: failure.status,
+                            message: at(&failure.message).message,
+                        })?;
                     let before: Map<String, Value> = body
                         .as_object()
                         .into_iter()
@@ -359,6 +365,7 @@ impl Assistant {
             }
         }
         let mut shown = json!({ "items": shown });
+        privacy::check_preview(&mut shown, &employees).map_err(ToolFailure::new)?;
         let unchanged = shown.clone();
         if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
@@ -624,9 +631,11 @@ impl Assistant {
         if let [item] = items.as_slice()
             && route(item) == ("POST".to_owned(), crate::stock::BATCH_PATH.to_owned())
         {
-            return self
+            let mut answer = self
                 .apply_stock(identity, confirmation, &batch, item, &employees)
-                .await;
+                .await?;
+            employees.mask(&mut answer);
+            return Ok(answer);
         }
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<String> = None;
@@ -795,6 +804,7 @@ impl Assistant {
         if !previewed.is_empty() {
             answer["previewed"] = Value::Array(previewed);
         }
+        employees.mask(&mut answer);
         Ok(answer)
     }
 }

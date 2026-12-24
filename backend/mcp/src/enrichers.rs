@@ -832,6 +832,7 @@ impl Assistant {
         {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
+        employees.mask(&mut body);
         privacy::apply_full(operation, &mut body).map_err(ToolFailure::new)?;
         Ok(body["data"].take())
     }
@@ -867,7 +868,10 @@ impl Assistant {
                     .await
             }
             "party_company_cancel_purge" => self.cancel_purge(identity, employees).await,
-            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
+            IMPORT_CONFIRM => {
+                self.import_confirm(identity, employees, &path_args["id"], body)
+                    .await
+            }
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()
