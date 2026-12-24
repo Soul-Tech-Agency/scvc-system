@@ -1046,6 +1046,27 @@ fn a_1024_bit_key_is_a_bad_signature() {
 }
 
 #[test]
+fn a_4096_bit_key_verifies_and_a_larger_one_is_a_bad_signature() {
+    let verdict_with = |label: &str, bits: usize| {
+        let leaf = key(label, bits);
+        let spec = Spec {
+            public: leaf.to_public_key(),
+            ..leaf_spec()
+        };
+        verdict(&note_with_certificate(&spec, &leaf), &anchors())
+    };
+
+    assert_eq!(
+        verdict_with("test 4096-bit leaf", 4096),
+        valid_for(ISSUER_CNPJ)
+    );
+    assert_eq!(
+        verdict_with("test 4097-bit leaf", 4097),
+        invalid(SignatureProblem::BadSignature)
+    );
+}
+
+#[test]
 fn the_san_must_hold_exactly_one_identity_of_the_issuer() {
     let two_identities = Spec {
         names: vec![e_cnpj(ISSUER_CNPJ), e_cpf(FARMER_CPF)],

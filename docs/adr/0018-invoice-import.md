@@ -158,7 +158,7 @@ NF-e 4.00 uses an XMLDSig enveloped signature. The `<Signature>` is a sibling of
 5. **Digest** (`DigestMismatch`, meaning tampered). C14N the referenced `infNFe` subtree, hash it, and compare with `DigestValue`. The enveloped transform removes only the `Signature` that holds the Reference, which in NF-e is outside `infNFe`. A `Signature` inside `infNFe` is `Malformed` (Amendment 1, H2).
 6. **Signature** (`BadSignature`):
    - C14N the `SignedInfo`, which inherits the `xmldsig` default namespace.
-   - Parse the certificate with `x509-cert` and take its RSA public key (`rsa::RsaPublicKey` from SPKI). The modulus must be at least 2048 bits.
+   - Parse the certificate with `x509-cert` and take its RSA public key (`rsa::PublicKey` from SPKI). The modulus must have from 2048 to 4096 bits.
    - Verify PKCS#1 v1.5 with `rsa::pkcs1v15::VerifyingKey<Sha1|Sha256>`.
    - This is a public-key operation only. The verifier and `fiscal-crypto` use `rsa` 0.10; `fiscal-crypto` is built from the copy in `backend/third_party/fiscal-crypto` (its `ORIGIN.md` lists the changes).
 7. **Signer is the issuer** (`SignerNotIssuer`). The ICP-Brasil `otherName` in the certificate's SubjectAltName names the signer:

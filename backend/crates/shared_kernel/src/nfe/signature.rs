@@ -27,9 +27,12 @@
 //!
 //!    Only when that fails, and the anchors pin a legacy root (ADR 0018 Erratum 3) and `dhEmi` is
 //!    before its cutoff, a second path may also use sha1WithRSA, ending only at that root; the
-//!    verdict is then `valid_legacy_chain`. Keys stay RSA >= 2048 and every M7 check still holds.
+//!    verdict is then `valid_legacy_chain`. Keys stay RSA from 2048 to 4096 bits and every M7
+//!    check still holds.
 //!
 //! There is no revocation check (no CRL, no OCSP): see ADR 0018 Risk 2.
+
+use std::ops::RangeInclusive;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -61,7 +64,7 @@ pub(crate) const SHA256: &str = "http://www.w3.org/2001/04/xmlenc#sha256";
 
 /// Largest base64 text accepted for `DigestValue`, `SignatureValue` and `X509Certificate`.
 pub(crate) const MAX_BASE64: usize = 16 * 1024;
-const MIN_MODULUS_BITS: u32 = 2048;
+const MODULUS_BITS: RangeInclusive<u32> = 2048..=4096;
 /// CA certificates allowed between the leaf and the root, the root included.
 const MAX_PATH: usize = 6;
 /// Bound on certificate signature checks while building one path.
@@ -336,7 +339,7 @@ fn rsa_key(certificate: &Certificate) -> Option<PublicKey> {
         return None;
     }
     let key = PublicKey::from_public_key_der(&spki.to_der().ok()?).ok()?;
-    (key.n().bit_width() >= MIN_MODULUS_BITS).then_some(key)
+    MODULUS_BITS.contains(&key.n().bit_width()).then_some(key)
 }
 
 /// Parses a certificate and refuses any encoding that does not round-trip as DER, so that the

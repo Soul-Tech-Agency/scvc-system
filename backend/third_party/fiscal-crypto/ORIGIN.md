@@ -15,4 +15,6 @@ Changes from the published package:
 
 The removed tests need files that the package does not carry. `backend/crates/fiscal/src/infra/gateways/a1_round_trip_tests.rs` and the tests of `pfx.rs` cover reading, signing and verifying.
 
+Advisories and new versions of `fiscal-crypto` have to be checked by hand, because this copy has no registry source.
+
 To compare: download the package, check the SHA-256, extract it, and run `diff -r` against this folder.
