@@ -225,6 +225,23 @@ async fn title(
     id
 }
 
+async fn pay(pool: &PgPool, company_id: Uuid, account_id: Uuid, title_id: Uuid, on: &str) {
+    sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, account_id, amount, interest, discount,
+            settled_on, created_at)
+         SELECT gen_random_uuid(), $1, $3, 1, $2, amount, 0, 0, $4, now()
+         FROM finance.installments WHERE title_id = $3",
+    )
+    .bind(company_id)
+    .bind(account_id)
+    .bind(title_id)
+    .bind(date(on))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 struct Boa {
     company_id: Uuid,
     bank: Uuid,
@@ -429,6 +446,46 @@ async fn a_transfer_to_an_account_that_left_the_set_is_money_out(pool: PgPool) {
         [(12_000_000, 5_500_000, Some(4_800_000))]
     );
     assert!(october.dated_ahead);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_between_companies_is_money_in_and_out(pool: PgPool) {
+    let boa = boa_safra(&pool).await;
+    for (direction, amount) in [("in", 30), ("out", 4)] {
+        let paid = entry(
+            &pool,
+            (boa.company_id, boa.bank),
+            direction,
+            amount,
+            "2026-10-20",
+            boa.expense,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE finance.transactions
+             SET origin = 'intercompany', origin_id = $2, category_id = NULL WHERE id = $1",
+        )
+        .bind(paid)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let october = account_months(
+        &pool,
+        boa.company_id,
+        None,
+        date("2026-10-01"),
+        date("2026-11-01"),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        figures(&october),
+        [(12_000_030, 4_500_004, Some(6_000_026))]
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -812,6 +869,31 @@ async fn the_expenses_equal_the_expense_report_of_each_month(pool: PgPool) {
     rich(&kit);
     let pg = repositories(&pool);
     mirror(&pool, &pg, &kit).await;
+    let bank = account(&pool, kit.company_id, "Conta dos acertos", 0, "2026-01-01").await;
+    let own = new_category(&pool, kit.company_id, "Acerto", CategoryKind::Expense).await;
+    sqlx::query("UPDATE finance.categories SET system_key = 'intercompany_payable' WHERE id = $1")
+        .bind(own)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (amount, origin) in [(7_000, "manual"), (8_000, "employee_payment")] {
+        let bill = title(
+            &pool,
+            kit.company_id,
+            "payable",
+            own,
+            &[("2026-03-10", amount, amount)],
+        )
+        .await;
+        sqlx::query("UPDATE finance.titles SET origin = $2, origin_id = $3 WHERE id = $1")
+            .bind(bill)
+            .bind(origin)
+            .bind((origin != "manual").then(Uuid::now_v7))
+            .execute(&pool)
+            .await
+            .unwrap();
+        pay(&pool, kit.company_id, bank, bill, "2026-03-10").await;
+    }
     let whole = categories(
         &pool,
         kit.company_id,
@@ -821,6 +903,8 @@ async fn the_expenses_equal_the_expense_report_of_each_month(pool: PgPool) {
     )
     .await;
     assert!(whole.iter().any(|line| line.name == "Arrendamento antigo"));
+    let acerto = whole.iter().find(|line| line.id == own).unwrap();
+    assert_eq!((paid(acerto, false), paid(acerto, true)), (0, 8_000));
 
     for (from, to, until) in [
         ("2025-03-01", "2025-03-31", "2025-04-01"),
@@ -864,9 +948,10 @@ async fn the_expenses_equal_the_expense_report_of_each_month(pool: PgPool) {
             "{from}"
         );
         for line in &found {
-            let removed = ["Arrendamento antigo", "Salários antigos"].contains(&&*line.name);
+            let hidden =
+                ["Arrendamento antigo", "Salários antigos", "Acerto"].contains(&&*line.name);
             let alone = category(&pool, kit.company_id, line.id, from, until).await;
-            assert_eq!(alone, (!removed).then(|| line.clone()), "{}", line.name);
+            assert_eq!(alone, (!hidden).then(|| line.clone()), "{}", line.name);
         }
         let total: i64 = whole
             .iter()
@@ -980,15 +1065,21 @@ async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
     mirror(&pool, &pg, &kit).await;
     let company_id = kit.company_id;
     let repairs = new_category(&pool, company_id, "Reparos", CategoryKind::Expense).await;
+    let services = new_category(&pool, company_id, "Serviços", CategoryKind::Income).await;
     let amount = 111_111;
-    let bill = title(
-        &pool,
-        company_id,
-        "payable",
-        repairs,
-        &[("2026-03-10", amount, amount)],
-    )
-    .await;
+    let mut titles = Vec::new();
+    for (kind, category_id) in [("payable", repairs), ("receivable", services)] {
+        titles.push(
+            title(
+                &pool,
+                company_id,
+                kind,
+                category_id,
+                &[("2026-03-10", amount, amount)],
+            )
+            .await,
+        );
+    }
     run(
         &pool,
         "DO $$ DECLARE name text; BEGIN
@@ -998,12 +1089,14 @@ async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
            END LOOP; END $$",
     )
     .await;
-    for (purpose, amount) in [
-        ("barter", 1),
-        ("not_charged", 10),
-        ("creditor_forgave", 100),
-        ("intercompany_not_charged", 1_000),
-    ] {
+    for (bill, purpose, amount) in titles.iter().flat_map(|bill| {
+        [
+            (bill, "barter", 1),
+            (bill, "not_charged", 10),
+            (bill, "creditor_forgave", 100),
+            (bill, "intercompany_not_charged", 1_000),
+        ]
+    }) {
         run(
             &pool,
             &format!(
@@ -1027,10 +1120,6 @@ async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
         .await;
     }
 
-    let found = category(&pool, company_id, repairs, "2026-03-01", "2026-04-01")
-        .await
-        .unwrap();
-    assert_eq!(paid(&found, false), 1);
     let report = CategoryReportUseCase::new(pg)
         .handle(
             &kit.owner(),
@@ -1042,11 +1131,17 @@ async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
         .await
         .unwrap()
         .data;
-    let line = report
-        .iter()
-        .find(|line| line.category.id() == repairs)
-        .unwrap();
-    assert_eq!(line.done, 1);
+    for category_id in [repairs, services] {
+        let found = category(&pool, company_id, category_id, "2026-03-01", "2026-04-01")
+            .await
+            .unwrap();
+        assert_eq!(paid(&found, false), 1);
+        let line = report
+            .iter()
+            .find(|line| line.category.id() == category_id)
+            .unwrap();
+        assert_eq!(line.done, 1);
+    }
 }
 
 #[sqlx::test(migrations = false)]

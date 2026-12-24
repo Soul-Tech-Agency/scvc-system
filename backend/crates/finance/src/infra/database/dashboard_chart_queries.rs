@@ -88,7 +88,8 @@ pub(super) const ACCOUNT_MONTHS: &str = concat!(
        JOIN counted a ON a.id = t.account_id
        LEFT JOIN finance.transactions other
          ON t.origin = 'transfer' AND t.occurred_on >= $3
-        AND other.origin = 'transfer' AND other.origin_id = t.origin_id AND other.id <> t.id
+        AND other.company_id = $1 AND other.origin = 'transfer'
+        AND other.origin_id = t.origin_id AND other.id <> t.id
         AND other.deleted_at IS NULL AND other.account_id IN (SELECT id FROM counted)
        WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.occurred_on < $4
        GROUP BY 1
@@ -168,11 +169,12 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
             COALESCE(c.system_key IN ('grain_purchase', 'withheld_tax'), false),
             v.month, v.payroll, v.amount
      FROM finance.categories c LEFT JOIN sums v ON v.category_id = c.id
-     WHERE c.company_id = $1 AND ",
-    is_own_category!(),
-    "
+     WHERE c.company_id = $1
        AND CASE WHEN $5::uuid IS NULL THEN v.month IS NOT NULL
                 ELSE c.id = $5 AND c.deleted_at IS NULL END
+       AND ((",
+    is_own_category!(),
+    ") OR ($5::uuid IS NULL AND v.payroll))
      ORDER BY c.name, c.id, v.month, v.payroll"
 );
 

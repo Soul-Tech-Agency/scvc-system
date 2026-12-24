@@ -47,8 +47,11 @@ const TRANSACTIONS: &str = concat!(
      GROUP BY 1, 2"
 );
 
-pub(super) const INSTALLMENTS: &str = "SELECT t.category_id,
-            (t.origin = 'employee_payment' OR c.is_payroll) AS payroll,
+pub(super) const INSTALLMENTS: &str = concat!(
+    "SELECT t.category_id,
+            ",
+    is_payroll_title!(),
+    " AS payroll,
             t.partner_id,
             SUM(i.amount)::bigint
      FROM finance.installments i
@@ -57,7 +60,8 @@ pub(super) const INSTALLMENTS: &str = "SELECT t.category_id,
      WHERE i.due_on BETWEEN $2 AND $3
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
        AND c.kind = 'expense'
-     GROUP BY 1, 2, 3";
+     GROUP BY 1, 2, 3"
+);
 
 type Key = (Uuid, bool, Option<Uuid>);
 

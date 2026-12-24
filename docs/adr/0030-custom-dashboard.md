@@ -417,7 +417,8 @@ A port call answers the chart's **whole window** in one statement, never one per
 | `FinanceFigures::account_months(account, window)` | per month: in, out, balance at the end or none | 1, 2, 5 | custom |
 | `account_balances()` | each counted account now, with its name | 7 | |
 | `open_by_due(window)` | open amount by kind: each delay band, each month, later | 3, 6, 8 | |
-| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10, 11 | custom |
+| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10 | custom |
+| `category_by_month(category, window)` | the same statement for one category, whose kind only its row tells; not found when removed or inter-company (`find_category_by_month` in `finance`) | 11 | custom |
 | `trades_by_month(product, harvest, window)` | per month and side: quantity, priced quantity, priced value | 12, 15, 16, 21 | custom |
 | `board_prices_by_month(product, ends)` | the lousa in effect at each month's end | 17 | |
 | `StockFigures::own_stock_by_month(product, harvest, ends)` | quantity at each month's end | 13 | custom |
@@ -484,7 +485,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **What is an expense or an income, and in which month** | the expense report, the category report's `done`, `categories_by_month` | subtracts refunds; the bill's payment is in none |
 | **Which purchases and sales count** (S2b) | S1's `HARVEST_TRADE_TOTALS`, `trades_by_month`: a purchase by its item line 1, a sale by its items, without `canceled` and `reverted` | nothing |
 
-- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
+- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report, removed ones aside; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
 - **Settled without money moving:** charts 4, 9, 10 and 11 count compensations, as "Pago" does: barter today, and what was paid by someone else's card with ADR 0053. Their note is `offsets_included`, always.
 - An inter-company category in `category_id`, which the catalog never offers, answers `unavailable` with `not_found`.
 - **The order of the two works does not matter.** Whichever comes second changes or uses the fragment. S2a extracts the first two and the third with no change of behaviour; #146 then edits one place. Until #146, every card account is in the set, as today.
