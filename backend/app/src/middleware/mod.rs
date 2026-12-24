@@ -8,6 +8,7 @@ mod client_ip;
 pub mod company_kind;
 mod cors;
 mod csrf;
+mod dashboard_limit;
 mod media_auth_rate;
 pub mod printable_forms;
 mod rate_limit;
@@ -77,6 +78,10 @@ fn apply_with(
         .layer(from_fn_with_state(
             upload_limit::UploadLimit::media(),
             upload_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            dashboard_limit::DashboardLimit::new(config.database_max_connections),
+            dashboard_limit::limit,
         ))
         .layer(from_fn_with_state(
             caller::Identify::new(pool.clone(), operations),
@@ -2823,7 +2828,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("viewer-token-value"));
     }
 
-    mod logs {
+    pub mod logs {
         use std::io;
         use std::sync::{Arc, Mutex};
 

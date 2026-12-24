@@ -54,6 +54,10 @@ const FOLDERS: &[(&str, &str)] = &[
         "formularios",
         "os modelos de fichas e documentos, com as versões publicadas e o rascunho, em formularios/modelos/, os documentos emitidos com os dados impressos (emitidos.csv), e o PDF de cada um, em formularios/emitidos/.",
     ),
+    (
+        "paineis",
+        "o painel de cada membro atual, um arquivo por membro, com o id do usuário no nome (o mesmo id da lista de membros, em companhia/): os cards com os seus títulos e contas, sem os valores calculados.",
+    ),
     ("auditoria", "os registros de alterações da companhia."),
 ];
 
@@ -251,6 +255,21 @@ mod tests {
         let payroll = text.find("folha/: os perfis de encargos").unwrap();
         let audit = text.find("auditoria/: ").unwrap();
         assert!(staff < payroll && payroll < audit);
+    }
+
+    #[test]
+    fn lists_the_dashboards_before_the_audit_and_says_they_have_no_values() {
+        let text = readme(&["auditoria", "paineis", "formularios"])
+            .text()
+            .to_string();
+
+        let forms = text.find("formularios/: ").unwrap();
+        let dashboards = text
+            .find("paineis/: o painel de cada membro atual")
+            .unwrap();
+        let audit = text.find("auditoria/: ").unwrap();
+        assert!(forms < dashboards && dashboards < audit);
+        assert!(text.contains("sem os valores calculados"));
     }
 
     #[test]

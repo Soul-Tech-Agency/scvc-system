@@ -159,7 +159,7 @@ Tables: "—" with a hidden text ("Sem CPF/CNPJ" / "Sem telefone"); `dl` rows: "
 
 ## 6. Home card (AC-26, optional slice)
 
-Card **"Cadastros incompletos"** in the "Precisa de atenção" grid of "Resumo" (`/`), one column, right **after** "Contratos sem via assinada" and before the totals card (`ContractsTotalsCard`, full width). The page passes it to `ContractsSummaryHome` through its `attention` slot (F2, `app/(app)/page.tsx`). The code base has no "Saldos negativos" card on the Resumo; if it is added later, the order is decided then.
+Card **"Cadastros incompletos"** in the "Avisos" grid of "Resumo" (`/`), one column, right **after** "Contratos sem via assinada" and before the totals card (`ContractsTotalsCard`, full width). The page passes it to `ContractsNotices` through its `attention` slot (`app/(app)/summary-view.tsx`). The code base has no "Saldos negativos" card on the Resumo; if it is added later, the order is decided then.
 
 **Component (F1):** the same composition as the sibling "Contratos sem via assinada", so the cards in the grid share surface, radius, padding and shadow: shadcn `Card` > `CardHeader` > `CardTitle` (`role="heading"`, `aria-level={3}`, with an `id`) and `CardContent` (the sentence and the link). The `Card` keeps `aria-labelledby` pointing to the title's `id` as its region name. No hand-made bordered `section`.
 
@@ -176,7 +176,7 @@ Card **"Cadastros incompletos"** in the "Precisa de atenção" grid of "Resumo" 
 - **Link:** `Button` `link` **"Ver parceiros"** to `/parceiros?incompletos=sim` (44 px on a phone).
 - **Zero:** **no card at all** (AC-26: "with none, nothing shows"; unlike the other cards' "all fine" state), no gap in the grid.
 - **Loading:** no skeleton card (it would appear and vanish when the count is 0): the card is rendered only once the count is known and > 0. **Error:** no card (the count is optional; the other cards are not affected). See open question PO-2 if the PO prefers a visible error.
-- **Permission:** owner or `partner:read`. **It does not open the "Resumo" page by itself**: the page keeps its existing rule (in the code base: `contract:read`, else the redirect to the active company's home; `ContractsSummaryHome`), so nobody lands on a page whose only card may be absent. PO-3 answered: #79 does not change who sees the Resumo; a member with `partner:read` only uses the "Só incompletos" filter of `/parceiros`.
+- **Permission:** owner or `partner:read`. **It does not open the "Resumo" page by itself**: the page keeps its existing rule (`contract:read` for "Avisos", or a card in "Meu painel" since #80; else the redirect to the active company's home), so nobody lands on a page whose only card may be absent. PO-3 answered: #79 does not change who sees the Resumo; a member with `partner:read` only uses the "Só incompletos" filter of `/parceiros`.
 - Company isolation is the API's (`X-Company-Id`).
 
 ## 7. Partner picker (`PartnerCombobox`, AC-17; F2)

@@ -27,7 +27,7 @@ Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module s
 
 | Module | `COMPANY_KINDS` |
 |---|---|
-| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export`, `tasks`, `staff`, `procurement`, `payroll`, `monitoring`, `printable_forms` | `Farm`, `GrainMerchant` |
+| `party`, `auth`, `notification`, `audit`, `inventory`, `finance`, `fiscal`, `data_export`, `tasks`, `staff`, `procurement`, `payroll`, `monitoring`, `printable_forms`, `dashboard` | `Farm`, `GrainMerchant` |
 | `weighing`, `drying` | `GrainMerchant` |
 | `farming` | `Farm` |
 

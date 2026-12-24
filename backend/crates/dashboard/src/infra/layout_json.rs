@@ -1,0 +1,301 @@
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::entities::card::{Card, Layout, NUMBER, too_many_cards};
+use crate::enterprise::value_objects::amount::Constant;
+use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS};
+use crate::enterprise::value_objects::card_format::CardFormat;
+use crate::enterprise::value_objects::card_title::CardTitle;
+use crate::enterprise::value_objects::formula::{
+    Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params, QuantityUnit, SeasonChoice, StockOwner,
+    invalid, too_deep,
+};
+use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::unit::Operator;
+
+#[derive(Debug)]
+pub enum LayoutError {
+    Malformed,
+    Refused(DomainError),
+}
+
+impl From<DomainError> for LayoutError {
+    fn from(error: DomainError) -> Self {
+        Self::Refused(error)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardJson {
+    id: Uuid,
+    kind: String,
+    title: String,
+    width: i64,
+    format: String,
+    formula: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredLayoutJson {
+    cards: Vec<CardJson>,
+}
+
+pub fn stored_layout(value: Value) -> Result<Layout, LayoutError> {
+    let stored: StoredLayoutJson =
+        serde_json::from_value(value).map_err(|_| LayoutError::Malformed)?;
+    layout(stored.cards)
+}
+
+pub fn layout(cards: Vec<CardJson>) -> Result<Layout, LayoutError> {
+    if cards.len() > MAX_CARDS {
+        return Err(too_many_cards().into());
+    }
+    let cards = cards
+        .into_iter()
+        .enumerate()
+        .map(|(index, json)| card(json, CardField::at(index)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Layout::new(cards)?)
+}
+
+pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
+    if json.kind != NUMBER {
+        return Err(LayoutError::Malformed);
+    }
+    let format = CardFormat::parse(&json.format).ok_or(LayoutError::Malformed)?;
+    let title = CardTitle::new(&json.title, field.title)?;
+    let formula = formula(&json.formula, 1, field.formula)?;
+    Ok(Card::new(
+        json.id, title, json.width, format, formula, field,
+    )?)
+}
+
+fn unreadable(field: &'static str) -> LayoutError {
+    invalid(field, "Não foi possível ler a conta deste card.").into()
+}
+
+fn formula(value: &Value, depth: usize, field: &'static str) -> Result<Formula, LayoutError> {
+    if depth > MAX_DEPTH {
+        return Err(too_deep(field).into());
+    }
+    let object = value.as_object().ok_or_else(|| unreadable(field))?;
+    if object.contains_key("metric") {
+        only(object, &["metric", "params"])?;
+        return metric(object, field);
+    }
+    if object.contains_key("const") {
+        only(object, &["const"])?;
+        return object
+            .get("const")
+            .and_then(Value::as_str)
+            .and_then(Constant::parse)
+            .map(Formula::Constant)
+            .ok_or_else(|| {
+                invalid(
+                    field,
+                    "O número fixo tem no máximo 13 dígitos inteiros e 6 decimais.",
+                )
+                .into()
+            });
+    }
+    only(object, &["op", "args"])?;
+    let operator = object
+        .get("op")
+        .and_then(Value::as_str)
+        .and_then(Operator::parse)
+        .ok_or_else(|| unreadable(field))?;
+    let args = object
+        .get("args")
+        .and_then(Value::as_array)
+        .ok_or_else(|| unreadable(field))?
+        .iter()
+        .map(|arg| formula(arg, depth + 1, field))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Formula::operation(operator, args, field)?)
+}
+
+fn only(object: &Map<String, Value>, names: &[&str]) -> Result<(), LayoutError> {
+    if object.keys().all(|key| names.contains(&key.as_str())) {
+        Ok(())
+    } else {
+        Err(LayoutError::Malformed)
+    }
+}
+
+fn metric(object: &Map<String, Value>, field: &'static str) -> Result<Formula, LayoutError> {
+    let metric = object
+        .get("metric")
+        .and_then(Value::as_str)
+        .and_then(Metric::parse)
+        .ok_or_else(|| invalid(field, "Este número não existe no catálogo."))?;
+    let params = match object.get("params") {
+        None => Params::default(),
+        Some(Value::Object(given)) => params(given, field)?,
+        Some(_) => return Err(unreadable(field)),
+    };
+    Ok(Formula::Metric(MetricLeaf::new(metric, params, field)?))
+}
+
+fn params(given: &Map<String, Value>, field: &'static str) -> Result<Params, LayoutError> {
+    let mut params = Params::default();
+    for (name, value) in given {
+        let known = [
+            "account_id",
+            "due_until",
+            "product_id",
+            "harvest",
+            "season",
+            "owner",
+            "unit",
+        ];
+        if !known.contains(&name.as_str()) {
+            return Err(LayoutError::Malformed);
+        }
+        let text = value.as_str().ok_or_else(|| unreadable(field))?;
+        let read = match name.as_str() {
+            "account_id" => set(&mut params.account_id, text.parse().ok()),
+            "due_until" => set(
+                &mut params.due_until,
+                NaiveDate::parse_from_str(text, "%Y-%m-%d").ok(),
+            ),
+            "product_id" => set(&mut params.product_id, text.parse().ok()),
+            "harvest" if text == "current" => {
+                set(&mut params.harvest, Some(HarvestChoice::Current))
+            }
+            "harvest" => set(
+                &mut params.harvest,
+                text.parse().ok().map(HarvestChoice::Fixed),
+            ),
+            "season" => set(&mut params.season, SeasonChoice::parse(text)),
+            "owner" => set(&mut params.owner, StockOwner::parse(text)),
+            _ => set(&mut params.unit, QuantityUnit::parse(text)),
+        };
+        if !read {
+            return Err(unreadable(field));
+        }
+    }
+    Ok(params)
+}
+
+fn set<T>(slot: &mut Option<T>, value: Option<T>) -> bool {
+    *slot = value;
+    slot.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::application::layout_state::cards_state;
+
+    fn card_json(formula: Value) -> Value {
+        json!({
+            "id": Uuid::now_v7(), "kind": "number", "title": "Caixa", "width": 1,
+            "format": "auto", "formula": formula,
+        })
+    }
+
+    fn read(formula: Value) -> Result<Layout, LayoutError> {
+        stored_layout(json!({ "cards": [card_json(json!({ "const": "1" })), card_json(formula)] }))
+    }
+
+    fn refused(formula: Value) -> bool {
+        matches!(
+            read(formula),
+            Err(LayoutError::Refused(DomainError::Invalid {
+                field: "cards/1/formula",
+                ..
+            }))
+        )
+    }
+
+    #[test]
+    fn a_layout_is_written_and_read_back_the_same() {
+        let id = Uuid::now_v7();
+        let formula = json!({ "op": "div", "args": [
+            { "op": "add", "args": [
+                { "metric": "finance.account_balance", "params": { "account_id": id } },
+                { "metric": "finance.receivable_open", "params": { "due_until": "2026-12-31" } },
+                { "const": "-0.10" },
+            ] },
+            { "metric": "inventory.stock", "params": {
+                "product_id": id, "harvest": "current", "season": "none",
+                "owner": "third_parties", "unit": "t",
+            } },
+        ] });
+        let state = json!({ "cards": [card_json(formula), card_json(json!({
+            "metric": "finance.position_sold", "params": { "product_id": id, "harvest": id },
+        }))] });
+
+        let layout = stored_layout(state.clone()).unwrap();
+
+        assert_eq!(cards_state(layout.cards()), state);
+    }
+
+    #[test]
+    fn a_tree_deeper_than_12_is_refused_and_one_of_12_accepted() {
+        let nested = |levels: usize| {
+            (1..levels).fold(
+                json!({ "const": "1" }),
+                |inner, _| json!({ "op": "add", "args": [inner, { "const": "1" }] }),
+            )
+        };
+
+        assert!(read(nested(12)).is_ok());
+        assert!(refused(nested(13)));
+        assert!(refused(nested(100)));
+    }
+
+    #[test]
+    fn unknown_fields_are_malformed() {
+        for formula in [
+            json!({ "metric": "finance.account_balance", "extra": 1 }),
+            json!({ "metric": "finance.account_balance", "params": { "company_id": "x" } }),
+            json!({ "const": "1", "op": "add" }),
+            json!({ "op": "add", "args": [], "label": "x" }),
+        ] {
+            assert!(
+                matches!(read(formula.clone()), Err(LayoutError::Malformed)),
+                "{formula}"
+            );
+        }
+    }
+
+    #[test]
+    fn anything_else_out_of_the_language_is_refused_on_the_formula() {
+        for formula in [
+            json!(1),
+            json!({}),
+            json!({ "metric": "payroll.total" }),
+            json!({ "metric": "finance.account_balance", "params": [] }),
+            json!({ "metric": "finance.account_balance", "params": { "account_id": "x" } }),
+            json!({ "metric": "finance.receivable_open", "params": { "due_until": "31/12/2026" } }),
+            json!({ "metric": "inventory.stock" }),
+            json!({ "const": 1 }),
+            json!({ "const": "1,5" }),
+            json!({ "op": "pow", "args": [{ "const": "1" }, { "const": "1" }] }),
+            json!({ "op": "add", "args": [{ "const": "1" }] }),
+            json!({ "op": "sub", "args": "x" }),
+        ] {
+            assert!(refused(formula.clone()), "{formula}");
+        }
+    }
+
+    #[test]
+    fn a_kind_or_a_format_out_of_the_list_is_malformed() {
+        for (name, value) in [("kind", "chart"), ("format", "money")] {
+            let mut json = card_json(json!({ "const": "1" }));
+            json[name] = json!(value);
+            assert!(matches!(
+                stored_layout(json!({ "cards": [json] })),
+                Err(LayoutError::Malformed)
+            ));
+        }
+    }
+}

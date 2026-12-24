@@ -75,7 +75,7 @@ export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
-export const SUMMARY_HREF = "/";
+export const SUMMARY_HREF = "/painel";
 
 export const NAV_GROUPS = [
   { id: "summary", label: "Geral", kinds: EVERY_KIND },
@@ -128,7 +128,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: SUMMARY_HREF,
     icon: LayoutDashboard,
     kinds: EVERY_KIND,
-    requires: "contract:read",
+    alsoActiveFor: ["/"],
   },
   {
     group: "my_work",

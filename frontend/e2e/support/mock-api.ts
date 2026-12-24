@@ -82,6 +82,11 @@ export function signedIn({
         ? { status: 200, body: pageOf([]) }
         : { status: 200, body: pageOf(companies) },
     "GET /company-exports": () => ({ status: 200, body: pageOf([]) }),
+    "GET /dashboard": () => ({ status: 200, body: { data: { version: 0, cards: [] } } }),
+    "GET /dashboard/catalog": () => ({
+      status: 200,
+      body: { data: { metrics: [], accounts: [], products: [], harvests: [] } },
+    }),
     "GET /company": (request) => {
       const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
       return company

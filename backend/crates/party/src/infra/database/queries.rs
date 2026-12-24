@@ -601,6 +601,22 @@ pub async fn find_owner_contacts(
         .collect()
 }
 
+pub async fn find_current_member_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.user_id
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         WHERE m.company_id = $1 AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 pub async fn count_owners(pool: &PgPool, company_id: Uuid) -> Result<u32, RepositoryError> {
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*)
@@ -625,7 +641,8 @@ mod tests {
     use crate::application::repositories::traits::partner_repository::PartnerRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, company_owned_by, partner, permissions, unconfirmed_user,
+        ana, anonymous, bruno, company_owned_by, confirmed_user, jose, partner, permissions,
+        unconfirmed_user,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
@@ -1380,6 +1397,74 @@ mod tests {
         assert_eq!(
             others.iter().map(|owner| owner.user_id).collect::<Vec<_>>(),
             [f.ana.id()]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_current_member_ids_gives_the_current_members_even_of_a_removed_company(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, jose) = (bruno(), ana(), jose());
+        let gone = confirmed_user(
+            "Dora",
+            "dora@example.com",
+            "+5514955555555",
+            "11222333000181",
+        );
+        let users = PgUserRepository::new(pool.clone());
+        for user in [&owner, &ana, &jose, &gone] {
+            users.register(user, &action(user.id()), &[]).await.unwrap();
+        }
+        let companies = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        let mut add = |user_id: Uuid| {
+            company
+                .add_member(user_id, Role::Restricted, BTreeSet::new())
+                .unwrap()
+                .id()
+        };
+        add(ana.id());
+        let left = add(jose.id());
+        add(gone.id());
+        company.remove_member(left).unwrap();
+        company.remove();
+        companies
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(gone.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let elsewhere = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            jose.id(),
+        )
+        .unwrap();
+        companies
+            .register(&elsewhere, &action(elsewhere.id()))
+            .await
+            .unwrap();
+
+        let current = find_current_member_ids(&pool, company.id()).await.unwrap();
+        let others = find_current_member_ids(&pool, elsewhere.id())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            current.into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([owner.id(), ana.id()])
+        );
+        assert_eq!(others, [jose.id()]);
+        assert!(
+            find_member_contacts(&pool, company.id())
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 

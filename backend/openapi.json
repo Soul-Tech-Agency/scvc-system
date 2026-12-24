@@ -10525,6 +10525,641 @@
         ]
       }
     },
+    "/dashboard": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The member's own layout and version in the active company; `version` 0 and no cards without a stored one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_put",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A stale `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_reset",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardVersionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The layout emptied, with its new version; `version` 0 without a stored one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A stale `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/catalog": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_catalog",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardCatalogBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/preview": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The value of one card, unsaved (`card`) or stored (`card_id`); nothing is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardCardValueBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A `card_id` not in the member's layout (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/suggestions": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_suggest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardVersionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSuggestionsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error, or a source that could not be read (`internal`); nothing is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/values": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_values",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardValuesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many evaluations at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/discount-aliases": {
       "get": {
         "tags": [
@@ -72986,6 +73621,774 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NotVisitedData"
+            }
+          }
+        }
+      },
+      "DashboardAccountOptionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Banco do Brasil"
+          }
+        }
+      },
+      "DashboardBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardData"
+          }
+        }
+      },
+      "DashboardCardData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "format",
+          "formula"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/DashboardFormatData"
+          },
+          "formula": {
+            "$ref": "#/components/schemas/DashboardFormulaData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "title": {
+            "type": "string",
+            "example": "Caixa menos contas a pagar"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 1
+          }
+        }
+      },
+      "DashboardCardInput": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "format",
+          "formula"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/DashboardFormatData"
+          },
+          "formula": {
+            "$ref": "#/components/schemas/DashboardFormulaData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardCardKindData": {
+        "type": "string",
+        "enum": [
+          "number"
+        ]
+      },
+      "DashboardCardStateData": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "no_permission",
+          "unavailable",
+          "division_by_zero",
+          "too_large",
+          "no_current_harvest",
+          "failed"
+        ]
+      },
+      "DashboardCardValueBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardCardValueData"
+          }
+        }
+      },
+      "DashboardCardValueData": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "value",
+          "reason",
+          "unit",
+          "warnings",
+          "harvests",
+          "lines"
+        ],
+        "properties": {
+          "harvests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardHarvestRefData"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DashboardLineData"
+            },
+            "description": "One line per harvest in progress, for a one-leaf card with the current harvest and no\ntype; `null` otherwise."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardReasonData",
+                "description": "Only with `unavailable` or `failed`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/DashboardCardStateData"
+          },
+          "unit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardUnitData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string already in the card's format, rounded once.",
+            "example": "182340.55"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWarningData"
+            }
+          }
+        }
+      },
+      "DashboardCatalogBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardCatalogData"
+          }
+        }
+      },
+      "DashboardCatalogData": {
+        "type": "object",
+        "required": [
+          "metrics",
+          "accounts",
+          "products",
+          "harvests"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardAccountOptionData"
+            }
+          },
+          "harvests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardHarvestOptionData"
+            }
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardMetricData"
+            }
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardProductOptionData"
+            }
+          }
+        }
+      },
+      "DashboardCatalogUnitData": {
+        "type": "string",
+        "enum": [
+          "brl",
+          "quantity",
+          "count",
+          "brl_per_sc",
+          "brl_or_quantity"
+        ]
+      },
+      "DashboardConstantFormulaData": {
+        "type": "object",
+        "required": [
+          "const"
+        ],
+        "properties": {
+          "const": {
+            "type": "string",
+            "example": "0.10",
+            "pattern": "^-?[0-9]{1,13}(\\.[0-9]{1,6})?$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardData": {
+        "type": "object",
+        "required": [
+          "version",
+          "cards"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardData"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "DashboardFormatData": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "number",
+          "percent",
+          "integer"
+        ]
+      },
+      "DashboardFormulaData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardMetricFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardConstantFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardOperationFormulaData"
+          }
+        ],
+        "description": "A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,\ncounting the leaf."
+      },
+      "DashboardHarvestOptionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "crop",
+          "season",
+          "starts_on",
+          "ends_on",
+          "current"
+        ],
+        "properties": {
+          "crop": {
+            "type": "string",
+            "example": "soybean"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Its period contains today, in Brasília; several of a crop may be current."
+          },
+          "ends_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Soja 2026/27"
+          },
+          "season": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`first`, `second` or `third`; `null` for a harvest with no type.",
+            "example": "first"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DashboardHarvestRefData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "crop"
+        ],
+        "properties": {
+          "crop": {
+            "type": "string",
+            "example": "soybean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Soja 2026/27"
+          }
+        }
+      },
+      "DashboardInput": {
+        "type": "object",
+        "required": [
+          "version",
+          "cards"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardInput"
+            },
+            "maxItems": 24
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version read; 0 for the first save.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardLineData": {
+        "type": "object",
+        "required": [
+          "harvest",
+          "value",
+          "unit"
+        ],
+        "properties": {
+          "harvest": {
+            "$ref": "#/components/schemas/DashboardHarvestRefData"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/DashboardUnitData"
+          },
+          "value": {
+            "type": "string",
+            "example": "3000.00"
+          }
+        }
+      },
+      "DashboardMetricData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "unit",
+          "params"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "finance.account_balance"
+          },
+          "name": {
+            "type": "string",
+            "example": "Saldo das contas"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardParamData"
+            }
+          },
+          "unit": {
+            "$ref": "#/components/schemas/DashboardCatalogUnitData"
+          }
+        }
+      },
+      "DashboardMetricFormulaData": {
+        "type": "object",
+        "required": [
+          "metric"
+        ],
+        "properties": {
+          "metric": {
+            "type": "string",
+            "example": "finance.account_balance"
+          },
+          "params": {
+            "$ref": "#/components/schemas/DashboardMetricParamsData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardMetricParamsData": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "due_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "harvest": {
+            "type": "string",
+            "description": "`current` (per crop and type of the product; the default) or a harvest id. Grain\nproducts only.",
+            "example": "current"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/DashboardStockOwnerData",
+            "description": "The company's own stock or third parties'; `inventory.stock` always names it."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "season": {
+            "$ref": "#/components/schemas/DashboardSeasonData",
+            "description": "The type of the current harvest; `none` is the untyped one. A current-harvest leaf in\na formula always names it."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/DashboardQuantityUnitData",
+            "description": "Grain products only; `sc` by default."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardOperationFormulaData": {
+        "type": "object",
+        "required": [
+          "op",
+          "args"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardFormulaData"
+            },
+            "description": "2 to 8 for `add` and `mul`, exactly 2 for `sub` and `div`.",
+            "maxItems": 8,
+            "minItems": 2
+          },
+          "op": {
+            "$ref": "#/components/schemas/DashboardOperatorData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardOperatorData": {
+        "type": "string",
+        "enum": [
+          "add",
+          "sub",
+          "mul",
+          "div"
+        ]
+      },
+      "DashboardParamData": {
+        "type": "string",
+        "enum": [
+          "account_id",
+          "due_until",
+          "product_id",
+          "harvest",
+          "season",
+          "owner",
+          "unit"
+        ]
+      },
+      "DashboardPreviewInput": {
+        "type": "object",
+        "description": "Exactly one of the two.",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/DashboardCardInput",
+            "description": "An unsaved card."
+          },
+          "card_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A stored card of the member's layout."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardProductOptionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "grain",
+          "crop",
+          "unit_label"
+        ],
+        "properties": {
+          "crop": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a product that is not grain.",
+            "example": "soybean"
+          },
+          "grain": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Soja"
+          },
+          "unit_label": {
+            "type": "string",
+            "example": "sc"
+          }
+        }
+      },
+      "DashboardQuantityUnitData": {
+        "type": "string",
+        "enum": [
+          "kg",
+          "sc",
+          "t"
+        ]
+      },
+      "DashboardReasonCodeData": {
+        "type": "string",
+        "enum": [
+          "not_found",
+          "no_board_price",
+          "no_priced_purchase",
+          "no_priced_sale",
+          "not_served",
+          "source_failed",
+          "deadline"
+        ]
+      },
+      "DashboardReasonData": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/DashboardReasonCodeData"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only with `no_board_price`."
+          }
+        }
+      },
+      "DashboardSeasonData": {
+        "type": "string",
+        "enum": [
+          "first",
+          "second",
+          "third",
+          "none"
+        ]
+      },
+      "DashboardStockOwnerData": {
+        "type": "string",
+        "enum": [
+          "company",
+          "third_parties"
+        ]
+      },
+      "DashboardSuggestionsBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/DashboardSuggestionsMeta"
+          }
+        }
+      },
+      "DashboardSuggestionsMeta": {
+        "type": "object",
+        "required": [
+          "truncated"
+        ],
+        "properties": {
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DashboardUnitData": {
+        "type": "string",
+        "enum": [
+          "brl",
+          "kg",
+          "sc",
+          "t",
+          "product_unit",
+          "count",
+          "brl_per_sc",
+          "brl_per_kg",
+          "brl_per_t",
+          "none"
+        ]
+      },
+      "DashboardValuesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardValuesData"
+          }
+        }
+      },
+      "DashboardValuesData": {
+        "type": "object",
+        "required": [
+          "version",
+          "evaluated_at",
+          "cards"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardValueData"
+            }
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DashboardVersionInput": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version read; 0 without a stored dashboard.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardWarningCodeData": {
+        "type": "string",
+        "enum": [
+          "mixed_units"
+        ]
+      },
+      "DashboardWarningData": {
+        "type": "object",
+        "required": [
+          "code",
+          "units"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/DashboardWarningCodeData"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardUnitData"
             }
           }
         }

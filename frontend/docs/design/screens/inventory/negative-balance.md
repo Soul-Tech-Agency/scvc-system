@@ -52,7 +52,7 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
 
 ## 3. The home card (`/`, "Resumo")
 
-Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "Precisa de atenção" grid, one column, after "Contratos sem via assinada" and the contracts-totals card. Data: `GET /stock-balances?negative=true&per_page=1`, the count is `meta.total`; **the card shows only a count** (the list is one click away), so it needs no name and no quantity.
+Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "Avisos" grid, one column, after "Contratos sem via assinada" and the contracts-totals card. Data: `GET /stock-balances?negative=true&per_page=1`, the count is `meta.total`; **the card shows only a count** (the list is one click away), so it needs no name and no quantity.
 
 ```
 +--------------------------------------------+

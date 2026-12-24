@@ -1968,15 +1968,12 @@ async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
         "the start keeps every migration: {after_start:?}"
     );
     assert_eq!(
-        started.len(),
-        1,
-        "only printable_forms' migration is added at start: {started:?}"
-    );
-    assert!(
-        started.iter().all(|row| {
-            row.starts_with("printable_forms._sqlx_migrations ") && row.ends_with(" true")
-        }),
-        "only printable_forms' migration, applied: {started:?}"
+        started,
+        [
+            "dashboard._sqlx_migrations 20261224030000 true",
+            "printable_forms._sqlx_migrations 20261221120000 true",
+        ],
+        "only the migrations of dashboard and printable_forms are added at start"
     );
 }
 
