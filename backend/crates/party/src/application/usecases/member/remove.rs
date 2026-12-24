@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{member_json, member_removed};
+use super::end_membership;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::member::Member;
 
@@ -50,19 +49,12 @@ impl RemoveMemberUseCase {
             actor.require_owner()?;
         }
 
-        let member = company.remove_member(target.id())?.clone();
-        let action = ActionPerformed::new(actor, "party.member.remove", "member", member.id())
-            .before(member_json(&target))
-            .after(member_json(&member))
-            .subject_ids([member.user_id()]);
-        let event = member
-            .deleted_at()
-            .map(|removed_at| member_removed(actor, &member, removed_at));
+        let ended = end_membership(actor, &mut company, &target)?;
         self.company_repository
-            .save(&company, &action, event.as_slice())
+            .save(&company, &ended.action, ended.event.as_slice())
             .await?;
 
-        Ok(RemoveMemberResponse { data: member })
+        Ok(RemoveMemberResponse { data: ended.member })
     }
 }
 

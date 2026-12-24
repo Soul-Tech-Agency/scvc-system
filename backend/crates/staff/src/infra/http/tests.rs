@@ -13,7 +13,7 @@ use super::*;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
-use crate::application::usecases::fixtures::{World, at, days_ago};
+use crate::application::usecases::fixtures::{World, at, date, days_ago};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
@@ -207,6 +207,128 @@ fn last_month() -> Month {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_answers_tell_a_linked_owner_and_are_null_without_an_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let memberships =
+        world
+            .memberships()
+            .owner_since(world.company_id, world.jose_user, date("2026-03-02"));
+    let api = Api {
+        router: router(
+            pool.clone(),
+            Arc::new(world.partners()),
+            Arc::new(memberships),
+            Arc::new(world.companies()),
+        ),
+        ..api
+    };
+    let (jose, maria) = (api.world.jose.id(), api.world.maria.id());
+
+    let (_, list) = api.owner(Method::GET, "/employees", None).await;
+    let listed = |id: Uuid| {
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(id))
+            .unwrap()
+            .clone()
+    };
+    let mut linked = vec![listed(jose)];
+    let mut unlinked = vec![listed(maria)];
+    for (id, answers) in [(jose, &mut linked), (maria, &mut unlinked)] {
+        let (_, one) = api
+            .call(
+                As::Member(&["employee:read"]),
+                Method::GET,
+                &format!("/employees/{id}"),
+                None,
+            )
+            .await;
+        let (status, terminated) = api
+            .owner(
+                Method::POST,
+                &format!("/employees/{id}/terminate"),
+                Some(json!({ "terminated_on": days_ago(0) })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{terminated}");
+        answers.extend([one["data"].clone(), terminated["data"].clone()]);
+    }
+
+    for answer in linked {
+        assert_eq!(answer["user_is_owner"], json!(true), "{answer}");
+        assert_eq!(answer["user_member_since"], json!("2026-03-02"));
+    }
+    for answer in unlinked {
+        let fields = answer.as_object().unwrap();
+        for field in [
+            "user_id",
+            "user_is_owner",
+            "user_member_since",
+            "user_rehired",
+        ] {
+            assert_eq!(fields.get(field), Some(&Value::Null), "{field}: {answer}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_terminated_employee_with_another_record_of_the_account_is_told_as_rehired(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let read = async || {
+        let (_, one) = api
+            .owner(Method::GET, &format!("/employees/{jose}"), None)
+            .await;
+        let (_, list) = api.owner(Method::GET, "/employees?status=all", None).await;
+        let listed = list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(jose))
+            .unwrap()["user_rehired"]
+            .clone();
+        assert_eq!(one["data"]["user_rehired"], listed);
+        listed
+    };
+    assert_eq!(read().await, json!(false));
+
+    let (_, terminated) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{jose}/terminate"),
+            Some(json!({ "terminated_on": days_ago(0) })),
+        )
+        .await;
+    assert_eq!(terminated["data"]["user_rehired"], json!(false));
+    let (status, another) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({
+                "partner_id": api.world.carlos_partner,
+                "kind": "day_laborer",
+                "job_title": "Consultor",
+                "admitted_on": days_ago(0),
+                "user_id": api.world.jose_user
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{another}");
+    assert_eq!(another["data"]["user_rehired"], json!(false));
+    assert_eq!(read().await, json!(true));
+
+    let id = another["data"]["id"].as_str().unwrap();
+    let (status, _) = api
+        .owner(Method::DELETE, &format!("/employees/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read().await, json!(false));
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: PgPool) {
     let api = api(&pool).await;
     let (status, created) = api
@@ -231,6 +353,8 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
     assert_eq!(data["job_title"], "Colheita");
     assert_eq!(data["user_phone"], "14977777777");
     assert_eq!(data["user_is_member"], true);
+    assert_eq!(data["user_is_owner"], false);
+    assert_eq!(data["user_member_since"], "2026-01-02");
     let id = data["id"].as_str().unwrap();
 
     let (_, diaristas) = api
@@ -1087,6 +1211,9 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_id",
                 "user_phone",
                 "user_is_member",
+                "user_is_owner",
+                "user_member_since",
+                "user_rehired",
                 "notes",
                 "deleted_at",
             ],

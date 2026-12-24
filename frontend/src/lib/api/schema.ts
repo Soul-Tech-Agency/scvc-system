@@ -9555,8 +9555,23 @@ export interface components {
             /** Format: uuid */
             user_id: string | null;
             user_is_member: boolean | null;
+            /** @description Whether the linked account is an owner of the company now; `null` without `user_id`. */
+            user_is_owner: boolean | null;
+            /**
+             * Format: date
+             * @description The Brasília day the linked account's current membership began; `null` when it is not
+             *     a member. A termination ends the access only when this day is not after `terminated_on`.
+             * @example 2026-03-02
+             */
+            user_member_since: string | null;
             /** @example 14999999999 */
             user_phone: string | null;
+            /**
+             * @description Whether a terminated employee's account is linked to another record of the company, not
+             *     removed and not ended, that keeps the access.
+             *     `false` without `terminated_on`; `null` without `user_id`.
+             */
+            user_rehired: boolean | null;
             /** Format: int64 */
             version: number;
         };

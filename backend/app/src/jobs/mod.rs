@@ -3,6 +3,7 @@ mod auth_clean_up;
 mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
+mod employee_terminations;
 mod expired_documents;
 mod expired_exports;
 mod expired_statements;
@@ -182,6 +183,8 @@ pub fn all(
         upload_sessions::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
+        employee_terminations::daily(chrono::Utc::now()),
+        employee_terminations::at_startup(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -396,6 +399,8 @@ mod tests {
                 ("upload_sessions", 5 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
+                ("employee_terminations", DAY),
+                ("employee_terminations_startup", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );
@@ -422,6 +427,7 @@ mod tests {
                 "certificate_expiry"
                 | "scale_auto_reversal_summaries"
                 | "salary_launch"
+                | "employee_terminations"
                 | "expired_documents"
                 | "expired_statements"
                 | "stream_event_cleanup" => {

@@ -21,6 +21,7 @@ pub struct FakeStore {
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
+    pub(super) published_terminations: Mutex<HashSet<Uuid>>,
     pub(super) events: Mutex<Vec<EventEnvelope>>,
     pub(super) unreadable_company: Mutex<Option<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
