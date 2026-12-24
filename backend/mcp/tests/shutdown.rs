@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 const PUBLIC_URL: &str = "http://127.0.0.1/mcp";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000014";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
 const LIMIT: Duration = Duration::from_secs(10);
 
 struct Mcp {
@@ -230,6 +231,7 @@ async fn a_batch_in_progress_finishes_its_item_and_starts_no_other_after_sigterm
     let answer = answer_of(call).await;
     assert_eq!(answer["items"][0]["status"], "done", "{answer}");
     assert_eq!(answer["items"][1]["status"], "pending", "{answer}");
+    assert_eq!(answer["items"][1]["message"], RESTARTING);
     assert_eq!(api.writes_begun.load(SeqCst), 1);
     assert_eq!(mcp.ends().await.code(), Some(0));
 }

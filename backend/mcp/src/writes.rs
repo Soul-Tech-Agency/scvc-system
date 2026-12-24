@@ -810,8 +810,7 @@ impl Assistant {
     }
 }
 
-const RESTARTING: &str =
-    "O assistente está reiniciando. Em instantes, envie de novo com a mesma confirmação.";
+const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, com a mesma confirmação. O que já foi gravado não se repete. Se a confirmação tiver expirado, gere uma nova prévia só dos itens pendentes.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
     "O cancelamento foi enviado. Consulte a nota para ver a resposta da SEFAZ.";
