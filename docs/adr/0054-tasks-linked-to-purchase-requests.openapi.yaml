@@ -120,7 +120,7 @@ paths:
       operationId: procurement_purchase_request_mark
       description: >-
         Marks one quote as Escolhida, with an optional reason. It changes no status and locks nothing; the last mark wins. Works in
-        quoting and rejected. The same quote with the same reason writes nothing. Assistant: write, soft.
+        quoting and rejected. The same quote with the same reason writes nothing. Assistant: write.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -143,7 +143,7 @@ paths:
   /purchase-requests/{id}/unmark:
     post:
       operationId: procurement_purchase_request_unmark
-      description: Takes the mark off. Without a mark it writes nothing. Same statuses as the mark. Assistant write, soft.
+      description: Takes the mark off. Without a mark it writes nothing. Same statuses as the mark. Assistant: write.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
