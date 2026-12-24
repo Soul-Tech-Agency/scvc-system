@@ -29,6 +29,53 @@ const PARTNER_NAMES: [&str; 13] = [
     "contract_partner_name",
     "recipient_name",
 ];
+/// The query fields that search texts, and in each list that has one, the answered fields it looks
+/// into, at any depth; an empty name is the item itself.
+const SEARCHES: [&str; 2] = ["q", "search"];
+const SEARCHED: [(&str, &[&str]); 22] = [
+    ("drying_dryer_list", &["name"]),
+    ("drying_silo_list", &["name"]),
+    ("farming_field_list", &["name"]),
+    ("farming_property_list", &["name"]),
+    ("finance_document_list", &["description", "original_name"]),
+    ("finance_title_list", &["description"]),
+    ("inventory_product_list", &["name"]),
+    ("party_member_list_names", &["name"]),
+    (
+        "party_partner_list",
+        &["name", "document", "matched_document", "phone", "phones"],
+    ),
+    (
+        "printable_forms_issued_form_list",
+        &["number", "number_text", "record_label"],
+    ),
+    (
+        "printable_forms_template_contract_list",
+        &["number", "partner_name"],
+    ),
+    ("printable_forms_template_list", &["name"]),
+    ("procurement_purchase_request_list", &["item", "number"]),
+    ("procurement_purchase_request_person_names", &[""]),
+    ("procurement_quote_store_names", &[""]),
+    ("tasks_sector_list", &["name"]),
+    ("tasks_task_list", &["number", "title"]),
+    ("tasks_task_people", &["name"]),
+    ("weighing_discount_alias_list", &["external_id", "name"]),
+    ("weighing_participant_alias_list", &["external_id", "name"]),
+    ("weighing_product_alias_list", &["external_id", "name"]),
+    (
+        "weighing_ticket_list",
+        &[
+            "external_id",
+            "name",
+            "number",
+            "scale_code",
+            "source_document",
+            "tractor_plate",
+            "trailer_plates",
+        ],
+    ),
+];
 const MAX_SEPARATOR: usize = 3;
 const RUNNING_BALANCE: &str = "balance_after";
 const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
@@ -529,6 +576,79 @@ impl Employees {
             _ => {}
         }
     }
+}
+
+fn collect_texts(value: &Value, fields: &[&str], inside: bool, texts: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => object.iter().for_each(|(key, field)| {
+            collect_texts(field, fields, fields.contains(&key.as_str()), texts);
+        }),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|item| collect_texts(item, fields, inside, texts)),
+        Value::String(text) if inside => texts.push(text.clone()),
+        Value::Number(number) if inside => texts.push(number.to_string()),
+        _ => {}
+    }
+}
+
+/// Its words folded and separated by one space, as the searches compare them.
+fn searchable(text: &str) -> String {
+    let words: Vec<String> = words(text).into_iter().map(|(_, word)| word).collect();
+    words.join(" ")
+}
+
+/// Whether a text still shown holds the term, outside `MARK`.
+fn shows(text: &str, term: &str) -> bool {
+    let (wanted, number) = (searchable(term), digits(term));
+    text.split(MARK).any(|part| {
+        (!wanted.is_empty() && searchable(part).contains(&wanted))
+            || (!number.is_empty()
+                && !term.chars().any(char::is_alphabetic)
+                && digits(part).contains(&number))
+    })
+}
+
+#[cfg(test)]
+pub fn searched_operations() -> Vec<&'static str> {
+    SEARCHED.iter().map(|(id, _)| *id).collect()
+}
+
+/// Leaves out of a searched list the items that match only in what `filter_employees` takes out
+/// of the fields searched. Runs before it, over the answer as the API gave it.
+pub fn drop_hidden_matches(
+    operation_id: &str,
+    query: &Map<String, Value>,
+    body: &mut Value,
+    employees: &Employees,
+) {
+    let terms: Vec<&str> = SEARCHES
+        .iter()
+        .filter_map(|key| query.get(*key)?.as_str())
+        .filter(|term| !term.trim().is_empty())
+        .collect();
+    let Some(items) = body["data"].as_array_mut().filter(|_| !terms.is_empty()) else {
+        return;
+    };
+    let fields = SEARCHED
+        .iter()
+        .find(|(id, _)| *id == operation_id)
+        .map_or(&[][..], |(_, fields)| fields);
+    let texts = |item: &Value| {
+        let mut texts = Vec::new();
+        collect_texts(item, fields, fields.contains(&""), &mut texts);
+        texts
+    };
+    items.retain(|item| {
+        let mut shown = Value::Array(vec![item.clone()]);
+        employees.redact(&mut shown);
+        employees.mask(&mut shown);
+        let left = texts(&shown);
+        left == texts(item)
+            || terms
+                .iter()
+                .all(|term| left.iter().any(|text| shows(text, term)))
+    });
 }
 
 /// The employee filter (A5, AC-8c): runs in every scope, before anything else is shown. What

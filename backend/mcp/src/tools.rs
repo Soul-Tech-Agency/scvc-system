@@ -480,6 +480,7 @@ impl Assistant {
             &body,
         )
         .await?;
+        privacy::drop_hidden_matches(operation_id, args("query")?, &mut body, &employees);
         if full {
             privacy::filter_employees(operation_id, &mut body, &employees)
                 .map_err(ToolFailure::new)?;
