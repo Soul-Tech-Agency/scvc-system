@@ -1531,6 +1531,62 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **Public branches** may be created in this repository for fixes and for items already approved.
 - **Fixes approved to start:** a small adjustment to `POST /auth/codes`; invoice import copies left without a record when an upload is cut; the salary launcher goes on when one company fails; the company shown stays the one written to when another tab changes it, in the whole site; the shared combobox that may close when opened right after another one closes.
 
+## 2026-12-24, afternoon: improvement round (user)
+
+The whole request, with rules and acceptance examples, is in [improvement-round-2026-12-24](../product/features/improvement-round-2026-12-24.md). Points marked **[default]** there are not confirmed by the user yet. Each module's docs change with the code of its batch.
+
+- **1, Observações:** the list sends plain dates. Of the callers of `periodApiParams`, it is the only one whose route expects a `date`.
+- **2, screens removed for both company kinds, data and exports kept:** Secagem (three screens), Capacidade de recebimento, Posição da safra, Padrões de classificação, Resumo por categoria, Relatório de gastos. "Fechamento de safra" moves to Estoque > Safras first. Reverses: the 2026-11-26/27 decision that kept `drying` visible (R6; its fee, #98, stays without the drying margin); the registry screen of #29; the screens of #76 and #140 T-2, where "Perdoado pelo credor" was shown in the expense report (the titles' state and filter stay).
+- **3, lists remember the last filter** per user, company and screen, on the device. Extends the rule that allowed `localStorage` in two files only.
+- **4, credit and debit cards with bills:** #47's card registry comes first, with the decisions of 2026-11 in [purchase-requests-and-quotes](../product/features/purchase-requests-and-quotes.md). Paying a bill is never a new expense. Changes ADR 0025 S2, where a card is an ordinary account without a bank.
+- **5, tasks** with quotes reused from `procurement`, attachments, checklist and one timeline. The notice to the responsible [default] reverses tasks-employees Q-3 (a), "not now".
+- **6, time clock on the employee's phone:** tested end to end, with a simple set-up by a WhatsApp link. The person still signs up first: no membership is created by an invitation.
+- **7, designed document templates:** supersedes #87 M-3 (no images, colors or tables) and D-13 (the assistant is out). Structured data, immutable issues and published versions stay as decided.
+- **8, the look of an app, same colors:** a pilot of four screens is approved by the user before the roll-out. Replaces the rule against a bottom bar on the phone.
+- **9, "Abrir o Claude":** a shortcut that opens Claude outside the system. An AI inside the screens stays out of scope.
+- **Order:** batch 1 (1, 2, 3, 9) starts now and the design pilot in parallel; batches 2 to 5 wait for the user's answer to the first report.
+- **Answers to the first report (user, 2026-12-24, "sim para tudo"):**
+  - The [default] points of the request are confirmed: the drying and cleaning fee stays; new contracts stop copying the classification standard; filters are remembered per user, company and screen, on the device; receiving through a card machine is out of this round; the task notice is inside the system only; no photo and no location at the punch; a document template is edited in the system and the PDF is its output.
+  - Relatório de gastos is removed although it is the only place with the total of "Perdoado pelo credor"; the state and the filter in the titles stay.
+  - A card that belongs to someone else or to a partner (sócio) is a label only: no bill and no debt of the company.
+  - Text approved: "Filtros da sua última visita.", shown when a list opens with remembered filters.
+  - Batches 2 to 5 start. The task screen's design and the pilot of the app look are still approved by the user before their code, and converting today's card accounts waits for a preview and "pode aplicar".
+- **Cards and bills, answers (user, 2026-12-24):**
+  - A purchase on the closing day goes to the next bill; what is left of a bill goes to the next one by the clerk's choice; a store's refund lowers the category's expense in the month of the refund; the card's month closes with the total printed on the bill; a purchase for the other company is one amount between the two, due on the payment date; in Contas a receber a card serves for money a store gives back.
+  - **Someone else's card:** the label is only for money the company will not pay back, and the screen says so. The account becomes paid and the expense counts. When the company will reimburse the person, the expense stays as an account payable to that person and is never counted twice.
+  - **Cash and cards:** the total of Contas e caixa and the dashboard's "Saldo das contas" count only bank and cash accounts, with "Total devido nos cartões" beside them, because the bills are already in Contas a pagar. This changes ADR 0025 U-2 for these two figures. The receiving capacity keeps subtracting everything owed on the cards, under a label that isn't confused with the cash total. A card account not converted yet stays subtracted as today and switches at its own conversion.
+  - Converting today's card accounts still waits for the preview and "pode aplicar".
+- **"Abrir o Claude", texts approved (user, 2026-12-24).**
+- **App look (user, 2026-12-24):** not rolled out. The user approves after seeing the pilot's screens.
+- **Tasks with quotes, answers (user, 2026-12-24):**
+  - A person responsible for a task sees and adds prices in that task even without the purchase permission; buying still needs the permission. Whoever can edit tasks can therefore open a task's prices to someone by naming them responsible.
+  - The reason for not choosing the lowest price is optional when marking the quote and required when buying.
+  - Word and Excel files are only downloaded; photos and PDF open in the system.
+  - The task screen's design still waits for the user's approval, before any code.
+- **Designed document templates, answers (user, 2026-12-24):**
+  - Three fonts: the current one, one like Arial and one like Times, all free.
+  - The company's register gains no phone field: a line typed in the template's footer is enough.
+  - Whoever edits templates may delete for good, after a confirmation, an image that no template version uses, published or draft. This changes D-35, which kept every image sent.
+  - Claude may change a draft that another person was editing, showing who and when before the confirmation. It never publishes or issues.
+  - The new screen texts and the four ready-made styles still wait for the user's approval, with the designed screens.
+- **Three approvals (user, 2026-12-24, "sim" to three numbered questions):**
+  - **App look: approved for the whole system,** as in the pilot's images, with its new texts. The colors stay the same. On the computer, below 1440 px, Contas a pagar has no "Total" column: the total shows under "Em aberto" when it is different.
+  - **Task screen with quotes: approved, with its texts,** so its code may start (#147, ADR 0054). Prices are compared inside the same model; the reason at the purchase follows the item's lowest, any model, and the screen names the cheaper quote. When the store or the total of the chosen quote changes, the choice falls. Without the purchase permission, a responsible adds at most 20 items per task and 30 quotes per item. "Despesa lançada", "Pago em parte" and "Pago" show in the task and in Pedidos de compra; whoever sees the prices sees that state, without access to the account.
+  - **"Copiar endereço do conector"** is the screen reader's name of the copy button on the screen that connects Claude.
+- **Charts on the dashboard (user, 2026-12-24):** wanted. Slice S2 of #80 is being specified; its code waits for the user's answers.
+- **Charts on the dashboard, answers (user, 2026-12-24, "concordo"):** the four money charts first, then the three of grain; columns by month and horizontal bars; a past month shows the corrected value (C-1 to C-3 of [custom-dashboard](../product/features/custom-dashboard.md#s2-charts)). C-4 and C-5 follow from earlier decisions, as told to the user. **New request in the same message:** as many charts as possible, and calculations inside them. This replaces S2's proposal that a chart takes no formula; the spec is being revised. The texts and the screens still wait for approval.
+- **Time clock on the phone, answers (user, 2026-12-24, "concordo"):**
+  - The changes to the punch screen and the invitation are approved, with the texts shown: the uncertain punch, the screen after sign-up, and the invitation's message. An employee without any permission sees only Início, Meu ponto and Minhas tarefas, without "Abrir o Claude".
+  - The invitation leaves from the manager's own WhatsApp.
+  - One new table keeps the invitations; nothing existing changes or is erased.
+  - The other new texts are shown to the user before they go live.
+- **Five answers (user, 2026-12-24, "faça o que você recomenda"):**
+  - **Salary paid by another company of the same owner** stays allowed, with its account and, when credit cards exist (#146), with its card. The assistant's rule on payroll stays.
+  - **"Posição da safra" stays on the farm** and leaves only the grain merchant, until "Produzido", "A vender" and "Saldo na cerealista" exist on another screen. Changes item 2 of the [improvement round](../product/features/improvement-round-2026-12-24.md).
+  - **Charts with names** of people and companies: only to who already sees them on their own screens (C-6 of [custom-dashboard](../product/features/custom-dashboard.md#s2-charts)).
+  - **"Monte o seu gráfico"** comes after the money and the grain charts (C-7).
+  - **Text approved** for the assistant: "O texto tem "[funcionário]", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema."
+
 ## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
 
 - **Text approved (user):** "Filtros da sua última visita.", shown when a list opens with restored filters.
