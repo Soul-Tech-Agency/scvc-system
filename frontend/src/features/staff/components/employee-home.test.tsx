@@ -459,6 +459,104 @@ describe("EmployeeHome", () => {
     expect(calls()).toBe(1);
   });
 
+  it.each([
+    ["in the same page", false],
+    ["after the page is opened again", true],
+  ])("asks about a punch that arrived late whatever its age, %s, and then sends its id", async (_, reopen) => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+    const sent: unknown[] = [];
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.error();
+      }),
+    );
+    const first = renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Saída às 11:30");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+
+    vi.setSystemTime(new Date("2026-10-16T19:07:00Z"));
+    const late = aPair("2026-10-16T19:00:00Z", null, { in_progress: true });
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning, late])] }), "2026-10-16T19:07:00Z");
+    if (reopen) {
+      first.unmount();
+      renderPage(<EmployeeHome />);
+      await screen.findByLabelText("Entrada às 16:00");
+    }
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Você já registrou o ponto às 16:00. Registrar outro?" });
+    expect(sent).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
+    await waitFor(() => expect(sent).toEqual([{ last_punch_id: morning.saida?.punch_id }, { last_punch_id: late.entrada.punch_id }]));
+  });
+
+  it("doesn't ask after an unconfirmed punch that never arrived", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+    const calls = servePunch(() => HttpResponse.error());
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Saída às 11:30");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+    await waitFor(() => expect(calls()).toBe(2));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("asks when the unconfirmed punch arrives only during the next tap", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+    const late = aPair("2026-10-16T19:00:00Z", null, { in_progress: true });
+    let calls = 0;
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, () => {
+        calls += 1;
+        if (calls === 1) return HttpResponse.error();
+        serveSheet(aSheet({ days: [aDay("2026-10-16", [morning, late])] }), "2026-10-16T19:07:00Z");
+        return HttpResponse.json(errorBody("punches_changed", "Seus pontos mudaram. Confira a lista antes de registrar de novo."), { status: 409 });
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Saída às 11:30");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    vi.setSystemTime(new Date("2026-10-16T19:07:00Z"));
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Seus pontos mudaram. Confira a lista antes de registrar de novo.");
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Você já registrou o ponto às 16:00. Registrar outro?" })).toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
+  it.each([
+    ["asks when the list brings a punch of that tap", true],
+    ["doesn't ask about the punches of before it", false],
+  ])("after a first tap without any list, %s", async (_, arrived) => {
+    serveOwnEmployee(anEmployee());
+    server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+    const calls = servePunch(() => HttpResponse.error());
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Não foi possível carregar o ponto de hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText("Não deu para confirmar o ponto.");
+    vi.setSystemTime(new Date("2026-10-16T19:07:00Z"));
+    const late = aPair("2026-10-16T19:00:00Z", null, { in_progress: true });
+    serveSheet(aSheet({ days: [aDay("2026-10-16", arrived ? [morning, late] : [morning])] }), "2026-10-16T19:07:00Z");
+    await user.click(await screen.findByRole("button", { name: "Registrar ponto" }));
+
+    if (arrived) {
+      expect(await screen.findByRole("alertdialog", { name: "Você já registrou o ponto às 16:00. Registrar outro?" })).toBeInTheDocument();
+      expect(calls()).toBe(1);
+    } else await waitFor(() => expect(calls()).toBe(2));
+  });
+
   it("offers to load the list again when it could not be read after an unconfirmed punch", async () => {
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");

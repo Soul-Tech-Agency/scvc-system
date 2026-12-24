@@ -53,6 +53,7 @@ describe("punch mark", () => {
     "{}",
     JSON.stringify({ sentAt: "agora", saved: null }),
     JSON.stringify({ sentAt }),
+    JSON.stringify({ sentAt, lastPunchId: 7, saved: null }),
     JSON.stringify({ sentAt, saved: { id: 7, punchedAt: "2026-10-16T11:00:00Z" } }),
     JSON.stringify({ sentAt, saved: { id: "p1", punchedAt: "ontem" } }),
   ])("ignores a stored value it doesn't know: %s", (value) => {

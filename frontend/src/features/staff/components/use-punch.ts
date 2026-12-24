@@ -71,6 +71,25 @@ function punchIds(sheets: OwnTimeSheetBody[]): Set<string> {
   ]);
 }
 
+function findPunch(sheets: OwnTimeSheetBody[], id: string) {
+  const pairs = sheets.flatMap((sheet) => sheet.data.days).flatMap((day) => day.pairs);
+  for (const { entrada, saida } of pairs) {
+    if (entrada.punch_id === id) return { ...entrada, role: "entrada" as const };
+    if (saida?.punch_id === id) return { ...saida, role: "saida" as const };
+  }
+  return null;
+}
+
+function newPunchSince(mark: PunchMark, sheets: OwnTimeSheetBody[], now: number): string | null {
+  const meta = sheets.at(-1)?.meta;
+  if (!meta?.last_punch_id || meta.last_punch_id === mark.lastPunchId) return null;
+  const at = findPunch(sheets, meta.last_punch_id)?.at;
+  if (!at) return null;
+  if (mark.lastPunchId !== undefined) return at;
+  const tappedAt = Date.parse(meta.server_time) - (now - mark.sentAt);
+  return Date.parse(at) >= tappedAt - SAME_TAP ? at : null;
+}
+
 function arrivedPunch(
   before: OwnTimeSheetBody[],
   after: OwnTimeSheetBody[],
@@ -81,14 +100,9 @@ function arrivedPunch(
   const last = meta?.last_punch_id;
   if (sent === undefined || !meta || !last || last === sent || punchIds(before).has(last)) return null;
   const tappedAt = Date.parse(meta.server_time) - sinceTheTap;
-  const pairs = after.flatMap((sheet) => sheet.data.days).flatMap((day) => day.pairs);
-  for (const { entrada, saida } of pairs) {
-    const mark = entrada.punch_id === last ? entrada : saida?.punch_id === last ? saida : null;
-    if (!mark) continue;
-    if (mark.adjusted || Math.abs(Date.parse(mark.at) - tappedAt) > SAME_TAP) return null;
-    return { punched_at: mark.at, role: mark === entrada ? "entrada" : "saida" };
-  }
-  return null;
+  const found = findPunch(after, last);
+  if (!found || found.adjusted || Math.abs(Date.parse(found.at) - tappedAt) > SAME_TAP) return null;
+  return { punched_at: found.at, role: found.role };
 }
 
 export function sheetMonths(today: string): string[] {
@@ -100,7 +114,12 @@ export function usePunch(onNotAnEmployee: () => void) {
   const queryClient = useQueryClient();
   const register = useRegisterPunch();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [confirming, setConfirming] = useState<{ target: PunchTarget; at: string; lastPunchId: LastPunchId } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    target: PunchTarget;
+    at: string;
+    lastPunchId: LastPunchId;
+    unconfirmed: PunchMark | null;
+  } | null>(null);
   const [tapping, setTapping] = useState(false);
   const busy = useRef(false);
   const unread = useRef(new Set<string>());
@@ -131,15 +150,15 @@ export function usePunch(onNotAnEmployee: () => void) {
     return read;
   };
 
-  const punch = async (target: PunchTarget, lastPunchId: LastPunchId) => {
+  const punch = async (target: PunchTarget, lastPunchId: LastPunchId, unconfirmed: PunchMark | null) => {
     const { company } = target;
     const settle = (result: Result) => setOutcome({ ...result, company });
     const before = known(target);
     const offline = isOffline();
     const tappedAt = Date.now();
-    const earlier = readPunchMark(ownerOf(target));
+    const earlier = unconfirmed ?? readPunchMark(ownerOf(target));
     setOutcome(null);
-    keepPunchMark(ownerOf(target), { sentAt: tappedAt, saved: null });
+    keepPunchMark(ownerOf(target), { sentAt: tappedAt, lastPunchId, saved: null });
     try {
       const saved = await register.mutateAsync({ companyId: company.id, lastPunchId });
       keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
@@ -158,14 +177,16 @@ export function usePunch(onNotAnEmployee: () => void) {
           settle({ kind: "registered", punch: arrived });
           return;
         }
-        keepPunchMark(ownerOf(target), { sentAt: tappedAt, saved: null });
+        keepPunchMark(ownerOf(target), { sentAt: tappedAt, lastPunchId, saved: null });
         unread.current.add(company.id);
         settle(NOT_CONFIRMED);
         return;
       }
       settle(failureOf(error));
-      if (isApiError(error) && error.code === PUNCHES_CHANGED) await readAgain(target);
-      else if (isApiError(error) && error.code === "not_an_employee") onNotAnEmployee();
+      if (isApiError(error) && error.code === PUNCHES_CHANGED) {
+        await readAgain(target);
+        if (unconfirmed) keepPunchMark(ownerOf(target), unconfirmed);
+      } else if (isApiError(error) && error.code === "not_an_employee") onNotAnEmployee();
       else unread.current.add(company.id);
     }
   };
@@ -184,7 +205,8 @@ export function usePunch(onNotAnEmployee: () => void) {
 
   const check = async (target: PunchTarget) => {
     const { company } = target;
-    const read = unread.current.has(company.id) || readPunchMark(ownerOf(target)) ? await readAgain(target) : null;
+    const earlier = readPunchMark(ownerOf(target));
+    const read = unread.current.has(company.id) || earlier ? await readAgain(target) : null;
     const kept = readPunchMark(ownerOf(target));
     const mark = kept?.saved && isListNewerThan(kept, target) ? null : kept;
     const sheets = read ?? known(target);
@@ -194,16 +216,22 @@ export function usePunch(onNotAnEmployee: () => void) {
       return;
     }
     if (mark?.saved && minutesSince(mark, Date.now()) < FIVE_MINUTES) {
-      setConfirming({ target, at: formatTime(mark.saved.punchedAt), lastPunchId: mark.saved.id });
+      setConfirming({ target, at: formatTime(mark.saved.punchedAt), lastPunchId: mark.saved.id, unconfirmed: null });
+      return;
+    }
+    const unconfirmed = earlier && !earlier.saved ? earlier : null;
+    const newPunch = unconfirmed ? newPunchSince(unconfirmed, sheets, Date.now()) : null;
+    if (newPunch) {
+      setConfirming({ target, at: formatTime(newPunch), lastPunchId: latest?.meta.last_punch_id, unconfirmed: null });
       return;
     }
     const time = latest?.meta.server_time;
     const last = time ? lastPunchAt(todayView(sheets, time)) : null;
     if (time && last && minutesBetween(last, time) < FIVE_MINUTES) {
-      setConfirming({ target, at: formatTime(last), lastPunchId: mark?.saved?.id ?? latest.meta.last_punch_id });
+      setConfirming({ target, at: formatTime(last), lastPunchId: mark?.saved?.id ?? latest.meta.last_punch_id, unconfirmed });
       return;
     }
-    await punch(target, mark?.saved?.id ?? latest?.meta.last_punch_id);
+    await punch(target, mark?.saved?.id ?? latest?.meta.last_punch_id, unconfirmed);
   };
 
   return {
@@ -212,7 +240,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     tapping,
     tap: (target: PunchTarget) => void once(() => check(target)),
     confirm: () => {
-      if (confirming) void once(() => punch(confirming.target, confirming.lastPunchId));
+      if (confirming) void once(() => punch(confirming.target, confirming.lastPunchId, confirming.unconfirmed));
     },
     dismiss: () => setConfirming(null),
   };

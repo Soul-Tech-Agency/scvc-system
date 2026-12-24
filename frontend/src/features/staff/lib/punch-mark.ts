@@ -1,6 +1,10 @@
 import { minutesBetween } from "@/lib/api/server-time";
 
-export type PunchMark = { sentAt: number; saved: { id: string; punchedAt: string } | null };
+export type PunchMark = {
+  sentAt: number;
+  lastPunchId?: string | null;
+  saved: { id: string; punchedAt: string } | null;
+};
 
 export type PunchOwner = { userId: string; companyId: string };
 
@@ -16,6 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPunchMark(value: unknown): value is PunchMark {
   if (!isRecord(value) || typeof value.sentAt !== "number" || !Number.isFinite(value.sentAt)) return false;
+  if (value.lastPunchId !== undefined && value.lastPunchId !== null && typeof value.lastPunchId !== "string") return false;
   if (value.saved === null) return true;
   return (
     isRecord(value.saved) &&
