@@ -295,3 +295,58 @@ async fn ac14c_an_account_of_another_company_is_never_read(pool: PgPool) {
     assert_eq!(expense["recorded"], true);
     assert_eq!(expense["payment"], Value::Null);
 }
+
+#[sqlx::test]
+async fn ac14c_interest_does_not_count_and_a_discount_does(pool: PgPool) {
+    let world = World::start(pool).await;
+    let (late, early) = (world.bought().await, world.bought().await);
+    let (late_title, early_title) = (world.payable().await, world.payable().await);
+    world.tell(&late, "title", &late_title, true).await;
+    world.tell(&early, "title", &early_title, true).await;
+
+    for (title, amount, interest, discount) in [
+        (&late_title, 40_000, 90_000, 0),
+        (&early_title, TOTAL, 0, 5_000),
+    ] {
+        world
+            .created(
+                "/settlements",
+                json!({ "title_id": title, "installment_number": 1,
+                    "account_id": world.account, "amount": amount, "interest": interest,
+                    "discount": discount, "settled_on": today() }),
+            )
+            .await;
+    }
+
+    assert_eq!(world.expense(&late).await["payment"], "partial");
+    assert_eq!(world.expense(&early).await["payment"], "paid");
+}
+
+#[sqlx::test]
+async fn the_limit_of_writes_covers_the_five_routes_of_the_real_router(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = format!("/purchase-requests/{}", Uuid::now_v7());
+    for _ in 0..120 {
+        let (status, answer) = world
+            .call(
+                "POST",
+                &format!("{request}/mark"),
+                Some(json!({ "quote_id": Uuid::now_v7() })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    }
+
+    for (method, path) in [
+        ("POST", "/purchase-requests".to_string()),
+        ("POST", format!("{request}/quotes")),
+        ("PATCH", format!("{request}/quotes/{}", Uuid::now_v7())),
+        ("POST", format!("{request}/mark")),
+        ("POST", format!("{request}/unmark")),
+    ] {
+        let (status, answer) = world.call(method, &path, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{path}: {answer}");
+    }
+    let (status, answer) = world.call("GET", &request, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+}

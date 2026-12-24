@@ -18,7 +18,7 @@ Evidence: their spending sheet, one per company. In 2026 the farm logged R$ 312 
 |---|---|---|---|
 | Lista de compras | number, date, item or service, quantity, unit (22 units), who asked, status computed (Aguardando → Em cotação → Comprado), the amount paid, notes | nothing | slice 1 |
 | Cotações | per request, up to 3 stores, each with a unit price for the product and one for the service (labor); the best store and the total computed; Em cotação, Comprada, Cancelada, Aprovado, Não aprovado; "falta lançar"; "Compras sem cotação podem pular essa aba" | nothing | slice 1 (no limit of stores; quotes optional; approval optional per company) |
-| Despesas (of a request) | supplier, value, request number | an input purchase or a manual payable, not tied to a request | slice 2: tied to the request, "Pago", "Falta lançar" |
+| Despesas (of a request) | supplier, value, request number | an input purchase or a manual payable, not tied to a request | slice 2: tied to the request, the expense's state ("Despesa lançada", "Pago em parte", "Pago"), "Falta lançar" |
 | Despesas (every expense) and Painel do mês | payment method, installments split monthly, who bought, never deleted; the month by category, payment method, and person | payables, transactions, the report by category | a new backlog row (see Expenses) |
 
 The sheet's categories are created by each company in `finance` as today.
@@ -38,7 +38,7 @@ The sheet's categories are created by each company in `finance` as today.
 | Statuses | Aguardando, Em cotação, Aguardando aprovação, Aprovado, Não aprovado, Comprado, Cancelado, kept by the system | [The lifecycle](../../../backend/crates/procurement/docs/choosing-and-buying.md#the-lifecycle) |
 | Nothing deleted | a request is canceled with a reason, never removed; quotes are fixed or removed while no store is chosen; a purchase can be undone while it has no expense | [The lifecycle](../../../backend/crates/procurement/docs/choosing-and-buying.md#the-lifecycle), [Canceling](../../../backend/crates/procurement/docs/choosing-and-buying.md#canceling) |
 | Permissions | `purchase_request:*` to ask (delete is the cancel), `quote:*` for the prices and the purchase, `purchase_approval:create` to approve; settings changed by the owner only | [permissions](../../../backend/crates/procurement/CLAUDE.md#this-modules-permissions) |
-| The expense (slice 2) | an input purchase or a manual payable naming the request, either one for any request (gasoline into the farm's tank enters the stock; into a car it doesn't): the input purchase is suggested when the request names a stock product, never required; one per request; `finance` tells `procurement`, which shows "Pago" and "Falta lançar" | [finance, The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [The expense](../../../backend/crates/procurement/docs/choosing-and-buying.md#the-expense) |
+| The expense (slice 2) | an input purchase or a manual payable naming the request, either one for any request (gasoline into the farm's tank enters the stock; into a car it doesn't): the input purchase is suggested when the request names a stock product, never required; one per request; `finance` tells `procurement`, which shows the expense's state ("Despesa lançada", "Pago em parte", "Pago") and "Falta lançar" | [finance, The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [The expense](../../../backend/crates/procurement/docs/choosing-and-buying.md#the-expense) |
 | Fornecedor | a new partner type, `supplier` (Fornecedor), not required anywhere | [PartnerType](../../../backend/crates/shared_kernel/docs/value-objects.md#the-others) |
 | Company kinds | both | [Company kinds](../../../backend/crates/procurement/CLAUDE.md#company-kinds) |
 
@@ -47,7 +47,7 @@ The sheet's categories are created by each company in `finance` as today.
 | Slice | Delivers |
 |---|---|
 | 1 | `procurement`: requests, quotes (optional), "Menor preço", the approval setting and the approval, buying with or without a quote, undoing, canceling; the list with its filters and the name suggestions; audit, data export, company purge. Usable alone: replaces two of the sheet's tabs |
-| 2 | the expense of a bought request: `finance`'s input purchase or payable naming the request, the event to `procurement`, "Pago" and "Falta lançar" |
+| 2 | the expense of a bought request: `finance`'s input purchase or payable naming the request, the event to `procurement`, the expense's state ("Despesa lançada", "Pago em parte", "Pago") and "Falta lançar" |
 
 ## User stories
 
