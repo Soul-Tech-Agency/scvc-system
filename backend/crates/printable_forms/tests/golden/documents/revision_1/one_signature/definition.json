@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "partner",
+  "partner_role": "partner",
+  "free_fields": [],
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "justify",
+      "content": [
+        {
+          "type": "text",
+          "text": "Recibo."
+        }
+      ]
+    }
+  ],
+  "signatures": {
+    "lines": [
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "VENDEDOR"
+          }
+        ],
+        "caption": [
+          {
+            "type": "variable",
+            "key": "partner.name"
+          }
+        ]
+      }
+    ]
+  }
+}

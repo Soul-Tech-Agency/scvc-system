@@ -259,7 +259,7 @@ impl TemplateData {
                 StatusData::Draft
             },
             published_version: state.published.as_ref().map(|version| version.number),
-            has_draft: state.draft.is_some(),
+            has_draft: state.draft.is_some() || details.draft_unreadable,
             archived: template.is_archived(),
             issued_count: details.show_issued_count.then_some(state.issued_count),
             published: state.published.as_ref().map(VersionData::new),

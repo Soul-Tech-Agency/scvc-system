@@ -17,10 +17,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use clap::{Args, Parser, Subcommand};
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::typeset::Typesetter;
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
@@ -38,6 +40,8 @@ use crate::gateways::Gateways;
 type BoxError = Box<dyn Error + Send + Sync>;
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECK_COMPILE_CAP: Duration = Duration::from_secs(30);
+const CHECK_MARGIN: TimeDelta = TimeDelta::minutes(5);
 
 #[derive(Parser)]
 #[command(name = "app", about = "The Management API")]
@@ -56,6 +60,21 @@ enum Command {
         about = "Fill finance.installments.company_id from the titles in batches, then print what is left and exit (ADR 0020 D4-2)"
     )]
     BackfillInstallmentCompanies(BackfillArgs),
+    #[command(
+        about = "Render every published document version and compare every issued document, reading only; print ids, counts and hashes and exit (ADR 0035 A3.11)"
+    )]
+    CheckPrintableTemplates(CheckPrintableTemplatesArgs),
+}
+
+#[derive(Args)]
+struct CheckPrintableTemplatesArgs {
+    #[arg(
+        long,
+        help = "Only what was published or issued until this moment, such as 2027-01-10T01:00:00Z, at least 5 minutes ago"
+    )]
+    until: DateTime<Utc>,
+    #[arg(long, help = "Don't read the stored files, nor the S3_* settings")]
+    skip_files: bool,
 }
 
 #[derive(Args)]
@@ -86,7 +105,10 @@ struct RequeueArgs {
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     dotenvy::dotenv().ok();
-    init_tracing();
+    init_tracing(matches!(
+        cli.command,
+        Some(Command::CheckPrintableTemplates(_))
+    ));
 
     let result = match cli.command {
         None => serve().await,
@@ -95,6 +117,7 @@ async fn main() -> ExitCode {
         Some(Command::BackfillInstallmentCompanies(args)) => {
             backfill_installment_companies(args).await
         }
+        Some(Command::CheckPrintableTemplates(args)) => check_printable_templates(args).await,
     };
 
     match result {
@@ -106,9 +129,14 @@ async fn main() -> ExitCode {
     }
 }
 
-fn init_tracing() {
+fn init_tracing(to_stderr: bool) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+    let subscriber = tracing_subscriber::fmt().with_env_filter(filter);
+    let _ = if to_stderr {
+        subscriber.with_writer(std::io::stderr).try_init()
+    } else {
+        subscriber.try_init()
+    };
 }
 
 async fn serve() -> Result<(), BoxError> {
@@ -394,6 +422,68 @@ async fn backfill_installment_companies(args: BackfillArgs) -> Result<(), BoxErr
     );
     if report.left_without_company != 0 {
         return Err("installments without company_id are left: the contract step must wait".into());
+    }
+    Ok(())
+}
+
+async fn connect_read_only(options: PgConnectOptions) -> Result<PgPool, sqlx::Error> {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(ACQUIRE_TIMEOUT)
+        .connect_with(
+            options
+                .application_name("check-printable-templates")
+                .options([
+                    ("default_transaction_read_only", "on"),
+                    ("statement_timeout", "30s"),
+                    ("lock_timeout", "2s"),
+                    ("idle_in_transaction_session_timeout", "30s"),
+                ]),
+        )
+        .await
+}
+
+fn connection_failure(error: sqlx::Error) -> BoxError {
+    match error {
+        sqlx::Error::Database(refusal) => format!(
+            "the database refused the connection: {}",
+            refusal.code().unwrap_or_default()
+        )
+        .into(),
+        sqlx::Error::Configuration(_) => "DATABASE_URL is not valid".into(),
+        _ => "no connection to the database".into(),
+    }
+}
+
+async fn check_printable_templates(args: CheckPrintableTemplatesArgs) -> Result<(), BoxError> {
+    if args.until > Utc::now() - CHECK_MARGIN {
+        return Err("--until must be at least 5 minutes ago".into());
+    }
+    let pdfs = if args.skip_files {
+        None
+    } else {
+        Some(adapters::printable_forms_pdfs(gateways::file_storage(
+            &config::file_storage_from_env()?,
+        )?))
+    };
+    let typesetter = Typesetter::new(1)?.with_compile_cap(CHECK_COMPILE_CAP);
+    let options = config::database_url_from_env()?
+        .parse()
+        .map_err(connection_failure)?;
+    let pool = connect_read_only(options)
+        .await
+        .map_err(connection_failure)?;
+    let ok = printable_forms::check_published_templates(
+        pool.clone(),
+        typesetter,
+        pdfs,
+        args.until,
+        &mut |line| println!("{line}"),
+    )
+    .await;
+    pool.close().await;
+    if !ok? {
+        return Err("the check found an error or a difference".into());
     }
     Ok(())
 }
@@ -712,6 +802,87 @@ mod tests {
         }
         assert!(parse(&["backfill-installment-companies", "--batch", "10001"]).is_err());
         assert!(parse(&["backfill-installment-companies", "--batch", "0"]).is_err());
+    }
+
+    #[test]
+    fn check_printable_templates_needs_a_moment() {
+        assert!(parse(&["check-printable-templates"]).is_err());
+        assert!(parse(&["check-printable-templates", "--until", "ontem"]).is_err());
+        match parse(&[
+            "check-printable-templates",
+            "--until",
+            "2027-01-10T01:00:00Z",
+            "--skip-files",
+        ])
+        .unwrap()
+        .command
+        {
+            Some(Command::CheckPrintableTemplates(args)) => {
+                assert_eq!(args.until.to_rfc3339(), "2027-01-10T01:00:00+00:00");
+                assert!(args.skip_files);
+            }
+            _ => panic!("expected check-printable-templates"),
+        }
+    }
+
+    #[tokio::test]
+    async fn check_printable_templates_refuses_a_moment_that_may_have_an_issue_under_way() {
+        let error = check_printable_templates(CheckPrintableTemplatesArgs {
+            until: Utc::now() - TimeDelta::minutes(4),
+            skip_files: true,
+        })
+        .await
+        .unwrap_err();
+
+        assert!(error.to_string().contains("5 minutes"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refused_connection_of_the_check_never_shows_the_user_or_the_address(pool: PgPool) {
+        let options = pool.connect_options().as_ref().clone();
+        let refused = connect_read_only(options.username("invented_user").password("invented"))
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("invented_user"));
+        assert_eq!(
+            connection_failure(refused).to_string(),
+            "the database refused the connection: 28P01"
+        );
+        for url in ["postgres://invented_user@host:port/x", "invented_user"] {
+            let invalid = url.parse::<PgConnectOptions>().unwrap_err();
+            assert_eq!(
+                connection_failure(invalid).to_string(),
+                "DATABASE_URL is not valid"
+            );
+        }
+        assert_eq!(
+            connection_failure(sqlx::Error::PoolTimedOut).to_string(),
+            "no connection to the database"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_session_of_the_check_refuses_every_write(pool: PgPool) {
+        sqlx::query("CREATE TABLE written (id INT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let options = pool.connect_options().as_ref().clone();
+        let read_only = connect_read_only(options).await.unwrap();
+
+        for write in [
+            "INSERT INTO written VALUES (1)",
+            "DELETE FROM written",
+            "CREATE TABLE another (id INT)",
+        ] {
+            let error = sqlx::query(write).execute(&read_only).await.unwrap_err();
+            assert_eq!(
+                error.as_database_error().and_then(|error| error.code()),
+                Some("25006".into()),
+                "{write}"
+            );
+        }
+        assert_eq!(read_only.options().get_max_connections(), 1);
     }
 
     #[test]

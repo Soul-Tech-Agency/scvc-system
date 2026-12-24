@@ -13,9 +13,11 @@ axum.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+hex.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx = { workspace = true, features = ["rust_decimal"] }
 thiserror.workspace = true
 tokio.workspace = true
@@ -27,8 +29,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 shared_kernel = { workspace = true, features = ["typeset-testing"] }
-hex.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 tower.workspace = true
 

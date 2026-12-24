@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
-    TemplateRepository, TemplateSummary,
+    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
+    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion, VersionStatus,
@@ -158,6 +158,22 @@ impl PgTemplateRepository {
         Self { pool }
     }
 
+    async fn template(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Template>, RepositoryError> {
+        let row: Option<TemplateRow> = sqlx::query_as(
+            "SELECT id, company_id, kind, name, archived_at, copied_from_id, created_by, created_at
+             FROM printable_forms.templates WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(TemplateRow::into_template).transpose()
+    }
+
     async fn lock(
         tx: &mut Transaction<'_, Postgres>,
         company_id: Uuid,
@@ -225,15 +241,43 @@ impl TemplateRepository for PgTemplateRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<TemplateState>, RepositoryError> {
-        let row: Option<TemplateRow> = sqlx::query_as(
-            "SELECT id, company_id, kind, name, archived_at, copied_from_id, created_by, created_at
-             FROM printable_forms.templates WHERE company_id = $1 AND id = $2",
-        )
+        match self.find_to_show(company_id, id).await? {
+            Some(shown) if shown.draft_unreadable => {
+                Err(unexpected("stored definition unreadable"))
+            }
+            shown => Ok(shown.map(|shown| shown.state)),
+        }
+    }
+
+    async fn find_to_issue(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PublishedTemplate>, RepositoryError> {
+        let Some(template) = self.template(company_id, id).await? else {
+            return Ok(None);
+        };
+        let published: Option<VersionRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {VERSION_COLUMNS} FROM printable_forms.template_versions
+             WHERE company_id = $1 AND template_id = $2 AND status = 'published'
+             ORDER BY number DESC LIMIT 1"
+        )))
         .bind(company_id)
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
-        let Some(row) = row else {
+        Ok(Some(PublishedTemplate {
+            template,
+            published: published.map(VersionRow::into_version).transpose()?,
+        }))
+    }
+
+    async fn find_to_show(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShownTemplate>, RepositoryError> {
+        let Some(template) = self.template(company_id, id).await? else {
             return Ok(None);
         };
         let versions: Vec<VersionRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -257,18 +301,27 @@ impl TemplateRepository for PgTemplateRepository {
         .await?;
         let mut published = None;
         let mut draft = None;
-        for version in versions {
-            let version = version.into_version()?;
-            match version.status {
-                VersionStatus::Published => published = Some(version),
-                VersionStatus::Draft => draft = Some(version),
+        let mut draft_unreadable = false;
+        for row in versions {
+            let is_draft = row.status == "draft";
+            match row.into_version() {
+                Ok(version) if is_draft => draft = Some(version),
+                Ok(version) => published = Some(version),
+                Err(_) if is_draft => {
+                    tracing::warn!(%company_id, template_id = %id, "the stored draft can't be read");
+                    draft_unreadable = true;
+                }
+                Err(error) => return Err(error),
             }
         }
-        Ok(Some(TemplateState {
-            template: row.into_template()?,
-            published,
-            draft,
-            issued_count,
+        Ok(Some(ShownTemplate {
+            state: TemplateState {
+                template,
+                published,
+                draft,
+                issued_count,
+            },
+            draft_unreadable,
         }))
     }
 

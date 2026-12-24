@@ -1,0 +1,20 @@
+[
+  {
+    "name": "fixed_price",
+    "company": "full",
+    "record": "sale_fixed",
+    "free_values": {}
+  },
+  {
+    "name": "to_be_fixed",
+    "company": "full",
+    "record": "sale_to_be_fixed",
+    "free_values": {}
+  },
+  {
+    "name": "on_fixation",
+    "company": "full",
+    "record": "sale_on_fixation",
+    "free_values": {}
+  }
+]
