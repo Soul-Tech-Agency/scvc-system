@@ -10,6 +10,7 @@ mod import_confirm;
 mod limits;
 mod operations;
 mod privacy;
+mod shutdown;
 mod stock;
 mod tools;
 mod writes;
@@ -74,17 +75,17 @@ async fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
     let state = state(&config)?;
     let listener = TcpListener::bind(config.bind_address).await?;
-    let shutdown = CancellationToken::new();
-    let router = http::router(config, state, shutdown.clone());
+    let calls = CancellationToken::new();
+    let router = http::router(config, state, calls.clone());
     tracing::info!(address = %listener.local_addr()?, "listening");
-    axum::serve(
+    shutdown::serve(
         listener,
-        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        router,
+        calls,
+        shutdown::DEADLINE,
+        shutdown::signal(),
     )
-    .with_graceful_shutdown(async move {
-        tokio::signal::ctrl_c().await.ok();
-        shutdown.cancel();
-    })
     .await?;
+    tracing::info!("stopped gracefully");
     Ok(())
 }
