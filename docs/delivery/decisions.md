@@ -1569,3 +1569,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - Whoever edits templates may delete for good, after a confirmation, an image that no template version uses, published or draft. This changes D-35, which kept every image sent.
   - Claude may change a draft that another person was editing, showing who and when before the confirmation. It never publishes or issues.
   - The new screen texts and the four ready-made styles still wait for the user's approval, with the designed screens.
+- **Three approvals (user, 2026-12-24, "sim" to three numbered questions):**
+  - **App look: approved for the whole system,** as in the pilot's images, with its new texts. The colors stay the same. On the computer, below 1440 px, Contas a pagar has no "Total" column: the total shows under "Em aberto" when it is different.
+  - **Task screen with quotes: approved, with its texts,** so its code may start (#147, ADR 0054). Prices are compared inside the same model; the reason at the purchase follows the item's lowest, any model, and the screen names the cheaper quote. When the store or the total of the chosen quote changes, the choice falls. Without the purchase permission, a responsible adds at most 20 items per task and 30 quotes per item. "Despesa lançada", "Pago em parte" and "Pago" show in the task and in Pedidos de compra; whoever sees the prices sees that state, without access to the account.
+  - **"Copiar endereço do conector"** is the screen reader's name of the copy button on the screen that connects Claude.
+- **Charts on the dashboard (user, 2026-12-24):** wanted. Slice S2 of #80 is being specified; its code waits for the user's answers.
