@@ -1143,8 +1143,9 @@ ALTER TABLE finance.intercompany_payments ADD COLUMN payroll BOOLEAN;
 UPDATE finance.intercompany_payments p
 SET payroll = EXISTS (
   SELECT 1 FROM finance.payroll_titles t
-  WHERE t.title_id = p.payable_title_id AND t.company_id = p.expense_company_id)
-WHERE p.payable_title_id IS NOT NULL;
+  WHERE t.title_id = s.title_id AND t.company_id = s.company_id)
+FROM finance.settlements s
+WHERE s.id = p.settlement_id AND s.company_id = p.expense_company_id;
 
 CREATE TABLE finance.intercompany_refunds (
   id                         UUID PRIMARY KEY,
@@ -1319,7 +1320,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 ### The assistant
 
-- `find_payroll_record_ids` gains the ids of the card entries that pay or refund a payroll title, with the refund's transaction, and in C5, by the mark D10 stores, those of an inter-company payment of a payroll title and of its refund: for A, the transaction, the card entry, the receivable title and its settlements; for B, the payable title and its settlements. The read filter and the refusal of writes then cover them by the rule they already apply to titles and settlements.
+- `find_payroll_record_ids` gains the ids of the card entries that pay or refund a payroll title, with the refund's transaction, and in C5, by the mark D10 stores, those of an inter-company payment of a payroll title and of its refund: for A, the transaction, the card entry, the receivable title and its settlements; for B, the payable title and its settlements. Those records follow the payroll rule when the mark is true or null, or when the title paid is a payroll one now, as a category may become or stop being payroll after the payment. The read filter and the refusal of writes then cover them by the rule they already apply to titles and settlements.
 - **A bill with a payroll line** answers the assistant with `lines: null` and `lines_restricted: true`, and keeps only the bill's figures. This hides the line, not the arithmetic: the card's other entries stay in the transaction list, and the bill's total less those gives the payroll part.
 - `finance_payable_list` follows every rule of `finance_title_list` in the filter of `backend/mcp`, totals included. The description of `finance_title_list` says that "what the company owes" is `finance_payable_list`.
 - A bill's total includes payroll paid by card, inside the sum, so whoever adds up the other lines can work it out. **For the user to know.**
@@ -1359,7 +1360,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 ## D10. The other company (C5)
 
-- **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. The payment stores, when it is recorded, whether the title it pays is a payroll one, and so does its refund: each side answers by the stored mark, also after the other company is purged. M5 fills it on the payments that exist; a payment without it (its title already gone, or recorded by an older binary) follows the payroll rule. Its records on both sides follow the assistant's payroll rule (D6).
+- **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. The payment stores, when it is recorded, whether the title it pays is a payroll one, and so does its refund: each side answers by the stored mark. M5 fills it on the payments that exist, from the title each one's settlement pays, reversed settlements included. A payment without the mark (its settlement already gone, or recorded by an older binary) follows the payroll rule. Its records on both sides follow the assistant's payroll rule (D6).
 - **Refund (AC-36b).** One commit, one row in `intercompany_refunds`, two-sided like `intercompany_payments`: A's `In` and `credit` entry; B's `expense_refunds` row on its inter-company settlement; the reduction of both titles, a no-bank settlement of purpose `intercompany_refund` on each side, by the smaller open amount; and, for what is left, a pair of titles in the opposite direction, in the same system categories the reports leave out.
 - **Checked against ADR 0025.** It moves no bank account and uses D2.2's checks for each side: B with the live common owner, an owner of A without it. Three of its points change: `intercompany_title_has_settlements` doesn't count a refund's own reduction, but the payment can't be reversed while a refund stands; the purge of either side nulls its side here too; the readers of an inter-company title's other company also know the two new origins.
 - **Who refunds.**
@@ -1485,7 +1486,6 @@ Another company's card, bill, payment, entry, label, partner, account or categor
 - The 39 cases of the guards run for this revision, as database tests, with every removal and change going through the repository and not through plain SQL: a transaction before `controlled_from`, a purchase moved off the card, an installment added later, a transfer used as a payment, no entry, moved account, wrong sum, payment without its row, changed amount, closed month in every direction, credit of a closed bill, append-only, purge.
 - The bill to close: the read and the closing find the same figure, with and without the month's bill row, and the read writes nothing.
 - An entry dated before the start: its category and planting may be corrected with the month open; its value, date or card may not.
-- An inter-company payment of a payroll title, B purged: A's list still names A's records.
 - **Measured in C2:** the plan of `check_card_transaction`'s search by `card_transaction_id` or `bank_transaction_id` with 100 thousand payments, custom and generic, since it runs at the commit of every transaction.
 - Two identical payments of a part: one 201, one 409. The same `Idempotency-Key` twice: one entry.
 - The figure at closing: a bill of 500,00 after a credit of 100,00 closes with 400,00; undoing the payment behind that credit is refused.
