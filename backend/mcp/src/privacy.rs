@@ -394,15 +394,21 @@ impl Employees {
         }
     }
 
-    /// `masked`, keeping `typed`, a text the assistant sent, wherever `text` repeats it.
-    pub fn masked_around(&self, text: &str, typed: &str) -> String {
-        if self.found_in(typed).is_empty() {
-            return self.masked(text);
+    /// `masked`, keeping `typed`, a text the assistant sent, at the end of `text`, where the API
+    /// puts it. A match that runs into `typed` masks the whole text.
+    pub fn masked_before(&self, text: &str, typed: &str) -> String {
+        match text.strip_suffix(typed) {
+            Some(rest)
+                if !typed.is_empty()
+                    && !self
+                        .found_in(text)
+                        .iter()
+                        .any(|place| place.start < rest.len() && place.end > rest.len()) =>
+            {
+                format!("{}{typed}", self.masked(rest))
+            }
+            _ => self.masked(text),
         }
-        text.split(typed)
-            .map(|part| self.masked(part))
-            .collect::<Vec<_>>()
-            .join(typed)
     }
 
     /// The fields of `record` the employee filter removes for their own value.
@@ -1771,17 +1777,31 @@ mod tests {
     }
 
     #[test]
-    fn a_text_the_assistant_sent_stays_as_sent_where_the_answer_repeats_it() {
-        let employees = employees();
-        let typed = "Entregue a José da Silva";
-        assert_eq!(
-            employees.masked_around(&format!("{typed}. Conferido por José da Silva"), typed),
-            format!("{typed}. Conferido por [funcionário]")
-        );
-        assert_eq!(
-            employees.masked_around("Conferido por José da Silva", "José"),
-            "Conferido por [funcionário]"
-        );
+    fn a_text_the_assistant_sent_stays_as_sent_only_at_the_end() {
+        let mut employees = employees();
+        employees.add(&[json!({ "id": "e3", "name": "José da Silva Neto", "document": null })]);
+        for (text, typed, expected) in [
+            (
+                "Lote de José da Silva Neto José da Silva",
+                "José da Silva",
+                "Lote de [funcionário] José da Silva",
+            ),
+            (
+                "Lote de José da Silva Neto",
+                "José da Silva",
+                "Lote de [funcionário]",
+            ),
+            ("José da Silva", "José da Silva", "José da Silva"),
+            ("Lote de José da Silva", "Silva", "Lote de [funcionário]"),
+            (
+                "Lote de José da Silva Entregue",
+                "Entregue",
+                "Lote de [funcionário] Entregue",
+            ),
+            ("Lote de José da Silva", "", "Lote de [funcionário]"),
+        ] {
+            assert_eq!(employees.masked_before(text, typed), expected, "{text}");
+        }
     }
 
     #[test]

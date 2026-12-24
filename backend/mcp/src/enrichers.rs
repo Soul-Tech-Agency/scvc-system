@@ -187,6 +187,7 @@ pub fn stored_fields(operation_id: &str) -> &'static [(&'static str, &'static st
             ("bought_by", "/bought/bought_by"),
             ("bought_on", "/bought/bought_on"),
         ],
+        "weighing_ticket_update" => &[("source_document", "/manual/source_document")],
         REMOVAL_REASON_SET => &[
             ("note", "/scale_removal/reason_note"),
             ("reason", "/scale_removal/reason"),
@@ -1145,7 +1146,7 @@ impl Assistant {
         employees.mask(&mut data);
         if let Some(info) = read["additional_info"].as_str() {
             let typed = body["additional_info"].as_str().unwrap_or_default().trim();
-            data["document"]["additional_info"] = json!(employees.masked_around(info, typed));
+            data["document"]["additional_info"] = json!(employees.masked_before(info, typed));
         }
         if read["recipient"]["name"].is_string() {
             let mut recipient = json!({

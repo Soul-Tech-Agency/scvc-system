@@ -4,7 +4,7 @@ use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Identity, ToolFailure};
-use crate::catalog::Operation;
+use crate::catalog::{Catalog, Operation};
 use crate::corrections::{self, Batch};
 use crate::enrichers;
 use crate::operations::{Class, Delete};
@@ -172,6 +172,59 @@ fn read_templates(operation: &Operation) -> Vec<String> {
     templates
 }
 
+/// The member's own name, the only change without a record to read first.
+const OWN_NAME: &str = "party_user_update";
+
+fn changes(operation: &Operation) -> bool {
+    matches!(operation.method.as_str(), "patch" | "put")
+}
+
+/// Where the record a write starts from is read: by itself, as an item of its parent's `key`, or
+/// in its collection's list, found by the id in the path's `param`.
+enum CurrentRead<'a> {
+    Record(&'a Operation),
+    ItemOf {
+        read: &'a Operation,
+        key: &'a str,
+        param: &'a str,
+    },
+    Listed {
+        read: &'a Operation,
+        param: &'a str,
+    },
+}
+
+fn current_read<'a>(
+    catalog: &'a Catalog,
+    operation: &'a Operation,
+    scope: &str,
+) -> Option<CurrentRead<'a>> {
+    if let Some(read) = read_templates(operation)
+        .iter()
+        .find_map(|template| catalog.read_at(template, scope))
+    {
+        return Some(CurrentRead::Record(read));
+    }
+    let (rest, last) = operation.path.rsplit_once('/')?;
+    let param = last.strip_prefix('{')?.strip_suffix('}')?;
+    if let Some((parent, key)) = rest.rsplit_once('/')
+        && parent.ends_with('}')
+    {
+        let read = catalog.read_at(parent, scope)?;
+        return Some(CurrentRead::ItemOf { read, key, param });
+    }
+    let read = catalog.read_at(rest, scope)?;
+    Some(CurrentRead::Listed { read, param })
+}
+
+fn item_with(items: &Value, id: &Value) -> Option<Value> {
+    items
+        .as_array()?
+        .iter()
+        .find(|item| item["id"].is_string() && &item["id"] == id)
+        .cloned()
+}
+
 /// The record a write starts from: what the assistant may see of it, and its fields the employee
 /// filter removed.
 struct Before {
@@ -233,7 +286,7 @@ fn fits(lines: &[String]) -> bool {
 /// run replaced by "(N linhas omitidas)". The first lines (operation,
 /// recipient, environment, production), the pinned line (the note's total,
 /// marked by its position, never by its text) and the last line (the SEFAZ
-/// line) always stay; then up to 15 last lines, then the others in order,
+/// line, or `NOTE_MASKED` after it) always stay; then up to 15 last lines, then the others in order,
 /// while they fit. `None` when even those don't fit.
 pub(crate) fn fit_summary(lines: Vec<String>, pinned: Option<usize>) -> Option<Vec<String>> {
     let lines: Vec<String> = lines.iter().map(|line| clipped(line)).collect();
@@ -413,86 +466,50 @@ impl Assistant {
         Ok(Some((body["data"].take(), read_data)))
     }
 
-    async fn child_record(
-        &self,
-        identity: &Identity,
-        prepared: &Prepared<'_>,
-        employees: &Employees,
-    ) -> Result<Option<(Value, Value)>, ToolFailure> {
-        let Some((rest, last)) = prepared.operation.path.rsplit_once('/') else {
-            return Ok(None);
-        };
-        let Some(id) = last
-            .strip_prefix('{')
-            .and_then(|last| last.strip_suffix('}'))
-            .and_then(|param| prepared.path_args.get(param))
-            .and_then(Value::as_str)
-        else {
-            return Ok(None);
-        };
-        let find = |items: &Value| {
-            items
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|item| item["id"].as_str() == Some(id))
-                .cloned()
-        };
-        let catalog = &self.state.catalog;
-        if let Some((parent, key)) = rest.rsplit_once('/')
-            && parent.ends_with('}')
-        {
-            let Some(read) = catalog.read_at(parent, &identity.scope) else {
-                return Ok(None);
-            };
-            let Some((record, read_record)) = self
-                .fetch(identity, employees, read, &prepared.path_args)
-                .await?
-            else {
-                return Ok(None);
-            };
-            let mut child =
-                find(&record[key]).ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
-            if child.get("version").is_none_or(Value::is_null) && !record["version"].is_null() {
-                child["version"] = record["version"].clone();
-            }
-            let read_child = find(&read_record[key]).unwrap_or_default();
-            return Ok(Some((child, read_child)));
-        }
-        let Some(read) = catalog.read_at(rest, &identity.scope) else {
-            return Ok(None);
-        };
-        Ok(self
-            .fetch(identity, employees, read, &Map::new())
-            .await
-            .ok()
-            .flatten()
-            .and_then(|(list, read_list)| Some((find(&list)?, find(&read_list)?))))
-    }
-
     async fn before(
         &self,
         identity: &Identity,
         prepared: &Prepared<'_>,
         employees: &Employees,
     ) -> Result<Option<Before>, ToolFailure> {
-        let mut found = None;
-        for template in read_templates(prepared.operation) {
-            let Some(read) = self.state.catalog.read_at(&template, &identity.scope) else {
-                continue;
-            };
-            found = self
-                .fetch(identity, employees, read, &prepared.path_args)
-                .await?;
-            if found.is_some() {
-                break;
+        let operation = prepared.operation;
+        let found = match current_read(&self.state.catalog, operation, &identity.scope) {
+            Some(CurrentRead::Record(read)) => {
+                self.fetch(identity, employees, read, &prepared.path_args)
+                    .await?
             }
-        }
-        if found.is_none() {
-            found = self.child_record(identity, prepared, employees).await?;
+            Some(CurrentRead::ItemOf { read, key, param }) => self
+                .fetch(identity, employees, read, &prepared.path_args)
+                .await?
+                .map(|(record, read_record)| {
+                    let id = &prepared.path_args[param];
+                    let mut child = item_with(&record[key], id)
+                        .ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
+                    if child.get("version").is_none_or(Value::is_null)
+                        && !record["version"].is_null()
+                    {
+                        child["version"] = record["version"].clone();
+                    }
+                    let read_child = item_with(&read_record[key], id).unwrap_or_default();
+                    Ok::<_, ToolFailure>((child, read_child))
+                })
+                .transpose()?,
+            Some(CurrentRead::Listed { read, param }) => self
+                .fetch(identity, employees, read, &Map::new())
+                .await
+                .ok()
+                .flatten()
+                .and_then(|(list, read_list)| {
+                    let id = &prepared.path_args[param];
+                    Some((item_with(&list, id)?, item_with(&read_list, id)?))
+                }),
+            None => None,
+        };
+        if found.is_none() && changes(operation) && operation.id != OWN_NAME {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         Ok(found.map(|(mut record, mut read)| {
-            for (field, stored) in enrichers::stored_fields(&prepared.operation.id) {
+            for (field, stored) in enrichers::stored_fields(&operation.id) {
                 for side in [&mut record, &mut read] {
                     if let Some(value) = side.pointer(stored).cloned() {
                         side[*field] = value;
@@ -1666,30 +1683,16 @@ mod tests {
 
     #[test]
     fn every_change_reads_the_record_it_changes_but_the_callers_own_name() {
-        let catalog = crate::catalog::Catalog::embedded().unwrap();
+        let catalog = Catalog::embedded().unwrap();
         let unread: Vec<&str> = catalog
             .reachable("full")
+            .filter(|operation| operation.is_write() && changes(operation))
             .filter(|operation| {
-                operation.is_write() && matches!(operation.method.as_str(), "patch" | "put")
-            })
-            .filter(|operation| {
-                let mut templates = read_templates(operation);
-                templates.extend(
-                    operation
-                        .path
-                        .rsplit_once('/')
-                        .filter(|(_, last)| last.starts_with('{'))
-                        .and_then(|(rest, _)| rest.rsplit_once('/'))
-                        .filter(|(parent, _)| parent.ends_with('}'))
-                        .map(|(parent, _)| parent.to_owned()),
-                );
                 !enrichers::reads_before(&operation.id)
-                    || templates
-                        .iter()
-                        .all(|template| catalog.read_at(template, "full").is_none())
+                    || current_read(&catalog, operation, "full").is_none()
             })
             .map(|operation| operation.id.as_str())
             .collect();
-        assert_eq!(unread, ["party_user_update"]);
+        assert_eq!(unread, [OWN_NAME]);
     }
 }

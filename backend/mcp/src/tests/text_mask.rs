@@ -581,6 +581,7 @@ async fn stored_server() -> (super::Server, Shared) {
                 read(|id| {
                     json!({
                         "id": id,
+                        "manual": { "source_document": format!("Romaneio de {NAME}") },
                         "scale_removal": {
                             "reason": "other",
                             "reason_note": if id == NAMED_REQUEST {
@@ -618,6 +619,10 @@ async fn a_field_stored_under_another_name_is_read_before_it_is_replaced() {
     for (operation, body) in [
         (request, json!({ "bought_by": "Rui" })),
         (removal, json!({ "note": "Engano", "reason": "other" })),
+        (
+            "weighing_ticket_update",
+            json!({ "source_document": "Romaneio 7", "reason": "Correção" }),
+        ),
     ] {
         let (is_error, text) = server
             .call_as(
