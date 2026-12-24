@@ -113,7 +113,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 | Releasing | shares the hourly limit of adding a member | |
 
 - The limit per member adds up all the companies of the user. The one per company is counted only after the permission check.
-- A name whose release is completed is given back to the daily limits, of the member and of the company, and not to the hourly ones. It is given back once per release, and never for a release that is refused or expires. When the access is undone on the same day, the name counts again in that day's limits.
+- A name whose release is completed is given back to the daily limits, of the member and of the company, and not to the hourly ones. It is given back once per release, and never for a release that is refused or expires. When the access is undone within 24 hours of the name being shown, the name counts again in the daily limits. A day, in every limit, is the last 24 hours, not the calendar day.
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
@@ -127,7 +127,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 4. An invitation older than 30 days, with the routine not run.
 5. The purge of the employee, of the partner, and of the company, with an invitation; the phone anonymized in the audit; the invitation gone after linking, terminating, and removing.
 6. Each limit, per member in two companies and per company with two members; a member without permission doesn't use the company's.
-7. The give-back: 60 released in a day don't block the next one; 60 shown and not released do; one test each for a release repeated, refused, expired, and undone later.
+7. The give-back: 60 released in the last 24 hours don't block the next one; 60 shown and not released do; one test each for a release repeated, refused, expired, and undone later.
 8. Names with one word, with particles, with a long first word, and of an account with a CNPJ.
 9. The release of someone who is already a member, by a manager without `member:read`.
 
