@@ -1,12 +1,18 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+pub const MAX_EMPLOYEES_BYTES: usize = 8 * 1024 * 1024;
+pub const EMPLOYEES_AT_ONCE: usize = 2;
+pub const EMPLOYEES_WAIT: Duration = Duration::from_secs(10);
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const SEFAZ_TIMEOUT: Duration = Duration::from_secs(170);
 
@@ -106,11 +112,19 @@ impl Audience {
     }
 }
 
+/// A turn to read `/assistant/employees`, given back when dropped.
+pub struct EmployeesTurn {
+    _company: OwnedSemaphorePermit,
+    _process: OwnedSemaphorePermit,
+}
+
 #[derive(Clone)]
 pub struct Api {
     client: Client,
     base: String,
     introspection_secret: String,
+    employee_lists: Arc<Semaphore>,
+    company_lists: Arc<Mutex<HashMap<Uuid, Weak<Semaphore>>>>,
 }
 
 impl Api {
@@ -119,6 +133,8 @@ impl Api {
             client: Client::builder().timeout(TIMEOUT).build()?,
             base: base.as_str().trim_end_matches('/').to_owned(),
             introspection_secret,
+            employee_lists: Arc::new(Semaphore::new(EMPLOYEES_AT_ONCE)),
+            company_lists: Arc::default(),
         })
     }
 
@@ -168,6 +184,68 @@ impl Api {
         self.send(identity, request).await
     }
 
+    /// The internal list behind the employee filter: it grows with every payment, no page makes
+    /// it smaller, and no answer shows it, so it has its own limit.
+    /// A turn to read `/assistant/employees`, held until the list is built: one per company, and
+    /// at most `EMPLOYEES_AT_ONCE` in the process. After `EMPLOYEES_WAIT` in the queue the call is
+    /// refused.
+    pub async fn employees_turn(&self, company_id: Uuid) -> Result<EmployeesTurn, ToolFailure> {
+        self.turn_within(company_id, EMPLOYEES_WAIT).await
+    }
+
+    async fn turn_within(
+        &self,
+        company_id: Uuid,
+        wait: Duration,
+    ) -> Result<EmployeesTurn, ToolFailure> {
+        let company = self.company_list(company_id);
+        let process = Arc::clone(&self.employee_lists);
+        let turn = async {
+            let company = company.acquire_owned().await.ok()?;
+            let process = process.acquire_owned().await.ok()?;
+            Some(EmployeesTurn {
+                _company: company,
+                _process: process,
+            })
+        };
+        match tokio::time::timeout(wait, turn).await {
+            Ok(Some(turn)) => Ok(turn),
+            _ => {
+                tracing::warn!("no turn to read the employees' list");
+                Err(ToolFailure::new(NO_ANSWER))
+            }
+        }
+    }
+
+    fn company_list(&self, company_id: Uuid) -> Arc<Semaphore> {
+        let mut lists = self
+            .company_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        lists.retain(|_, list| list.strong_count() > 0);
+        if let Some(list) = lists.get(&company_id).and_then(Weak::upgrade) {
+            return list;
+        }
+        let list = Arc::new(Semaphore::new(1));
+        lists.insert(company_id, Arc::downgrade(&list));
+        list
+    }
+
+    pub async fn employees(&self, identity: &Identity) -> Result<ApiResponse, ToolFailure> {
+        let request = self
+            .client
+            .get(format!("{}/assistant/employees", self.base));
+        self.send_up_to(identity, request, MAX_EMPLOYEES_BYTES)
+            .await
+            .map_err(|error| match error {
+                ApiError::TooLarge => {
+                    tracing::error!("the employees' list is over its limit");
+                    ToolFailure::new(REFUSED)
+                }
+                error => error.into(),
+            })
+    }
+
     pub async fn post(
         &self,
         identity: &Identity,
@@ -213,6 +291,15 @@ impl Api {
         identity: &Identity,
         request: RequestBuilder,
     ) -> Result<ApiResponse, ApiError> {
+        self.send_up_to(identity, request, MAX_RESPONSE_BYTES).await
+    }
+
+    async fn send_up_to(
+        &self,
+        identity: &Identity,
+        request: RequestBuilder,
+        limit: usize,
+    ) -> Result<ApiResponse, ApiError> {
         let mut request = request
             .bearer_auth(&identity.token)
             .header("x-mcp-secret", &self.introspection_secret);
@@ -222,7 +309,7 @@ impl Api {
         let mut response = request.send().await?;
         if response
             .content_length()
-            .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+            .is_some_and(|length| length > limit as u64)
         {
             return Err(ApiError::TooLarge);
         }
@@ -240,7 +327,7 @@ impl Api {
         );
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await? {
-            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            if body.len() + chunk.len() > limit {
                 return Err(ApiError::TooLarge);
             }
             body.extend_from_slice(&chunk);
@@ -282,12 +369,13 @@ impl From<ApiError> for ToolFailure {
             ApiError::TooLarge => Self::new(TOO_LARGE),
             ApiError::Unreachable(error) => {
                 tracing::error!(error = %error.without_url(), "api unreachable");
-                Self::new("O sistema não respondeu. Tente novamente em instantes.")
+                Self::new(NO_ANSWER)
             }
         }
     }
 }
 
+pub const NO_ANSWER: &str = "O sistema não respondeu. Tente novamente em instantes.";
 pub const TOO_LARGE: &str = "Peça uma página menor.";
 pub const REFUSED: &str = "O sistema não conseguiu atender o pedido.";
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
@@ -306,6 +394,10 @@ impl ApiResponse {
     }
 
     pub fn json(self) -> Result<Value, ToolFailure> {
+        self.parse()
+    }
+
+    pub fn parse<T: DeserializeOwned>(self) -> Result<T, ToolFailure> {
         let status = self.status;
         if status.is_success() {
             return serde_json::from_slice(&self.body)
@@ -322,5 +414,68 @@ impl ApiResponse {
             status: Some(status),
             message,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHORT: Duration = Duration::from_millis(20);
+
+    fn api() -> Api {
+        let base = Url::parse("http://127.0.0.1:1").unwrap();
+        Api::new(&base, String::new()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_call_without_a_turn_is_refused_after_the_wait() {
+        let api = api();
+        let first = api.employees_turn(Uuid::now_v7()).await.unwrap();
+        let _second = api.employees_turn(Uuid::now_v7()).await.unwrap();
+        let refused = api.turn_within(Uuid::now_v7(), SHORT).await.err().unwrap();
+        assert_eq!(refused.message, NO_ANSWER);
+        drop(first);
+        assert!(api.turn_within(Uuid::now_v7(), SHORT).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_company_holds_one_turn_and_leaves_the_other_free() {
+        let api = api();
+        let company = Uuid::now_v7();
+        let slow = api.employees_turn(company).await.unwrap();
+        let waiting = tokio::spawn({
+            let api = api.clone();
+            async move { api.employees_turn(company).await.is_ok() }
+        });
+        tokio::task::yield_now().await;
+        assert!(api.turn_within(company, SHORT).await.is_err());
+        assert!(api.turn_within(Uuid::now_v7(), SHORT).await.is_ok());
+        drop(slow);
+        assert!(waiting.await.unwrap());
+        assert!(api.turn_within(company, SHORT).await.is_ok());
+        api.company_list(Uuid::now_v7());
+        assert_eq!(api.company_lists.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_or_panicked_call_gives_its_turn_back() {
+        let api = api();
+        let company = Uuid::now_v7();
+        for panics in [false, true] {
+            let call = tokio::spawn({
+                let api = api.clone();
+                async move {
+                    let _turn = api.employees_turn(company).await.unwrap();
+                    assert!(!panics);
+                    std::future::pending::<()>().await;
+                }
+            });
+            tokio::task::yield_now().await;
+            call.abort();
+            assert!(call.await.is_err());
+            assert_eq!(api.employee_lists.available_permits(), EMPLOYEES_AT_ONCE);
+            assert!(api.turn_within(company, SHORT).await.is_ok());
+        }
     }
 }

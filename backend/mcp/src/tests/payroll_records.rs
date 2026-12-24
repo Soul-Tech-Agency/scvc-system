@@ -360,3 +360,54 @@ async fn a_fiscal_invoice_whose_title_is_a_payroll_one_is_refused_in_every_scope
         assert_eq!(answer["data"]["title"]["id"], OPEN_TITLE);
     }
 }
+
+async fn with_payroll_records(count: u128) -> super::Server {
+    let records: Vec<String> = (0..count)
+        .map(|n| uuid::Uuid::from_u128(n).to_string())
+        .collect();
+    let body = json!({ "data": [], "payroll_record_ids": records, "payroll_category_ids": [] });
+    server_with(move |resource| {
+        super::fake_api_with(resource, get(move || async move { Json(body) }))
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_long_payroll_never_turns_a_small_read_into_a_page_that_is_too_large() {
+    let arguments = json!({ "operation_id": "party_partner_list" });
+    let server = with_payroll_records(30_000).await;
+    let (error, answer) = read(&server, FULL, arguments.clone()).await;
+    assert!(!error, "{answer}");
+
+    let server = with_payroll_records(220_000).await;
+    let (error, answer) = read(&server, FULL, arguments).await;
+    assert!(error, "{answer}");
+    assert_eq!(answer, Value::String(crate::api::REFUSED.to_owned()));
+}
+
+#[tokio::test]
+async fn a_company_s_employee_lists_are_read_one_at_a_time() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let running = Arc::new(AtomicUsize::new(0));
+    let highest = Arc::new(AtomicUsize::new(0));
+    let (now, most) = (Arc::clone(&running), Arc::clone(&highest));
+    let list = get(move || {
+        let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+        async move {
+            most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            now.fetch_sub(1, Ordering::SeqCst);
+            Json(json!({ "data": [], "payroll_record_ids": [], "payroll_category_ids": [] }))
+        }
+    });
+    let server = server_with(move |resource| super::fake_api_with(resource, list)).await;
+    let arguments = json!({ "operation_id": "party_partner_list" });
+    let call = || read(&server, FULL, arguments.clone());
+    let (one, two, three, four, five) = tokio::join!(call(), call(), call(), call(), call());
+    for (error, answer) in [one, two, three, four, five] {
+        assert!(!error, "{answer}");
+    }
+    assert_eq!(highest.load(Ordering::SeqCst), 1);
+}
