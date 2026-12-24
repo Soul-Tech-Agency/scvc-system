@@ -314,7 +314,7 @@ components:
         reason:
           description: >-
             Only with unavailable or failed (else null), from the first leaf that gave the state. unavailable - not_found
-            (no id ever), no_board_price (with the product_id that has no lousa, the leaf's or another), not_served; failed - source_failed, deadline.
+            (no id ever), no_board_price (with the product_id that has no lousa, the leaf's or another), no_priced_purchase, no_priced_sale, not_served; failed - source_failed, deadline.
           oneOf:
             - type: object
               required: [code]

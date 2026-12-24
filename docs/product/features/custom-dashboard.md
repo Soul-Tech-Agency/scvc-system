@@ -72,10 +72,10 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 | Measure (pt-BR) | Unit | Filters | Source (existing rule) | Permission | Kinds |
 |---|---|---|---|---|---|
 | Saldo das contas | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
-| A receber em aberto | R$ | due until (optional) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
+| A receber em aberto | R$ | due until (optional; counts as the titles list: a title with an installment due in the period enters whole, user 2026-12-24) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
 | A pagar em aberto | R$ | due until (optional) | same | `title:read` | same |
 | Vencidos a receber / a pagar | R$ | — | same | `title:read` | same |
-| Estoque | sc (grain), or the product's unit | product; harvest (default: the current one, Q-6); the company's own or third parties' (only the balances above zero, user 2026-12-23) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) | the balances' read permission | every kind with `inventory` |
+| Estoque | sc (grain), or the product's unit | product; harvest (default: the current one, Q-6); the company's own or third parties' (only the balances above zero, user 2026-12-23; without the sócios, user 2026-12-24) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) | the balances' read permission | every kind with `inventory` |
 | Saldos negativos (quantidade), informational (Q-A) | count | — (company-wide) | [inventory, Stock balances](../../../backend/crates/inventory/docs/stock-balances.md) (`negative=true`) | same | same |
 | Contratos: a entregar / a receber | sc | product, harvest | [contracts-totals](contracts-totals.md) | `contract:read` | as contracts-totals AC-14 (a farm: sale side only) |
 | Contratos sem via assinada | count | — | [finance, contract attachments](../../../backend/crates/finance/docs/contract-attachments.md) | `contract:read` | every kind with contracts |
@@ -126,7 +126,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 - **AC-9** A formula card combines catalog measures (each with its filters) and fixed numbers with **+ − × ÷** and parentheses, e.g. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto; "R$ por saca" = Saldo das contas ÷ Estoque da empresa; "Meta 10 %" = A receber em aberto × 0,10.
 - **AC-10** The result is exact (rational numbers, no rounding until it is shown) and shown rounded half up to the unit's decimals (AC-7).
 - **AC-11** The result's unit: + and − of the same unit keep it; × or ÷ by a fixed number keeps it; R$ ÷ sc is R$/sc; sc × R$/sc is R$. **Any other mix is allowed with a warning** (Q-3): the card shows the number without a unit and "Atenção: este card combina unidades diferentes (R$ e sc)." both in the editor and on the card.
-- **AC-12** A division by zero (e.g. no stock) shows "—" and "Divisão por zero" on the card, never an error page, and the other cards still show.
+- **AC-12** A division by zero (e.g. no stock) shows "—" and "Divisão por zero" on the card, never an error page, and the other cards still show. "Preço médio" with no priced purchase or sale in the harvest shows "Nenhuma compra com preço nesta safra." or "Nenhuma venda com preço nesta safra." instead (user 2026-12-24).
 - **AC-13** The editor refuses a formula that can't be read (an operator without a number, unbalanced parentheses, an empty formula) with the field's message, e.g. "Fórmula incompleta: falta um número depois de ×." [wording: the designer's]; nothing is saved until it is valid [the maximum size of a formula and of a fixed number: the Architect's].
 - **AC-14** A formula uses only what the member may read: any measure they can't read makes the whole card "Sem permissão para ver um dos dados deste card." and no partial value is shown.
 
