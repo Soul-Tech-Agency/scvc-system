@@ -26,6 +26,8 @@ One page where the member sees, on top, what needs attention today ("Avisos", th
 | Has at least one card in "Meu painel", or an "Avisos" card they may see | shows this page |
 | Has neither | redirects to the first menu entry, as today (`navigation.md`, Q144); nobody lands on an empty page |
 
+"Cadastros incompletos" does not open the page by itself (PO-3): the notice that counts here is the contracts', with `contract:read`.
+
 The sidebar entry **"Resumo"** (group "Geral", `LayoutDashboard`) is visible to **every member of every kind** (it was `contract:read` only), because every member has a dashboard and the entry is how a member with no card starts building one. It opens `/painel`, which always renders this page and never redirects (Q-H1). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
 
 A member who opens "Resumo" with nothing yet sees the empty state of "Meu painel" below, and no "Avisos" section.

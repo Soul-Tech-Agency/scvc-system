@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
-import { api, dataOf } from "@/lib/api/client";
+import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 
-import { dashboardKeys } from "./keys";
+import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula } from "./types";
 
 export const BUSY_RETRY_MS = 2_000;
@@ -34,38 +35,49 @@ const readOnce = {
   refetchOnReconnect: false,
 } as const;
 
-async function fetchDashboard(signal?: AbortSignal): Promise<Dashboard> {
-  return dataOf(await api.GET("/dashboard", { signal })).data;
+function companyHeaders(companyId: CompanyId) {
+  return companyId ? { [COMPANY_HEADER]: companyId } : undefined;
 }
 
-async function fetchValues(signal?: AbortSignal): Promise<DashboardValues> {
-  return dataOf(await api.GET("/dashboard/values", { signal })).data;
+function useCompanyId(): CompanyId {
+  return useActiveCompany()?.company.id;
 }
 
-async function fetchCatalog(signal?: AbortSignal): Promise<Catalog> {
-  return dataOf(await api.GET("/dashboard/catalog", { signal })).data;
+async function fetchDashboard(companyId: CompanyId, signal?: AbortSignal): Promise<Dashboard> {
+  return dataOf(await api.GET("/dashboard", { signal, headers: companyHeaders(companyId) })).data;
+}
+
+async function fetchValues(companyId: CompanyId, signal?: AbortSignal): Promise<DashboardValues> {
+  return dataOf(await api.GET("/dashboard/values", { signal, headers: companyHeaders(companyId) })).data;
+}
+
+async function fetchCatalog(companyId: CompanyId, signal?: AbortSignal): Promise<Catalog> {
+  return dataOf(await api.GET("/dashboard/catalog", { signal, headers: companyHeaders(companyId) })).data;
 }
 
 async function previewCard(
+  companyId: CompanyId,
   body: { card: Card } | { card_id: string },
   signal?: AbortSignal,
 ): Promise<CardValue> {
-  return dataOf(await api.POST("/dashboard/preview", { body, signal })).data;
+  return dataOf(await api.POST("/dashboard/preview", { body, signal, headers: companyHeaders(companyId) })).data;
 }
 
 export function useDashboard() {
+  const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.layout(),
-    queryFn: ({ signal }) => fetchDashboard(signal),
+    queryKey: dashboardKeys.layout(companyId),
+    queryFn: ({ signal }) => fetchDashboard(companyId, signal),
     staleTime: 0,
     ...readOnce,
   });
 }
 
 export function useDashboardValues(enabled: boolean) {
+  const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.values(),
-    queryFn: ({ signal }) => fetchValues(signal),
+    queryKey: dashboardKeys.values(companyId),
+    queryFn: ({ signal }) => fetchValues(companyId, signal),
     enabled,
     staleTime: 0,
     ...evaluation,
@@ -74,19 +86,22 @@ export function useDashboardValues(enabled: boolean) {
 }
 
 export function useCatalog(enabled = true) {
+  const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.catalog(),
-    queryFn: ({ signal }) => fetchCatalog(signal),
+    queryKey: dashboardKeys.catalog(companyId),
+    queryFn: ({ signal }) => fetchCatalog(companyId, signal),
     enabled,
     ...readOnce,
   });
 }
 
 export function usePreview(formula: Formula | null, format: CardFormat) {
+  const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.preview(formula, format),
+    queryKey: dashboardKeys.preview(companyId, formula, format),
     queryFn: ({ signal }) =>
       previewCard(
+        companyId,
         {
           card: {
             id: PREVIEW_CARD_ID,
@@ -110,12 +125,13 @@ export function usePreview(formula: Formula | null, format: CardFormat) {
 
 export function useDashboardCache() {
   const queryClient = useQueryClient();
+  const companyId = useCompanyId();
   return {
     storeLayout(dashboard: Dashboard) {
-      queryClient.setQueryData(dashboardKeys.layout(), dashboard);
+      queryClient.setQueryData(dashboardKeys.layout(companyId), dashboard);
     },
     storeValue(cardId: string, value: CardValue | null) {
-      queryClient.setQueryData<DashboardValues>(dashboardKeys.values(), (values) =>
+      queryClient.setQueryData<DashboardValues>(dashboardKeys.values(companyId), (values) =>
         values
           ? {
               ...values,
@@ -128,10 +144,10 @@ export function useDashboardCache() {
       );
     },
     async reloadLayout(): Promise<Dashboard> {
-      await queryClient.cancelQueries({ queryKey: dashboardKeys.layout() });
+      await queryClient.cancelQueries({ queryKey: dashboardKeys.layout(companyId) });
       return queryClient.fetchQuery({
-        queryKey: dashboardKeys.layout(),
-        queryFn: ({ signal }) => fetchDashboard(signal),
+        queryKey: dashboardKeys.layout(companyId),
+        queryFn: ({ signal }) => fetchDashboard(companyId, signal),
         staleTime: 0,
       });
     },
@@ -139,35 +155,39 @@ export function useDashboardCache() {
 }
 
 export function useSaveDashboard() {
+  const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
-    mutationFn: async (body: Dashboard) => dataOf(await api.PUT("/dashboard", { body })).data,
+    mutationFn: async (body: Dashboard) => dataOf(await api.PUT("/dashboard", { body, headers: companyHeaders(companyId) })).data,
     onSuccess: cache.storeLayout,
   });
 }
 
 export function useResetDashboard() {
+  const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
     mutationFn: async (version: number) =>
-      dataOf(await api.DELETE("/dashboard", { body: { version } })).data,
+      dataOf(await api.DELETE("/dashboard", { body: { version }, headers: companyHeaders(companyId) })).data,
     onSuccess: cache.storeLayout,
   });
 }
 
 export function useSuggestCards() {
+  const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
     mutationFn: async (version: number) =>
-      dataOf(await api.POST("/dashboard/suggestions", { body: { version } })),
+      dataOf(await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) })),
     onSuccess: ({ data }) => cache.storeLayout(data),
   });
 }
 
 export function useRetryCard() {
+  const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
-    mutationFn: (cardId: string) => previewCard({ card_id: cardId }),
+    mutationFn: (cardId: string) => previewCard(companyId, { card_id: cardId }),
     onSuccess: (value, cardId) => cache.storeValue(cardId, value),
     ...evaluation,
   });

@@ -30,11 +30,11 @@ export function HomeLanding() {
     return (
       <>
         <DocumentTitle title={PANEL.page} />
-        <SummaryPage key={companyId} />
+        <SummaryPage />
       </>
     );
   }
-  if (notices === "loading" || dashboard.isPending) {
+  if (notices === "loading" || dashboard.isPending || dashboard.isFetching) {
     return (
       <div role="status" aria-label="Carregando" className="flex flex-col gap-4">
         <Skeleton className="h-8 w-40" />

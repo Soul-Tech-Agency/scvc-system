@@ -99,6 +99,11 @@ function OpenedEditor({
 }
 
 export function CardEditor({ cardId = null }: { cardId?: string | null }) {
+  const companyId = useActiveCompany()?.company.id;
+  return <CompanyCardEditor key={companyId} cardId={cardId} />;
+}
+
+function CompanyCardEditor({ cardId }: { cardId: string | null }) {
   const layout = useDashboard();
   const catalog = useCatalog();
   const [forbidden, setForbidden] = useState(false);

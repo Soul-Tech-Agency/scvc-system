@@ -201,6 +201,41 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await titles(session)).toEqual(["Título digitado", "De outra aba"]);
   });
 
+  test("follows the company chosen in another tab, and never mixes the two dashboards", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const first = await ownerWithAccount(page);
+    const companyId = await created({ request: first.request }, "/companies", {
+      name: "Segunda Cerealista E2E",
+      document: randomCpf(),
+      kind: "grain_merchant",
+    });
+    const second = { ...first, companyId };
+    await store(first, [card("Um da primeira", BALANCE), card("Dois da primeira", PAYABLE)]);
+    await store(second, [card("Um da segunda", BALANCE), card("Dois da segunda", PAYABLE)]);
+    expect((await stored(first)).version).toBe((await stored(second)).version);
+
+    await open(page, "/painel");
+    const organize = async () => {
+      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("menuitem", { name: "Organizar cards" }).click();
+    };
+    await organize();
+    await page.getByRole("button", { name: "Descer o card Um da primeira" }).click();
+
+    const other = await context.newPage();
+    await other.goto("/entrar");
+    await other.evaluate((id) => window.localStorage.setItem("active_company_id", id), companyId);
+
+    await expect(page.getByRole("button", { name: "Ações do card Um da segunda" })).toBeVisible();
+    await expect(page.getByText("Um da primeira")).toHaveCount(0);
+    await organize();
+    await page.getByRole("button", { name: "Descer o card Um da segunda" }).click();
+    await page.getByRole("button", { name: "Salvar ordem" }).click();
+    await expect(page.getByText("Ordem salva.").first()).toBeVisible();
+    expect(await titles(second)).toEqual(["Dois da segunda", "Um da segunda"]);
+    expect(await titles(first)).toEqual(["Um da primeira", "Dois da primeira"]);
+  });
+
   test("hides the numbers a member may not read", async ({ page, browser }) => {
     test.setTimeout(120_000);
     const session = await ownerWithAccount(page);

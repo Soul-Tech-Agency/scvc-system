@@ -126,6 +126,22 @@ describe("who lands on the home (#80 AC-1)", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/comercial/contratos"));
   });
 
+  it("waits for the panel to be read again when the one it remembers is empty", async () => {
+    const first = fakeDashboard();
+    const { queryClient, unmount } = renderInCompany(<PanelRoute />, { membership: restrictedTo("account:read") });
+    expect(await screen.findByText("Seu painel está vazio")).toBeInTheDocument();
+    expect(first.callsTo("layout")).not.toHaveLength(0);
+    unmount();
+
+    const release = fakeDashboard([aCard(1, { title: "Saldo" })]).hold("layout");
+    renderInCompany(<HomePage />, { membership: restrictedTo("account:read"), queryClient });
+    expect(screen.getByRole("status", { name: "Carregando" })).toBeInTheDocument();
+    release();
+
+    expect(await screen.findByRole("region", { name: "Saldo" })).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it("stays on the page when the member removes the last card", async () => {
     fakeDashboard([aCard(1, { title: "Saldo" })]);
     const user = userEvent.setup();
