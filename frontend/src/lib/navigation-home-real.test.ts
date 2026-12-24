@@ -25,6 +25,14 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(homeHref("farm", restricted(), undefined, { isEmployee: true })).toBe("/inicio");
   });
 
+  it("does not land on Safras a cerealista member who only sees the closings there", () => {
+    expect(homeHref("grain_merchant", restricted("finance_report:read", "purchase:read"))).toBe("/comercial/compras");
+    expect(homeHref("grain_merchant", restricted("finance_report:read"))).toBe("/tarefas/minhas");
+    expect(homeHref("grain_merchant", restricted("finance_report:read", "harvest:read", "purchase:read"))).toBe(
+      "/estoque/safras",
+    );
+  });
+
   it("draws Meu trabalho right after Geral for a linked employee", () => {
     const sections = visibleNavigation("farm", restricted("partner:read"), undefined, { isEmployee: true });
 

@@ -97,6 +97,7 @@ export type NavItem = {
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
   hiddenWith?: string;
+  landsWith?: string;
   catalog?: string;
   alsoActiveFor?: readonly string[];
 };
@@ -250,6 +251,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Sprout,
     kinds: ["grain_merchant"],
     requires: ["harvest:read", "finance_report:read"],
+    landsWith: "harvest:read",
     alsoActiveFor: ["/comercial/fechamentos-de-safra"],
   },
   {
@@ -653,6 +655,10 @@ export function needsEmployeeLink(items: readonly NavItem[] = NAV_ITEMS): boolea
   return items.some((item) => item.requires === EMPLOYEE_ONLY);
 }
 
+function isLanding(item: NavItem, membership: Membership): boolean {
+  return item.landsWith === undefined || hasPermission(membership, item.landsWith);
+}
+
 function isEveryMemberEntry(item: NavItem): boolean {
   return item.requires === undefined;
 }
@@ -665,7 +671,7 @@ export function homeHref(
 ): string | null {
   const visible = visibleNavigation(kind, membership, items, options)
     .flatMap((section) => section.items)
-    .filter((item) => item.href !== SUMMARY_HREF);
+    .filter((item) => item.href !== SUMMARY_HREF && isLanding(item, membership));
   const ownWork = visible.filter((item) => item.group === "my_work");
   const work = visible.filter((item) => item.group !== "my_work" && !isEveryMemberEntry(item));
   if (options.isEmployee && work.length === 0 && ownWork.length > 0) return ownWork[0].href;

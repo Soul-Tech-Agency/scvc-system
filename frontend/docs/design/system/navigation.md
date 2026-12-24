@@ -192,6 +192,8 @@ Icon suggestions for the groups, so later specs stay consistent: Balança `Scale
 2. Otherwise, the first visible item of the sidebar in the order of the groups above, **not counting the group Meu trabalho and the entries every member sees** (Hoje, Minhas tarefas, Dados da companhia), so a manager who is also an employee, and a clerk who only has a registry, land where they always did: Aplicações for a farm member who may read applications; Tickets for a cerealista member who may read tickets; Turnos for a dryer operator who may read shifts and not tickets (the operator's phone opens on the shift); Saldos for a member who may read balances and not tickets, and on a farm; Parceiros for a member who may read only partners.
 3. **Hoje**, for a member who is not an employee and has nothing else to read (it is the first entry every member sees).
 
+"Safras" is not a landing for a cerealista member without `harvest:read`, who sees only the closings there (`landsWith` in `lib/navigation.ts`).
+
 When a module adds a real home, it replaces this redirect (see Q9 in section 14).
 
 ---
