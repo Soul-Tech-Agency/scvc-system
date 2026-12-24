@@ -12,10 +12,14 @@ use crate::application::usecases::employee::publish_terminations::{
 use crate::application::usecases::salary::run::{
     LaunchRunCounts, LaunchSalariesRequest, LaunchSalariesUseCase,
 };
+use crate::application::usecases::time_clock::clear_invitations::{
+    ClearInvitationsRequest, ClearInvitationsUseCase,
+};
 use crate::infra::clock::SystemClock;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use crate::infra::database::termination_repository::PgTerminationRepository;
+use crate::infra::database::time_clock_invitation_repository::PgTimeClockInvitationRepository;
 
 /// The salary launcher's daily run (ADR 0015, Decision 4); `app` schedules it daily at
 /// 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4).
@@ -54,4 +58,19 @@ pub async fn publish_terminations(
         .handle(&Caller::system(request_id), PublishTerminationsRequest)
         .await?;
     Ok(response.data)
+}
+
+/// Deletes the invitations to the time clock that nobody can use any more; `app` runs it daily.
+pub async fn clear_time_clock_invitations(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = ClearInvitationsUseCase::new(
+        Arc::new(PgTimeClockInvitationRepository::new(pool)),
+        Arc::new(SystemClock),
+    );
+    let response = usecase
+        .handle(&Caller::system(request_id), ClearInvitationsRequest)
+        .await?;
+    Ok(usize::try_from(response.data).unwrap_or(usize::MAX))
 }

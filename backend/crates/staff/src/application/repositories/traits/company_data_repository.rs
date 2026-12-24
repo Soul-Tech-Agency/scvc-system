@@ -12,6 +12,7 @@ pub struct CompanyDataCounts {
     pub time_sheet_closings: i64,
     pub employee_salaries: i64,
     pub salary_launches: i64,
+    pub time_clock_invitations: i64,
 }
 
 impl CompanyDataCounts {
@@ -22,6 +23,7 @@ impl CompanyDataCounts {
             && self.time_sheet_closings == 0
             && self.employee_salaries == 0
             && self.salary_launches == 0
+            && self.time_clock_invitations == 0
     }
 }
 

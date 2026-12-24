@@ -7,6 +7,7 @@ mod qa_payroll_queries_tests;
 pub mod queries;
 pub mod salary_ledger_repository;
 pub mod termination_repository;
+pub mod time_clock_invitation_repository;
 pub mod time_punch_repository;
 pub mod time_sheet_closing_repository;
 

@@ -10,6 +10,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+
+mod time_clock;
+use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
@@ -80,6 +83,7 @@ fn router(
         memberships,
         companies,
         Arc::new(UnwiredFinanceDirectory),
+        Arc::new(FakeTimeClockLimits::default()),
     )
 }
 
@@ -1449,7 +1453,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 21);
+    assert_eq!(ids.len(), 25);
 }
 
 #[test]
@@ -1543,6 +1547,7 @@ async fn salary_api(pool: &PgPool) -> Api {
         Arc::new(api.world.memberships()),
         Arc::new(api.world.companies()),
         Arc::new(api.world.finance()),
+        Arc::new(FakeTimeClockLimits::default()),
     );
     api
 }
@@ -2271,6 +2276,7 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
             api.world.carlos_partner,
             reference.first_day(),
         )),
+        Arc::new(FakeTimeClockLimits::default()),
     );
 
     let (status, preview) = api

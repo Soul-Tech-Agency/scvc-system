@@ -55,6 +55,7 @@ impl PurgeCompanyDataUseCase {
                     "time_sheet_closings": counts.time_sheet_closings,
                     "employee_salaries": counts.employee_salaries,
                     "salary_launches": counts.salary_launches,
+                    "time_clock_invitations": counts.time_clock_invitations,
                 }));
         let purged = self
             .company_data_repository
@@ -106,6 +107,7 @@ mod tests {
                 time_sheet_closings: 0,
                 employee_salaries: 0,
                 salary_launches: 0,
+                time_clock_invitations: 0,
             })
         );
         assert_eq!(again.data, None);

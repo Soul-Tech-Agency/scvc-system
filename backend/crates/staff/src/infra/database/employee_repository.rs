@@ -397,6 +397,7 @@ impl EmployeeRepository for PgEmployeeRepository {
             "DELETE FROM staff.employee_salary_history WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.time_clock_invitations WHERE company_id = $1 AND employee_id = $2",
         ] {
             sqlx::query(statement)
                 .bind(employee.company_id())
@@ -473,6 +474,18 @@ pub(super) async fn update_employee(
     if updated.rows_affected() != 1 {
         return Err(conflict("staff.employees"));
     }
+    sqlx::query(
+        "DELETE FROM staff.time_clock_invitations i
+         USING staff.employees e
+         WHERE e.id = $1 AND e.company_id = $2
+           AND i.employee_id = e.id AND i.company_id = e.company_id
+           AND (e.user_id IS NOT NULL OR e.deleted_at IS NOT NULL
+                OR e.terminated_on < (now() AT TIME ZONE 'America/Sao_Paulo')::date)",
+    )
+    .bind(employee.id())
+    .bind(employee.company_id())
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

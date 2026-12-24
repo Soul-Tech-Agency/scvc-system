@@ -11,6 +11,7 @@ use super::{
 };
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
@@ -84,6 +85,7 @@ pub struct UpdateEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
+    time_clock_limits: Option<Arc<dyn TimeClockLimits>>,
 }
 
 impl UpdateEmployeeUseCase {
@@ -100,6 +102,15 @@ impl UpdateEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
+            time_clock_limits: None,
+        }
+    }
+
+    /// Tells the limits of the time clock's invitation when the account of a release changes.
+    pub fn with_time_clock_limits(self, limits: Arc<dyn TimeClockLimits>) -> Self {
+        Self {
+            time_clock_limits: Some(limits),
+            ..self
         }
     }
 
@@ -319,6 +330,9 @@ impl UpdateEmployeeUseCase {
             .await
             .map_err(pending_is_a_conflict)?;
         employee.mark_saved();
+        if let Some(limits) = &self.time_clock_limits {
+            limits.linked(actor.company_id(), employee.id(), employee.user_id());
+        }
         let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
             paid_at_old_amount(&paid_salaries, raise.start, terms.amount())
         });

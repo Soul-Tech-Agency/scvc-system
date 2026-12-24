@@ -14,7 +14,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `PartnerDirectory` | `find(company_id, ids)`: the `name`, `document`, and `types` of the partners that exist and aren't removed | `party::find_partners` and `party::find_partner_details` |
-| `MembershipDirectory` | `is_member(company_id, user_id)`; `members(company_id, user_ids)`: each linked account's phone, whether it is an owner, and the Brasília day its current membership began, for the members among them; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
+| `MembershipDirectory` | `is_member(company_id, user_id)`; `members(company_id, user_ids)`: each linked account's phone, whether it is an owner, and the Brasília day its current membership began, for the members among them; `account_with_phone(phone)`: the confirmed account that proved the phone, member or not, for the invitation to the time clock; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, `party::find_user_by_contact`, and `party::find_user_contacts` |
 | `CompanyDirectory` | `find(company_id)`: the company's `name` and `document`, for the sheet's header | `party::find_companies` |
 | `FinanceDirectory` | `categories(company_id, ids)`: `name`, `kind` (`Expense`/`Income`) of the categories not removed; `salary_payments(company_id, launch_ids)`: per launch, the payment and payable finance holds; `salary_payment_months(company_id, partner_ids, months)`: the (partner, month) pairs with a registered `Salário` payment of any origin (Erratum 4) | `finance::find_categories`, `finance::find_scheduled_salary_payment_states` and `finance::find_salary_payment_months` (`app`'s `FinanceSalaryDirectory`, wired through `router_with_finance`) |
 
@@ -42,6 +42,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 | `EmployeeSalaryLaunchRequested` | a month is launched or asked again (register, update, terminate undone, the job) | `company_id`, `launch_id`, `partner_id`, `reference_month`, `amount`, `due_on`, `category_id` | `finance` |
 | `EmployeeSalaryLaunchWithdrawn` | a launched month is withdrawn (terminate, remove, or a registration that arrives after the withdrawal was asked) | `company_id`, `launch_id`, `reason` (`terminated`/`removed`) | `finance` |
 | `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`): in the transaction of the write that sets a `terminated_on` already in effect, otherwise by the daily job | `company_id`, `employee_id`, `user_id: Option<Uuid>` (`None` without an account), `terminated_on` | `party` (removes the membership, never an owner's) |
+| `TimeClockReleased` | a manager releases the account of an invited employee, in the transaction that links it (see `docs/time-clock-invitation.md`) | `company_id`, `employee_id`, `user_id` | `party` (adds the member without permissions; someone who is already a member stays as he is) |
 
 **Consumes**
 
@@ -50,12 +51,14 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 | `ScheduledSalaryRegistered`, `ScheduledSalaryRejected`, `ScheduledSalaryCanceled`, `ScheduledSalaryCancelRefused` | `finance` | the answers about a launch, as `System` in the event's company (`docs/salary.md`); a launch missing in that company is acknowledged with no write |
 | `ScheduledSalarySettled` | `finance` | a launched month was settled in full (#74 S2): `staff.ScheduledSalarySettled` ensures the next two due months within the cap of the current month + 2 (`docs/salary.md`, "Launch on settlement"). A removed company, or a launch missing in the company, is acknowledged with no write and no inbox entry for the removed company |
 | `ScheduledSalaryReplacedByManual` | `finance` | the clerk registered a manual Salário of a launch's month and finance canceled the unsettled launch (#74 S1b, AC-35): `staff.ScheduledSalaryReplacedByManual` makes the row `withdrawn` (from `launched`, `withdrawing`, `kept` or `requested`), supersedes a pending termination, audits `staff.employee.salary_launch_cancel` with `reason: replaced_by_manual`. A removed company, or a launch missing in it, is acknowledged with no write |
-| `CompanyPurged` | `party` | deletes all of the company's employees, punches, adjustments, closings, salary ledger and terms, and, with the second slice, consents and photos (`delete_prefix("staff/<company_id>/")` first, then the rows; the data went to its export first, photos excepted); one `ActionPerformed` (`staff.company_purged`) with counts |
-| `PartnerPurged` | `party` | for each employee of that partner, under his row's lock: withdraws his live salary launches as a removal does, deletes his salary terms (nothing more is launched; the ledger stays as history, as finance keeps the titles), clears `job_title` (to an empty text) and `notes`, keeps the dates, punches, and closings (labor records are usually kept for years); with the second slice, deletes his reference photo and pending photos; one `ActionPerformed` (`staff.partner_purged`) with counts |
+| `CompanyPurged` | `party` | deletes all of the company's employees, invitations to the time clock, punches, adjustments, closings, salary ledger and terms, and, with the second slice, consents and photos (`delete_prefix("staff/<company_id>/")` first, then the rows; the data went to its export first, photos excepted); one `ActionPerformed` (`staff.company_purged`) with counts |
+| `PartnerPurged` | `party` | for each employee of that partner, under his row's lock: withdraws his live salary launches as a removal does, deletes his invitation to the time clock and his salary terms (nothing more is launched; the ledger stays as history, as finance keeps the titles), clears `job_title` (to an empty text) and `notes`, keeps the dates, punches, and closings (labor records are usually kept for years); with the second slice, deletes his reference photo and pending photos; one `ActionPerformed` (`staff.partner_purged`) with counts |
 
 ## Jobs
 
 **Salary launcher** (`staff::launch_salaries(pool, request_id)`, `LaunchSalariesUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4). Companies from `staff.employee_salaries` and from months `requested` or `rejected`; per employee with a salary, not removed, not terminated before the previous month, and per employee with a month `requested` or `rejected` (removed or long terminated included), one transaction (see `docs/salary.md`); one employee's or one company's failure is logged, counted in `failed`, and doesn't stop the run; one `ActionPerformed` `staff.salary_launch_run` per run with counts.
+
+**Invitations to the time clock** (`staff::clear_time_clock_invitations(pool, request_id)`, `ClearInvitationsUseCase`, `System`): `app` runs it daily, and one minute after startup. It deletes the invitations older than 30 days and those of an employee linked, terminated, or removed.
 
 **Terminations** (`staff::publish_terminations(pool, companies, request_id)`, `PublishTerminationsUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (#88). For each employee not removed whose `terminated_on` is before Brasília's today and whose `termination_published_at` is empty, and whose account isn't linked to another record, not removed and not ended, that keeps the access (see Rehired with the same account in `docs/employees.md`; while there is one, the termination is neither marked nor published), one transaction marks the row and publishes `EmployeeTerminated`; its first run covers the terminations from before the release. The `UPDATE` that marks takes the row's lock and checks again, so two runs, or a run and a `terminate`, publish once. The mark doesn't change the `version`, and only a changed or undone `terminated_on` clears it. A removed company is skipped, a failure to read one company or to publish one employee is counted, logged, and doesn't stop the run, and each run records one `ActionPerformed` `staff.termination_run` with counts.
 
@@ -63,11 +66,12 @@ With the face check's slice, a daily job (`System`, run by `app`) deletes the re
 
 ## Audit
 
-Every record carries the employee's partner and linked user in `subject_ids`, so `PartnerPurged` and `UserPurged` anonymize them. Personal fields: `job_title`, `notes`, every `reason`, and the salary's `amount` and `pay_day` (records readable only with `employee_payment:read`). Photos never go into a record.
+Every record carries the employee's partner and linked user in `subject_ids`, so `PartnerPurged` and `UserPurged` anonymize them. Personal fields: `job_title`, `notes`, every `reason`, the invited `phone`, and the salary's `amount` and `pay_day` (records readable only with `employee_payment:read`). Photos never go into a record.
 
 ## Tables
 
 | Table | Description |
 |---|---|
 | `staff.employee_salaries`, `staff.salary_launches` | see `docs/salary.md` |
+| `staff.time_clock_invitations` | the last invitation of each employee to the time clock; see `docs/time-clock-invitation.md`; not exported |
 | `staff.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

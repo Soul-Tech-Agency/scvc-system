@@ -1,0 +1,50 @@
+# Invitation to the time clock
+
+How a manager brings an employee to punch the clock on his phone: invite, wait for the sign-up, release. The rules come from `docs/product/features/time-clock-invite.md` (at the repository root), AC-9 to AC-18.
+
+## `TimeClockInvitation`
+
+One per employee: `employee_id`, `company_id`, `phone` (E.164), `invited_by`, `invited_at`. Inviting again replaces it. It is valid for 30 days, and every read checks that by itself, without the daily job. The invitation creates no account and no member, sends no message (the manager sends it from his own WhatsApp), and never changes the phone of the register.
+
+It is deleted when the employee is linked to an account, terminated (the last day passed), removed, or purged, when his partner or the company is purged, and by the daily job (`staff::clear_time_clock_invitations`). It is not in the export.
+
+## The state
+
+Computed on each read (`TimeClockAccess`), never stored:
+
+| `state` | When | Other fields |
+|---|---|---|
+| `not_invited` | no valid invitation, or a terminated employee | |
+| `invited` | the invited phone has no confirmed account that proved it | `phone`, `invited_at` |
+| `registered` | it has one, not linked yet | `phone`, `invited_at` |
+| `ready` | linked to a member | `phone` (the account's), `ready_from` while the admission is in the future |
+| `not_a_member` | linked to an account that isn't a member | |
+
+No state carries the account's name or its `user_id`.
+
+## Usecases and routes
+
+| Usecase | Route | Rule |
+|---|---|---|
+| `GetTimeClockAccessUseCase` | `GET /employees/{id}/time-clock` | the state |
+| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked or terminated; audited as `staff.employee.invite` |
+| `ShowAccountNameUseCase` | `POST /employees/{id}/time-clock/account-name` | the first name (at most 30 characters) and the initials of the surnames (`short_name`), the phone, and a `reference`; audited as `staff.employee.show_account_name`, without the name |
+| `ReleaseTimeClockUseCase` | `POST /employees/{id}/time-clock/release` | takes the `reference`; links the account, audited as `staff.employee.update`, and publishes `TimeClockReleased` |
+
+- **Who:** an owner, or a member with `employee:read`, `employee:update`, `time_punch:update`, and `member:create`. An integration key gets 403, and the assistant has the four operations closed.
+- **The reference** stands for the invitation and the account that were shown. It works once, for 10 minutes, for the member who saw the name, on that employee. It is kept in the memory of the process (`ShownAccounts`): after a restart the release answers 409 and the name is shown again.
+- **The release** checks, in this order: the reference, the invitation (still valid and the same), the account of the phone (still the same), and that no other active employee has the account (409 `employee_account_in_use`). Anything else that changed is 409 `conflict`, and nothing is written. The link, the end of the invitation, the audit, and the event are one transaction, under the employee's lock.
+- **The membership** is created by `party` when it handles `TimeClockReleased`, some moments after the answer: the release already answers `ready`, and a read right after it can still say `not_a_member`. Someone who is already a member keeps the role and the permissions.
+
+## Limits
+
+Port `TimeClockLimits`, implemented by `app` in the memory of the process. Per member they add up all the companies; every limit is counted only after the permission check, and an attempt refused by one limit isn't counted in the others. Above a limit: 429 `too_many_requests`.
+
+| What | Per member | Per company |
+|---|---|---|
+| Inviting | 40 per hour | 80 per hour |
+| Showing the name | 20 per hour and 60 per day | 60 per hour and 120 per day |
+| Reading the state | 300 per hour | 900 per hour |
+| Releasing | the hourly limit of `POST /members`, shared | |
+
+A completed release gives its name back to the daily limits, once, and never to the hourly ones. When the access is undone (the employee is unlinked, linked to another account, or removed, or the member leaves the company), the name counts again at the moment it was shown. A day is the last 24 hours.
