@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use bytes::Bytes;
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use tokio::sync::Semaphore;
 
 use crate::{DomainError, RepositoryError, UseCaseError};
@@ -22,6 +22,39 @@ fn unreadable() -> DomainError {
     }
 }
 
+fn webp_chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    let mut rest = bytes;
+    std::iter::from_fn(move || {
+        let (header, after) = rest.split_at_checked(8)?;
+        let (name, size) = header.split_at(4);
+        let size = u32::from_le_bytes(size.try_into().ok()?) as usize;
+        rest = after
+            .get(size.saturating_add(size % 2)..)
+            .unwrap_or_default();
+        Some((name, &after[..size.min(after.len())]))
+    })
+}
+
+fn webp_frame_fits(name: &[u8], frame: &[u8], width: u32, height: u32) -> bool {
+    if name != b"VP8 " {
+        return true;
+    }
+    let side = |at: usize| {
+        let bytes = frame.get(at..at + 2)?;
+        Some(u32::from(u16::from_le_bytes([bytes[0], bytes[1]]) & 0x3FFF))
+    };
+    side(6).is_some_and(|side| side <= width) && side(8).is_some_and(|side| side <= height)
+}
+
+fn webp_frames_fit(photo: &[u8], width: u32, height: u32) -> bool {
+    const FRAME_HEADER: usize = 16;
+    webp_chunks(photo.get(12..).unwrap_or_default()).all(|(name, data)| match name {
+        b"ANMF" => webp_chunks(data.get(FRAME_HEADER..).unwrap_or_default())
+            .all(|(name, data)| webp_frame_fits(name, data, width, height)),
+        _ => webp_frame_fits(name, data, width, height),
+    })
+}
+
 fn open(photo: &[u8]) -> Result<impl ImageDecoder + '_, DomainError> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
@@ -30,10 +63,14 @@ fn open(photo: &[u8]) -> Result<impl ImageDecoder + '_, DomainError> {
     let mut reader = ImageReader::new(Cursor::new(photo))
         .with_guessed_format()
         .map_err(|_| unreadable())?;
+    let webp = reader.format() == Some(ImageFormat::WebP);
     reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(|_| unreadable())?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(unreadable());
+    }
+    if webp && !webp_frames_fit(photo, width, height) {
         return Err(unreadable());
     }
     limits
@@ -43,7 +80,7 @@ fn open(photo: &[u8]) -> Result<impl ImageDecoder + '_, DomainError> {
     Ok(decoder)
 }
 
-pub fn decode(photo: &[u8]) -> Result<DynamicImage, DomainError> {
+fn decode(photo: &[u8]) -> Result<DynamicImage, DomainError> {
     DynamicImage::from_decoder(open(photo)?).map_err(|_| unreadable())
 }
 
@@ -79,11 +116,49 @@ pub async fn preview(photo: Bytes) -> Result<Vec<u8>, UseCaseError> {
 
 #[cfg(test)]
 mod tests {
-    use image::{ImageFormat, RgbImage};
+    use image::RgbImage;
 
     use super::*;
 
     const REFUSED: &str = "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.";
+
+    const LOSSY_FRAME_OF_16_PX: [u8; 42] = [
+        0x90, 0x01, 0x00, 0x9D, 0x01, 0x2A, 0x10, 0x00, 0x10, 0x00, 0x02, 0xC0, 0x4C, 0x25, 0xA0,
+        0x02, 0x74, 0xBA, 0x00, 0x03, 0x98, 0x00, 0xFE, 0xDE, 0x12, 0x7F, 0x73, 0x63, 0x9C, 0x5A,
+        0xDE, 0x3F, 0xF2, 0x53, 0xF9, 0x2E, 0xE9, 0x5B, 0x66, 0x00, 0x00, 0x00,
+    ];
+
+    fn chunk(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let size = u32::try_from(data.len()).unwrap();
+        let mut bytes = [name.as_slice(), &size.to_le_bytes(), data].concat();
+        bytes.resize(bytes.len() + data.len() % 2, 0);
+        bytes
+    }
+
+    fn lossy_frame(width: u16, height: u16) -> Vec<u8> {
+        let mut frame = LOSSY_FRAME_OF_16_PX.to_vec();
+        frame[6..8].copy_from_slice(&width.to_le_bytes());
+        frame[8..10].copy_from_slice(&height.to_le_bytes());
+        chunk(b"VP8 ", &frame)
+    }
+
+    fn extended_webp(flags: u8, chunks: &[Vec<u8>]) -> Vec<u8> {
+        let canvas = chunk(b"VP8X", &[flags, 0, 0, 0, 15, 0, 0, 15, 0, 0]);
+        chunk(
+            b"RIFF",
+            &[b"WEBP".as_slice(), &canvas, &chunks.concat()].concat(),
+        )
+    }
+
+    fn still_webp(frame: Vec<u8>) -> Vec<u8> {
+        extended_webp(0, &[frame])
+    }
+
+    fn animated_webp(frame: Vec<u8>) -> Vec<u8> {
+        let place = [0, 0, 0, 0, 0, 0, 15, 0, 0, 15, 0, 0, 100, 0, 0, 2];
+        let frame = chunk(b"ANMF", &[place.as_slice(), &frame].concat());
+        extended_webp(2, &[chunk(b"ANIM", &[0; 6]), frame.clone(), frame])
+    }
 
     fn photo(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -122,8 +197,8 @@ mod tests {
 
         assert_eq!(open(&at_the_limit).unwrap().dimensions(), (6_000, 4_000));
         assert!(matches!(
-            preview_of(&above_it),
-            Err(DomainError::Invalid { field: "file", message }) if message == REFUSED
+            open(&above_it).err(),
+            Some(DomainError::Invalid { field: "file", message }) if message == REFUSED
         ));
     }
 
@@ -172,6 +247,42 @@ mod tests {
             );
             assert_eq!((image.width(), image.height()), (320, 240), "{format:?}");
         }
+    }
+
+    #[test]
+    fn an_extended_webp_previews_from_its_first_frame() {
+        for webp in [
+            still_webp(lossy_frame(16, 16)),
+            animated_webp(lossy_frame(16, 16)),
+        ] {
+            let image = image::load_from_memory(&preview_of(&webp).unwrap()).unwrap();
+            assert_eq!(image.width(), image.height());
+        }
+    }
+
+    #[test]
+    fn a_webp_frame_larger_than_its_canvas_is_refused_from_its_header() {
+        for (width, height) in [(17, 16), (16, 17), (16_383, 16_383)] {
+            for webp in [
+                still_webp(lossy_frame(width, height)),
+                animated_webp(lossy_frame(width, height)),
+            ] {
+                assert!(matches!(
+                    open(&webp).err(),
+                    Some(DomainError::Invalid { field: "file", message }) if message == REFUSED
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn a_webp_frame_smaller_than_its_canvas_is_refused() {
+        assert!(preview_of(&still_webp(lossy_frame(8, 8))).is_err());
+    }
+
+    #[test]
+    fn a_progressive_jpeg_previews() {
+        assert!(preview_of(include_bytes!("progressive.jpg")).is_ok());
     }
 
     #[test]
@@ -251,5 +362,15 @@ mod tests {
             .unwrap()
             .unwrap();
         drop(freed);
+    }
+
+    #[tokio::test]
+    async fn a_decode_that_panics_frees_its_permit() {
+        static PERMITS: Semaphore = Semaphore::const_new(1);
+
+        let failed = decode_with(&PERMITS, || -> () { panic!("decode") }).await;
+
+        assert!(failed.is_err());
+        assert_eq!(PERMITS.available_permits(), 1);
     }
 }
