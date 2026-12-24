@@ -1563,3 +1563,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - The reason for not choosing the lowest price is optional when marking the quote and required when buying.
   - Word and Excel files are only downloaded; photos and PDF open in the system.
   - The task screen's design still waits for the user's approval, before any code.
+- **Designed document templates, answers (user, 2026-12-24):**
+  - Three fonts: the current one, one like Arial and one like Times, all free.
+  - The company's register gains no phone field: a line typed in the template's footer is enough.
+  - Whoever edits templates may delete for good, after a confirmation, an image that no template version uses, published or draft. This changes D-35, which kept every image sent.
+  - Claude may change a draft that another person was editing, showing who and when before the confirmation. It never publishes or issues.
+  - The new screen texts and the four ready-made styles still wait for the user's approval, with the designed screens.
