@@ -771,7 +771,7 @@ impl Assistant {
         Ok(Some((scoped, Company { id, name })))
     }
 
-    async fn run(
+    pub(crate) async fn run(
         &self,
         identity: &Identity,
         name: &str,
@@ -895,12 +895,15 @@ impl Assistant {
 
 impl Assistant {
     /// The failure with its message masked, as an answer is; a generic one when the employees
-    /// cannot be read, unless that is the failure itself.
+    /// cannot be read, unless that is the failure itself. A fixed text has nothing to mask, so it
+    /// needs no list.
     async fn masked_failure(&self, identity: &Identity, failure: ToolFailure) -> ToolFailure {
-        if matches!(
-            failure.status,
-            Some(StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS)
-        ) {
+        if failure.fixed
+            || matches!(
+                failure.status,
+                Some(StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS)
+            )
+        {
             return failure;
         }
         let message = match self.employees(identity).await {
@@ -944,6 +947,7 @@ fn too_many(company: Option<&Company>) -> ToolFailure {
             ),
             None => TOO_MANY.to_owned(),
         },
+        fixed: company.is_none(),
     }
 }
 

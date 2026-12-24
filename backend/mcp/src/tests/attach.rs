@@ -512,10 +512,12 @@ async fn the_link_fails_closed_when_the_employees_cannot_be_read() {
 
 async fn assistant() -> (Assistant, Seen) {
     let seen = Seen::default();
-    let api = listen(attach_api(Arc::clone(&seen))(
-        "http://127.0.0.1/mcp".to_owned(),
-    ))
-    .await;
+    let api = attach_api(Arc::clone(&seen))("http://127.0.0.1/mcp".to_owned());
+    (assistant_over(api).await, seen)
+}
+
+pub(super) async fn assistant_over(api: Router) -> Assistant {
+    let api = listen(api).await;
     let config = Config::from_lookup(|name| {
         Some(match name {
             "BIND_ADDRESS" => "127.0.0.1:0".to_owned(),
@@ -528,12 +530,9 @@ async fn assistant() -> (Assistant, Seen) {
     })
     .unwrap();
     let state = crate::state(&config).unwrap();
-    (
-        Assistant {
-            state: Arc::new(state),
-        },
-        seen,
-    )
+    Assistant {
+        state: Arc::new(state),
+    }
 }
 
 fn identity() -> Identity {

@@ -447,6 +447,7 @@ impl Assistant {
             return Err(ToolFailure {
                 status: Some(status),
                 message: message.unwrap_or_else(|| privacy::UNAVAILABLE.to_owned()),
+                fixed: false,
             });
         }
         let mut body = response.json()?;
@@ -953,6 +954,7 @@ impl Assistant {
             let at = |failure: ToolFailure| ToolFailure {
                 status: failure.status,
                 message: format!("Item {index}: {}", failure.message),
+                fixed: failure.fixed,
             };
             let operation = item.operation;
             if let Some(refusal) = enrichers::refused_early(&operation.id, &item.body) {

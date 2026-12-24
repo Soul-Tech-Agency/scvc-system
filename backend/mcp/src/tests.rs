@@ -14,6 +14,7 @@ use crate::config::Config;
 mod attach;
 mod companies;
 mod corrections;
+mod employee_list;
 mod generic;
 mod int84_flags;
 mod invoices;

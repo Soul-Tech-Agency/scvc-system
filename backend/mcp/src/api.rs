@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -13,6 +14,8 @@ pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 pub const MAX_EMPLOYEES_BYTES: usize = 8 * 1024 * 1024;
 pub const EMPLOYEES_AT_ONCE: usize = 2;
 pub const EMPLOYEES_WAIT: Duration = Duration::from_secs(10);
+/// Shorter than `EMPLOYEES_WAIT`, so a call that waits always sees a turn given back.
+pub const EMPLOYEES_TIMEOUT: Duration = Duration::from_secs(8);
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const SEFAZ_TIMEOUT: Duration = Duration::from_secs(170);
 
@@ -184,8 +187,6 @@ impl Api {
         self.send(identity, request).await
     }
 
-    /// The internal list behind the employee filter: it grows with every payment, no page makes
-    /// it smaller, and no answer shows it, so it has its own limit.
     /// A turn to read `/assistant/employees`, held until the list is built: one per company, and
     /// at most `EMPLOYEES_AT_ONCE` in the process. After `EMPLOYEES_WAIT` in the queue the call is
     /// refused.
@@ -231,10 +232,13 @@ impl Api {
         list
     }
 
+    /// The internal list behind the employee filter: it grows with every payment, no page makes
+    /// it smaller, and no answer shows it, so it has its own limit.
     pub async fn employees(&self, identity: &Identity) -> Result<ApiResponse, ToolFailure> {
         let request = self
             .client
-            .get(format!("{}/assistant/employees", self.base));
+            .get(format!("{}/assistant/employees", self.base))
+            .timeout(EMPLOYEES_TIMEOUT);
         self.send_up_to(identity, request, MAX_EMPLOYEES_BYTES)
             .await
             .map_err(|error| match error {
@@ -352,13 +356,17 @@ impl Api {
 pub struct ToolFailure {
     pub status: Option<StatusCode>,
     pub message: String,
+    /// The message is one of this crate's own texts, with nothing from a record in it.
+    pub fixed: bool,
 }
 
 impl ToolFailure {
-    pub fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<Cow<'static, str>>) -> Self {
+        let message = message.into();
         Self {
             status: None,
-            message: message.into(),
+            fixed: matches!(message, Cow::Borrowed(_)),
+            message: message.into_owned(),
         }
     }
 }
@@ -413,6 +421,7 @@ impl ApiResponse {
         Err(ToolFailure {
             status: Some(status),
             message,
+            fixed: false,
         })
     }
 }

@@ -262,6 +262,7 @@ fn too_many() -> ToolFailure {
     ToolFailure {
         status: Some(StatusCode::TOO_MANY_REQUESTS),
         message: TOO_MANY.to_owned(),
+        fixed: true,
     }
 }
 
@@ -327,6 +328,7 @@ impl Assistant {
                         .map_err(|failure| ToolFailure {
                             status: failure.status,
                             message: at(&failure.message).message,
+                            fixed: failure.fixed,
                         })?;
                     if privacy::replaces_mark(&body, &current) {
                         return Err(at(privacy::MARKED));
@@ -585,6 +587,7 @@ impl Assistant {
                 return Err(ToolFailure {
                     status: Some(status),
                     message,
+                    fixed: false,
                 });
             }
             (_, Some("confirmation_unconfirmed" | "confirmation_running")) => unconfirmed(),
@@ -757,6 +760,7 @@ impl Assistant {
                         return Err(ToolFailure {
                             status: Some(status),
                             message,
+                            fixed: false,
                         });
                     }
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
