@@ -10,6 +10,7 @@ pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod dashboard_queries;
 pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod expense_report_repository;
@@ -173,6 +174,8 @@ mod contract_attachment_tests;
 mod contract_buyer_tests;
 #[cfg(test)]
 mod correction_tests;
+#[cfg(test)]
+mod dashboard_queries_tests;
 #[cfg(test)]
 mod document_explain_tests;
 #[cfg(test)]
