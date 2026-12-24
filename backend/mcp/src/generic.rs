@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
@@ -180,12 +180,21 @@ fn takes_version(schema: &Value) -> bool {
 }
 
 fn repeats_a_request(prepared: &[Prepared<'_>]) -> bool {
-    let mut seen = HashSet::new();
+    let mut only_quotes = HashMap::new();
     prepared
         .iter()
         .filter(|item| item.operation.path.starts_with("/purchase-requests/{id}"))
-        .filter_map(|item| Uuid::parse_str(item.path_args.get("id")?.as_str()?).ok())
-        .any(|id| !seen.insert(id))
+        .filter_map(|item| {
+            let id = Uuid::parse_str(item.path_args.get("id")?.as_str()?).ok()?;
+            let adds_a_quote = item.operation.id == "procurement_quote_register"
+                && item.body.get("version").is_none_or(Value::is_null);
+            Some((id, adds_a_quote))
+        })
+        .any(|(id, adds_a_quote)| {
+            only_quotes
+                .insert(id, adds_a_quote)
+                .is_some_and(|before| !(before && adds_a_quote))
+        })
 }
 
 struct Prepared<'a> {

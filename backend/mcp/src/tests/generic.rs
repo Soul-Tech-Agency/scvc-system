@@ -26,6 +26,7 @@ async fn full() -> (super::Server, Shared) {
     let ledger = Shared::default();
     let shared = Arc::clone(&ledger);
     let steps = Arc::clone(&ledger);
+    let tasks = Arc::clone(&ledger);
     let server = server_with(move |resource| {
         write_api(resource, shared)
             .route(
@@ -41,9 +42,10 @@ async fn full() -> (super::Server, Shared) {
             )
             .route(
                 "/tasks/{id}",
-                get(|Path(id): Path<String>| async move {
+                get(move |Path(id): Path<String>| async move {
+                    tasks.lock().unwrap().task_reads += 1;
                     let (title, responsible) = match id.as_str() {
-                        TASK => ("Cotação das\u{202e} câmeras", ACCOUNT),
+                        TASK => ("Cotação das\u{202e} câm\u{2028}eras", ACCOUNT),
                         UNTITLED_TASK => (" ", ACCOUNT),
                         EMPLOYEE_TASK => ("Trocar a lona", EMPLOYEE),
                         _ => return StatusCode::FORBIDDEN.into_response(),
@@ -1263,7 +1265,7 @@ async fn items_on_two_purchase_requests_go_in_one_batch() {
 }
 
 async fn new_request_lines(task: Option<Value>) -> Value {
-    let (server, _) = full().await;
+    let (server, ledger) = full().await;
     let mut body = json!({
         "item": "Câmera externa", "quantity": "8", "unit": "unit", "requested_by": "Ana",
     });
@@ -1282,6 +1284,8 @@ async fn new_request_lines(task: Option<Value>) -> Value {
             .collect::<Vec<_>>()
     };
     assert_eq!(lines(0), lines(1));
+    let reads = usize::from(body.get("task_id").is_some_and(Value::is_string));
+    assert_eq!(ledger.lock().unwrap().task_reads, reads);
     Value::Array(lines(0))
 }
 
@@ -1303,12 +1307,32 @@ async fn a_new_request_shows_only_the_number_of_a_task_without_a_readable_title(
 
 #[tokio::test]
 async fn a_new_request_shows_the_id_of_a_task_that_cannot_be_read() {
-    for task in [FORBIDDEN_TASK, EMPLOYEE_TASK] {
-        assert_eq!(
-            new_request_lines(Some(json!(task))).await,
-            json!([format!("Da tarefa {task} (nome não disponível)")])
-        );
-    }
+    assert_eq!(
+        new_request_lines(Some(json!(FORBIDDEN_TASK))).await,
+        json!([format!("Da tarefa {FORBIDDEN_TASK} (nome não disponível)")])
+    );
+}
+
+#[tokio::test]
+async fn a_task_with_an_employee_shows_its_title_and_never_the_employee() {
+    assert_eq!(
+        new_request_lines(Some(json!(EMPLOYEE_TASK))).await,
+        json!(["Da tarefa nº 12: Trocar a lona"])
+    );
+}
+
+#[tokio::test]
+async fn quotes_added_to_one_request_go_in_one_batch_until_another_write_joins_them() {
+    let (server, _) = full().await;
+    let quotes = json!([quote_of(REQUEST), quote_of(REQUEST), quote_of(REQUEST)]);
+    let (error, answer) = preview(&server, FULL, quotes).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"].as_array().unwrap().len(), 3);
+
+    let mut versioned = quote_of(REQUEST);
+    versioned["body"]["version"] = json!(4);
+    let (error, answer) = preview(&server, FULL, json!([quote_of(REQUEST), versioned])).await;
+    assert!(error, "{answer}");
 }
 
 #[tokio::test]

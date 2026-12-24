@@ -25,6 +25,7 @@ pub(super) struct Ledger {
     pub(super) previews: Vec<Value>,
     answers: HashMap<usize, (StatusCode, Value)>,
     pub(super) runs: usize,
+    pub(super) task_reads: usize,
 }
 
 pub(super) type Shared = Arc<Mutex<Ledger>>;

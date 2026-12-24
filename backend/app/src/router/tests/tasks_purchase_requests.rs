@@ -431,7 +431,7 @@ impl AssistantRequest {
 }
 
 #[sqlx::test]
-async fn the_assistant_buys_a_request_of_a_task_at_the_version_it_read(pool: PgPool) {
+async fn a_confirmed_buy_of_a_request_of_a_task_needs_its_version(pool: PgPool) {
     let request = AssistantRequest::new(pool).await;
     let purchase = json!({ "quote_id": request.quote_id, "bought_by": "Marquinho" });
 
@@ -446,9 +446,7 @@ async fn the_assistant_buys_a_request_of_a_task_at_the_version_it_read(pool: PgP
 }
 
 #[sqlx::test]
-async fn the_assistant_chooses_a_store_for_a_request_of_a_task_at_the_version_it_read(
-    pool: PgPool,
-) {
+async fn a_confirmed_choice_on_a_request_of_a_task_needs_its_version(pool: PgPool) {
     let request = AssistantRequest::new(pool).await;
     request.require_approval().await;
     let choice = json!({ "quote_id": request.quote_id });

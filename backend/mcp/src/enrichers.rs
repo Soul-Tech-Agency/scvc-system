@@ -961,8 +961,12 @@ impl Assistant {
         let line = match batch.task_lines.get(&path) {
             Some(line) => line.clone(),
             None => {
-                let record = self.record(identity, employees, &path).await.ok();
-                let line = task_line(record.as_ref(), path.trim_start_matches("/tasks/"));
+                let mut read = self.state.api.get_json(identity, &path).await.ok();
+                let task = read.as_mut().and_then(|body| {
+                    privacy::filter_employees("tasks_task_get", body, employees).ok()?;
+                    Some(&body["data"])
+                });
+                let line = task_line(task, path.trim_start_matches("/tasks/"));
                 batch.task_lines.insert(path, line.clone());
                 line
             }
