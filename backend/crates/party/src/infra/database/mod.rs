@@ -10,6 +10,8 @@ pub mod queries;
 pub mod user_repository;
 
 #[cfg(test)]
+mod member_removed_tests;
+#[cfg(test)]
 mod migration_tests;
 #[cfg(test)]
 mod partner_document_migration_tests;

@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::member_json;
+use super::{member_json, member_removed};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::member::Member;
 
@@ -45,7 +46,12 @@ impl PurgeMemberUseCase {
         let action = ActionPerformed::new(actor, "party.member.purge", "member", member.id())
             .before(member_json(&member))
             .subject_ids([member.user_id()]);
-        self.company_repository.save(&company, &action, &[]).await?;
+        let event = member
+            .is_active()
+            .then(|| member_removed(actor, &member, Utc::now()));
+        self.company_repository
+            .save(&company, &action, event.as_slice())
+            .await?;
 
         Ok(PurgeMemberResponse { data: member })
     }
@@ -56,10 +62,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use shared_kernel::DomainError;
+    use shared_kernel::events::MemberRemoved;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::usecases::fixtures::{company_owned_by, owner_of, restricted_in};
+    use crate::application::usecases::fixtures::{
+        company_owned_by, decode, owner_of, restricted_in,
+    };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::value_objects::member::role::Role;
 
@@ -102,13 +111,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_owner_purges_a_removed_member() {
+    async fn purging_a_removed_member_publishes_nothing() {
         let (owner_id, mut company, member, _) = setup();
         company.remove_member(member.id()).unwrap();
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
 
         assert!(
-            PurgeMemberUseCase::new(repository)
+            PurgeMemberUseCase::new(repository.clone())
                 .handle(
                     &owner_of(&company, owner_id),
                     PurgeMemberRequest { id: member.id() },
@@ -116,6 +125,32 @@ mod tests {
                 .await
                 .is_ok()
         );
+        assert_eq!(repository.actions().len(), 1);
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn purging_the_old_row_of_a_member_added_again_publishes_nothing() {
+        let (owner_id, mut company, member, _) = setup();
+        company.remove_member(member.id()).unwrap();
+        let again = company
+            .add_member(member.user_id(), Role::Restricted, BTreeSet::new())
+            .unwrap()
+            .id();
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+
+        PurgeMemberUseCase::new(repository.clone())
+            .handle(
+                &owner_of(&company, owner_id),
+                PurgeMemberRequest { id: member.id() },
+            )
+            .await
+            .unwrap();
+
+        let stored = repository.stored(company.id()).unwrap();
+        assert!(stored.member(member.id()).is_none());
+        assert!(stored.active_member(again).is_some());
+        assert!(repository.events().is_empty());
     }
 
     #[tokio::test]
@@ -136,6 +171,7 @@ mod tests {
             }))
         ));
         assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
     }
 
     #[tokio::test]
@@ -211,8 +247,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audits_the_purge_with_the_user_as_subject_and_no_event() {
+    async fn audits_the_purge_with_the_user_as_subject_and_publishes_member_removed() {
         let (owner_id, company, member, repository) = setup();
+        let before = Utc::now();
 
         PurgeMemberUseCase::new(repository.clone())
             .handle(
@@ -230,6 +267,11 @@ mod tests {
             member.user_id().to_string()
         );
         assert_eq!(action.subject_ids, [member.user_id()]);
-        assert!(repository.events().is_empty());
+        let events = repository.events();
+        assert_eq!(events.len(), 1);
+        let removed = decode::<MemberRemoved>(&events[0]);
+        assert_eq!(removed.company_id, company.id());
+        assert_eq!(removed.user_id, member.user_id());
+        assert!(removed.removed_at >= before && removed.removed_at <= Utc::now());
     }
 }
