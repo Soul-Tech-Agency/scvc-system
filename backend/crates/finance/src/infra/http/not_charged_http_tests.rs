@@ -578,8 +578,7 @@ async fn a_member_without_title_read_gets_403_on_the_detail(pool: PgPool) {
     assert!(!body.to_string().contains(REASON));
 }
 
-const MOVED: &str =
-    "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos.";
+const MOVED: &str = "Categoria alterada. O valor perdoado pelo credor continua registrado.";
 
 impl Http {
     async fn forgive(&self, amount: i64) {
@@ -715,7 +714,7 @@ async fn moving_a_forgiven_payable_into_payroll_and_turning_its_category_payroll
             "code": "forgiven_category_made_payroll",
             "count": 1,
             "amount": 60_000,
-            "message": "Esta categoria tem 1 conta com R$ 600,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.",
+            "message": "Esta categoria tem 1 conta com R$ 600,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado.",
         }])
     );
     assert_eq!(again["data"]["warnings"], json!([]));
