@@ -3,8 +3,10 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::card_kind::CardKind;
-use crate::enterprise::value_objects::card_number::{LastDigits, check_no_card_number};
-use crate::enterprise::value_objects::text::{CARD_BRAND, NAME, TextRules};
+use crate::enterprise::value_objects::card_number::{
+    CARD_NAME_REFUSED, LastDigits, check_no_card_number,
+};
+use crate::enterprise::value_objects::text::{CARD_BRAND, NAME};
 
 /// A debit card of the company (ADR 0053 D2). It holds no money: what it pays leaves its bank
 /// account.
@@ -37,14 +39,14 @@ pub struct CardRecord {
 
 const BRAND_WITH_DIGITS: &str = "A bandeira não pode ter números.";
 
-fn written(rules: &TextRules, text: &str) -> Result<String, DomainError> {
-    let text = rules.required(text)?;
-    check_no_card_number(rules.field, &text)?;
-    Ok(text)
+fn written_name(text: &str) -> Result<String, DomainError> {
+    let name = NAME.required(text)?;
+    check_no_card_number(NAME.field, &name, CARD_NAME_REFUSED)?;
+    Ok(name)
 }
 
 fn written_brand(text: &str) -> Result<String, DomainError> {
-    let brand = written(&CARD_BRAND, text)?;
+    let brand = CARD_BRAND.required(text)?;
     if brand.chars().any(char::is_numeric) {
         return Err(DomainError::Invalid {
             field: CARD_BRAND.field,
@@ -66,7 +68,7 @@ impl Card {
             id: Uuid::now_v7(),
             company_id,
             kind: CardKind::Debit,
-            name: written(&NAME, name)?,
+            name: written_name(name)?,
             brand: written_brand(brand)?,
             last_digits: LastDigits::new(last_digits)?,
             bank_account_id,
@@ -136,7 +138,7 @@ impl Card {
     }
 
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
-        self.name = written(&NAME, name)?;
+        self.name = written_name(name)?;
         Ok(())
     }
 

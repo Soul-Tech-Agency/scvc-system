@@ -19,6 +19,10 @@ const NAMED_WITHOUT_CARD_NUMBER: [&str; 4] = [
 ];
 const CARD_NUMBER_REFUSED: &str =
     "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
+const CARD_NAME_REFUSED: &str =
+    "O nome parece ter um número de cartão. Use só um apelido, como Cartão do João.";
+const ACCOUNT_NAME_REFUSED: &str = "Este nome parece ter um número de cartão. Se for agência e conta, separe com letras: Ag 1234 CC 12345-6.";
+const BRAND_WITH_DIGITS: &str = "A bandeira não pode ter números.";
 const INVALID_LAST_DIGITS: &str = "Informe os 4 últimos dígitos do cartão.";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
@@ -192,12 +196,16 @@ pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     if !NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id) {
         return None;
     }
-    if ["name", "brand", "last_digits"]
-        .iter()
-        .filter_map(|field| body[*field].as_str())
-        .any(holds_card_number)
-    {
-        return Some(CARD_NUMBER_REFUSED);
+    let typed = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
+    if holds_card_number(&typed("name")) {
+        return Some(if operation_id.starts_with("finance_card_") {
+            CARD_NAME_REFUSED
+        } else {
+            ACCOUNT_NAME_REFUSED
+        });
+    }
+    if typed("brand").chars().any(char::is_numeric) {
+        return Some(BRAND_WITH_DIGITS);
     }
     refused_last_digits(&body["last_digits"])
 }
@@ -256,10 +264,12 @@ fn joins_digits(character: char) -> bool {
         )
 }
 
-/// Whether neighbouring groups of digits, taken whole, or part of a block of more than 19 digits,
-/// add up to 13 to 19 digits that pass the card check digit. Spaces, dashes, dots and underscores
-/// join groups; anything else, a slash included, ends the run.
+/// Whether a run of digits holds 13 to 19 digits that pass the card check digit: neighbouring
+/// groups taken whole, the 16 digits that start at a group, 16 digits of a block of 17 to 19, or 13
+/// to 19 of a longer block. Spaces, dashes, dots and underscores join groups, invisible characters
+/// are ignored, and anything else, a slash included, ends the run.
 fn holds_card_number(text: &str) -> bool {
+    let text = text.replace(['\u{ad}', '\u{200b}', '\u{2060}'], "");
     text.split(|character: char| digit_of(character).is_none() && !joins_digits(character))
         .any(|run| {
             let groups: Vec<Vec<u32>> = run
@@ -267,11 +277,21 @@ fn holds_card_number(text: &str) -> bool {
                 .map(|group| group.chars().filter_map(digit_of).collect::<Vec<u32>>())
                 .filter(|group| !group.is_empty())
                 .collect();
-            let in_a_block = groups
-                .iter()
-                .filter(|group| group.len() > 19)
-                .any(|group| (13..=19).any(|size| group.windows(size).any(passes_check_digit)));
+            let in_a_block = groups.iter().any(|group| {
+                let sizes = match group.len() {
+                    17..=19 => 16..=16,
+                    20.. => 13..=19,
+                    _ => return false,
+                };
+                sizes
+                    .into_iter()
+                    .any(|size| group.windows(size).any(passes_check_digit))
+            });
             in_a_block
+                || (0..groups.len()).any(|first| {
+                    let digits = groups[first..].concat();
+                    digits.get(..16).is_some_and(passes_check_digit)
+                })
                 || (0..groups.len()).any(|first| {
                     let mut digits = Vec::new();
                     groups[first..]
@@ -1544,10 +1564,19 @@ mod tests {
 
     #[test]
     fn a_full_card_number_is_refused_before_the_preview() {
-        for operation in NAMED_WITHOUT_CARD_NUMBER {
-            for field in ["name", "brand", "last_digits"] {
-                let body = json!({ (field): "Cartão 4111 1111-1111 1111" });
-                assert_eq!(refused_early(operation, &body), Some(CARD_NUMBER_REFUSED));
+        for (operation, name_refusal) in [
+            ("finance_account_register", ACCOUNT_NAME_REFUSED),
+            ("finance_account_update", ACCOUNT_NAME_REFUSED),
+            ("finance_card_register", CARD_NAME_REFUSED),
+            ("finance_card_update", CARD_NAME_REFUSED),
+        ] {
+            for (field, refusal) in [
+                ("name", name_refusal),
+                ("brand", BRAND_WITH_DIGITS),
+                ("last_digits", CARD_NUMBER_REFUSED),
+            ] {
+                let body = json!({ (field): "4111 1111-1111 1111" });
+                assert_eq!(refused_early(operation, &body), Some(refusal));
             }
             assert_eq!(
                 refused_early(
@@ -1577,12 +1606,19 @@ mod tests {
             "Cartão 1 - 4111 1111 1111 1111",
             "2026 4111 1111 1111 1111",
             "000041111111111111110000",
+            "4111111111111111123",
+            "14111111111111111",
+            "4111 1111 1111 11111228",
+            "41111111 11111111228",
+            "4111\u{200b}1111\u{ad}1111\u{2060}1111",
         ] {
             assert!(holds_card_number(text), "{text}");
         }
         for text in [
             "Cartão Exemplo",
             "4111 1111 1111 1112",
+            "3782822463100051",
+            "12345678901234567",
             "11.222.333/0001-81",
             "(11) 90000-0000",
             "+55 11 90000-0000",
