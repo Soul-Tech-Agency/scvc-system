@@ -763,10 +763,13 @@ mod tests {
                 "tasks_task_get",
             ])
         );
-        for operation in catalog().operations() {
-            if conditional.contains(operation.id.as_str()) {
-                assert_eq!(operation.permission, None, "{}", operation.id);
-            }
+        let catalog = catalog();
+        for id in [
+            "tasks_observation_get",
+            "tasks_task_change_status",
+            "tasks_task_get",
+        ] {
+            assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
         }
     }
 
