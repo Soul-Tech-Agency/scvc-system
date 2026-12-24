@@ -154,6 +154,7 @@ function defaultsOf(contract: PartnerContract | null, prefill: Partial<PartnerCo
     return {
       number: contract.number,
       numberTouched: false,
+      numberSuggestion: "",
       seller: contract.seller_id,
       buyer: contract.buyer_id,
       product: contract.product_id,
@@ -169,6 +170,7 @@ function defaultsOf(contract: PartnerContract | null, prefill: Partial<PartnerCo
   return {
     number: "",
     numberTouched: false,
+    numberSuggestion: "",
     seller: null,
     buyer: null,
     product: null,
@@ -241,6 +243,10 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
     if (!form.getFieldState("deliveryUntil").isDirty) form.setValue("deliveryUntil", suggestedHarvest.ends_on);
   }, [editing, suggestedHarvest, productId, harvestsQuery.isPending, form]);
   const suggestion = next.data ?? "";
+
+  useEffect(() => {
+    if (!editing && !form.getValues("numberTouched")) form.setValue("numberSuggestion", suggestion);
+  }, [editing, suggestion, form]);
 
   const numberHelp = editing
     ? PARTNER_FORM_TEXTS.numberOwn
@@ -547,7 +553,7 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
         return;
       }
       const created = await register.mutateAsync({
-        ...(valid.number ? { number: valid.number } : {}),
+        ...(valid.number && valid.number !== valid.numberSuggestion ? { number: valid.number } : {}),
         seller_id: valid.seller_id,
         buyer_id: valid.buyer_id,
         product_id: valid.product_id,

@@ -1,8 +1,10 @@
 "use client";
 
-import { useImperativeHandle, useLayoutEffect, useRef, type ComponentProps, type Ref } from "react";
+import type { ComponentProps, Ref } from "react";
 
 import { Input } from "@/components/ui/input";
+
+import { useReplaceablePrefill } from "../lib/use-replaceable-prefill";
 
 type SuggestedNumberInputProps = Omit<ComponentProps<typeof Input>, "ref" | "value"> & {
   ref?: Ref<HTMLInputElement>;
@@ -10,23 +12,8 @@ type SuggestedNumberInputProps = Omit<ComponentProps<typeof Input>, "ref" | "val
   suggested: boolean;
 };
 
-export function SuggestedNumberInput({ ref, value, suggested, onFocus, ...props }: SuggestedNumberInputProps) {
-  const input = useRef<HTMLInputElement>(null);
-  useImperativeHandle(ref, () => input.current as HTMLInputElement);
+export function SuggestedNumberInput({ ref, value, suggested, onFocus, onMouseUp, onClick, ...props }: SuggestedNumberInputProps) {
+  const prefill = useReplaceablePrefill({ ref, value, replaceable: suggested, onFocus, onMouseUp, onClick });
 
-  useLayoutEffect(() => {
-    if (suggested && value !== "" && document.activeElement === input.current) input.current?.select();
-  }, [suggested, value]);
-
-  return (
-    <Input
-      {...props}
-      ref={input}
-      value={value}
-      onFocus={(event) => {
-        if (suggested) event.currentTarget.select();
-        onFocus?.(event);
-      }}
-    />
-  );
+  return <Input {...props} {...prefill} value={value} />;
 }

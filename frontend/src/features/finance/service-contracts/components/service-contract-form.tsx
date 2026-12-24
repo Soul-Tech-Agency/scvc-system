@@ -211,6 +211,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
     return {
       number: contract.number,
       numberTouched: false,
+      numberSuggestion: "",
       partner: contract.partner_id,
       product: contract.product_id,
       harvest: contract.harvest_id,
@@ -232,6 +233,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
   return {
     number: "",
     numberTouched: false,
+    numberSuggestion: "",
     partner: prefill.partner,
     product: prefill.product,
     harvest: prefill.product ? prefill.harvest : null,
@@ -253,7 +255,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
 
 export function registerBody(values: ServiceContractFormValues): RegisterServiceContractBody {
   return {
-    ...(values.numberTouched && values.number ? { number: values.number } : {}),
+    ...(values.numberTouched && values.number && values.number !== values.numberSuggestion ? { number: values.number } : {}),
     partner_id: values.partner_id,
     product_id: values.product_id,
     harvest_id: values.harvest_id,
@@ -411,6 +413,7 @@ function useServiceSteps({
     if (editing || next === undefined || form.getValues("numberTouched")) return;
     if (form.getValues("number") === next) return;
     form.setValue("number", next);
+    form.setValue("numberSuggestion", next);
   }, [editing, nextNumber.data, form]);
 
   const deliveryUntil = values.deliveryUntil ?? "";

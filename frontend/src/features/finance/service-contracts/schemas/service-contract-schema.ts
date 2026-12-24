@@ -45,6 +45,7 @@ export type ServiceLineInput = {
 export type ServiceContractFormInput = {
   number: string;
   numberTouched: boolean;
+  numberSuggestion: string;
   partner: string | null;
   product: string | null;
   harvest: string | null;
@@ -66,6 +67,7 @@ export type ServiceContractFormInput = {
 export type ServiceContractFormValues = {
   number: string | null;
   numberTouched: boolean;
+  numberSuggestion: string;
   partner_id: string;
   product_id: string;
   harvest_id: string;
@@ -106,6 +108,7 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
     .object({
       number: z.string(),
       numberTouched: z.boolean(),
+      numberSuggestion: z.string(),
       partner: z.string().nullable(),
       product: z.string().nullable(),
       harvest: z.string().nullable(),
@@ -210,6 +213,7 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
       return {
         number: number === "" ? null : number,
         numberTouched: values.numberTouched,
+        numberSuggestion: values.numberSuggestion,
         partner_id: values.partner,
         product_id: values.product,
         harvest_id: values.harvest,
