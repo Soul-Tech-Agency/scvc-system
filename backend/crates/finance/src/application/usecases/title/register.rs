@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::purchase_request_expense::{
-    has_expense_refusal, require_bought, title_changed,
+    has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, require_partner, require_planting,
@@ -72,6 +72,11 @@ impl RegisterTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         kind.check_category(category.kind())?;
+        refuse_payroll(
+            "purchase_request_id",
+            request.purchase_request_id,
+            &category,
+        )?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
         let purchase_request =
             require_bought(&self.ports, actor.company_id(), request.purchase_request_id).await?;

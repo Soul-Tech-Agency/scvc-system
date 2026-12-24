@@ -13,7 +13,7 @@ pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
-    has_expense_refusal, input_purchase_changed, require_bought,
+    has_expense_refusal, input_purchase_changed, refuse_payroll, require_bought,
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
@@ -140,6 +140,11 @@ impl RegisterInputPurchaseUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         TitleKind::Payable.check_category(category.kind())?;
+        refuse_payroll(
+            "purchase_request_id",
+            request.purchase_request_id,
+            &category,
+        )?;
         let mut product_ids: Vec<Uuid> = purchase
             .items()
             .iter()

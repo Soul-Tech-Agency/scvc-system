@@ -20,7 +20,10 @@ use crate::application::usecases::title::register::{
 };
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
 use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const TOTAL: i64 = 50_000;
 
@@ -66,6 +69,14 @@ async fn register_purchase(
     kit: &Kit,
     request: Uuid,
 ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+    register_purchase_in(kit, request, kit.category("Combustível").id()).await
+}
+
+async fn register_purchase_in(
+    kit: &Kit,
+    request: Uuid,
+    category_id: Uuid,
+) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
     RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.member(&["input_purchase:create"]),
@@ -73,7 +84,7 @@ async fn register_purchase(
                 supplier_id: kit.supplier,
                 invoice_number: None,
                 purchased_on: date("2026-03-10"),
-                category_id: kit.category("Combustível").id(),
+                category_id,
                 items: vec![InputItemInput {
                     product_id: kit.diesel.id,
                     quantity: 1_000,
@@ -294,6 +305,124 @@ async fn only_a_payable_takes_a_purchase_request() {
     assert!(kit.store.titles().is_empty());
 }
 
+fn payroll_category(kit: &Kit) -> Uuid {
+    let mut payroll =
+        Category::new(kit.company_id, "Folha da fazenda", CategoryKind::Expense).unwrap();
+    payroll.mark_payroll(true).unwrap();
+    kit.store
+        .seed(|state| state.categories.push(payroll.clone()));
+    payroll.id()
+}
+
+fn refused_payroll(result: Result<impl Sized, UseCaseError>, expected: &str) {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+            assert_eq!(field, expected);
+            assert_eq!(
+                message,
+                "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra."
+            );
+        }
+        Err(error) => panic!("{error:?}"),
+        Ok(_) => panic!("accepted"),
+    }
+}
+
+async fn categorize(kit: &Kit, title: Uuid, category_id: Uuid) -> Result<(), UseCaseError> {
+    UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            UpdateTitleRequest {
+                id: title,
+                version: None,
+                description: None,
+                category_id: Some(category_id),
+                installments: None,
+                planting_id: None,
+                partner_id: None,
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn neither_register_takes_a_request_with_a_payroll_category() {
+    let kit = Kit::new();
+    let payroll = payroll_category(&kit);
+    let request = kit.purchase_request("012/2026", "bought");
+
+    refused_payroll(
+        register_title(
+            &kit,
+            &kit.owner(),
+            RegisterTitleRequest {
+                category_id: payroll,
+                ..payable(&kit, request)
+            },
+        )
+        .await,
+        "purchase_request_id",
+    );
+    refused_payroll(
+        register_purchase_in(&kit, request, payroll).await,
+        "purchase_request_id",
+    );
+    assert!(kit.store.titles().is_empty());
+    assert!(told(&kit).is_empty());
+
+    register_title(
+        &kit,
+        &kit.owner(),
+        RegisterTitleRequest {
+            category_id: payroll,
+            purchase_request_id: None,
+            ..payable(&kit, request)
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_payable_of_a_request_never_moves_to_a_payroll_category() {
+    let kit = Kit::new();
+    let payroll = payroll_category(&kit);
+    let title = titled(&kit, kit.purchase_request("012/2026", "bought")).await;
+    let purchase = register_purchase(&kit, kit.purchase_request("013/2026", "bought"))
+        .await
+        .unwrap()
+        .data
+        .id();
+    let generated = kit
+        .store
+        .titles()
+        .iter()
+        .find(|title| title.origin() == TitleOrigin::InputPurchase(purchase))
+        .unwrap()
+        .id();
+    let unnamed = register_title(
+        &kit,
+        &kit.owner(),
+        RegisterTitleRequest {
+            purchase_request_id: None,
+            ..payable(&kit, Uuid::now_v7())
+        },
+    )
+    .await
+    .unwrap()
+    .data
+    .title
+    .id();
+
+    refused_payroll(categorize(&kit, title, payroll).await, "category_id");
+    refused_payroll(categorize(&kit, generated, payroll).await, "category_id");
+    categorize(&kit, unnamed, payroll).await.unwrap();
+    categorize(&kit, title, kit.category("Combustível").id())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn an_unknown_or_foreign_request_is_not_found() {
     let kit = Kit::new();
@@ -406,6 +535,26 @@ async fn a_purged_payable_is_told_and_frees_the_request() {
         [event(&kit, request, "title", title, TOTAL, false)]
     );
     titled(&kit, request).await;
+}
+
+#[tokio::test]
+async fn purging_a_removed_payable_tells_nothing_more() {
+    let kit = Kit::new();
+    let request = kit.purchase_request("012/2026", "bought");
+    let first = titled(&kit, request).await;
+    remove(&kit, first).await;
+    let second = titled(&kit, request).await;
+
+    purge(&kit, first).await;
+
+    assert_eq!(
+        told(&kit),
+        [
+            event(&kit, request, "title", first, TOTAL, true),
+            event(&kit, request, "title", first, TOTAL, false),
+            event(&kit, request, "title", second, TOTAL, true),
+        ]
+    );
 }
 
 #[tokio::test]

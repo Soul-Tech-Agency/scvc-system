@@ -107,7 +107,9 @@ impl PurgeTitleUseCase {
         audit_purged_links(&self.repositories, actor, &title, &mut changes).await?;
         shareholder::audit_purged_marks(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());
-        changes.events.extend(title_changed(actor, &title, false));
+        if !title.is_removed() {
+            changes.events.extend(title_changed(actor, &title, false));
+        }
         self.repositories
             .unit_of_work
             .commit(changes)

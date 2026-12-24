@@ -4,9 +4,39 @@ use uuid::Uuid;
 
 use crate::application::ports::purchase_request_directory::PurchaseRequestInfo;
 use crate::application::repositories::traits::unit_of_work::PURCHASE_REQUEST_HAS_EXPENSE;
-use crate::application::usecases::{Ports, rule};
+use crate::application::usecases::{Ports, Repositories, invalid, rule};
+use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const PAYROLL_REFUSED: &str =
+    "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra.";
+
+pub fn refuse_payroll(
+    field: &'static str,
+    purchase_request_id: Option<Uuid>,
+    category: &Category,
+) -> Result<(), UseCaseError> {
+    if purchase_request_id.is_some() && category.is_payroll() {
+        return Err(invalid(field, PAYROLL_REFUSED));
+    }
+    Ok(())
+}
+
+pub async fn named_by(
+    repositories: &Repositories,
+    title: &Title,
+) -> Result<Option<Uuid>, UseCaseError> {
+    let TitleOrigin::InputPurchase(id) = title.origin() else {
+        return Ok(title.purchase_request_id());
+    };
+    Ok(repositories
+        .input_purchases
+        .find(title.company_id(), id)
+        .await?
+        .and_then(|purchase| purchase.purchase_request_id()))
+}
 
 pub async fn require_bought(
     ports: &Ports,

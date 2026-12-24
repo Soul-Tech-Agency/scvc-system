@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::api::{Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
 use crate::catalog::{OPENAPI, inline};
+use crate::corrections::Batch;
 use crate::enrichers;
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
@@ -276,6 +277,7 @@ impl Assistant {
         let employees = self.employees(identity).await?;
         let mut writes = Vec::with_capacity(items.len());
         let mut shown = Vec::with_capacity(items.len());
+        let mut batch = Batch::default();
         for (index, item) in items.iter().enumerate() {
             let at = |message: &str| ToolFailure::new(format!("Item {index}: {message}"));
             let body = item
@@ -308,8 +310,19 @@ impl Assistant {
                         operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
                     writes.push(json!({ "method": method, "path": path, "body": body }));
                     let mut entry = json!({ "index": index, "action": "create", "after": body });
-                    if let Some(line) = enrichers::incomplete_line(tool.create, body, None) {
-                        entry["lines"] = json!([line]);
+                    let mut lines = self
+                        .expense_request(
+                            identity,
+                            &employees,
+                            &body["purchase_request_id"],
+                            &mut batch,
+                        )
+                        .await
+                        .map_err(|failure| at(&failure.message))?
+                        .lines;
+                    lines.extend(enrichers::incomplete_line(tool.create, body, None));
+                    if !lines.is_empty() {
+                        entry["lines"] = json!(lines);
                     }
                     shown.push(entry);
                 }

@@ -561,13 +561,18 @@ pub async fn find_settlement_title_id(
 }
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category) and their settlements, removed ones included, for the assistant (#111, AC-8c).
+/// category), the input purchases that generated them and their settlements, removed ones
+/// included, for the assistant (#111, AC-8c).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<Uuid>, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+         UNION ALL
+         SELECT t.origin_id FROM finance.titles t
+         JOIN finance.payroll_titles p ON p.title_id = t.id AND p.company_id = t.company_id
+         WHERE t.company_id = $1 AND t.origin = 'input_purchase'
          UNION ALL
          SELECT s.id FROM finance.settlements s
          JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
@@ -1561,9 +1566,25 @@ mod tests {
         settle(&pool, company_id, energy_title, account_id).await;
         let payroll_settlement = settle(&pool, company_id, payroll_title, account_id).await;
 
+        let payroll_purchase = Uuid::now_v7();
+        let energy_purchase = Uuid::now_v7();
+        for (title_id, purchase) in [
+            (payroll_title, payroll_purchase),
+            (energy_title, energy_purchase),
+        ] {
+            sqlx::query(
+                "UPDATE finance.titles SET origin = 'input_purchase', origin_id = $2 WHERE id = $1",
+            )
+            .bind(title_id)
+            .bind(purchase)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
         let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
         found.sort();
-        let mut expected = vec![payroll_title, payroll_settlement];
+        let mut expected = vec![payroll_title, payroll_purchase, payroll_settlement];
         expected.sort();
         assert_eq!(found, expected);
         assert_eq!(

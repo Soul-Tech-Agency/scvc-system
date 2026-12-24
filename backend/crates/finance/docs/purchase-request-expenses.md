@@ -8,6 +8,7 @@ A purchase request lives in `procurement` (`crates/procurement/CLAUDE.md`): some
 - **Either kind, for any request:** both are valid for a stock product, so nothing checks the kind against the request. Gasoline put into the farm's tank is an input purchase (it enters the stock); gasoline put straight into a car is a plain payable. The screen suggests the input purchase when the request names a stock product (`product_id`), and the payable otherwise; the clerk may switch.
 - The request is checked with `PurchaseRequestDirectory`: it exists in the company (404 `not_found`) and is bought (`purchase_request_not_bought`).
 - **One expense per request:** no input purchase `Registered` or `Reverted`, and no title not removed, may already name it (`purchase_request_has_expense`). The check runs in the register's transaction, under a lock per company and request (see Concurrency in `docs/integration.md`).
+- **Never the payroll:** a payroll category (`is_payroll`) is refused by both registers when they name a request (`invalid` on `purchase_request_id`), and by a title's `update` when the title, or the input purchase that generated it, names one (`invalid` on `category_id`): "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra." Marking a category as payroll later doesn't look at the expenses already in it.
 - Nothing else changes: the input purchase's payable and description, and the title's rules, are the same as without a request. The screen fills the form from the request (the description `Pedido {número}: {quantidade} {unidade} {item}` on a payable, the value bought, which is the quote's total with its freight or, for a purchase without a quote, the value typed, the purchase date, and the supplier's search with the store's name); the clerk picks the supplier, the category, and the installments or the account, and types an input purchase's quantity in the product's unit.
 
 ## The event
@@ -20,9 +21,11 @@ A purchase request lives in `procurement` (`crates/procurement/CLAUDE.md`): some
 | that input purchase is canceled (its entries reversed before its payable had a settlement) | `false` | the items' total |
 | a manual payable naming a request is registered | `true` | its total |
 | that payable's `update` changes its total | `true` | the new total |
-| that payable is removed or purged | `false` | its total |
+| that payable is removed, or purged while not removed | `false` | its total |
 
 An input purchase reverted (its payable already had a settlement) publishes nothing: it stays the request's expense, as its payable stays.
+
+The request is checked before the transaction, so an `undo_buy` in `procurement` may commit between the check and the register: the expense stays recorded on a request no longer bought, as `crates/procurement/docs/choosing-and-buying.md` keeps it whatever the status.
 
 ## Routes
 

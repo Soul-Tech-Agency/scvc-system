@@ -1121,7 +1121,7 @@ impl Assistant {
     }
 
     /// The purchase request a new expense names, read once per batch.
-    async fn expense_request(
+    pub(crate) async fn expense_request(
         &self,
         identity: &Identity,
         employees: &Employees,

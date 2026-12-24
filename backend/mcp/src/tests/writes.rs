@@ -565,6 +565,31 @@ async fn an_edit_shows_before_and_after_and_binds_the_version_it_read() {
 }
 
 #[tokio::test]
+async fn a_new_title_shows_the_purchase_request_it_names() {
+    let (server, _) = writer().await;
+    let request = "0190a8a8-7b1c-7c3e-8f00-0000000000a9";
+
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "create", "body": {
+            "kind": "payable", "description": "Cimento", "category_id": PARTNER,
+            "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+            "purchase_request_id": request,
+        } }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(
+        shown["items"][0]["lines"][0],
+        json!(format!(
+            "Do pedido de compra {request} (nome não disponível)"
+        ))
+    );
+}
+
+#[tokio::test]
 async fn a_title_generated_by_an_operation_is_not_edited() {
     let (server, ledger) = writer().await;
     let (is_error, text) = preview(

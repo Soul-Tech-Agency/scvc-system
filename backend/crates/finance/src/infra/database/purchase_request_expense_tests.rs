@@ -19,6 +19,7 @@ use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::category::Category;
 
@@ -192,6 +193,16 @@ impl Pg {
         )
     }
 
+    async fn named_by(&self, title: Uuid) -> Option<Uuid> {
+        self.repositories
+            .titles
+            .find_any(self.company_id, title)
+            .await
+            .unwrap()
+            .unwrap()
+            .purchase_request_id()
+    }
+
     async fn live_expenses(&self) -> i64 {
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM finance.titles
@@ -310,13 +321,34 @@ async fn a_removed_or_purged_title_frees_the_request_and_the_expense_is_read_bac
     let pg = Pg::new(&pool).await;
 
     let removed = pg.title().await.unwrap();
+    UpdateTitleUseCase::new(pg.repositories.clone(), pg.ports.clone())
+        .handle(
+            &pg.owner,
+            UpdateTitleRequest {
+                id: removed,
+                version: None,
+                description: Some("Cimento e areia".to_string()),
+                category_id: None,
+                installments: None,
+                planting_id: None,
+                partner_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(pg.named_by(removed).await, Some(pg.request));
     RemoveTitleUseCase::new(pg.repositories.clone())
         .handle(&pg.owner, RemoveTitleRequest { id: removed })
         .await
         .unwrap();
+    assert_eq!(pg.named_by(removed).await, Some(pg.request));
     let purged = pg.title().await.unwrap();
     PurgeTitleUseCase::new(pg.repositories.clone())
         .handle(&pg.owner, PurgeTitleRequest { id: purged })
+        .await
+        .unwrap();
+    PurgeTitleUseCase::new(pg.repositories.clone())
+        .handle(&pg.owner, PurgeTitleRequest { id: removed })
         .await
         .unwrap();
     let purchase = pg.input_purchase().await.unwrap();
