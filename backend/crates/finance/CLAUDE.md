@@ -16,6 +16,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/glossary.md` | pt-BR business terms and their code names | naming, or a user's term is unclear |
 | `docs/routes-and-permissions.md` | routes, response names, bodies, trimming, common errors, permission notes | a route, response, body, error, or permission |
 | `docs/cards.md` | `Card`, a payment's card (ADR 0053) | cards, `card_id` |
+| `docs/card-bills.md` | Tables and guards of the bills (ADR 0053) | card bills |
 | `docs/accounts-and-transactions.md` | `Account`, `Transaction`, transfers, balances | accounts, manual transactions, transfers |
 | `docs/titles-and-settlements.md` | `Title`, `Installment`, `Settlement` (baixa, estorno) | payables, receivables, their payments |
 | `docs/contracts.md` | `Contract`, `Fixation`, `ContractLink`, coverage, margin | contracts, fixations, links |

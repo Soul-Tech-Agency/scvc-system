@@ -5,7 +5,8 @@
 -- party.companies.id) holds the same company, so the rows look like one tenant.
 -- Values come from the column type, the literals in the table's CHECK constraints and a few
 -- Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). A CHECK violation moves to the
--- next candidate of that constraint's columns; a missing parent row waits for the next pass.
+-- next candidate of that constraint's columns; a missing parent row waits for the next pass. When no pass
+-- adds a row, a nullable key to a table that stayed empty is left NULL.
 -- What could not be seeded is listed in ci_gate.seed_report (status <> 'seeded').
 -- Last, a few domain invariants production data always holds are applied to the generated rows, so the
 -- new migrations' guards see data like production's: every note with an issue record is an issued NF-e
@@ -159,7 +160,7 @@ BEGIN
 END
 $$;
 
-CREATE OR REPLACE FUNCTION ci_gate.seed_row(p_rel regclass, p_n int) RETURNS text
+CREATE OR REPLACE FUNCTION ci_gate.seed_row(p_rel regclass, p_n int, p_skip_empty boolean) RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
   cols int2[];
@@ -219,6 +220,16 @@ BEGIN
         fk.parent) INTO parent_vals;
     END IF;
     IF parent_vals IS NULL THEN
+      IF p_skip_empty AND EXISTS (SELECT 1 FROM pg_attribute att
+           WHERE att.attrelid = p_rel AND att.attnum = ANY (fk.conkey) AND NOT att.attnotnull) THEN
+        FOR j IN 1 .. cardinality(fk.conkey) LOOP
+          IF NOT fk_vals ? fk.conkey[j]::text AND EXISTS (SELECT 1 FROM pg_attribute att
+               WHERE att.attrelid = p_rel AND att.attnum = fk.conkey[j] AND NOT att.attnotnull) THEN
+            fk_vals := fk_vals || jsonb_build_object(fk.conkey[j]::text, 'NULL'::text);
+          END IF;
+        END LOOP;
+        CONTINUE;
+      END IF;
       IF EXISTS (SELECT 1 FROM pg_attribute att WHERE att.attrelid = p_rel AND att.attnum = ANY (fk.conkey) AND att.attnotnull) THEN
         RETURN 'waiting';
       END IF;
@@ -328,17 +339,18 @@ DECLARE
   t record;
   pass int;
   progress boolean;
+  skip_empty boolean := false;
   r text;
   n int;
 BEGIN
   INSERT INTO ci_gate.seed_report (tbl) SELECT tbl FROM ci_gate.app_tables();
-  FOR pass IN 1 .. 15 LOOP
+  FOR pass IN 1 .. 30 LOOP
     progress := false;
     FOR t IN SELECT a.rel, a.tbl, s.seeded FROM ci_gate.app_tables() a JOIN ci_gate.seed_report s USING (tbl)
              WHERE s.status IN ('pending', 'waiting', 'partial') LOOP
       n := t.seeded + 1;
       WHILE n <= 2 LOOP
-        r := ci_gate.seed_row(t.rel, n);
+        r := ci_gate.seed_row(t.rel, n, skip_empty);
         IF r = 'seeded' THEN
           UPDATE ci_gate.seed_report SET seeded = n, status = CASE WHEN n = 2 THEN 'seeded' ELSE 'partial' END, detail = NULL WHERE tbl = t.tbl;
           progress := true;
@@ -352,7 +364,8 @@ BEGIN
         END IF;
       END LOOP;
     END LOOP;
-    EXIT WHEN NOT progress;
+    EXIT WHEN NOT progress AND skip_empty;
+    skip_empty := skip_empty OR NOT progress;
   END LOOP;
   UPDATE ci_gate.seed_report SET status = 'seeded' WHERE status = 'partial' AND seeded > 0;
 END
