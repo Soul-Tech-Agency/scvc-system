@@ -228,8 +228,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     const mark = kept?.saved && isListNewerThan(kept, target) ? null : kept;
     const sheets = read ?? known(target);
     const latest = sheets.at(-1);
-    const day = serverDay(sheets);
-    const isIncomplete = !day || isAnotherMonth(day, target.today);
+    const isIncomplete = latest?.data.month !== (serverDay(sheets) ?? target.today).slice(0, 7);
     if (isIncomplete && mark && !mark.saved) {
       setOutcome({ ...NOT_CONFIRMED, company });
       return;

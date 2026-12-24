@@ -729,6 +729,10 @@ describe("EmployeeHome", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
         expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
         expect(calls()).toBe(1);
+        await tap(user);
+        await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+        expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+        expect(calls()).toBe(1);
       });
     });
   });
