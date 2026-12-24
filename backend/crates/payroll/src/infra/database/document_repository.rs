@@ -93,6 +93,22 @@ pub(super) async fn insert_document(
     Ok(())
 }
 
+async fn insert_link(conn: &mut PgConnection, link: &RunDocument) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO payroll.run_documents (id, company_id, run_id, document_id, attached_by, attached_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(link.id())
+    .bind(link.company_id())
+    .bind(link.run_id())
+    .bind(link.document_id())
+    .bind(link.attached_by())
+    .bind(link.attached_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 #[async_trait]
 impl DocumentRepository for PgDocumentRepository {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
@@ -151,21 +167,36 @@ impl DocumentRepository for PgDocumentRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         insert_document(&mut tx, document).await?;
-        sqlx::query(
-            "INSERT INTO payroll.run_documents (id, company_id, run_id, document_id, attached_by, attached_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(link.id())
-        .bind(link.company_id())
-        .bind(link.run_id())
-        .bind(link.document_id())
-        .bind(link.attached_by())
-        .bind(link.attached_at())
-        .execute(&mut *tx)
-        .await?;
+        insert_link(&mut tx, link).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        run_id: Uuid,
+        document_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT 1 FROM payroll.runs WHERE company_id = $1 AND id = $2 FOR UPDATE")
+            .bind(company_id)
+            .bind(run_id)
+            .execute(&mut *tx)
+            .await?;
+        let saved = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM payroll.documents WHERE company_id = $1 AND id = $2)",
+        )
+        .bind(company_id)
+        .bind(document_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(saved)
     }
 
     async fn detach(
@@ -193,5 +224,102 @@ impl DocumentRepository for PgDocumentRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use shared_kernel::storage::{FileStorage, InMemoryFileStorage};
+    use sqlx::{Postgres, Transaction};
+
+    use super::*;
+    use crate::application::usecases::document::unsaved::{Record, Unsaved};
+    use crate::enterprise::entities::document::NewDocument;
+    use crate::enterprise::value_objects::kinds::DocumentPurpose;
+    use crate::infra::database::testing::migrate;
+
+    struct InFlight {
+        attach: Transaction<'static, Postgres>,
+        storage: Arc<InMemoryFileStorage>,
+        key: String,
+        unsaved: Unsaved,
+    }
+
+    async fn in_flight(pool: &PgPool) -> InFlight {
+        let (company_id, run_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO payroll.runs (id, company_id, competence, run_type, created_by, created_at)
+             VALUES ($1, $2, '2026-10-01', 'monthly', $2, now())",
+        )
+        .bind(run_id)
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let document = Document::new(NewDocument {
+            company_id,
+            purpose: DocumentPurpose::AccountantReport,
+            media_type: "application/pdf",
+            size_bytes: 3,
+            sha256: &"a".repeat(64),
+            document_date: None,
+            uploaded_by: company_id,
+            now: Utc::now(),
+        })
+        .unwrap();
+        let link = RunDocument::new(company_id, run_id, document.id(), company_id, Utc::now());
+        let mut attach = pool.begin().await.unwrap();
+        insert_document(&mut attach, &document).await.unwrap();
+        insert_link(&mut attach, &link).await.unwrap();
+        let key = document.storage_key();
+        let storage = Arc::new(InMemoryFileStorage::with(&key, b"pdf"));
+        let files: Arc<dyn FileStorage> = storage.clone();
+        InFlight {
+            attach,
+            unsaved: Unsaved::new(
+                Record::RunDocument {
+                    repository: Arc::new(PgDocumentRepository::new(pool.clone())),
+                    run_id,
+                },
+                files,
+                &document,
+            ),
+            storage,
+            key,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_commit_in_progress_is_waited_for_before_its_file_is_judged(pool: PgPool) {
+        migrate(&pool).await;
+        for commits in [true, false] {
+            let flight = in_flight(&pool).await;
+            let confirmation = tokio::spawn(flight.unsaved.confirm());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!confirmation.is_finished());
+
+            if commits {
+                flight.attach.commit().await.unwrap();
+            } else {
+                flight.attach.rollback().await.unwrap();
+            }
+
+            assert_eq!(confirmation.await.unwrap(), commits);
+            assert_eq!(flight.storage.object(&flight.key).is_some(), commits);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_commit_that_outlasts_the_wait_keeps_the_file(pool: PgPool) {
+        migrate(&pool).await;
+        let flight = in_flight(&pool).await;
+
+        assert!(!flight.unsaved.confirm().await);
+
+        flight.attach.commit().await.unwrap();
+        assert!(flight.storage.object(&flight.key).is_some());
     }
 }

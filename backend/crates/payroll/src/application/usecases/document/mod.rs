@@ -1,6 +1,7 @@
 pub mod attach;
 pub mod detach;
 pub mod get_file;
+pub(crate) mod unsaved;
 
 use serde_json::{Value, json};
 

@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{DomainError, RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
@@ -100,6 +100,15 @@ impl ImportRow {
     }
 }
 
+/// An import has no older row to lock, so its save and `is_saved` meet on the file's id.
+async fn lock_file(conn: &mut PgConnection, document_id: Uuid) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("payroll.imports/{document_id}"))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 #[async_trait]
 impl ImportRepository for PgImportRepository {
     async fn add(
@@ -109,6 +118,7 @@ impl ImportRepository for PgImportRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_file(&mut tx, document.id()).await?;
         insert_document(&mut tx, document).await?;
         let problems = (!import.problems().is_empty()).then(|| problems_json(import.problems()));
         let mapping = serde_json::to_value(import.mapping().to_columns())
@@ -137,6 +147,23 @@ impl ImportRepository for PgImportRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn is_saved(&self, company_id: Uuid, document_id: Uuid) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_file(&mut tx, document_id).await?;
+        let saved = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM payroll.documents WHERE company_id = $1 AND id = $2)",
+        )
+        .bind(company_id)
+        .bind(document_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(saved)
     }
 
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Import>, RepositoryError> {
@@ -183,5 +210,90 @@ impl ImportRepository for PgImportRepository {
         .bind(import_id)
         .fetch_optional(&self.pool)
         .await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use shared_kernel::storage::InMemoryFileStorage;
+
+    use super::*;
+    use crate::application::usecases::document::unsaved::{Record, Unsaved};
+    use crate::enterprise::entities::document::NewDocument;
+    use crate::enterprise::entities::import::NewImport;
+    use crate::enterprise::value_objects::kinds::{DocumentPurpose, ImportFormat, RunType};
+    use crate::infra::database::testing::{action, migrate};
+
+    fn import_file() -> (Document, Import) {
+        let company_id = Uuid::now_v7();
+        let document = Document::new(NewDocument {
+            company_id,
+            purpose: DocumentPurpose::ImportFile,
+            media_type: "text/csv",
+            size_bytes: 3,
+            sha256: &"a".repeat(64),
+            document_date: None,
+            uploaded_by: company_id,
+            now: Utc::now(),
+        })
+        .unwrap();
+        let import = Import::new(NewImport {
+            company_id,
+            format: ImportFormat::Csv,
+            file_id: document.id(),
+            mapping_id: None,
+            mapping: Mapping::default(),
+            run_type: RunType::Monthly,
+            competence: Competence::new("competence", "2026-10-01".parse().unwrap()).unwrap(),
+            problems: Vec::new(),
+            created_by: company_id,
+            now: Utc::now(),
+        });
+        (document, import)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_in_progress_is_waited_for_before_its_file_is_judged(pool: PgPool) {
+        migrate(&pool).await;
+        for commits in [true, false] {
+            let (document, import) = import_file();
+            let key = document.storage_key();
+            let storage = Arc::new(InMemoryFileStorage::with(&key, b"csv"));
+            let unsaved = Unsaved::new(
+                Record::Import(Arc::new(PgImportRepository::new(pool.clone()))),
+                storage.clone(),
+                &document,
+            );
+            let mut holder = pool.begin().await.unwrap();
+            sqlx::query("LOCK TABLE outbox.events IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *holder)
+                .await
+                .unwrap();
+            let repository = PgImportRepository::new(pool.clone());
+            let save = tokio::spawn(async move {
+                repository
+                    .add(&document, &import, &action(import.id()))
+                    .await
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let confirmation = tokio::spawn(unsaved.confirm());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!save.is_finished() && !confirmation.is_finished());
+
+            if !commits {
+                save.abort();
+                assert!(save.await.unwrap_err().is_cancelled());
+                holder.rollback().await.unwrap();
+            } else {
+                holder.rollback().await.unwrap();
+                save.await.unwrap().unwrap();
+            }
+
+            assert_eq!(confirmation.await.unwrap(), commits);
+            assert_eq!(storage.object(&key).is_some(), commits);
+        }
     }
 }
