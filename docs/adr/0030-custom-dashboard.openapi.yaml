@@ -319,7 +319,7 @@ components:
             - type: object
               required: [code]
               properties:
-                code: { type: string, enum: [not_found, no_board_price, not_served, source_failed, deadline] }
+                code: { type: string, enum: [not_found, no_board_price, no_priced_purchase, no_priced_sale, not_served, source_failed, deadline] }
                 product_id: { type: string, format: uuid, description: Only with no_board_price. }
             - type: 'null'
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
