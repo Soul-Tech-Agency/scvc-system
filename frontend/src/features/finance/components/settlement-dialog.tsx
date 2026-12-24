@@ -195,7 +195,8 @@ function SettlementForm({
   startOn,
   onDone,
   onCancel,
-  showReceipt,
+  companyId,
+  canShowReceipt,
   onReceiptFailed,
   onBusy,
 }: {
@@ -204,11 +205,13 @@ function SettlementForm({
   startOn: number | null;
   onDone: () => void;
   onCancel: () => void;
-  showReceipt: boolean;
+  companyId: string | undefined;
+  canShowReceipt: boolean;
   onReceiptFailed: (failure: ReceiptFailure) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const upload = useFileUpload("finance_document");
+  const upload = useFileUpload("finance_document", companyId);
+  const [showReceipt] = useState(canShowReceipt);
   const receipt = useReceiptDraft(upload.companyId);
   const [sending, setSending] = useState(false);
   const queryClient = useQueryClient();
@@ -615,6 +618,7 @@ export type SettlementDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: SettlementTitle | null;
+  companyId?: string;
   installmentNumber?: number | null;
   onSettled?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -628,6 +632,7 @@ export function SettlementDialog({
   open,
   onOpenChange,
   title,
+  companyId,
   installmentNumber = null,
   onSettled,
   onCloseAutoFocus,
@@ -641,7 +646,7 @@ export function SettlementDialog({
   const sendingInParts = busy && isReleased("finance_document");
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
-  const showReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
+  const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
   const giveUp = () => {
     setFailure(null);
@@ -704,7 +709,8 @@ export function SettlementDialog({
                 onSettled?.();
               }}
               onCancel={() => onOpenChange(false)}
-              showReceipt={showReceipt}
+              companyId={companyId}
+              canShowReceipt={canShowReceipt}
               onReceiptFailed={setFailure}
               onBusy={setBusy}
             />

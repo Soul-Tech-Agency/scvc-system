@@ -7,6 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
+import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
@@ -115,12 +116,18 @@ export function refreshTitleQueries(
   );
 }
 
+function keepTitle(queryClient: QueryClient, title: TitleDetail, companyId: string | undefined) {
+  queryClient.setQueryData(titleKeys.detail(title.id), title);
+  queryClient.setQueryData(inCompany(titleKeys.detail(title.id), companyId), title);
+}
+
 export function useRegisterTitle() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerTitle,
-    onSuccess: (title) => {
-      queryClient.setQueryData(titleKeys.detail(title.id), title);
+    onMutate: () => getActiveCompanyId() ?? undefined,
+    onSuccess: (title, _body, companyId) => {
+      keepTitle(queryClient, title, companyId);
       return queryClient.invalidateQueries({ queryKey: titleKeys.lists() });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
@@ -131,8 +138,9 @@ export function useUpdateTitle(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: UpdateTitleBody) => updateTitle(id, body),
-    onSuccess: (title) => {
-      queryClient.setQueryData(titleKeys.detail(id), title);
+    onMutate: () => getActiveCompanyId() ?? undefined,
+    onSuccess: (title, _body, companyId) => {
+      keepTitle(queryClient, title, companyId);
       return refreshTitleQueries(queryClient);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
