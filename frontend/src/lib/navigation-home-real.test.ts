@@ -20,8 +20,8 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(homeHref("farm", restricted("member:read"))).toBe("/membros");
   });
 
-  it("lands a member who reads nothing on Minhas tarefas, and an employee on Início", () => {
-    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+  it("lands a member without permissions on Início, an employee or not", () => {
+    expect(homeHref("farm", restricted())).toBe("/inicio");
     expect(homeHref("farm", restricted(), undefined, { isEmployee: true })).toBe("/inicio");
   });
 

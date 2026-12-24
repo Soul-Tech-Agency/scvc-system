@@ -93,17 +93,125 @@ describe("EmployeeHome", () => {
     await waitFor(() => expect(calls()).toBe(1));
   });
 
-  it("says the punch was not registered when there is no connection", async () => {
+  it("sends back the last punch of the reading, and null when there is none", async () => {
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
-    servePunch(() => HttpResponse.error());
+    const sent: unknown[] = [];
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        sent.push(await request.json());
+        serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+        return HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T14:30:00Z", role: "saida" } }, { status: 201 });
+      }),
+    );
     renderPage(<EmployeeHome />);
     const user = userEvent.setup();
-    expect(await screen.findByText("Você ainda não registrou o ponto hoje.")).toBeInTheDocument();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("O ponto não foi registrado.");
-    expect(alert).toHaveTextContent("Sem conexão com o servidor.");
+    await screen.findByLabelText("Saída às 11:30");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    await waitFor(() => expect(sent).toEqual([{ last_punch_id: null }, { last_punch_id: morning.saida?.punch_id }]));
+  });
+
+  it.each([
+    ["the connection is lost halfway", () => HttpResponse.error()],
+    ["the server fails", () => HttpResponse.json(errorBody("internal", "Erro interno. Tente novamente."), { status: 500 })],
+  ])("reads the day again when %s, and says it was registered when it is there", async (_, reply) => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [])] }), "2026-10-16T19:00:00Z");
+    const calls = servePunch(() => {
+      serveSheet(aSheet({ days: [aDay("2026-10-16", [aPair("2026-10-16T19:00:00Z", null, { in_progress: true })])] }), "2026-10-16T19:00:05Z");
+      return reply();
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(calls()).toBe(1);
+  });
+
+  it("never takes a punch the manager added as his own", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    servePunch(() => {
+      const added = aPair("2026-10-16T19:00:00Z", null, { in_progress: true });
+      serveSheet(aSheet({ days: [aDay("2026-10-16", [{ ...added, entrada: { ...added.entrada, adjusted: true } }])] }), "2026-10-16T19:00:05Z");
+      return HttpResponse.error();
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não deu para confirmar o ponto.Confira a lista antes de tentar de novo.");
+  });
+
+  it.each([
+    ["brings no new punch", () => serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:05Z")],
+    ["fails", () => server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()))],
+  ])("stays uncertain when reading the day again %s", async (_, serveAgain) => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    servePunch(() => {
+      serveAgain();
+      return HttpResponse.error();
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não deu para confirmar o ponto.Confira a lista antes de tentar de novo.");
+    expect(screen.queryByText("O ponto não foi registrado.")).not.toBeInTheDocument();
+  });
+
+  it("gives up a punch with no answer after 15 seconds, and the reading after 10 more", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    let aborted = false;
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, ({ request }) => {
+        request.signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => new Promise<Response>(() => {})));
+        return new Promise<Response>(() => {});
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true, now: new Date("2026-10-16T19:00:00Z") });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await act(() => vi.advanceTimersByTimeAsync(14_000));
+    expect(aborted).toBe(false);
+    expect(screen.getByRole("button", { name: "Registrando…" })).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Não deu para confirmar o ponto.");
+    expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled();
+  });
+
+  it("shows the list again when his punches changed, and never punches by itself", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    const calls = servePunch(() => {
+      serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+      return HttpResponse.json(errorBody("punches_changed", "Seus pontos mudaram. Confira a lista antes de registrar de novo."), { status: 409 });
+    });
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seus pontos mudaram. Confira a lista antes de registrar de novo.");
+    expect(await screen.findByLabelText("Saída às 11:30")).toBeInTheDocument();
+    expect(calls()).toBe(1);
   });
 
   it("says at once that the punch was not registered in airplane mode, and never sends it later", async () => {
@@ -209,7 +317,7 @@ describe("EmployeeHome", () => {
     await screen.findByRole("alert");
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
     await waitFor(() => expect(calls()).toBe(2));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão com o servidor.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
     online = true;
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
 
@@ -238,6 +346,37 @@ describe("EmployeeHome", () => {
     await screen.findByText("Você ainda não registrou o ponto hoje.");
     await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
     expect(await screen.findByText("Você não está cadastrado como funcionário ativo desta companhia.")).toBeInTheDocument();
+  });
+
+  it("tells the start date before the admission, with no punch button", async () => {
+    server.use(
+      rawHttp.get(`${API_URL}/employees/me`, () =>
+        HttpResponse.json(errorBody("not_admitted_yet", "Seu ponto começa em 05/01/2027."), { status: 422 }),
+      ),
+    );
+    renderPage(<EmployeeHome />);
+    expect(await screen.findByRole("heading", { name: "Seu ponto começa em 05/01/2027" })).toBeInTheDocument();
+    expect(screen.getByText("É a data da sua admissão. Se estiver errada, fale com seu gestor.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar ponto" })).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("asks a member without permissions to have his account linked, and opens by itself when it is", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true, now: new Date("2026-10-16T19:00:00Z") });
+    serveOwnEmployee(null);
+    renderPage(<EmployeeHome />, { membership: { member_id: "m1", role: "restricted", permissions: [] } });
+    expect(await screen.findByRole("heading", { name: "Falta ligar sua conta ao ponto" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Você já está na companhia Cerealista Boa Safra. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver minhas tarefas" })).toHaveAttribute("href", "/tarefas/minhas");
+
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    expect(screen.getByRole("heading", { name: "Falta ligar sua conta ao ponto" })).toBeInTheDocument();
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    expect(await screen.findByText("José da Silva")).toBeInTheDocument();
   });
 
   it("explains the page to a member who is not an employee", async () => {

@@ -216,10 +216,10 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Fiscal")).not.toContain("Perfil fiscal");
   });
 
-  test("starts at Minhas tarefas when nothing else is allowed, with the panel one click away", async ({ page }) => {
+  test("starts at Início when nothing is allowed, with the panel one click away", async ({ page }) => {
     const company = restricted("k6", "grain_merchant", []);
     await enter(page, company, "/");
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
 
     await openMenu(page);
     expect(names(await groupsOf(page))).toEqual(["Geral", "Tarefas", "Companhia"]);

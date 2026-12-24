@@ -8,13 +8,15 @@ const owner: Membership = { role: "owner", permissions: [] };
 const restricted = (...permissions: string[]): Membership => ({ role: "restricted", permissions });
 
 describe("the Resumo entry of the sidebar", () => {
-  it("is the first entry for every member of both company kinds, and opens the panel", () => {
+  it("is the first entry of both company kinds, and opens the panel, except for an employee without permissions", () => {
     for (const kind of ["farm", "grain_merchant"] as const) {
-      for (const membership of [owner, restricted("contract:read"), restricted("partner:read"), restricted()]) {
+      for (const membership of [owner, restricted("contract:read"), restricted("partner:read")]) {
         const [first] = visibleNavigation(kind, membership, NAV_ITEMS, { isEmployee: true });
         expect(first.label).toBe("Geral");
         expect(first.items.map((item) => [item.label, item.href])).toEqual([["Resumo", "/painel"]]);
       }
+      expect(visibleNavigation(kind, restricted(), NAV_ITEMS, { isEmployee: true })[0].label).toBe("Meu trabalho");
+      expect(visibleNavigation(kind, restricted())[0].label).toBe("Geral");
     }
   });
 

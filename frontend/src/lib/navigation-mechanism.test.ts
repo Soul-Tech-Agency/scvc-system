@@ -121,7 +121,7 @@ describe("the home rule (Q144)", () => {
     expect(homeHref("farm", restricted("task:read"), items)).toBe("/tarefas");
   });
 
-  it("sends a member who is not an employee and reads nothing to Hoje", () => {
-    expect(homeHref("farm", restricted(), items)).toBe("/tarefas/hoje");
+  it("sends a member who is not an employee and reads nothing to Início", () => {
+    expect(homeHref("farm", restricted(), items)).toBe("/inicio");
   });
 });

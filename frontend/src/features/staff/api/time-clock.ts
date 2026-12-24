@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
+import { TIMEOUT_CODE, TIMEOUT_MESSAGE, ApiError } from "@/lib/api/api-error";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
@@ -9,6 +10,7 @@ import { staffKeys, timeKeys } from "./keys";
 
 export type TimeSheet = components["schemas"]["TimeSheetData"];
 export type TimeSheetBody = components["schemas"]["TimeSheetBody"];
+export type OwnTimeSheetBody = components["schemas"]["OwnTimeSheetBody"];
 export type SheetDay = components["schemas"]["SheetDayData"];
 export type Pair = components["schemas"]["PairData"];
 export type DisregardedPunch = components["schemas"]["DisregardedPunchData"];
@@ -90,8 +92,34 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
   });
 }
 
+const PUNCH_TIMEOUT = 15_000;
+
+async function registerPunch(lastPunchId: string | null | undefined): Promise<RegisteredPunch> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
+  try {
+    const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
+    return dataOf(await api.POST("/time-punches", { body, signal: controller.signal })).data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function useRegisterPunch() {
-  return useTimeMutation(async () => dataOf(await api.POST("/time-punches", {})).data);
+  const queryClient = useQueryClient();
+  const companyId = useCompanyId();
+  return useMutation({
+    mutationFn: registerPunch,
+    onSuccess: (saved) => {
+      queryClient.setQueriesData<OwnTimeSheetBody>({ queryKey: timeKeys.ownSheets(companyId) }, (sheet) =>
+        sheet ? { ...sheet, meta: { ...sheet.meta, last_punch_id: saved.id } } : sheet,
+      );
+      void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "none" });
+    },
+  });
 }
 
 export function useAddPunch(employeeId: string) {

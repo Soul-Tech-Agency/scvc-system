@@ -54,14 +54,17 @@ Empty (no company):
 ```
 |   +------------------------------------------------------------+ |
 |   |               (icon Building2)                             | |
-|   |   Você ainda não tem uma companhia                         | |
-|   |   Crie a sua ou peça a um dono para adicionar o seu        | |
-|   |   e-mail ou celular a uma que já existe.                   | |
+|   |   Sua conta está pronta                                    | |
+|   |   Se você vai bater o ponto, avise seu gestor que já se    | |
+|   |   cadastrou. Quando ele liberar, a companhia abre aqui     | |
+|   |   sozinha. Se a companhia é sua, crie agora.               | |
 |   |                     [ Criar companhia ]                    | |
 |   +------------------------------------------------------------+ |
 ```
 
-The dialog version has the same rows inside a `Dialog` titled "Escolha a companhia" with the description "Selecione a companhia para continuar.", and no "Criar" button (the person is in the middle of a task; the switcher and the picker page offer it).
+While the page is empty and visible it reads the companies again every 15 seconds and on focus; when the first one arrives, it opens by itself (time-clock-invite AC-4).
+
+The dialog version has the same rows inside a `Dialog` titled "Escolha a companhia" with the description "Selecione a companhia para continuar.", and no "Criar" button; with no company it says "Você ainda não tem uma companhia" and "Crie a sua ou peça a um dono para adicionar o seu e-mail ou celular a uma que já existe." (the person is in the middle of a task; the switcher and the picker page offer it).
 
 ## Components
 

@@ -23,7 +23,12 @@ flowchart TD
     B -->|"não"| D["POST /time-punches"]
     D -->|"201"| E["Lê o dia de novo: GET folha do mês"]
     E --> F["Ponto registrado às HH:mm."]
-    D -->|"sem conexão"| G["Aviso: o ponto não foi registrado"]
+    D -->|"celular sem conexão no toque"| G["Aviso: o ponto não foi registrado"]
+    D -->|"15 s sem resposta, conexão perdida ou 5xx"| J["Lê o dia de novo, até 10 s"]
+    J -->|"o ponto está lá"| F
+    J -->|"não está, ou não deu para ler"| K["Aviso: não deu para confirmar o ponto"]
+    K -->|"toca de novo"| H
+    D -->|"409 punches_changed"| L["Aviso da API; lê o dia de novo, sem bater o ponto"]
     G -->|"toca de novo"| H["Lê o dia de novo antes de enviar"]
     H --> B
     D -->|"422 not_an_employee"| I["Aviso com a mensagem da API; a página lê o cadastro de novo"]
@@ -90,7 +95,7 @@ None. There is no form: the one control is the button.
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | reads who he is, and his month's sheet (today's line, and yesterday's when a night shift may be open; on the 1st of a month also the previous month's sheet) | `GET /employees/me` (`staff_employee_get_own`); `GET /employees/me/time-sheets/{yyyy-mm}` (`staff_time_sheet_own`); the company's name from `GET /company` |
-| Registrar ponto | checks the 5-minute rule on the screen (below), then sends the punch. The body is empty: the time is the server's. On 201 the screen shows "Ponto registrado às {HH:mm}." with the `punched_at` the server saved and the `role`, and reads the sheet again for the list | `POST /time-punches` (`staff_time_punch_register_own`) → 201 `{ id, punched_at, role }` (decided; see the open points) |
+| Registrar ponto | checks the 5-minute rule on the screen (below), then sends the punch with `last_punch_id`, exactly as the last reading's `meta.last_punch_id` said (never worked out from the list). The time is the server's. With no answer in 15 seconds the request is canceled. On 201 the screen shows "Ponto registrado às {HH:mm}." with the `punched_at` the server saved and the `role`, and reads the sheet again for the list | `POST /time-punches` (`staff_time_punch_register_own`) → 201 `{ id, punched_at, role }` (decided; see the open points) |
 | Registrar outro (in the dialog) | sends the punch after the warning | the same call |
 | Ver meu ponto do mês | goes to `/meu-ponto` | none |
 | Minhas tarefas de hoje | goes to `/tarefas/hoje` (every member may open it; no permission) | none |
@@ -98,7 +103,9 @@ None. There is no form: the one control is the button.
 
 **The 5-minute rule.** If the last punch the screen knows (not disregarded) is less than 5 minutes before the server's now, the screen opens a `simple` `ConfirmDialog` before sending: title "Você já registrou o ponto às 07:58. Registrar outro?"; no body text; buttons "Voltar" and "Registrar outro" (the confirm on top on a phone). It is a screen rule only: the API accepts both. The comparison uses the server's now, not the phone's (a phone whose clock says 07:30 still records 07:58): it is `meta.server_time` of the sheet and list responses (decided), read with the data of the page and again with every read after a tap.
 
-**After a failed tap with no answer** (network failure), the next tap first reads the day again; if the earlier punch did reach the server, the 5-minute rule above catches the repetition.
+**No answer** (15 seconds, the connection lost halfway, or a 5xx): the screen reads the day again, for at most 10 seconds. When the reading's `meta.last_punch_id` is new and that punch is in the sheet and not `adjusted`, the result is "Ponto registrado às {HH:mm}." with its time and role. Otherwise the result is uncertain (the states below).
+
+**After a punch that wasn't confirmed**, the next tap first reads the day again when the last reading failed; the 5-minute rule above catches the repetition, and the API's `punches_changed` catches the rest. The screen never punches by itself.
 
 ## States and texts
 
@@ -110,10 +117,14 @@ None. There is no form: the one control is the button.
 | Registered | `Alert` success, `role="status"`, above the list: "Ponto registrado às 07:58." (the `punched_at` of the 201's answer, the server's time) and, under it in the same alert, the `role` of the answer, "Entrada" or "Saída". It stays until the person leaves the page or punches again. No toast: this is the confirmation the person must not miss |
 | Registered, but the list could not be read again | the same `Alert`, built from the answer of the punch; the list under it keeps the old rows and a line "Toque em Atualizar para ver o dia completo." with the button "Atualizar" |
 | The 5-minute warning | the dialog above |
-| No connection while punching | `Alert` destructive, `role="alert"`, above the list: title "O ponto não foi registrado.", text "Sem conexão com o servidor. Confira a internet e toque em Registrar ponto de novo. Se continuar, avise seu gestor." It stays until the next tap. The shell's own banner "Sem conexão com a internet…" (3.4) shows too |
+| Not confirmed | `Alert` destructive, `role="alert"`: title "Não deu para confirmar o ponto.", text "Confira a lista antes de tentar de novo." |
+| 409 `punches_changed` | `Alert` destructive with the API's message, "Seus pontos mudaram. Confira a lista antes de registrar de novo."; the list is read again |
+| The phone offline at the tap | `Alert` destructive, `role="alert"`, above the list: title "O ponto não foi registrado.", text "Sem conexão com o servidor. Confira a internet e toque em Registrar ponto de novo. Se continuar, avise seu gestor." It stays until the next tap. The shell's own banner "Sem conexão com a internet…" (3.4) shows too |
 | 422 `not_an_employee` | `Alert` destructive with the API's message, "Você não está cadastrado como funcionário ativo desta companhia."; the page reads the cadastro again and turns into the state below |
-| Other errors on the punch | `Alert` destructive: "O ponto não foi registrado." and the API's message; for a 500, "Tente de novo. Se continuar, avise seu gestor." |
-| Not an employee (`GET /employees/me` answers 404) | `Empty` with icon `UserX`, title "Você não está cadastrado como funcionário", text "Esta página é de quem trabalha na companhia e tem o celular ligado ao cadastro de funcionário. Fale com um dono da companhia.", button "Ver dados da companhia" (`/companhia`) |
+| Other errors on the punch | `Alert` destructive: "O ponto não foi registrado." and the API's message (a 4xx) |
+| Before the admission (`GET /employees/me` answers `not_admitted_yet`) | `Empty` with icon `CalendarClock`, title "Seu ponto começa em {dd/mm/aaaa}" (the API's message without the period), text "É a data da sua admissão. Se estiver errada, fale com seu gestor."; no punch button |
+| Not linked, for a member without any permission (404) | `Empty` with icon `Link2Off`, title "Falta ligar sua conta ao ponto", text "Você já está na companhia {companhia}. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário.", button "Ver minhas tarefas" (`/tarefas/minhas`). It checks again every 15 seconds while visible and on focus, and opens the page by itself |
+| Not an employee, for a member with a permission (404) | `Empty` with icon `UserX`, title "Você não está cadastrado como funcionário", text "Esta página é de quem trabalha na companhia e tem o celular ligado ao cadastro de funcionário. Fale com um dono da companhia.", button "Ver dados da companhia" (`/companhia`) |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | 401 | the global handling (section 9): `/entrar?retorno=/inicio&motivo=sessao` |
 | No permission | not applicable: nothing here depends on a permission |
@@ -143,7 +154,8 @@ This is the phone layout; there is nothing to "adapt down". At 360 px: 16 px pag
 | time-clock AC-4, AC-4a (an Entrada open more than 24 hours is incomplete; a pair over 12 hours is marked "Jornada com mais de 12 horas") | the next-punch lines and the marks of "Ponto de hoje" |
 | time-clock AC-17a (a diarista with an account punches; the days he does not come are not a problem) | the same screen; "Início" instead of "Admissão" |
 | employees AC-2a (the kind) | the row "Tipo" |
-| time-clock AC-14 (no connection: not recorded, try again or tell the manager) | "No connection while punching" |
+| time-clock AC-14 (no connection: not recorded, try again or tell the manager) | "The phone offline at the tap" |
+| time-clock-invite AC-1 to AC-3, AC-6, AC-7 | "No answer"; "Before the admission"; "Not linked" |
 | time-clock AC-17 (360 px, one-handed) | the sticky bar, the thumb-reach button |
 
 ## Open points
