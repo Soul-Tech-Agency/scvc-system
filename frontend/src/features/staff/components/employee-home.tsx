@@ -249,7 +249,7 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
           pendingLabel="Registrando…"
           aria-describedby={view ? "next-punch" : undefined}
           className="h-14 w-full text-lg font-semibold"
-          onClick={() => punching.tap({ company, today: now })}
+          onClick={() => punching.tap({ userId: employee.user_id ?? employee.id, company, today: now })}
         >
           Registrar ponto
         </PendingButton>

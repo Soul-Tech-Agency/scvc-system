@@ -2,27 +2,29 @@ import { minutesBetween } from "@/lib/api/server-time";
 
 export type PunchMark = { sentAt: number; saved: { id: string; punchedAt: string } | null };
 
-const keyOf = (companyId: string) => `time-clock-punch:${companyId}`;
+export type PunchOwner = { userId: string; companyId: string };
 
-export function keepPunchMark(companyId: string, mark: PunchMark): void {
+const keyOf = ({ userId, companyId }: PunchOwner) => `time-clock-punch:${userId}:${companyId}`;
+
+export function keepPunchMark(owner: PunchOwner, mark: PunchMark): void {
   try {
-    window.sessionStorage.setItem(keyOf(companyId), JSON.stringify(mark));
+    window.sessionStorage.setItem(keyOf(owner), JSON.stringify(mark));
   } catch {
     return;
   }
 }
 
-export function clearPunchMark(companyId: string): void {
+export function clearPunchMark(owner: PunchOwner): void {
   try {
-    window.sessionStorage.removeItem(keyOf(companyId));
+    window.sessionStorage.removeItem(keyOf(owner));
   } catch {
     return;
   }
 }
 
-export function readPunchMark(companyId: string): PunchMark | null {
+export function readPunchMark(owner: PunchOwner): PunchMark | null {
   try {
-    const stored = window.sessionStorage.getItem(keyOf(companyId));
+    const stored = window.sessionStorage.getItem(keyOf(owner));
     return stored ? (JSON.parse(stored) as PunchMark) : null;
   } catch {
     return null;

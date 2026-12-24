@@ -7,7 +7,7 @@ import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
 
 import { ownTimeSheetOptions, useRegisterPunch, type OwnTimeSheetBody, type RegisteredPunch } from "../api/time-clock";
-import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark } from "../lib/punch-mark";
+import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchOwner } from "../lib/punch-mark";
 import { lastPunchAt, todayView } from "../lib/today";
 
 const NOT_REGISTERED = "O ponto não foi registrado.";
@@ -25,10 +25,14 @@ type Result = { kind: "registered"; punch: Punched } | { kind: "failed"; title: 
 type LastPunchId = string | null | undefined;
 
 export type PunchCompany = { id: string; name: string };
-export type PunchTarget = { company: PunchCompany; today: string };
+export type PunchTarget = { userId: string; company: PunchCompany; today: string };
 export type Outcome = Result & { company: PunchCompany };
 
 const NOT_CONFIRMED: Result = { kind: "failed", title: UNCERTAIN, text: CHECK_THE_LIST };
+
+function ownerOf({ userId, company }: PunchTarget): PunchOwner {
+  return { userId, companyId: company.id };
+}
 
 function isOffline(): boolean {
   return !onlineManager.isOnline() || !navigator.onLine;
@@ -104,7 +108,8 @@ export function usePunch(onNotAnEmployee: () => void) {
   const known = ({ company, today }: PunchTarget): OwnTimeSheetBody[] =>
     sheetMonths(today).flatMap((month) => queryClient.getQueryData(ownTimeSheetOptions(company.id, month).queryKey) ?? []);
 
-  const readAgain = async ({ company, today }: PunchTarget): Promise<OwnTimeSheetBody[] | null> => {
+  const readAgain = async (target: PunchTarget): Promise<OwnTimeSheetBody[] | null> => {
+    const { company, today } = target;
     const read = await withinReadTimeout(
       Promise.all(
         sheetMonths(today).map(async (month) => {
@@ -116,7 +121,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     );
     if (read) {
       unread.current.delete(company.id);
-      clearPunchMark(company.id);
+      clearPunchMark(ownerOf(target));
     } else unread.current.add(company.id);
     return read;
   };
@@ -128,14 +133,14 @@ export function usePunch(onNotAnEmployee: () => void) {
     const offline = isOffline();
     const tappedAt = Date.now();
     setOutcome(null);
-    keepPunchMark(company.id, { sentAt: tappedAt, saved: null });
+    keepPunchMark(ownerOf(target), { sentAt: tappedAt, saved: null });
     try {
       const saved = await register.mutateAsync({ companyId: company.id, lastPunchId });
-      keepPunchMark(company.id, { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
+      keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
       settle({ kind: "registered", punch: saved });
       await readAgain(target);
     } catch (error) {
-      if (!isUncertain(error, offline)) clearPunchMark(company.id);
+      if (!isUncertain(error, offline)) clearPunchMark(ownerOf(target));
       if (isApiError(error) && isHandledByTheShell(error)) return;
       if (isUncertain(error, offline)) {
         const after = await readAgain(target);
@@ -144,7 +149,7 @@ export function usePunch(onNotAnEmployee: () => void) {
           settle({ kind: "registered", punch: arrived });
           return;
         }
-        keepPunchMark(company.id, { sentAt: tappedAt, saved: null });
+        keepPunchMark(ownerOf(target), { sentAt: tappedAt, saved: null });
         unread.current.add(company.id);
         settle(NOT_CONFIRMED);
         return;
@@ -170,8 +175,8 @@ export function usePunch(onNotAnEmployee: () => void) {
 
   const check = async (target: PunchTarget) => {
     const { company } = target;
-    const read = unread.current.has(company.id) || readPunchMark(company.id) ? await readAgain(target) : null;
-    const mark = readPunchMark(company.id);
+    const read = unread.current.has(company.id) || readPunchMark(ownerOf(target)) ? await readAgain(target) : null;
+    const mark = readPunchMark(ownerOf(target));
     const sheets = read ?? known(target);
     const latest = sheets.at(-1);
     if (!latest && mark && !mark.saved) {

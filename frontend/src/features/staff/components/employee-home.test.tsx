@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
+import { useEndSession } from "@/lib/account/end-session";
 import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
 import { createQueryClient } from "@/lib/query-client";
+import { openSessionGate } from "@/lib/session-gate";
 import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
@@ -54,6 +56,11 @@ function InCompany({ company }: { company: ActiveCompany["company"] }) {
       </TooltipProvider>
     </QueryClientProvider>
   );
+}
+
+function SignOut() {
+  const endSession = useEndSession();
+  return <button onClick={() => endSession()}>Sair</button>;
 }
 
 describe("EmployeeHome", () => {
@@ -258,6 +265,46 @@ describe("EmployeeHome", () => {
     expect(sent).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(sent).toEqual([{ last_punch_id: null }, { last_punch_id: "p9" }]));
+  });
+
+  it.each([
+    ["not confirmed", () => HttpResponse.error()],
+    ["confirmed", () => HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 })],
+  ])("keeps a punch %s from the next person who signs in on the same tab", async (_, reply) => {
+    serveOwnEmployee(anEmployee({ user_id: "01960000-0000-7000-8000-0000000000a1" }));
+    server.use(rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, () => HttpResponse.error()));
+    const sent: unknown[] = [];
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        sent.push(await request.text());
+        return reply();
+      }),
+    );
+    const first = renderPage(
+      <>
+        <EmployeeHome />
+        <SignOut />
+      </>,
+    );
+    const user = userEvent.setup();
+    await screen.findByText("Não foi possível carregar o ponto de hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByText(/Não deu para confirmar o ponto\.|Ponto registrado às 16:00\./);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Registrar ponto" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Sair" }));
+    first.unmount();
+    openSessionGate();
+
+    serveOwnEmployee(anEmployee({ user_id: "01960000-0000-7000-8000-0000000000b2" }));
+    renderPage(<EmployeeHome />);
+    await screen.findByText("Não foi possível carregar o ponto de hoje.");
+    expect(screen.queryByText("Não deu para confirmar o ponto.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toBe(sent[0]);
+    expect(sent[1]).not.toContain("p9");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("keeps a punch in the company of the tap when the company changes before the answer", async () => {
