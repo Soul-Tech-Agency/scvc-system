@@ -11,6 +11,7 @@ import { CLEAR_FILTERS_LABEL, FilterBar, RESTORED_FILTERS_TEXT } from "@/compone
 import { RememberedFilters } from "@/components/shared/remembered-filters";
 import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
 import { ApiError } from "@/lib/api/api-error";
+import { clearWithHarvest } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { clearRememberedFilters, rememberedFiltersKey } from "@/lib/remembered-filters";
 import { usePeriodParams } from "@/lib/period";
@@ -80,6 +81,7 @@ function List() {
       <button onClick={() => setFilters({ tipo: "exit" })}>Saídas</button>
       <button onClick={() => setFilters({ busca: "soja" })}>Buscar</button>
       <button onClick={() => setFilters({ safra: "todas" })}>Todas as safras</button>
+      <button onClick={() => clearWithHarvest({ toParam: () => "todas" }, clearFilters, setFilters)}>Limpar com safra padrão</button>
       <button onClick={() => period.setValue({ preset: "7d", from: null, to: null })}>7 dias</button>
       <button onClick={() => pagination.setPage(3)}>Página 3</button>
       <button onClick={() => pagination.setPerPage(50)}>50 por página</button>
@@ -211,6 +213,29 @@ describe("RememberedFilters", () => {
     await click("Todas as safras");
 
     await waitFor(() => expect(saved()).toEqual({ safra: "todas" }));
+  });
+
+  it("remembers all harvests chosen by hand after only the search was cleared", async () => {
+    open();
+    await click("Buscar");
+    await waitFor(() => expect(address()).toBe("?busca=soja"));
+    await click(CLEAR_FILTERS_LABEL);
+    await waitFor(() => expect(address()).toBe(""));
+
+    await click("Todas as safras");
+
+    await waitFor(() => expect(saved()).toEqual({ safra: "todas" }));
+  });
+
+  it("does not remember the all harvests that clearing writes, even when only the search was filled", async () => {
+    open();
+    await click("Buscar");
+    await waitFor(() => expect(address()).toBe("?busca=soja"));
+
+    await click("Limpar com safra padrão");
+
+    await waitFor(() => expect(address()).toBe("?safra=todas"));
+    expect(saved()).toBeNull();
   });
 
   it("gives nothing to another person or another company", async () => {

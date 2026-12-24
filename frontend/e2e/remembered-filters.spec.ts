@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { RESTORED_FILTERS_TEXT } from "@/components/shared/filter-bar";
+import { aBoardPrice } from "@/features/finance/test/factories";
 import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, aUser, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -180,6 +181,20 @@ test.describe("Remembered filters", () => {
 
     await expectGrains(page);
     await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+  });
+
+  test("show the note beside the filters of the Lousa", async ({ page }) => {
+    await prepare(page, { extra: { "GET /board-prices": () => ({ status: 200, body: pageOf([aBoardPrice()]) }) } });
+    await page.addInitScript(
+      ([name, value]) => window.localStorage.setItem(name, value),
+      [`filtros:${aUser().id}:c1:/comercial/lousa`, JSON.stringify({ produto: soy.id, periodo: "7d" })],
+    );
+
+    await visit(page, "/comercial/lousa");
+
+    await expect(page.getByRole("combobox", { name: /^Produto/ })).toContainText("Soja");
+    await expect(page).toHaveURL(/periodo=7d/);
+    await expect(page.getByText(RESTORED_FILTERS_TEXT)).toBeVisible();
   });
 
   test("belong to one person in one company, and Sair clears them", async ({ page }) => {
