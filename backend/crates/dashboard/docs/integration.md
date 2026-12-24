@@ -6,7 +6,7 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `receiving_capacity`, `board_prices` | `finance` |
+| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices` | `finance` |
 | `StockFigures` | `stock`, `negative_balances`, `third_party_grain` | `inventory` |
 | `HarvestCalendar` | `harvests`, `harvests_in_progress` | `inventory` |
 | `ProductCatalog` | `products`, `grain_products` | `inventory` |
@@ -19,6 +19,8 @@ What an implementation must keep:
 - Money is in cents and quantities in the smallest unit (grams, milliliters, units). A product or harvest missing from a map is zero, except in `board_prices` and `per_product`, where it means no board price.
 - `Product::crop` is present only for the grain category.
 - `receiving_capacity` receives the answer of `third_party_grain`, because `finance` does not read `inventory`'s tables; that answer has one line per product and owner, adding only the balances above zero of every harvest and of no harvest. The filter comes before the sum, so a negative balance never reduces a positive one. It includes every owner: `finance` is the one that leaves out the sócios and the service clients.
+- `open_contracts` and `positions` take every harvest of the evaluation at once and answer by harvest, then by product. A harvest missing from the answer has no figure.
+- `shareholder_ids` answers the company's sócios. `stock` with `ThirdParties` receives them as the owners to leave out, in the same statement as the sum; with `Company` it receives none.
 - `Traded::priced_value` and `priced_quantity` cover only what has a price, without rounding.
 
 ## Public queries

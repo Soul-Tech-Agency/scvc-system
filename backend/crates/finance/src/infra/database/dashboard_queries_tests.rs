@@ -13,7 +13,7 @@ use super::dashboard_queries::{
     find_contract_open_quantities, find_harvest_trade_totals, find_receiving_capacity_totals,
     find_title_totals,
 };
-use super::queries::find_board_prices_in_effect;
+use super::queries::{find_board_prices_in_effect, find_shareholder_ids};
 use super::repositories;
 use super::testing::migrate;
 use crate::application::ports::stock_directory::GrainBalance;
@@ -311,9 +311,9 @@ fn average(traded: &TradedTotals) -> Option<i64> {
 struct Figures {
     balance: Option<i64>,
     titles: Vec<DashboardTitleTotals>,
-    contracts: HashMap<Uuid, ContractOpenQuantities>,
+    contracts: HashMap<Uuid, HashMap<Uuid, ContractOpenQuantities>>,
     unsigned: i64,
-    position: HashMap<Uuid, HarvestTradeTotals>,
+    position: HashMap<Uuid, HashMap<Uuid, HarvestTradeTotals>>,
     capacity: ReceivingCapacityTotals,
     board: HashMap<Uuid, BoardPriceInEffect>,
 }
@@ -340,13 +340,13 @@ async fn figures(
             .await
             .unwrap(),
         titles,
-        contracts: find_contract_open_quantities(&mut conn, company_id, kit.harvest.id)
+        contracts: find_contract_open_quantities(&mut conn, company_id, &[kit.harvest.id])
             .await
             .unwrap(),
         unsigned: count_unsigned_contracts(&mut conn, company_id)
             .await
             .unwrap(),
-        position: find_harvest_trade_totals(&mut conn, company_id, kit.harvest.id)
+        position: find_harvest_trade_totals(&mut conn, company_id, &[kit.harvest.id])
             .await
             .unwrap(),
         capacity: find_receiving_capacity_totals(&mut conn, company_id, grain, at)
@@ -516,10 +516,18 @@ async fn the_contract_quantities_equal_the_contracts_totals(pool: PgPool) {
     let kit = prepare(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
 
-    for harvest_id in [kit.harvest.id, kit.old_harvest.id] {
-        let quantities = find_contract_open_quantities(&mut conn, kit.company_id, harvest_id)
+    let harvest_ids = [kit.harvest.id, kit.old_harvest.id];
+    let by_harvest = find_contract_open_quantities(&mut conn, kit.company_id, &harvest_ids)
+        .await
+        .unwrap();
+    assert_eq!(by_harvest.len(), 2);
+
+    for harvest_id in harvest_ids {
+        let alone = find_contract_open_quantities(&mut conn, kit.company_id, &[harvest_id])
             .await
             .unwrap();
+        let quantities = &by_harvest[&harvest_id];
+        assert_eq!(alone, HashMap::from([(harvest_id, quantities.clone())]));
         let listed = ContractsTotalsUseCase::new(repositories(&pool), kit.ports.clone())
             .handle(
                 &kit.owner(),
@@ -556,7 +564,7 @@ async fn the_contract_quantities_equal_the_contracts_totals(pool: PgPool) {
             })
             .collect();
 
-        assert_eq!(quantities, expected);
+        assert_eq!(quantities, &expected);
         assert_eq!(quantities.len(), 2);
         assert!(quantities.values().any(|open| open.to_deliver > 0));
         assert!(quantities.values().any(|open| open.to_receive > 0));
@@ -601,10 +609,18 @@ async fn the_harvest_figures_equal_the_harvest_position(pool: PgPool) {
     let kit = prepare(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
 
-    for harvest_id in [kit.harvest.id, kit.old_harvest.id] {
-        let figures = find_harvest_trade_totals(&mut conn, kit.company_id, harvest_id)
+    let harvest_ids = [kit.harvest.id, kit.old_harvest.id];
+    let by_harvest = find_harvest_trade_totals(&mut conn, kit.company_id, &harvest_ids)
+        .await
+        .unwrap();
+    assert_eq!(by_harvest.len(), 2);
+
+    for harvest_id in harvest_ids {
+        let alone = find_harvest_trade_totals(&mut conn, kit.company_id, &[harvest_id])
             .await
             .unwrap();
+        let figures = &by_harvest[&harvest_id];
+        assert_eq!(alone, HashMap::from([(harvest_id, figures.clone())]));
         let report = HarvestPositionUseCase::new(repositories(&pool), kit.ports.clone())
             .handle(
                 &kit.owner(),
@@ -799,7 +815,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
 ) {
     let kit = prepare(&pool).await;
     let grain = third_party(&balances(&pool, &kit).await);
-    let (company_id, harvest_id) = (kit.company_id, kit.harvest.id);
+    let (company_id, harvest_ids) = (kit.company_id, [kit.harvest.id, kit.old_harvest.id]);
     let (today, now) = (calendar::today(), Utc::now());
     let mut transaction = pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -823,13 +839,13 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "title totals").await;
-    find_contract_open_quantities(conn, company_id, harvest_id)
+    find_contract_open_quantities(conn, company_id, &harvest_ids)
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "contract quantities").await;
     count_unsigned_contracts(conn, company_id).await.unwrap();
     assert_one_statement(conn, &mut executed, "unsigned contracts").await;
-    find_harvest_trade_totals(conn, company_id, harvest_id)
+    find_harvest_trade_totals(conn, company_id, &harvest_ids)
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "harvest figures").await;
@@ -841,4 +857,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
         .await
         .unwrap();
     assert_one_statement(conn, &mut executed, "board prices").await;
+    let shareholders = find_shareholder_ids(&mut *conn, company_id).await.unwrap();
+    assert_one_statement(conn, &mut executed, "shareholders").await;
+    assert_eq!(shareholders.len(), 2);
 }

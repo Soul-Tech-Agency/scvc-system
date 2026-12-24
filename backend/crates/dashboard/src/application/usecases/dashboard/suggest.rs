@@ -192,6 +192,18 @@ impl Suggestions<'_> {
             if !self.offers(metric) {
                 continue;
             }
+            if metric.only_by_harvest() {
+                for crop in grains.iter().filter_map(|product| product.crop.as_deref()) {
+                    if reader.calls_left() < MOST_CALLS_PER_PRODUCT {
+                        self.truncated = true;
+                        return Ok(());
+                    }
+                    reader
+                        .harvests_in_progress(crop)
+                        .await
+                        .map_err(unreadable)?;
+                }
+            }
             for product in &grains {
                 if self.truncated || reader.calls_left() < MOST_CALLS_PER_PRODUCT {
                     self.truncated = true;

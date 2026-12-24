@@ -27,9 +27,10 @@ enum Need {
     HarvestsInProgress(String),
     AccountBalance(Option<Uuid>),
     Titles(Option<NaiveDate>),
-    OpenContracts(HarvestSlot),
+    OpenContracts,
     UnsignedContracts,
-    Positions(HarvestSlot),
+    Positions,
+    Shareholders,
     ThirdPartyGrain,
     ReceivingCapacity,
     BoardPrices,
@@ -99,25 +100,30 @@ fn add(needs: &mut HashSet<Need>, leaf: &MetricLeaf, products: &HashMap<Uuid, Pr
         }
         Metric::Stock => {
             let owner = params.owner.unwrap_or(StockOwner::Company);
+            if owner == StockOwner::ThirdParties {
+                needs.insert(Need::Shareholders);
+            }
             if slots.is_empty() {
                 needs.insert(Need::Stock(None, owner));
             }
             needs.extend(slots.into_iter().map(|slot| Need::Stock(Some(slot), owner)));
         }
         Metric::ContractsToDeliver | Metric::ContractsToReceive => {
-            needs.extend(slots.into_iter().map(Need::OpenContracts));
+            needs.insert(Need::OpenContracts);
         }
         Metric::PositionUncovered => {
-            for slot in slots {
-                needs.insert(Need::OpenContracts(slot.clone()));
-                needs.insert(Need::Stock(Some(slot), StockOwner::Company));
-            }
+            needs.insert(Need::OpenContracts);
+            needs.extend(
+                slots
+                    .into_iter()
+                    .map(|slot| Need::Stock(Some(slot), StockOwner::Company)),
+            );
         }
         Metric::PositionBought
         | Metric::PositionSold
         | Metric::AveragePurchasePrice
         | Metric::AverageSalePrice => {
-            needs.extend(slots.into_iter().map(Need::Positions));
+            needs.insert(Need::Positions);
         }
     }
 }

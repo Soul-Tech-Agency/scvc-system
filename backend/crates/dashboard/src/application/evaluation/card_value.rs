@@ -8,6 +8,8 @@ use crate::enterprise::value_objects::unit::Unit;
 pub enum Unavailable {
     NotFound,
     NoBoardPrice(Option<Uuid>),
+    NoPricedPurchase,
+    NoPricedSale,
     NotServed,
 }
 

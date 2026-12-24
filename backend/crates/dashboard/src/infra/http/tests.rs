@@ -857,7 +857,85 @@ async fn a_preview_with_a_call_for_each_of_12_crops_fits_in_the_limit(pool: PgPo
 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["state"], "ok");
-    assert_eq!(api.world.sources.calls().len(), 37);
+    assert_eq!(api.world.sources.calls().len(), 26);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_merchant_with_4_crops_and_4_harvests_of_each_fits_in_the_limit(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut cards = Vec::new();
+    api.world.sources.change(|figures| {
+        for index in 0..4 {
+            let crop = format!("crop-{index}");
+            let grain = product(&crop, Some(&crop), ProductMeasure::Kilogram);
+            let current = json!({ "product_id": grain.id, "harvest": "current" });
+            for owner in ["company", "third_parties"] {
+                cards.push(card(
+                    api.world
+                        .stock(grain.id, json!({ "harvest": "current", "owner": owner })),
+                ));
+            }
+            for id in [
+                "finance.contracts_to_deliver",
+                "finance.position_uncovered",
+                "finance.average_purchase_price",
+            ] {
+                cards.push(card(metric(id, current.clone())));
+            }
+            figures.products.push(grain);
+            for season in [None, Some("first"), Some("second"), Some("third")] {
+                figures.harvests.push(harvest(&crop, &crop, season, 1, 1));
+            }
+        }
+    });
+    let plain = |id: &str| metric(id, json!({}));
+    cards.push(card(op(
+        "add",
+        &[
+            cash(),
+            plain("finance.receivable_open"),
+            plain("finance.receiving_capacity"),
+            metric(
+                "finance.board_price",
+                json!({ "product_id": api.world.soy }),
+            ),
+        ],
+    )));
+    cards.push(card(plain("finance.unsigned_contracts")));
+    cards.push(card(plain("inventory.negative_count")));
+
+    let (status, body) = api.put(0, &cards).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let before = api.world.sources.calls().len();
+    let (status, body) = api.owner(Method::GET, "/dashboard/values", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.world.sources.calls().len() - before, 47);
+    for value in body["data"]["cards"].as_array().unwrap() {
+        assert!(value["state"] == "ok" || value["reason"]["code"] == "no_priced_purchase");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_average_with_nothing_priced_says_so_without_an_id(pool: PgPool) {
+    let api = api(&pool).await;
+    for (id, code) in [
+        ("finance.average_purchase_price", "no_priced_purchase"),
+        ("finance.average_sale_price", "no_priced_sale"),
+    ] {
+        let average = metric(
+            id,
+            json!({ "product_id": api.world.corn, "harvest": "current" }),
+        );
+
+        let (status, body) = api.preview(json!({ "card": card(average) })).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["state"], "unavailable");
+        assert_eq!(body["data"]["reason"], json!({ "code": code }));
+        assert_eq!(body["data"]["value"], Value::Null);
+        assert_eq!(body["data"]["lines"], Value::Null);
+    }
 }
 
 #[sqlx::test(migrations = false)]

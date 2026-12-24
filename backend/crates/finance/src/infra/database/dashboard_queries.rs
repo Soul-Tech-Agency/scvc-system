@@ -12,6 +12,8 @@ use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
+type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountName {
     pub id: Uuid,
@@ -82,8 +84,8 @@ const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
          WHERE a.contract_id = c.id AND a.removed_at IS NULL)";
 
 const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
-       SELECT id, product_id, kind, quantity FROM finance.contracts
-       WHERE company_id = $1 AND harvest_id = $2 AND closed_at IS NULL AND deleted_at IS NULL
+       SELECT id, harvest_id, product_id, kind, quantity FROM finance.contracts
+       WHERE company_id = $1 AND harvest_id = ANY($2) AND closed_at IS NULL AND deleted_at IS NULL
      ), moved AS (
        SELECT contract_id, SUM(quantity) AS quantity FROM (
          SELECT p.contract_id, i.quantity
@@ -98,29 +100,29 @@ const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
            AND a.contract_id IN (SELECT id FROM open_contracts)
        ) parts GROUP BY contract_id
      )
-     SELECT c.product_id,
+     SELECT c.harvest_id, c.product_id,
             COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
               FILTER (WHERE c.kind = 'sale'), 0)::bigint AS to_deliver,
             COALESCE(SUM(GREATEST(c.quantity - COALESCE(m.quantity, 0), 0))
               FILTER (WHERE c.kind = 'purchase'), 0)::bigint AS to_receive
      FROM open_contracts c LEFT JOIN moved m ON m.contract_id = c.id
-     GROUP BY c.product_id";
+     GROUP BY c.harvest_id, c.product_id";
 
 const HARVEST_TRADE_TOTALS: &str = "WITH trades AS (
-       SELECT p.product_id, true AS bought, i.quantity, i.value
+       SELECT p.harvest_id, p.product_id, true AS bought, i.quantity, i.value
        FROM finance.purchases p
        JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
-       WHERE p.company_id = $1 AND p.harvest_id = $2 AND p.status NOT IN ('canceled', 'reverted')
+       WHERE p.company_id = $1 AND p.harvest_id = ANY($2) AND p.status NOT IN ('canceled', 'reverted')
        UNION ALL
-       SELECT s.product_id, false, i.quantity, i.value
+       SELECT s.harvest_id, s.product_id, false, i.quantity, i.value
        FROM finance.sales s
        JOIN finance.sale_items i ON i.sale_id = s.id
-       WHERE s.company_id = $1 AND s.harvest_id = $2 AND s.status NOT IN ('canceled', 'reverted')
+       WHERE s.company_id = $1 AND s.harvest_id = ANY($2) AND s.status NOT IN ('canceled', 'reverted')
      )
-     SELECT product_id, bought, SUM(quantity)::bigint,
+     SELECT harvest_id, product_id, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
             COALESCE(SUM(value), 0)::bigint
-     FROM trades GROUP BY product_id, bought";
+     FROM trades GROUP BY harvest_id, product_id, bought";
 
 const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
        SELECT COALESCE(SUM(a.opening_balance + COALESCE((
@@ -269,25 +271,24 @@ pub async fn find_title_totals(
 pub async fn find_contract_open_quantities(
     conn: &mut PgConnection,
     company_id: Uuid,
-    harvest_id: Uuid,
-) -> Result<HashMap<Uuid, ContractOpenQuantities>, RepositoryError> {
-    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(CONTRACT_OPEN_QUANTITIES)
+    harvest_ids: &[Uuid],
+) -> Result<ByHarvest<ContractOpenQuantities>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(CONTRACT_OPEN_QUANTITIES)
         .bind(company_id)
-        .bind(harvest_id)
+        .bind(harvest_ids)
         .fetch_all(conn)
         .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(product_id, to_deliver, to_receive)| {
-            (
-                product_id,
-                ContractOpenQuantities {
-                    to_deliver,
-                    to_receive,
-                },
-            )
-        })
-        .collect())
+    let mut quantities: ByHarvest<ContractOpenQuantities> = HashMap::new();
+    for (harvest_id, product_id, to_deliver, to_receive) in rows {
+        quantities.entry(harvest_id).or_default().insert(
+            product_id,
+            ContractOpenQuantities {
+                to_deliver,
+                to_receive,
+            },
+        );
+    }
+    Ok(quantities)
 }
 
 pub async fn count_unsigned_contracts(
@@ -303,16 +304,20 @@ pub async fn count_unsigned_contracts(
 pub async fn find_harvest_trade_totals(
     conn: &mut PgConnection,
     company_id: Uuid,
-    harvest_id: Uuid,
-) -> Result<HashMap<Uuid, HarvestTradeTotals>, RepositoryError> {
-    let rows: Vec<(Uuid, bool, i64, i64, i64)> = sqlx::query_as(HARVEST_TRADE_TOTALS)
+    harvest_ids: &[Uuid],
+) -> Result<ByHarvest<HarvestTradeTotals>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, bool, i64, i64, i64)> = sqlx::query_as(HARVEST_TRADE_TOTALS)
         .bind(company_id)
-        .bind(harvest_id)
+        .bind(harvest_ids)
         .fetch_all(conn)
         .await?;
-    let mut totals: HashMap<Uuid, HarvestTradeTotals> = HashMap::new();
-    for (product_id, bought, quantity, priced_quantity, priced_value) in rows {
-        let product = totals.entry(product_id).or_default();
+    let mut totals: ByHarvest<HarvestTradeTotals> = HashMap::new();
+    for (harvest_id, product_id, bought, quantity, priced_quantity, priced_value) in rows {
+        let product = totals
+            .entry(harvest_id)
+            .or_default()
+            .entry(product_id)
+            .or_default();
         let side = if bought {
             &mut product.bought
         } else {

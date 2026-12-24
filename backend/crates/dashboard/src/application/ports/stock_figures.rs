@@ -21,6 +21,7 @@ pub trait StockFigures: Send {
         call: SourceCall,
         harvest_id: Option<Uuid>,
         owner: StockOwner,
+        left_out: &[Uuid],
         product_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
 
