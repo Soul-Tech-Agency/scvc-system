@@ -81,7 +81,7 @@ Every field starts with the saved value.
 - **The line "Entra na conta {nome}: R$ …"** is `valor + juros e multa − desconto`, as in `settlement-dialog.md`, including its zero-or-below error "O valor que entra na conta precisa ser maior que zero." (AC-13).
 - **Comprovantes** (AC-20): when the baixa has any, the line "Os comprovantes continuam ligados a esta baixa." (`text-muted-foreground`). After saving, the "Divergência de valor" badge of the baixa follows the new value, because the conta's documents are read again (`document-attachments.md`).
 - **What is sent:** the changed fields and the conta's `version` (AC-19) [proposal; whole body if the Architect asks].
-- **Autofocus:** the value. Enter submits.
+- **Autofocus:** the value. Enter submits. The filled value, "Juros e multa" and "Desconto" are selected, on the first click or tap too, so what is typed replaces them (2026-12-24).
 
 ## Actions
 

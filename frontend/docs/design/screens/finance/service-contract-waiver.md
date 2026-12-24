@@ -123,7 +123,7 @@ Filter: a `Select` "Pendentes" / "Todas" next to the heading (`cobrancas=todas` 
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Taxa por saca | `MoneyInput`, addon "por saca" | yes when the charge has no fee; otherwise sent only when changed | the charge's `fee_per_sack`; empty when null, with the helper "A configuração não tinha taxa quando a cobrança foi criada. Informe a taxa." | "Informe a taxa por saca." · "Informe um valor maior que zero." | `fee_per_sack` (cents) |
+| Taxa por saca | `MoneyInput`, addon "por saca" | yes when the charge has no fee; otherwise sent only when changed | the charge's `fee_per_sack`; empty when null, with the helper "A configuração não tinha taxa quando a cobrança foi criada. Informe a taxa."; a filled fee is selected on the first click or tap, so what is typed replaces it (2026-12-24) | "Informe a taxa por saca." · "Informe um valor maior que zero." | `fee_per_sack` (cents) |
 | Vencimento | `DateInput` (7.5), not before today (Brasília) | yes | today plus the Settings term "Prazo da cobrança de isenção" in **business days** (Q-W12, decided; `shortfall_charge_term_business_days` of `GET /finance/settings`); today when the term is not set. Helper: "Hoje mais {n} dias úteis, o prazo da configuração." or, without a term, "A configuração não tem prazo: vence hoje. Mude se precisar." | "Informe o vencimento." · "O vencimento não pode ser antes de hoje." | `due_on` |
 
 - The preview line: "Será criada uma conta a receber de {cliente} de {valor}, vencendo em {data}." (`valueOf` of the sacas × fee, 7.1); a value of R$ 0,00 reads "O valor é R$ 0,00: a cobrança é aprovada sem conta a receber."

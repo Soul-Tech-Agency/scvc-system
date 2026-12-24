@@ -149,7 +149,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa de secagem e limpeza | `MoneyInput` with the addon "por saca", zero allowed | yes | the retirada's current fee, else the company's default, else empty | "Informe a taxa. Use R$ 0,00 para não cobrar." | `fee_per_sack` (cents) |
 
 - **The line under the field** is the value (`valueOf`, 7.1) and the due date, which is the retirada's date. With R$ 0,00: "Com taxa de R$ 0,00 não há conta a receber." (the module makes no conta for a value of zero). It is a preview; the API values the retirada and makes or updates the conta.
-- **The default** is read from the settings (any member can read them). When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
+- **The default** is read from the settings (any member can read them). The filled fee is selected when the dialog opens, when the default arrives and on the first click or tap, so what is typed replaces it (2026-12-24); a fee typed, or cleared, before the default arrives stays. When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
 - **Zero and "Não cobrar" both end with no conta,** but they read differently in the list: a fee of R$ 0,00 keeps the retirada as "Taxa definida", and "Não cobrar" marks it "Não cobrada".
 - Autofocus: the fee. Enter submits.
 
