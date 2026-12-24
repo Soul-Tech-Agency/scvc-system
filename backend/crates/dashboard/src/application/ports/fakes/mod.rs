@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::catalog_options::{AccountOption, CatalogOptions, ProductOption};
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
 use super::finance_figures::{
-    FinanceFigures, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    ByHarvest, FinanceFigures, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::product_catalog::{Product, ProductCatalog};
@@ -21,6 +21,13 @@ pub struct OpenTitle {
     pub receivable: bool,
     pub due_on: NaiveDate,
     pub amount: i128,
+}
+
+pub struct PartnerStock {
+    pub harvest_id: Option<Uuid>,
+    pub product_id: Uuid,
+    pub owner_id: Uuid,
+    pub quantity: i128,
 }
 
 #[derive(Default)]
@@ -35,6 +42,8 @@ pub struct Figures {
     pub capacity: ReceivingCapacity,
     pub board_prices: HashMap<Uuid, i64>,
     pub stock: HashMap<(Option<Uuid>, StockOwner, Uuid), i128>,
+    pub partner_stock: Vec<PartnerStock>,
+    pub shareholders: HashSet<Uuid>,
     pub negative: i64,
     pub products: Vec<Product>,
     pub harvests: Vec<Harvest>,
@@ -145,11 +154,11 @@ impl FinanceFigures for FakeSources {
     async fn open_contracts(
         &mut self,
         call: SourceCall,
-        harvest_id: Uuid,
+        harvest_ids: &[Uuid],
         product_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, OpenContracts>, UseCaseError> {
+    ) -> Result<ByHarvest<OpenContracts>, UseCaseError> {
         self.answer("open_contracts", call, |figures| {
-            by_product(product_ids, |id| figures.contracts.get(&(harvest_id, id)))
+            by_harvest(harvest_ids, product_ids, &figures.contracts)
         })
         .await
     }
@@ -162,11 +171,18 @@ impl FinanceFigures for FakeSources {
     async fn positions(
         &mut self,
         call: SourceCall,
-        harvest_id: Uuid,
+        harvest_ids: &[Uuid],
         product_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Position>, UseCaseError> {
+    ) -> Result<ByHarvest<Position>, UseCaseError> {
         self.answer("positions", call, |figures| {
-            by_product(product_ids, |id| figures.positions.get(&(harvest_id, id)))
+            by_harvest(harvest_ids, product_ids, &figures.positions)
+        })
+        .await
+    }
+
+    async fn shareholder_ids(&mut self, call: SourceCall) -> Result<HashSet<Uuid>, UseCaseError> {
+        self.answer("shareholder_ids", call, |figures| {
+            figures.shareholders.clone()
         })
         .await
     }
@@ -201,12 +217,22 @@ impl StockFigures for FakeSources {
         call: SourceCall,
         harvest_id: Option<Uuid>,
         owner: StockOwner,
+        left_out: &[Uuid],
         product_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
         self.answer("stock", call, |figures| {
-            by_product(product_ids, |id| {
+            let mut stock = by_product(product_ids, |id| {
                 figures.stock.get(&(harvest_id, owner, id))
-            })
+            });
+            for partner in figures.partner_stock.iter().filter(|partner| {
+                owner == StockOwner::ThirdParties
+                    && partner.harvest_id == harvest_id
+                    && product_ids.contains(&partner.product_id)
+                    && !left_out.contains(&partner.owner_id)
+            }) {
+                *stock.entry(partner.product_id).or_default() += partner.quantity;
+            }
+            stock
         })
         .await
     }
@@ -291,6 +317,20 @@ impl ProductCatalog for FakeSources {
         })
         .await
     }
+}
+
+fn by_harvest<V: Copy>(
+    harvest_ids: &[Uuid],
+    product_ids: &[Uuid],
+    figures: &HashMap<(Uuid, Uuid), V>,
+) -> ByHarvest<V> {
+    harvest_ids
+        .iter()
+        .map(|harvest_id| {
+            let products = by_product(product_ids, |id| figures.get(&(*harvest_id, id)));
+            (*harvest_id, products)
+        })
+        .collect()
 }
 
 fn by_product<'a, V: Copy + 'a>(

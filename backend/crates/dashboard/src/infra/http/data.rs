@@ -275,6 +275,8 @@ pub enum DashboardCardStateData {
 pub enum DashboardReasonCodeData {
     NotFound,
     NoBoardPrice,
+    NoPricedPurchase,
+    NoPricedSale,
     NotServed,
     SourceFailed,
     Deadline,
@@ -394,6 +396,10 @@ impl From<&CardValue> for DashboardCardValueData {
                 data.state = DashboardCardStateData::Unavailable;
                 data.reason = Some(match reason {
                     Unavailable::NotFound => DashboardReasonCodeData::NotFound.alone(),
+                    Unavailable::NoPricedPurchase => {
+                        DashboardReasonCodeData::NoPricedPurchase.alone()
+                    }
+                    Unavailable::NoPricedSale => DashboardReasonCodeData::NoPricedSale.alone(),
                     Unavailable::NotServed => DashboardReasonCodeData::NotServed.alone(),
                     Unavailable::NoBoardPrice(product_id) => DashboardReasonData {
                         code: DashboardReasonCodeData::NoBoardPrice,

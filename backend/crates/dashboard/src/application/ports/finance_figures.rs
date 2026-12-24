@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -42,6 +42,8 @@ pub struct ReceivingCapacity {
     pub missing_board_prices: Vec<Uuid>,
 }
 
+pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
+
 #[async_trait]
 pub trait FinanceFigures: Send {
     async fn account_balance(
@@ -60,18 +62,20 @@ pub trait FinanceFigures: Send {
     async fn open_contracts(
         &mut self,
         call: SourceCall,
-        harvest_id: Uuid,
+        harvest_ids: &[Uuid],
         product_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, OpenContracts>, UseCaseError>;
+    ) -> Result<ByHarvest<OpenContracts>, UseCaseError>;
 
     async fn unsigned_contracts(&mut self, call: SourceCall) -> Result<i64, UseCaseError>;
 
     async fn positions(
         &mut self,
         call: SourceCall,
-        harvest_id: Uuid,
+        harvest_ids: &[Uuid],
         product_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Position>, UseCaseError>;
+    ) -> Result<ByHarvest<Position>, UseCaseError>;
+
+    async fn shareholder_ids(&mut self, call: SourceCall) -> Result<HashSet<Uuid>, UseCaseError>;
 
     async fn receiving_capacity(
         &mut self,

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use shared_kernel::{Actor, now};
 use uuid::Uuid;
 
-use crate::application::ports::fakes::{FakeSources, Figures, OpenTitle};
+use crate::application::ports::fakes::{FakeSources, Figures, OpenTitle, PartnerStock};
 use crate::application::ports::finance_figures::{OpenContracts, Position, Traded};
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::{Product, ProductMeasure};
@@ -21,6 +21,7 @@ pub struct World {
     pub user_id: Uuid,
     pub sources: FakeSources,
     pub account: Uuid,
+    pub shareholder: Uuid,
     pub soy: Uuid,
     pub corn: Uuid,
     pub diesel: Uuid,
@@ -107,6 +108,7 @@ impl World {
             user_id: Uuid::now_v7(),
             sources: FakeSources::default(),
             account: Uuid::now_v7(),
+            shareholder: Uuid::now_v7(),
             soy: soy.id,
             corn: corn.id,
             diesel: diesel.id,
@@ -156,11 +158,16 @@ impl World {
                 ((None, own, world.diesel), 1_500),
                 ((None, own, world.fertilizer), 2_500_000),
                 ((None, own, world.tarp), 12),
-                (
-                    (Some(world.soy_harvest), StockOwner::ThirdParties, world.soy),
-                    40 * SACK,
-                ),
             ]);
+            figures.shareholders.insert(world.shareholder);
+            figures.partner_stock = [(Uuid::now_v7(), 40), (world.shareholder, 25)]
+                .map(|(owner_id, sacks)| PartnerStock {
+                    harvest_id: Some(world.soy_harvest),
+                    product_id: world.soy,
+                    owner_id,
+                    quantity: sacks * SACK,
+                })
+                .into();
             figures.contracts.insert(
                 (world.soy_harvest, world.soy),
                 OpenContracts {

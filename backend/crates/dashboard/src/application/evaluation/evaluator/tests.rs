@@ -8,6 +8,7 @@ use tokio::time::Instant;
 use super::*;
 use crate::application::evaluation::reader::CALL_LIMIT;
 use crate::application::ports::evaluation_sources::EvaluationSources;
+use crate::application::ports::finance_figures::{OpenContracts, Position};
 use crate::application::usecases::fixtures::{
     SACK, World, card, formatted, harvest, layout, metric, op, today,
 };
@@ -539,23 +540,208 @@ async fn the_cards_past_the_deadline_fail_and_the_others_answer() {
 }
 
 #[tokio::test]
-async fn an_average_without_a_priced_contract_is_a_division_by_zero() {
+async fn an_average_with_nothing_priced_says_which_side_has_no_price() {
     let world = World::new();
-    let average = |harvest: Value| {
-        card(metric(
-            "finance.average_sale_price",
-            json!({ "product_id": world.soy, "harvest": harvest }),
-        ))
+    world
+        .sources
+        .change(|figures| figures.positions.values_mut().for_each(without_price));
+    for (id, reason) in [
+        (
+            "finance.average_purchase_price",
+            Unavailable::NoPricedPurchase,
+        ),
+        ("finance.average_sale_price", Unavailable::NoPricedSale),
+    ] {
+        for (product, harvest) in [
+            (world.soy, json!(world.soy_harvest)),
+            (world.soy, json!("current")),
+            (world.corn, json!("current")),
+        ] {
+            let average = metric(id, json!({ "product_id": product, "harvest": harvest }));
+            assert_eq!(
+                state(&world, card(average)).await,
+                CardState::Unavailable(reason),
+                "{id}"
+            );
+        }
+        let typed = metric(id, json!({ "product_id": world.soy, "season": "first" }));
+        assert_eq!(
+            state(&world, card(op("add", &[cash(), typed]))).await,
+            CardState::Unavailable(reason)
+        );
+    }
+}
+
+fn without_price(position: &mut Position) {
+    for side in [&mut position.bought, &mut position.sold] {
+        side.priced_quantity = 0;
+        side.priced_value = 0;
+    }
+}
+
+#[tokio::test]
+async fn an_average_lists_only_the_harvests_with_a_price() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        let priced = figures.positions[&(world.soy_harvest, world.soy)];
+        let mut unpriced = priced;
+        without_price(&mut unpriced);
+        figures
+            .positions
+            .insert((world.corn_first, world.corn), unpriced);
+        figures
+            .positions
+            .insert((world.corn_untyped, world.corn), priced);
+    });
+    let average = metric(
+        "finance.average_purchase_price",
+        json!({ "product_id": world.corn, "harvest": "current" }),
+    );
+
+    let CardState::Ok {
+        shown: Shown::Lines(lines),
+        ..
+    } = state(&world, card(average)).await
+    else {
+        panic!("not lines");
     };
 
+    let shown: Vec<(&str, &str)> = lines
+        .iter()
+        .map(|line| (&*line.harvest.name, &*line.value))
+        .collect();
+    assert_eq!(shown, [("Milho sem tipo", "123.45")]);
+}
+
+#[tokio::test]
+async fn the_third_parties_stock_fails_without_the_shareholders() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.failing.insert("shareholder_ids");
+    });
+    let stock = |owner: &str| {
+        card(world.stock(
+            world.soy,
+            json!({ "harvest": world.soy_harvest, "owner": owner }),
+        ))
+    };
+    let diesel = card(world.stock(world.diesel, json!({ "owner": "third_parties" })));
+
+    let answers = values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[stock("third_parties"), diesel, stock("company")],
+    )
+    .await;
+
+    assert_eq!(answers[0].state, CardState::Failed(Failure::Source));
+    assert_eq!(answers[1].state, CardState::Failed(Failure::Source));
+    assert!(matches!(answers[2].state, CardState::Ok { .. }));
     assert_eq!(
-        state(&world, average(json!(world.soy_harvest))).await,
-        CardState::DivisionByZero
+        world.sources.calls(),
+        ["products", "harvests", "shareholder_ids", "stock"]
     );
-    assert_eq!(
-        state(&world, average(json!("current"))).await,
-        CardState::DivisionByZero
-    );
+}
+
+#[tokio::test]
+async fn the_shareholders_are_read_once_and_only_for_the_third_parties() {
+    let world = World::new();
+    let stock = |harvest: Uuid, owner: &str| {
+        card(world.stock(world.soy, json!({ "harvest": harvest, "owner": owner })))
+    };
+
+    values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[stock(world.soy_harvest, "company")],
+    )
+    .await;
+    assert!(!world.sources.calls().contains(&"shareholder_ids"));
+
+    values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[
+            stock(world.soy_harvest, "third_parties"),
+            stock(world.old_soy_harvest, "third_parties"),
+        ],
+    )
+    .await;
+    let calls = world.sources.calls();
+    assert_eq!(count(&calls, "shareholder_ids"), 1);
+    assert_eq!(count(&calls, "stock"), 3);
+}
+
+fn count(calls: &[&str], source: &str) -> usize {
+    calls.iter().filter(|call| **call == source).count()
+}
+
+#[tokio::test]
+async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        for (harvest, product, sacks) in [
+            (world.old_soy_harvest, world.soy, 9),
+            (world.corn_first, world.corn, 8),
+            (world.corn_untyped, world.corn, 6),
+        ] {
+            let traded = Traded {
+                quantity: sacks * SACK,
+                ..Traded::default()
+            };
+            figures.contracts.insert(
+                (harvest, product),
+                OpenContracts {
+                    to_deliver: sacks * SACK,
+                    to_receive: 0,
+                },
+            );
+            figures.positions.insert(
+                (harvest, product),
+                Position {
+                    bought: traded,
+                    sold: traded,
+                },
+            );
+        }
+    });
+    let ids = ["finance.contracts_to_deliver", "finance.position_sold"];
+    let cards: Vec<Value> = ids
+        .iter()
+        .flat_map(|id| {
+            [
+                json!({ "product_id": world.soy, "harvest": world.old_soy_harvest }),
+                json!({ "product_id": world.soy, "harvest": "current" }),
+                json!({ "product_id": world.corn, "harvest": "current" }),
+            ]
+            .map(|params| card(metric(id, params)))
+        })
+        .collect();
+
+    let answers = values_as(&world, &world.owner(), MERCHANT, &cards).await;
+
+    let shown: Vec<Vec<String>> = answers
+        .into_iter()
+        .map(|answer| match answer.state {
+            CardState::Ok {
+                shown: Shown::Value(value),
+                ..
+            } => vec![value],
+            CardState::Ok {
+                shown: Shown::Lines(lines),
+                ..
+            } => lines.into_iter().map(|line| line.value).collect(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let expected = [vec!["9.00"], vec!["150.00"], vec!["8.00", "6.00"]];
+    assert_eq!(shown, [expected.clone(), expected].concat());
+    let calls = world.sources.calls();
+    assert_eq!(count(&calls, "open_contracts"), 1);
+    assert_eq!(count(&calls, "positions"), 1);
 }
 
 #[tokio::test]

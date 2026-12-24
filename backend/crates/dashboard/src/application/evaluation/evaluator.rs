@@ -88,6 +88,13 @@ pub async fn evaluate(
     reader
         .load_harvests(harvest_ids.into_iter().collect())
         .await;
+    let crops: BTreeSet<String> = leaves
+        .iter()
+        .filter(|leaf| leaf.metric().only_by_harvest() && leaf.reads_current_harvest())
+        .filter_map(|leaf| leaf.params().product_id)
+        .filter_map(|id| reader.products().ok()?.get(&id)?.crop.clone())
+        .collect();
+    reader.load_harvests_in_progress(crops).await;
 
     let mut values = Vec::with_capacity(cards.len());
     for card in cards {
@@ -268,7 +275,7 @@ async fn read(
     let one = |amount: Option<Amount>, current: Option<Harvest>| {
         amount
             .map(|amount| Reading::One { amount, current })
-            .ok_or(CardState::DivisionByZero)
+            .ok_or_else(|| nothing_priced(leaf.metric()))
     };
     match selection {
         Selection::NoHarvest => one(figure(reader, leaf, product, None).await?, None),
@@ -285,11 +292,18 @@ async fn read(
                 }
             }
             if lines.is_empty() {
-                return Err(CardState::DivisionByZero);
+                return Err(nothing_priced(leaf.metric()));
             }
             Ok(Reading::Lines(lines))
         }
     }
+}
+
+fn nothing_priced(metric: Metric) -> CardState {
+    CardState::Unavailable(match metric {
+        Metric::AverageSalePrice => Unavailable::NoPricedSale,
+        _ => Unavailable::NoPricedPurchase,
+    })
 }
 
 async fn select_harvest(

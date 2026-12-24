@@ -61,6 +61,7 @@ pub async fn sum_stock_by_product(
     product_ids: &[Uuid],
     harvest_id: Option<Uuid>,
     owner: StockOwner,
+    left_out: &[Uuid],
 ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT p.id, COALESCE(sum(b.quantity), 0)::bigint
@@ -69,7 +70,7 @@ pub async fn sum_stock_by_product(
            ON b.company_id = p.company_id AND b.product_id = p.id
           AND b.harvest_id IS NOT DISTINCT FROM $3
           AND (b.owner_id IS NULL) = $4
-          AND ($4 OR b.quantity > 0)
+          AND ($4 OR (b.quantity > 0 AND b.owner_id <> ALL($5)))
          WHERE p.company_id = $1 AND p.id = ANY($2)
          GROUP BY p.id",
     )
@@ -77,6 +78,7 @@ pub async fn sum_stock_by_product(
     .bind(product_ids)
     .bind(harvest_id)
     .bind(owner == StockOwner::Company)
+    .bind(left_out)
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().collect())
@@ -490,10 +492,16 @@ mod tests {
 
         for harvest_id in [Some(seed.current.id()), Some(seed.previous.id()), None] {
             for owner in [StockOwner::Company, StockOwner::ThirdParties] {
-                let sums =
-                    sum_stock_by_product(&mut conn, seed.company_id, &products, harvest_id, owner)
-                        .await
-                        .unwrap();
+                let sums = sum_stock_by_product(
+                    &mut conn,
+                    seed.company_id,
+                    &products,
+                    harvest_id,
+                    owner,
+                    &[],
+                )
+                .await
+                .unwrap();
 
                 assert_eq!(sums.len(), products.len());
                 for product_id in products {
@@ -520,6 +528,7 @@ mod tests {
             &[product],
             current,
             StockOwner::Company,
+            &[],
         )
         .await
         .unwrap();
@@ -529,6 +538,7 @@ mod tests {
             &[product],
             current,
             StockOwner::ThirdParties,
+            &[],
         )
         .await
         .unwrap();
@@ -538,6 +548,7 @@ mod tests {
             &[product],
             None,
             StockOwner::Company,
+            &[],
         )
         .await
         .unwrap();
@@ -545,6 +556,41 @@ mod tests {
         assert_eq!(own[&product], 60_000_000);
         assert_eq!(third_parties[&product], 12_500_000);
         assert_eq!(without_harvest[&product], 70_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_owner_left_out_is_not_in_the_third_parties_sum_nor_changes_the_company_stock(
+        pool: PgPool,
+    ) {
+        let seed = seed(&pool).await;
+        let (partner, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let current = Some(seed.current.id());
+        for (owner_id, quantity) in [(partner, 300_000), (other, 20_000)] {
+            insert_balance(&pool, &seed.soybean, Some(owner_id), current, quantity).await;
+        }
+        let mut conn = pool.acquire().await.unwrap();
+        let product = seed.soybean.id();
+
+        for (owner, left_out, expected) in [
+            (StockOwner::ThirdParties, vec![], 12_820_000),
+            (StockOwner::ThirdParties, vec![partner], 12_520_000),
+            (StockOwner::ThirdParties, vec![partner, other], 12_500_000),
+            (StockOwner::ThirdParties, vec![Uuid::now_v7()], 12_820_000),
+            (StockOwner::Company, vec![partner, other], 60_000_000),
+        ] {
+            let sums = sum_stock_by_product(
+                &mut conn,
+                seed.company_id,
+                &[product],
+                current,
+                owner,
+                &left_out,
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(sums[&product], expected, "{owner:?} {left_out:?}");
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -564,6 +610,7 @@ mod tests {
                 &[product.id()],
                 harvest_id,
                 StockOwner::ThirdParties,
+                &[],
             )
             .await
             .unwrap();
@@ -585,6 +632,7 @@ mod tests {
                 &[seed.foreign.id(), Uuid::now_v7()],
                 foreign_harvest,
                 owner,
+                &[],
             )
             .await
             .unwrap();
@@ -594,6 +642,7 @@ mod tests {
                 &[seed.soybean.id()],
                 foreign_harvest,
                 owner,
+                &[],
             )
             .await
             .unwrap();
@@ -1004,6 +1053,7 @@ mod tests {
             &products,
             None,
             StockOwner::Company,
+            &[],
         )
         .await
         .unwrap();

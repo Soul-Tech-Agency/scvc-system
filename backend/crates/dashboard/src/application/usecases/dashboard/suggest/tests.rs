@@ -253,6 +253,54 @@ async fn it_stops_before_a_layout_needs_more_than_48_calls() {
 }
 
 #[tokio::test]
+async fn a_merchant_with_4_crops_and_4_harvests_of_each_gets_every_suggestion() {
+    let suggesting = Suggesting::new();
+    let world = &suggesting.world;
+    world.sources.change(|figures| {
+        figures.products.clear();
+        for index in 0..4 {
+            let crop = format!("crop-{index}");
+            let grain = product(&crop, Some(&crop), ProductMeasure::Kilogram);
+            for season in [None, Some("first"), Some("second"), Some("third")] {
+                let current = harvest(&crop, &crop, season, 5, 5);
+                let key = (current.id, grain.id);
+                figures
+                    .stock
+                    .insert((Some(current.id), StockOwner::Company, grain.id), SACK);
+                let contracts = figures.contracts[&(world.soy_harvest, world.soy)];
+                let position = figures.positions[&(world.soy_harvest, world.soy)];
+                figures.contracts.insert(key, contracts);
+                figures.positions.insert(key, position);
+                figures.harvests.push(current);
+            }
+            figures.products.push(grain);
+        }
+    });
+
+    let reports = world.member(&["contract:read", "finance_report:read"]);
+    for (actor, cards) in [(world.owner(), 21), (reports, 12)] {
+        let suggesting = Suggesting {
+            world: World {
+                sources: world.sources.clone(),
+                ..World::new()
+            },
+            repository: Arc::default(),
+        };
+        let before = world.sources.calls();
+
+        let answer = suggesting.suggest(&actor, MERCHANT, 0).await.unwrap();
+
+        assert!(!answer.truncated);
+        assert_eq!(answer.data.layout.cards().len(), cards);
+        let calls = world.sources.calls().split_off(before.len());
+        for source in ["open_contracts", "positions"] {
+            let count = calls.iter().filter(|call| **call == source).count();
+            assert_eq!(count, 1, "{source}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_long_product_name_is_cut_at_60_characters() {
     let suggesting = Suggesting::new();
     suggesting

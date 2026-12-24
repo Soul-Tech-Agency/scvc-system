@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
 use crate::application::ports::finance_figures::{
-    OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    ByHarvest, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
@@ -41,6 +41,7 @@ pub struct SourceReader {
     open_contracts: Memo<Uuid, ByProduct<OpenContracts>>,
     unsigned_contracts: Memo<(), i64>,
     positions: Memo<Uuid, ByProduct<Position>>,
+    shareholder_ids: Memo<(), Arc<Vec<Uuid>>>,
     third_party_grain: Memo<(), Arc<Vec<ThirdPartyGrain>>>,
     receiving_capacity: Memo<(), Arc<ReceivingCapacity>>,
     board_prices: Memo<(), ByProduct<i64>>,
@@ -97,6 +98,7 @@ impl SourceReader {
             open_contracts: HashMap::new(),
             unsigned_contracts: HashMap::new(),
             positions: HashMap::new(),
+            shareholder_ids: HashMap::new(),
             third_party_grain: HashMap::new(),
             receiving_capacity: HashMap::new(),
             board_prices: HashMap::new(),
@@ -164,6 +166,12 @@ impl SourceReader {
         }
     }
 
+    pub async fn load_harvests_in_progress(&mut self, crops: BTreeSet<String>) {
+        for crop in crops {
+            self.harvests_in_progress(&crop).await.ok();
+        }
+    }
+
     pub async fn harvests_in_progress(&mut self, crop: &str) -> Result<Vec<Harvest>, Failure> {
         remembered!(
             self.in_progress[crop.to_string()],
@@ -206,15 +214,20 @@ impl SourceReader {
         &mut self,
         harvest_id: Uuid,
     ) -> Result<ByProduct<OpenContracts>, Failure> {
-        remembered!(
-            self.open_contracts[harvest_id],
-            read!(
-                self,
-                "open contracts",
-                open_contracts(harvest_id, &self.product_ids)
-            )
-            .map(Arc::new)
-        )
+        if let Some(known) = self.open_contracts.get(&harvest_id) {
+            return known.clone();
+        }
+        let ids = self.known_harvest_ids(harvest_id, &self.open_contracts);
+        let answer = read!(
+            self,
+            "open contracts",
+            open_contracts(&ids, &self.product_ids)
+        );
+        keep_by_harvest(&mut self.open_contracts, ids, answer);
+        self.open_contracts
+            .get(&harvest_id)
+            .cloned()
+            .unwrap_or(Err(Failure::Source))
     }
 
     pub async fn unsigned_contracts(&mut self) -> Result<i64, Failure> {
@@ -225,14 +238,36 @@ impl SourceReader {
     }
 
     pub async fn positions(&mut self, harvest_id: Uuid) -> Result<ByProduct<Position>, Failure> {
+        if let Some(known) = self.positions.get(&harvest_id) {
+            return known.clone();
+        }
+        let ids = self.known_harvest_ids(harvest_id, &self.positions);
+        let answer = read!(self, "harvest position", positions(&ids, &self.product_ids));
+        keep_by_harvest(&mut self.positions, ids, answer);
+        self.positions
+            .get(&harvest_id)
+            .cloned()
+            .unwrap_or(Err(Failure::Source))
+    }
+
+    fn known_harvest_ids<V>(&self, asked: Uuid, read: &Memo<Uuid, ByProduct<V>>) -> Vec<Uuid> {
+        let in_progress = self.in_progress.values().flatten().flatten();
+        let known: BTreeSet<Uuid> = self
+            .harvests
+            .values()
+            .chain(in_progress)
+            .map(|harvest| harvest.id)
+            .chain([asked])
+            .filter(|id| !read.contains_key(id))
+            .collect();
+        known.into_iter().collect()
+    }
+
+    async fn shareholder_ids(&mut self) -> Result<Arc<Vec<Uuid>>, Failure> {
         remembered!(
-            self.positions[harvest_id],
-            read!(
-                self,
-                "harvest position",
-                positions(harvest_id, &self.product_ids)
-            )
-            .map(Arc::new)
+            self.shareholder_ids[()],
+            read!(self, "shareholders", shareholder_ids())
+                .map(|ids| Arc::new(ids.into_iter().collect()))
         )
     }
 
@@ -263,9 +298,18 @@ impl SourceReader {
         harvest_id: Option<Uuid>,
         owner: StockOwner,
     ) -> Result<ByProduct<i128>, Failure> {
+        let left_out = match owner {
+            StockOwner::Company => Arc::default(),
+            StockOwner::ThirdParties => self.shareholder_ids().await?,
+        };
         remembered!(
             self.stock[(harvest_id, owner)],
-            read!(self, "stock", stock(harvest_id, owner, &self.product_ids)).map(Arc::new)
+            read!(
+                self,
+                "stock",
+                stock(harvest_id, owner, &left_out, &self.product_ids)
+            )
+            .map(Arc::new)
         )
     }
 
@@ -290,6 +334,20 @@ impl SourceReader {
             company_id: self.company_id,
             time_limit: left.min(CALL_LIMIT),
         })
+    }
+}
+
+fn keep_by_harvest<V>(
+    memo: &mut Memo<Uuid, ByProduct<V>>,
+    harvest_ids: Vec<Uuid>,
+    answer: Result<ByHarvest<V>, Failure>,
+) {
+    match answer {
+        Ok(mut products) => memo.extend(harvest_ids.into_iter().map(|id| {
+            let products = products.remove(&id).unwrap_or_default();
+            (id, Ok(Arc::new(products)))
+        })),
+        Err(failure) => memo.extend(harvest_ids.into_iter().map(|id| (id, Err(failure)))),
     }
 }
 
