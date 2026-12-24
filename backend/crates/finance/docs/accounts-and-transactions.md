@@ -76,7 +76,7 @@ Money in or out of an account.
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `account_name_in_use` | 409 | Já existe uma conta com este nome nesta companhia. | account `register` or `update` with the name of another account not removed |
+| `account_name_in_use` | 409 | Já existe uma conta ou um cartão com este nome nesta companhia. | account `register` or `update` with the name of another account not removed |
 | `account_has_transactions` | 422 | O tipo da conta não pode mudar depois do primeiro lançamento. (`field: kind`) / A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa}). (`field: opening_on`) / A conta tem lançamentos e não pode ser apagada. | account `update` of the kind after a transaction, or of the opening date after the first live one; account `purge` of an account with transactions |
 | `account_has_balance` | 422 | A conta ainda tem saldo. Zere o saldo antes de remover. | account `remove` with a balance |
 | `transaction_from_settlement` | 422 | Este lançamento é de uma baixa: estorne a baixa para removê-lo. | transaction `remove` of a settlement's transaction |

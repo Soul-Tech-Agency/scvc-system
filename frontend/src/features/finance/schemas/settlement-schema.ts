@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/formatters";
 export const SETTLEMENT_MESSAGES = {
   installment: "Escolha a parcela.",
   account: "Escolha a conta.",
+  accountOrCard: "Escolha a conta ou o cartão.",
   amount: "Informe o valor.",
   date: "Informe a data da baixa.",
   exceeds: (owed: number) => `O valor não pode passar do que falta: ${formatMoney(owed)}.`,
@@ -48,10 +49,12 @@ export function settlementFormSchema({
   owedOf,
   direction,
   fixedNet = null,
+  withCards = false,
 }: {
   owedOf: (installment: number) => number | null;
   direction: "in" | "out";
   fixedNet?: { net: number; message: string } | null;
+  withCards?: boolean;
 }) {
   return z
     .object({
@@ -70,7 +73,9 @@ export function settlementFormSchema({
       };
       const installment = values.installment === null ? null : Number(values.installment);
       if (installment === null) add("installment", SETTLEMENT_MESSAGES.installment);
-      if (values.account === null) add("account", SETTLEMENT_MESSAGES.account);
+      if (values.account === null) {
+        add("account", withCards ? SETTLEMENT_MESSAGES.accountOrCard : SETTLEMENT_MESSAGES.account);
+      }
       const amount = amountSchema.safeParse(values.amount);
       const interest = extraSchema.safeParse(values.interest);
       const discount = extraSchema.safeParse(values.discount);

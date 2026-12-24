@@ -127,6 +127,8 @@ export function removedAccountLabel(name: string | null): string {
   return name ? `${name} (removida)` : REMOVED_ACCOUNT_LABEL;
 }
 
+const SAVED_CARD = "__saved-card__";
+
 function savedLine(settlement: EditableSettlement): string {
   const where = settlement.account_name ? `, na conta ${settlement.account_name}` : `, na ${REMOVED_ACCOUNT_LABEL.toLocaleLowerCase("pt-BR")}`;
   return `Hoje: ${formatMoney(settlement.amount)} em ${formatCalendarDate(settlement.settled_on)}${where}`;
@@ -140,8 +142,10 @@ function accountChanges(
   settlement: EditableSettlement,
   choice: string,
   card: Card | null,
+  picked: boolean,
 ): Pick<UpdateSettlementBody, "account_id" | "card_id"> {
-  if (choice === savedChoice(settlement)) return {};
+  const moves = picked && card !== null && card.bank_account_id !== settlement.account_id;
+  if (choice === savedChoice(settlement) && !moves) return {};
   const account = card?.bank_account_id ?? choice;
   const moved = account !== settlement.account_id ? { account_id: account } : {};
   if (card) return { ...moved, card_id: card.id };
@@ -153,9 +157,10 @@ export function settlementChanges(
   values: SettlementFormValues,
   removed: boolean,
   card: Card | null = null,
+  picked = false,
 ): Omit<UpdateSettlementBody, "version"> {
   const changes: Omit<UpdateSettlementBody, "version"> =
-    removed ? {} : accountChanges(settlement, values.account, card);
+    removed ? {} : accountChanges(settlement, values.account, card, picked);
   if (!removed && values.amount !== settlement.amount) changes.amount = values.amount;
   if (values.interest !== settlement.interest) changes.interest = values.interest;
   if (values.discount !== settlement.discount) changes.discount = values.discount;
@@ -206,6 +211,12 @@ function EditForm({
   const cards = useCards({ enabled: canReadAccounts && !removed });
   const cardOf = (choice: string | null | undefined) =>
     (cards.data?.data ?? []).find((card) => card.id === choice) ?? null;
+  const withCards = (cards.data?.data.length ?? 0) > 0;
+  const [picked, setPicked] = useState(false);
+  const savedCard = settlement.card;
+  const currentCard = cardOf(savedCard?.id);
+  const keepsOldAccount =
+    !picked && currentCard !== null && currentCard.bank_account_id !== settlement.account_id;
   const installment = title.installments.find((each) => each.number === settlement.installment_number) ?? null;
   const limit = (installment?.open ?? 0) + settlement.amount;
   const removedName = settlement.account_name;
@@ -216,8 +227,9 @@ function EditForm({
         owedOf: (number) => (number === settlement.installment_number ? limit : null),
         direction: texts.direction,
         fixedNet: removed ? { net: settlement.net, message: removedMessage } : null,
+        withCards,
       }),
-    [limit, settlement.installment_number, settlement.net, texts.direction, removed, removedMessage],
+    [limit, settlement.installment_number, settlement.net, texts.direction, removed, removedMessage, withCards],
   );
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
     resolver: zodResolver(schema),
@@ -271,6 +283,7 @@ function EditForm({
       return;
     }
     form.reset(defaultsOf(saved));
+    setPicked(false);
     setAccountName(saved.account_name);
     setExtrasOpen(saved.interest > 0 || saved.discount > 0);
     form.setFocus(removed ? "date" : "amount");
@@ -278,7 +291,7 @@ function EditForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
-    const changes = settlementChanges(settlement, valid, removed, cardOf(valid.account));
+    const changes = settlementChanges(settlement, valid, removed, cardOf(valid.account), picked);
     if (Object.keys(changes).length === 0) {
       onCancel();
       return;
@@ -334,13 +347,13 @@ function EditForm({
             {...controlProps}
             ref={field.ref}
             cards
-            savedCard={settlement.card}
-            value={field.value}
+            savedCard={savedCard && keepsOldAccount ? { ...savedCard, id: SAVED_CARD } : savedCard}
+            value={keepsOldAccount && field.value === savedCard?.id ? SAVED_CARD : field.value}
             onChange={(next, account) => {
+              setPicked(true);
               setAccountName(
-                next === savedChoice(settlement)
-                  ? settlement.account_name
-                  : (cardOf(next)?.bank_account_name ?? account?.name ?? null),
+                cardOf(next)?.bank_account_name ??
+                  (next === savedChoice(settlement) ? settlement.account_name : (account?.name ?? null)),
               );
               field.onChange(next);
             }}

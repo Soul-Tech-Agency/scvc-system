@@ -31,21 +31,23 @@ Row menu "Ações do cartão {nome}": "Editar" (or "Ver" without `account:update
 | Nome | `Input`, up to 200 | yes | "Informe o nome do cartão." · from the API: a name in use by an account or a card, a card number in the name | `name` |
 | Bandeira | `Input`, up to 200 | yes | "Informe a bandeira do cartão." · "A bandeira não pode ter números." | `brand` |
 | 4 últimos dígitos | `Input`, `inputMode="numeric"`; helper "Nunca digite o número inteiro, o código de segurança nem a validade." | yes | "Informe os 4 últimos dígitos do cartão." · "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos." | `last_digits` |
-| Conta do débito | `AccountSelect`, bank accounts only; on edit, helper "Trocar a conta vale só para os próximos pagamentos." | yes | "Escolha a conta do débito." | `bank_account_id` |
+| Conta do débito | `AccountSelect`, bank accounts only, empty text "Nenhuma conta do tipo Banco encontrada."; on edit, helper "Trocar a conta vale só para os próximos pagamentos." | yes | "Escolha a conta do débito." | `bank_account_id` |
 
-"Cadastrar cartão" and "Salvar" go back to Contas e caixa with the toast "Cartão cadastrado." or "Alterações salvas.". A `PATCH` sends only what changed, with `version`. A 409 `conflict` shows "Este cartão foi alterado por outra pessoa. Atualize e tente de novo." with "Atualizar". Without `account:update` the page shows the same values as text. There is no field for the full number, the security code or the expiry date.
+"Cadastrar cartão" and "Salvar" go back to Contas e caixa with the toast "Cartão cadastrado." or "Alterações salvas.". A `PATCH` sends only what changed, with `version`. A 409 `conflict` shows "Este cartão foi alterado por outra pessoa. Atualize e tente de novo." with "Atualizar". Without `account:update` the page shows the same values as text. A 404 on saving reads the accounts again: when it is the account that is gone, the field is emptied and shows "Escolha a conta do débito."; otherwise the API's message is a toast. There is no field for the full number, the security code or the expiry date.
 
 ## Remover
 
-`ConfirmDialog` (`simple`): "Remover o cartão {nome}?" · "Ele sai da lista de cartões. Os pagamentos feitos com ele continuam com o nome dele. Esta ação não pode ser desfeita." · "Cancelar" and "Remover". Toast "Cartão removido.". A card already gone closes the dialog and reloads the list. An account a card debits can't be removed: the account's dialog shows the API's message.
+`ConfirmDialog` (`simple`): "Remover {nome}?" · "Ele sai da lista de cartões. Os pagamentos feitos com ele continuam com o nome dele. Esta ação não pode ser desfeita." · "Cancelar" and "Remover". Toast "Cartão removido.". A card already gone closes the dialog and reloads the list. An account a card debits can't be removed: the account's dialog shows the API's message.
 
 ## Paying with a card
 
 - In "Dar baixa" and "Editar baixa" the account's picker also lists the cards, each with "Débito em {conta}" on its second line. The groups are "Contas" (or "Desta companhia" when other companies offer accounts), "Cartões", and "De outras companhias".
-- Choosing a card sends `card_id` and its bank account as `account_id`. Choosing an account sends no card, and on an edit clears the saved one.
+- While there is a card in the list, the picker's placeholder is "Escolha a conta ou o cartão" and its empty error "Escolha a conta ou o cartão."; without cards they stay "Escolha a conta" and "Escolha a conta.".
+- The focus goes to the picker when the accounts and the cards arrive, unless the person already used the form.
+- Choosing a card sends `card_id` and its bank account as `account_id`. Choosing an account sends no card, and on an edit clears the saved one. When the saved card debits another account now, the payment stays on its account until the card is chosen again; choosing it sends the card and its new account.
 - 409 `card_account_changed` lands under the field, and the cards are read again.
 - If the cards can't be read, the group shows "Não foi possível carregar os cartões." and the accounts are still offered.
-- The conta's payments show "No cartão {nome}" under the account, and the extrato shows it after the origin ("Baixa de conta a pagar · No cartão {nome}"), also when the card was removed since.
+- The conta's payments show "Com {nome}" under the account, and the extrato shows it after the origin ("Baixa de conta a pagar · Com {nome}"), also when the card was removed since.
 
 ## Accessibility
 

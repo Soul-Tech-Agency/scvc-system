@@ -39,7 +39,7 @@ Audit: `finance.card.register`, `finance.card.update`, and `finance.card.remove`
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `account_name_in_use` | 409 | Já existe uma conta com este nome nesta companhia. | a card or an account takes the name of another card or account not removed |
+| `account_name_in_use` | 409 | Já existe uma conta ou um cartão com este nome nesta companhia. | a card or an account takes the name of another card or account not removed |
 | `account_has_card` | 422 | Esta conta está ligada ao cartão {nome}. Troque a conta do cartão antes. | removing, purging or changing the kind of an account a card debits |
 | `account_has_card` | 422 | Esta conta tem um cartão removido ligado a ela e não pode ser apagada. | purging an account that only removed cards point to |
 | `card_account_changed` | 409 | Este cartão debita de outra conta agora. Escolha o cartão de novo. | a payment whose `account_id` isn't the one the card debits |

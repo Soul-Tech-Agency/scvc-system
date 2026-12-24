@@ -16,7 +16,7 @@ use crate::application::repositories::traits::unit_of_work::{
 use crate::application::usecases::{Repositories, conflict, rule};
 use crate::enterprise::entities::account::{Account, BankDetails};
 
-pub const NAME_IN_USE: &str = "Já existe uma conta com este nome nesta companhia.";
+pub const NAME_IN_USE: &str = "Já existe uma conta ou um cartão com este nome nesta companhia.";
 
 pub const PERSONAL_FIELDS: [&str; 4] = ["/name", "/bank/bank_code", "/bank/branch", "/bank/number"];
 

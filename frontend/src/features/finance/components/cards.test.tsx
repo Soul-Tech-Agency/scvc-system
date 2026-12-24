@@ -99,7 +99,7 @@ describe("the cards in Contas e caixa", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações do cartão Cartão da oficina" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover o cartão Cartão da oficina?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover Cartão da oficina?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Cartão removido."));
@@ -166,7 +166,7 @@ describe("the card form", () => {
   });
 
   it("puts a taken name on its field", async () => {
-    const taken = "Já existe uma conta com este nome nesta companhia.";
+    const taken = "Já existe uma conta ou um cartão com este nome nesta companhia.";
     serveAccounts([anAccount()]);
     server.use(http.post("/cards", ({ response }) => response(409).json(errorBody("account_name_in_use", taken))));
     renderPage(<CardCreatePage />);
@@ -205,6 +205,31 @@ describe("the card form", () => {
     serveCards([aDebitCard({ name: "Cartão do posto", version: 1 })]);
     await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(field("Nome")).toHaveValue("Cartão do posto"));
+  });
+
+  it("asks for the account again when it was removed while saving", async () => {
+    serveAccounts([anAccount(), anAccount({ id: OTHER_BANK, name: "Outro banco" })]);
+    serveCards([aDebitCard()]);
+    renderPage(<CardEditPage id={DEBIT_CARD_ID} />);
+    await screen.findByRole("heading", { level: 1, name: "Cartão da oficina" });
+    await chooseBank(/Outro banco/);
+    const accounts = serveAccounts([anAccount()]);
+    server.use(
+      http.patch("/cards/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    const account = screen.getByRole("combobox", { name: "Conta do débito" });
+    await waitFor(() => expect(account).toHaveAccessibleDescription(/Escolha a conta do débito\./));
+    expect(account).toHaveTextContent("Escolha a conta");
+    await waitFor(() => expect(accounts.queries.length).toBeGreaterThan(0));
+  });
+
+  it("says when there is no bank account", async () => {
+    serveAccounts([aCashBox()]);
+    renderPage(<CardCreatePage />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Conta do débito" }));
+    expect(await screen.findByText("Nenhuma conta do tipo Banco encontrada.")).toBeInTheDocument();
   });
 
   it("shows the card without fields to a reader", async () => {

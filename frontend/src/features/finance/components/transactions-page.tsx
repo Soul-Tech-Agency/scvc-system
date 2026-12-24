@@ -29,7 +29,7 @@ import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePe
 import { useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
 import { useTransactions, type Transaction } from "../api/transactions";
-import { onCard } from "../lib/card-texts";
+import { withCard } from "../lib/card-texts";
 import {
   DIRECTIONS,
   NOT_APPLICABLE_TEXT,
@@ -149,7 +149,7 @@ function OriginLine({
       directionOf(transaction) === "out"
         ? TRANSACTIONS_TEXTS.payableSettlement
         : TRANSACTIONS_TEXTS.receivableSettlement;
-    const card = transaction.card ? ` · ${onCard(transaction.card.name)}` : "";
+    const card = transaction.card ? ` · ${withCard(transaction.card.name)}` : "";
     if (canSeeTitles && transaction.title_id) {
       return (
         <>

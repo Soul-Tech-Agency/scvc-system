@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -91,8 +92,94 @@ describe("paying with a debit card", () => {
 
     const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(field).toHaveAccessibleDescription(message));
-    expect(field).toHaveTextContent("Escolha a conta");
+    expect(field).toHaveTextContent("Escolha a conta ou o cartão");
     await waitFor(() => expect(cards.queries.length).toBeGreaterThan(before));
+  });
+
+  it("sends no card when an account is chosen after a card", async () => {
+    serveAccounts([anAccount(), otherBank]);
+    serveCards([aDebitCard()]);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/settlements", async ({ request, response }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return response(201).json({ data: aSettlement() });
+      }),
+    );
+    const dialog = await openDialog();
+    await pick(dialog, "Pagar com", /Cartão da oficina/);
+    await pick(dialog, "Pagar com", /^Outro banco/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].account_id).toBe(CASH_ID);
+    expect(bodies[0]).not.toHaveProperty("card_id");
+  });
+
+  it("closes and says so when the card was removed while paying", async () => {
+    serveAccounts([anAccount(), otherBank]);
+    const cards = serveCards([aDebitCard()]);
+    server.use(
+      http.post("/settlements", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    const onOpenChange = vi.fn();
+    const said = vi.spyOn(notify, "error");
+    renderPage(<SettlementDialog open onOpenChange={onOpenChange} title={aTitle()} />);
+    const dialog = await screen.findByRole("dialog");
+    await pick(dialog, "Pagar com", /Cartão da oficina/);
+    const before = cards.queries.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(said).toHaveBeenCalledWith("Registro não encontrado.");
+    await waitFor(() => expect(cards.queries.length).toBeGreaterThan(before));
+  });
+
+  it("asks for an account or a card only when there is a card", async () => {
+    serveAccounts([anAccount(), otherBank]);
+    serveCards([aDebitCard()]);
+    const dialog = await openDialog();
+    const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await waitFor(() => expect(field).toHaveTextContent("Escolha a conta ou o cartão"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(field).toHaveAccessibleDescription("Escolha a conta ou o cartão."));
+  });
+
+  it("asks for an account when there is no card", async () => {
+    serveAccounts([anAccount(), otherBank]);
+    serveCards([]);
+    const dialog = await openDialog();
+    const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveTextContent("Escolha a conta");
+    expect(field).not.toHaveTextContent("cartão");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(field).toHaveAccessibleDescription("Escolha a conta."));
+  });
+
+  it("keeps the focus where the person types when the cards arrive late", async () => {
+    serveAccounts([anAccount(), otherBank]);
+    let release = () => {};
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/cards", async ({ response }) => {
+        await late;
+        return response(200).json({ data: [aDebitCard()], meta: { page: 1, per_page: 100, total: 1 } });
+      }),
+    );
+    const dialog = await openDialog();
+    const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
+    await userEvent.clear(value);
+    await userEvent.type(value, "9");
+    release();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Escolha a conta ou o cartão"),
+    );
+    expect(value).toHaveFocus();
+    await userEvent.keyboard("0000");
+    expect(value).toHaveValue("900,00");
   });
 
   it("says when the cards could not be read and still pays from an account", async () => {
@@ -143,7 +230,7 @@ describe("the card of a payment", () => {
     serveAccounts([anAccount()]);
     serveTitle(() => title);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    expect((await screen.findAllByText("No cartão Cartão da oficina"))[0]).toBeInTheDocument();
+    expect((await screen.findAllByText("Com Cartão da oficina"))[0]).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Sicredi Principal" })[0]).toBeInTheDocument();
   });
 
@@ -151,7 +238,7 @@ describe("the card of a payment", () => {
     serveAccounts([anAccount()]);
     serveTransactions(() => [aTransaction({ origin: "settlement", title_id: TITLE_ID, category_id: null, card: mark })]);
     renderPage(<TransactionsPage />);
-    expect((await screen.findAllByText(/· No cartão Cartão da oficina/))[0]).toBeInTheDocument();
+    expect((await screen.findAllByText(/· Com Cartão da oficina/))[0]).toBeInTheDocument();
   });
 
   it("stays when only the value changes, also after the card was removed", async () => {
@@ -169,6 +256,33 @@ describe("the card of a payment", () => {
     expect(within(dialog).getAllByText(/^Sai da conta Outro banco: /)[0]).toBeInTheDocument();
     await save(dialog);
     await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, card_id: OTHER_CARD, version: 4 }]));
+  });
+
+  const moved = aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" });
+
+  it("moves the payment when the card debits another account now and is chosen again", async () => {
+    const { dialog, served } = await edit(paid, [moved]);
+    await waitFor(() => expect(within(dialog).getAllByText(/^Sai da conta Sicredi Principal: /)[0]).toBeInTheDocument());
+    await pick(dialog, "Pagar com", /Cartão da oficina/);
+    expect(within(dialog).getAllByText(/^Sai da conta Outro banco: /)[0]).toBeInTheDocument();
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, card_id: DEBIT_CARD_ID, version: 4 }]));
+  });
+
+  it("stays on its account when the card debits another one now and only the value changes", async () => {
+    const { dialog, served } = await edit(paid, [moved]);
+    const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
+    await userEvent.clear(value);
+    await userEvent.type(value, "90000");
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ amount: 90_000, version: 4 }]));
+  });
+
+  it("is cleared by choosing another account", async () => {
+    const { dialog, served } = await edit();
+    await pick(dialog, "Pagar com", /^Outro banco/);
+    await save(dialog);
+    await waitFor(() => expect(served.bodies).toEqual([{ account_id: CASH_ID, version: 4 }]));
   });
 
   it("is cleared by choosing its own account", async () => {

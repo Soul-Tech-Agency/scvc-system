@@ -21,10 +21,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError, type ApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 
+import { accountQueryOptions } from "../api/accounts";
 import {
   cardQueryOptions,
   useCard,
@@ -33,10 +34,11 @@ import {
   type Card,
   type UpdateCardBody,
 } from "../api/cards";
+import { financeAccountKeys } from "../api/keys";
 import { CARD_TEXTS } from "../lib/card-texts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
-import { cardFormSchema, type CardFormInput, type CardFormValues } from "../schemas/card-schema";
+import { CARD_MESSAGES, cardFormSchema, type CardFormInput, type CardFormValues } from "../schemas/card-schema";
 import { AccountSelect } from "./account-select";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { RemoveCardDialog } from "./remove-card-dialog";
@@ -45,7 +47,7 @@ const LIST_PATH = FINANCE_PATHS.accounts;
 const TRAIL = [{ label: "Contas e caixa", href: LIST_PATH }] as const;
 
 const API_ERRORS: ApiErrorOptions<CardFormInput> = {
-  codes: { account_name_in_use: "name", conflict: "none" },
+  codes: { account_name_in_use: "name", conflict: "none", not_found: "none" },
   fields: {
     name: "name",
     brand: "brand",
@@ -107,10 +109,34 @@ function CardForm({ card }: { card: Card | null }) {
     }
   };
 
+  const accountIsGone = async (id: string): Promise<boolean> => {
+    try {
+      const account = await queryClient.fetchQuery({ ...accountQueryOptions(id), staleTime: 0, retry: false });
+      return account.deleted_at !== null;
+    } catch (error) {
+      return isNotFound(error);
+    }
+  };
+
+  const showNotFound = async (error: ApiError, account: string | undefined) => {
+    void queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() });
+    if (account === undefined || !(await accountIsGone(account))) {
+      notify.error(error.message);
+      return;
+    }
+    form.setValue("bank_account_id", null);
+    form.setError("bank_account_id", { type: error.code, message: CARD_MESSAGES.account }, { shouldFocus: true });
+  };
+
   const onSubmit = async (values: CardFormValues) => {
     setConflict(false);
     if (!current) {
-      await register.mutateAsync({ kind: "debit", ...values });
+      try {
+        await register.mutateAsync({ kind: "debit", ...values });
+      } catch (error) {
+        if (isApiError(error) && isNotFound(error)) await showNotFound(error, values.bank_account_id);
+        throw error;
+      }
       notify.success(CARD_TEXTS.created);
       router.push(LIST_PATH);
       return;
@@ -121,6 +147,7 @@ function CardForm({ card }: { card: Card | null }) {
         await update.mutateAsync({ ...body, version: current.version });
       } catch (error) {
         if (isApiError(error) && error.code === "conflict") setConflict(true);
+        if (isApiError(error) && isNotFound(error)) await showNotFound(error, body.bank_account_id ?? undefined);
         throw error;
       }
     }

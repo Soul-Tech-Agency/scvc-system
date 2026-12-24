@@ -227,6 +227,7 @@ function SettlementForm({
   const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
   const cards = useCards({ enabled: canReadAccounts, companyId: upload.companyId });
   const cardRows = cards.data?.data ?? [];
+  const withCards = cardRows.length > 0;
   const open = openInstallments(title);
   const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
   const owedOf = useMemo(() => {
@@ -234,8 +235,8 @@ function SettlementForm({
     return (number: number) => byNumber.get(number) ?? null;
   }, [title.installments]);
   const schema = useMemo(
-    () => settlementFormSchema({ owedOf, direction: texts.direction }),
-    [owedOf, texts.direction],
+    () => settlementFormSchema({ owedOf, direction: texts.direction, withCards }),
+    [owedOf, texts.direction, withCards],
   );
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
@@ -255,6 +256,10 @@ function SettlementForm({
   const typedAmount = useRef(false);
   const accountTouched = useRef(false);
   const focused = useRef(false);
+  const interacted = useRef(false);
+  const markInteracted = () => {
+    interacted.current = true;
+  };
   const [conflict, setConflict] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
   const list = accounts.data?.data ?? [];
@@ -292,6 +297,7 @@ function SettlementForm({
     if (focused.current) return;
     if (canReadAccounts && (accountCount === null || cards.isPending)) return;
     focused.current = true;
+    if (interacted.current) return;
     form.setFocus(canReadAccounts && (accountCount ?? 0) + cardRows.length > 1 ? "account" : "amount");
   }, [accountCount, cardRows.length, cards.isPending, canReadAccounts, form]);
 
@@ -455,7 +461,11 @@ function SettlementForm({
   return (
     <>
       {upload.view && receipt.file ? <ReceiptUploadRow file={receipt.file} upload={upload} /> : null}
-      <div hidden={upload.view !== null}>
+      <div
+        hidden={upload.view !== null}
+        onKeyDownCapture={markInteracted}
+        onPointerDownCapture={markInteracted}
+      >
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
           <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />

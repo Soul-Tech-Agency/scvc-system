@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
-import { onCard } from "../lib/card-texts";
+import { withCard } from "../lib/card-texts";
 import {
   BROKERAGE_ORIGIN,
   isIntercompanyOrigin,
@@ -454,7 +454,7 @@ function AccountName({ settlement, kind }: { settlement: Settlement; kind: Title
   return (
     <span className="flex flex-col wrap-anywhere">
       <span>{account}</span>
-      <span className="text-sm text-muted-foreground">{onCard(settlement.card.name)}</span>
+      <span className="text-sm text-muted-foreground">{withCard(settlement.card.name)}</span>
     </span>
   );
 }

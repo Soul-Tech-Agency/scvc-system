@@ -11,6 +11,8 @@ export const CARD_TEXTS = {
   accountHelp: "Trocar a conta vale só para os próximos pagamentos.",
   payWith: "Pagar com",
   accountsGroup: "Contas",
+  chooseAccountOrCard: "Escolha a conta ou o cartão",
+  noBankAccount: "Nenhuma conta do tipo Banco encontrada.",
   loadError: "Não foi possível carregar os cartões.",
   created: "Cartão cadastrado.",
   saved: "Alterações salvas.",
@@ -26,8 +28,8 @@ export function debitedFrom(account: string): string {
   return `Débito em ${account}`;
 }
 
-export function onCard(name: string): string {
-  return `No cartão ${name}`;
+export function withCard(name: string): string {
+  return `Com ${name}`;
 }
 
 export function cardNumberText(card: { brand: string; last_digits: string }): string {
@@ -35,5 +37,5 @@ export function cardNumberText(card: { brand: string; last_digits: string }): st
 }
 
 export function removeCardTitle(name: string): string {
-  return `Remover o cartão ${name}?`;
+  return `Remover ${name}?`;
 }

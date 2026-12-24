@@ -54,7 +54,7 @@ export function AccountSelect({
   cards = false,
   savedCard = null,
   companyId,
-  placeholder = ACCOUNT_PLACEHOLDER,
+  placeholder,
   disabled,
   className,
   ref,
@@ -150,11 +150,11 @@ export function AccountSelect({
       isPending={list.isPending}
       isError={list.isError}
       onRetry={() => void list.refetch()}
-      emptyText={ACCOUNT_EMPTY_TEXT}
+      emptyText={kind === "bank" ? CARD_TEXTS.noBankAccount : ACCOUNT_EMPTY_TEXT}
       variant={variant}
       label={label}
       allOptionLabel={ALL_ACCOUNTS_LABEL}
-      placeholder={placeholder}
+      placeholder={placeholder ?? (cardRows.length > 0 ? CARD_TEXTS.chooseAccountOrCard : ACCOUNT_PLACEHOLDER)}
       selectedName={name}
       loadingName={loadingName}
       action={

@@ -26,7 +26,7 @@ const paid = aTitle({
   status: "settled",
   settled_amount: 184_000,
   open_amount: 0,
-  installments: [anInstallment({ status: "settled", settled: 184_000, open: 0 })],
+  installments: [anInstallment({ status: "settled", settled: 184_000, settled_money: 184_000, open: 0 })],
   settlements: [aSettlement({ amount: 184_000, net: 184_000, card: { id: card.id, kind: "debit", name: card.name } })],
 });
 
@@ -125,11 +125,11 @@ test.describe("debit cards @visual", () => {
         ]),
       }),
     });
-    await expect(page.getByText("No cartão Cartão da oficina").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("Com Cartão da oficina").filter({ visible: true })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
     await page.goto(`/financeiro/lancamentos?conta=${card.bank_account_id}`);
-    await expect(page.getByText("No cartão Cartão da oficina").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("Com Cartão da oficina").filter({ visible: true })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
