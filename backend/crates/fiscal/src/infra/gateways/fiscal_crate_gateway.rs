@@ -282,11 +282,11 @@ impl NfeGateway for FiscalCrateGateway {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::infra::gateways::nfe_xml::tests::{document, sample_data};
 
-    fn gateway(pending: PendingData) -> FiscalCrateGateway {
+    pub fn gateway(pending: PendingData) -> FiscalCrateGateway {
         FiscalCrateGateway {
             client: SefazClient::new(vec![reqwest::Certificate::from_der(&[0x30, 0x00]).unwrap()])
                 .unwrap(),

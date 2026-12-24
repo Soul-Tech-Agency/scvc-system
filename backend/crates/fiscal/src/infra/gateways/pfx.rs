@@ -614,13 +614,17 @@ pub(crate) mod tests {
     }
 
     pub fn key_bag(protection: Protection) -> Vec<u8> {
+        key_bag_of(protection, KEY)
+    }
+
+    pub fn key_bag_of(protection: Protection, key: &[u8]) -> Vec<u8> {
         sequence(&[
             &object(SHROUDED_KEY_BAG),
             &der(
                 EXPLICIT_0,
                 &sequence(&[
                     &protection.algorithm(),
-                    &der(OCTET_STRING, &protection.encrypt(KEY)),
+                    &der(OCTET_STRING, &protection.encrypt(key)),
                 ]),
             ),
         ])
@@ -632,6 +636,10 @@ pub(crate) mod tests {
             vec![],
             1_900_000_000,
         );
+        certificate_bag_of(&certificate)
+    }
+
+    pub fn certificate_bag_of(certificate: &Certificate) -> Vec<u8> {
         sequence(&[
             &object(CERT_BAG),
             &der(

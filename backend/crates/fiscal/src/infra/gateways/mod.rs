@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod a1_round_trip_tests;
 pub mod aes_cipher;
 pub mod certificate_reader;
 pub mod danfe;

@@ -160,7 +160,7 @@ NF-e 4.00 uses an XMLDSig enveloped signature. The `<Signature>` is a sibling of
    - C14N the `SignedInfo`, which inherits the `xmldsig` default namespace.
    - Parse the certificate with `x509-cert` and take its RSA public key (`rsa::RsaPublicKey` from SPKI). The modulus must be at least 2048 bits.
    - Verify PKCS#1 v1.5 with `rsa::pkcs1v15::VerifyingKey<Sha1|Sha256>`.
-   - This is a public-key operation only. `deny.toml`'s RUSTSEC-2023-0071 reason keeps saying that `fiscal-crypto` signs with private keys (a local operation with no oracle) and adds that the verifier uses only public keys. It never says the advisory does not apply to the workspace (Amendment 1, L2).
+   - This is a public-key operation only. The verifier and `fiscal-crypto` use `rsa` 0.10; `fiscal-crypto` is built from the copy in `backend/third_party/fiscal-crypto` (its `ORIGIN.md` lists the changes).
 7. **Signer is the issuer** (`SignerNotIssuer`). The ICP-Brasil `otherName` in the certificate's SubjectAltName names the signer:
    - OID `2.16.76.1.3.3` holds an e-CNPJ, and its first 8 digits (the root) must equal the root of the `emit` CNPJ. A head office's certificate signs its branches' notes.
    - OID `2.16.76.1.3.1` holds an e-CPF, at positions 9 to 19, which must equal the `emit` CPF exactly.

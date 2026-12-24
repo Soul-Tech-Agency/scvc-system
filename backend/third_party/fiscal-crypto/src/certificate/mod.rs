@@ -10,9 +10,6 @@ mod pfx;
 mod pkcs12_parser;
 mod sign;
 
-#[cfg(test)]
-mod tests;
-
 pub use pfx::{SignatureAlgorithm, ensure_modern_pfx, get_certificate_info, load_certificate};
 pub use sign::{
     rsa_sha1_base64, sign_abrasf_xml, sign_bpe_xml, sign_bpe_xml_with_algorithm,

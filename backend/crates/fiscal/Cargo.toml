@@ -46,6 +46,8 @@ zip.workspace = true
 testing = []
 
 [dev-dependencies]
+getrandom = { workspace = true, features = ["sys_rng"] }
+rsa.workspace = true
 tower.workspace = true
 
 [lints]
