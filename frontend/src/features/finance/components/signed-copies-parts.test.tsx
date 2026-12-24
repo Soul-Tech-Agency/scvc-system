@@ -101,7 +101,7 @@ describe("SignedCopiesSheet sending in parts", () => {
     expect(forms).toHaveLength(1);
     expect(forms[0].has("upload_id")).toBe(true);
     expect(forms[0].has("file")).toBe(false);
-    expect(forms[0].get("file_name")).toBe("arquivo");
+    expect(forms[0].get("file_name")).toBe("contrato.pdf");
   });
 
   it("shows no percentage before part 1 passed, nor a deadline for a file of one part", async () => {

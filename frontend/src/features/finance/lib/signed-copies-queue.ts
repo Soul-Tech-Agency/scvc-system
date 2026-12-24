@@ -22,6 +22,7 @@ import { useScreenAwake, useUploadComeback } from "@/lib/use-upload-session";
 
 import { sendContractAttachment } from "../api/contract-attachments";
 import type { SendAttachmentOptions, SignedCopiesSource } from "./signed-copies-source";
+import { jpegNameOf } from "../documents/lib/photo";
 import { CONTRACT_ATTACHMENT_LIMIT_CODE } from "../api/contract-attachments-contract";
 
 export const SIGNED_COPIES_LIMIT = 10;
@@ -207,7 +208,7 @@ export function useSignedCopiesQueue({
             key,
             patch: problem
               ? { status: "refused", file: null, message: problem, view: staged ? plainView("refused", reduced.size, problem) : null }
-              : { status: "ready", file: reduced, view: null },
+              : { status: "ready", file: new File([reduced], jpegNameOf(file.name), { type: reduced.type }), view: null },
           });
         },
         () =>
@@ -281,7 +282,7 @@ export function useSignedCopiesQueue({
       const controller = new AbortController();
       inFlight.current.set(key, controller);
       dispatch({ type: "patch", key, patch: { status: "sending", percent: 0, retryAt: null, view: staged ? plainView("checking", file.size) : null } });
-      (sendRef.current ?? ((blob: Blob, options: SendAttachmentOptions) => sendContractAttachment(contractId, blob, options)))(file, {
+      (sendRef.current ?? ((copy: File, options: SendAttachmentOptions) => sendContractAttachment(contractId, copy, options)))(file, {
         signal: controller.signal,
         companyId,
         onUpload: (snapshot) => dispatch({ type: "patch", key, patch: { view: viewOf(snapshot) } }),
