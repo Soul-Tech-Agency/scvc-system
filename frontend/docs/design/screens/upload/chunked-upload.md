@@ -17,7 +17,7 @@ Rules that shape every screen below (all decided, none invented here):
 - At most 100 MB of unfinished files per person, across companies (AC-16).
 - After the last part the screen makes one more call to the record's usual route (AC-5). That call is the **"Anexando…"** moment, still part of the same row.
 - Not covered, decided (R-2, AC-1a): the A1 certificate, payroll's spreadsheet import and the NF-e XML preview stay single requests. Their screens do not change, except for the text of a failed single request (T42, below).
-- Everything in the app that is not one of those goes in parts once its route is released: S1 now (contract, partner contract and service contract copies, finance documents, the payroll PDF, `/anexar`), S2 (observations) and S3 (fiscal files) later. Until a route is released its screen keeps today's single request and today's texts.
+- Everything in the app that is not one of those goes in parts once its route is released: S1 now (contract, partner contract and service contract copies, finance documents, the payroll PDF, `/anexar`), S2 (observations) and S3 (fiscal files) later. Until a route is released its screen keeps today's single request and today's texts, except for the text of a failed single request (T42, below).
 
 ## Flow of one file
 
@@ -165,7 +165,7 @@ The API stays the authority; the screen shows the API's `message` when the table
 |---|---|---|---|
 | Open or part 1: type not accepted (read from the bytes) | 422 `invalid`, `file` | the consumer's own text, e.g. "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)." (API) | state **Recusado**: "Remover da lista" |
 | Open: declared size over the route's limit | 422 `invalid`, `size_bytes` | the consumer's text, e.g. "O arquivo passa de 20 MB." (API) | Recusado: "Remover da lista" |
-| Part 1: type's own limit (a photo over 10 MB) | 422 `invalid`, `part` | e.g. "A foto passa de 10 MB." (API) | Recusado |
+| Part 1: type's own limit (a photo over 10 MB) | 422 `invalid`, `file` | e.g. "A foto passa de 10 MB." (API) | Recusado |
 | Open: record refuses (permission, record gone, 10-file limit, reversed settlement) | 403, 404, 422 (consumer's codes) | the host's usual message ("Você não pode anexar arquivos a este contrato.", "Este contrato já tem 10 arquivos.") | the host's controls: "Remover da lista" |
 | Open: 100 MB in flight | 429 `upload_budget` | **"Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo."** and a second muted line "Envios de outras companhias e de outros aparelhos também contam. Depois de cancelar, o espaço volta em alguns minutos." | state **Não enviado**: "Tentar de novo", "Remover da lista". If a file of this same page is still sending, the row instead returns to "Aguardando os envios anteriores terminarem" and tries when it ends (no error shown) |
 | Open: too many opens | 429 `too_many_requests` | "Muitas tentativas. Tente novamente mais tarde." (API) | Não enviado: "Tentar de novo" (disabled for 60 s with the line "Aguarde um minuto.") |
