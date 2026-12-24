@@ -1,0 +1,212 @@
+import type { Mark as PmMark, Node as PmNode, Schema } from "prosemirror-model";
+
+import type { Align, BodyBlock, Inline, Mark, PlainInline } from "../../api/types";
+import { documentSchema, lineSchema } from "./schema";
+
+const MARK_ORDER: readonly Mark[] = ["bold", "italic", "underline"];
+
+export function scalarLength(text: string): number {
+  return [...text].length;
+}
+
+export function scalarToUnits(text: string, scalarOffset: number): number {
+  return [...text].slice(0, scalarOffset).join("").length;
+}
+
+function marksOf(node: PmNode): Mark[] | undefined {
+  const names = node.marks.map((mark) => mark.type.name as Mark);
+  const sorted = MARK_ORDER.filter((mark) => names.includes(mark));
+  return sorted.length > 0 ? sorted : undefined;
+}
+
+function pmMarks(schema: Schema, marks: Mark[] | undefined): PmMark[] {
+  return (marks ?? []).filter((mark) => schema.marks[mark]).map((mark) => schema.marks[mark].create());
+}
+
+function withMarks<T extends object>(value: T, marks: Mark[] | undefined): T & { marks?: Mark[] } {
+  return marks ? { ...value, marks } : value;
+}
+
+export function inlineOf(node: PmNode): Inline | null {
+  if (node.isText) return withMarks({ type: "text" as const, text: node.text ?? "" }, marksOf(node));
+  if (node.type.name === "variable") return withMarks({ type: "variable" as const, key: node.attrs.key as string }, marksOf(node));
+  if (node.type.name === "free_field") return withMarks({ type: "free_field" as const, id: node.attrs.id as string }, marksOf(node));
+  if (node.type.name === "hard_break") return { type: "line_break" };
+  return null;
+}
+
+function contentOf(node: PmNode): Inline[] {
+  const result: Inline[] = [];
+  node.forEach((child) => {
+    const inline = inlineOf(child);
+    if (inline && !(inline.type === "text" && inline.text === "")) result.push(inline);
+  });
+  return result;
+}
+
+function inlineNodes(content: readonly Inline[]): PmNode[] {
+  const schema = documentSchema;
+  const nodes: PmNode[] = [];
+  for (const inline of content) {
+    if (inline.type === "text") {
+      if (inline.text !== "") nodes.push(schema.text(inline.text, pmMarks(schema, inline.marks)));
+    } else if (inline.type === "variable") {
+      nodes.push(schema.nodes.variable.create({ key: inline.key }, null, pmMarks(schema, inline.marks)));
+    } else if (inline.type === "free_field") {
+      nodes.push(schema.nodes.free_field.create({ id: inline.id }, null, pmMarks(schema, inline.marks)));
+    } else {
+      nodes.push(schema.nodes.hard_break.create());
+    }
+  }
+  return nodes;
+}
+
+export function isDocEmpty(doc: PmNode): boolean {
+  return doc.childCount === 1 && doc.firstChild?.type.name === "paragraph" && doc.firstChild.content.size === 0;
+}
+
+export function bodyToDoc(body: readonly BodyBlock[]): PmNode {
+  const schema = documentSchema;
+  const blocks: PmNode[] = [];
+  for (const block of body) {
+    if (block.type === "paragraph") blocks.push(schema.nodes.paragraph.create({ align: block.align }, inlineNodes(block.content)));
+    else if (block.type === "heading") blocks.push(schema.nodes.heading.create({ level: block.level, align: block.align }, inlineNodes(block.content)));
+    else if (block.type === "list") {
+      for (const item of block.items) {
+        blocks.push(schema.nodes.list_item.create({ style: block.style, align: block.align }, inlineNodes(item.content)));
+      }
+    } else blocks.push(schema.nodes.page_break.create());
+  }
+  if (blocks.length === 0) blocks.push(schema.nodes.paragraph.create());
+  return schema.nodes.doc.create(null, blocks);
+}
+
+type BlockIndex = { node: PmNode; pos: number; path: string };
+
+function walkBody(doc: PmNode): { body: BodyBlock[]; index: BlockIndex[] } {
+  const body: BodyBlock[] = [];
+  const index: BlockIndex[] = [];
+  if (isDocEmpty(doc)) return { body, index };
+  doc.forEach((node, pos) => {
+    const name = node.type.name;
+    if (name === "list_item") {
+      const style = node.attrs.style as "numbered" | "bulleted";
+      const last = body[body.length - 1];
+      const previous = index[index.length - 1];
+      const continues = last?.type === "list" && last.style === style && previous?.node.type.name === "list_item";
+      if (continues && last.type === "list") {
+        index.push({ node, pos, path: `body.${body.length - 1}.items.${last.items.length}` });
+        last.items.push({ content: contentOf(node) });
+      } else {
+        index.push({ node, pos, path: `body.${body.length}.items.0` });
+        body.push({ type: "list", style, align: node.attrs.align as Align, items: [{ content: contentOf(node) }] });
+      }
+      return;
+    }
+    index.push({ node, pos, path: `body.${body.length}` });
+    if (name === "paragraph") body.push({ type: "paragraph", align: node.attrs.align as Align, content: contentOf(node) });
+    else if (name === "heading") body.push({ type: "heading", level: node.attrs.level as 1 | 2, align: node.attrs.align as Align, content: contentOf(node) });
+    else body.push({ type: "page_break" });
+  });
+  return { body, index };
+}
+
+export function docToBody(doc: PmNode): BodyBlock[] {
+  return walkBody(doc).body;
+}
+
+export type PathTarget = { from: number; to: number; kind: "block" | "text" | "chip" | "other" };
+
+export function pathToRange(doc: PmNode, path: string, offset?: number): PathTarget | null {
+  const { index } = walkBody(doc);
+  const match = /^(body\.\d+(?:\.items\.\d+)?)(?:\.content\.(\d+))?$/.exec(path);
+  if (!match) return null;
+  const [, blockPath, contentIndex] = match;
+  const listBlock = /^body\.\d+$/.test(blockPath) ? index.find((entry) => entry.path === `${blockPath}.items.0`) : undefined;
+  const entry = index.find((each) => each.path === blockPath) ?? listBlock;
+  if (!entry) return null;
+  if (contentIndex === undefined) return { from: entry.pos, to: entry.pos + entry.node.nodeSize, kind: "block" };
+  let position = entry.pos + 1;
+  let at = 0;
+  let found: PathTarget | null = null;
+  entry.node.forEach((child) => {
+    if (found) return;
+    if (child.isText && child.text === "") return;
+    if (at === Number(contentIndex)) {
+      if (child.isText) {
+        const text = child.text ?? "";
+        if (offset !== undefined) {
+          const start = position + scalarToUnits(text, offset);
+          const char = [...text][offset] ?? "";
+          found = { from: start, to: start + char.length, kind: "text" };
+        } else found = { from: position, to: position + child.nodeSize, kind: "text" };
+      } else {
+        found = { from: position, to: position + child.nodeSize, kind: child.isAtom && child.type.name !== "hard_break" ? "chip" : "other" };
+      }
+    }
+    at += 1;
+    position += child.nodeSize;
+  });
+  return found;
+}
+
+export type DocCounts = { chars: number; chips: number; blocks: number };
+
+export function countDoc(doc: PmNode): DocCounts {
+  let chars = 0;
+  let chips = 0;
+  if (isDocEmpty(doc)) return { chars: 0, chips: 0, blocks: 0 };
+  doc.descendants((node) => {
+    if (node.isText) chars += scalarLength(node.text ?? "");
+    else if (node.type.name === "hard_break") chars += 1;
+    else if (node.type.name === "variable" || node.type.name === "free_field") {
+      chars += 1;
+      chips += 1;
+    }
+    return true;
+  });
+  return { chars, chips, blocks: doc.childCount };
+}
+
+export type ChipRef = { pos: number; type: "variable" | "free_field"; value: string };
+
+export function chipsOf(doc: PmNode): ChipRef[] {
+  const result: ChipRef[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "variable") result.push({ pos, type: "variable", value: node.attrs.key as string });
+    if (node.type.name === "free_field") result.push({ pos, type: "free_field", value: node.attrs.id as string });
+    return true;
+  });
+  return result;
+}
+
+export function plainToDoc(inlines: readonly PlainInline[]): PmNode {
+  const schema = lineSchema;
+  const nodes: PmNode[] = [];
+  for (const inline of inlines) {
+    if (inline.type === "text") {
+      if (inline.text !== "") nodes.push(schema.text(inline.text));
+    } else if (inline.type === "variable") nodes.push(schema.nodes.variable.create({ key: inline.key }));
+    else nodes.push(schema.nodes.free_field.create({ id: inline.id }));
+  }
+  return schema.nodes.doc.create(null, schema.nodes.line.create(null, nodes));
+}
+
+export function docToPlain(doc: PmNode): PlainInline[] {
+  const result: PlainInline[] = [];
+  doc.descendants((node) => {
+    if (node.isText && node.text) result.push({ type: "text", text: node.text });
+    else if (node.type.name === "variable") result.push({ type: "variable", key: node.attrs.key as string });
+    else if (node.type.name === "free_field") result.push({ type: "free_field", id: node.attrs.id as string });
+    return true;
+  });
+  return result;
+}
+
+export function plainTextLength(inlines: readonly PlainInline[]): number {
+  return inlines.reduce((sum, inline) => sum + (inline.type === "text" ? scalarLength(inline.text) : 0), 0);
+}
+
+export function plainChipCount(inlines: readonly PlainInline[]): number {
+  return inlines.filter((inline) => inline.type !== "text").length;
+}

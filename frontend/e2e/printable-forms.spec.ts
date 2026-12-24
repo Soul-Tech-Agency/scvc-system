@@ -1,0 +1,94 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  CATALOG,
+  CONTRACT_ID,
+  ISSUED_ID,
+  LIMITS,
+  SVG_PAGE,
+  TEMPLATE_ID,
+  aPublishedTemplate,
+  aSummary,
+  aTemplate,
+  anIssuedForm,
+  anIssuedRow,
+} from "@/features/printable_forms/test/factories";
+import { aCompany, pageOf } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+
+const merchant = aCompany({ id: "g1", name: "Cerealista Dona", kind: "grain_merchant" });
+
+const issuedWire = { ...anIssuedForm(), issued_by: "01960000-0000-7000-8000-0000000000a1", document_values: anIssuedForm().document_values };
+const rowWire = { ...anIssuedRow(), issued_by: "01960000-0000-7000-8000-0000000000a1", page_count: 3 };
+
+function forms(): Handlers {
+  return {
+    ...signedIn({ companies: [merchant] }),
+    "GET /printable-forms/limits": () => ({ status: 200, body: { data: LIMITS } }),
+    "GET /printable-forms/document-catalog": () => ({ status: 200, body: { data: CATALOG } }),
+    "GET /printable-forms/templates": () => ({ status: 200, body: pageOf([aSummary({ has_draft: true, published_version: 1 })], 20) }),
+    "GET /printable-forms/templates/*": (_, [id]) => ({
+      status: 200,
+      body: { data: id === TEMPLATE_ID ? aTemplate({ published_version: 1, published: aPublishedTemplate().published }) : aPublishedTemplate() },
+    }),
+    "GET /printable-forms/templates/*/contracts": () => ({ status: 200, body: pageOf([], 20) }),
+    "POST /printable-forms/templates/document-preview": () => ({
+      status: 200,
+      body: { data: { pages: [SVG_PAGE], page_count: 1, too_long: false, details: [] } },
+    }),
+    "PUT /printable-forms/templates/*/draft": () => ({ status: 200, body: { data: aTemplate() } }),
+    "POST /printable-forms/templates/*/issue-preview": () => ({
+      status: 200,
+      body: {
+        data: { template_version: 1, pages: [SVG_PAGE], page_count: 1, too_long: false, record_label: "Contrato 004/2026 · João da Silva", missing: [], invalid: [] },
+      },
+    }),
+    "GET /printable-forms/issued": () => ({ status: 200, body: pageOf([rowWire], 20) }),
+    "GET /printable-forms/issued/*": () => ({ status: 200, body: { data: issuedWire } }),
+  };
+}
+
+async function enter(page: Page, path: string) {
+  await storeActiveCompany(page, merchant.id);
+  await mockApi(page, forms());
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+const screens: { path: string; heading: string }[] = [
+  { path: "/formularios/modelos", heading: "Modelos" },
+  { path: `/formularios/modelos/${TEMPLATE_ID}/editar`, heading: "Contrato de compra de grãos" },
+  { path: `/formularios/modelos/${TEMPLATE_ID}/emitir?contrato=${CONTRACT_ID}`, heading: "Contrato de compra de grãos" },
+  { path: "/formularios/emitidos", heading: "Formulários emitidos" },
+  { path: `/formularios/emitidos/${ISSUED_ID}`, heading: "Contrato de compra de grãos · Nº 0001" },
+];
+
+test.describe("Printable forms screens", () => {
+  for (const screen of screens) {
+    test(`renders ${screen.path} without axe violations`, async ({ page }) => {
+      await enter(page, screen.path);
+      await expect(page.getByRole("heading", { level: 1, name: screen.heading })).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+
+    test(`fits ${screen.path} at 360 px`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      await enter(page, screen.path);
+      await expect(page.getByRole("heading", { level: 1, name: screen.heading })).toBeVisible();
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test("lists Modelos and Formulários emitidos under Fichas e formulários", async ({ page }) => {
+    await enter(page, "/formularios/emitidos");
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+    }
+    const menu = page.getByRole("navigation", { name: "Menu principal" });
+    await expect(menu.getByRole("link", { name: "Modelos" })).toHaveAttribute("href", "/formularios/modelos");
+    await expect(menu.getByRole("link", { name: "Formulários emitidos" })).toHaveAttribute("aria-current", "page");
+  });
+});
