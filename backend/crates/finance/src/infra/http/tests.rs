@@ -4910,6 +4910,15 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
         )
         .await;
     assert_eq!(one["data"]["value"], 5_000);
+
+    api.partners.remove(api.company_id, api.producer);
+    let bought = api.ok(Method::GET, &purchase_uri, None).await;
+    let earned = api.ok(Method::GET, "/commissions", None).await;
+    for record in [&bought["data"], &earned["data"][0]] {
+        assert_eq!(record["contract_id"], contract["id"]);
+        assert!(record["contract_partner_id"].is_null(), "{record}");
+        assert!(record["contract_partner_name"].is_null(), "{record}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -11,9 +11,11 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use super::writes::{Shared, write_api};
-use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_with};
+use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_over, server_with};
+use crate::catalog::{Catalog, OPENAPI};
 use crate::enrichers::NOTE_MASKED;
-use crate::privacy::MARKED;
+use crate::operations::Operations;
+use crate::privacy::{MARKED, UNAVAILABLE};
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const PLAIN_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000015";
@@ -731,4 +733,56 @@ async fn a_change_is_refused_when_its_current_record_is_not_read() {
         .await;
     assert!(is_error, "{text}");
     assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_change_whose_record_is_not_found_is_refused_without_a_confirmation() {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_over(
+        move |resource| {
+            Router::new()
+                .route("/assistant/employees", get(employees))
+                .route(
+                    "/titles",
+                    get(|| async {
+                        Json(json!({ "data": [{ "id": TITLE, "description": "Energia" }] }))
+                    }),
+                )
+                .fallback_service(write_api(resource, shared))
+        },
+        |catalog| {
+            let mut document: Value = serde_json::from_str(OPENAPI).unwrap();
+            document["paths"]["/titles/{id}"]
+                .as_object_mut()
+                .unwrap()
+                .remove("get");
+            *catalog = Catalog::from_openapi(&document, Operations::embedded().unwrap());
+        },
+    )
+    .await;
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            edit(PLAIN_TITLE, json!({ "description": "Luz" })),
+        )
+        .await;
+    assert!(is_error, "{text}");
+    assert_eq!(text, format!("Item 0: {UNAVAILABLE}"));
+    assert_eq!(
+        UNAVAILABLE,
+        "Este registro não está disponível para o assistente."
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            edit(TITLE, json!({ "description": "Luz" })),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
 }
