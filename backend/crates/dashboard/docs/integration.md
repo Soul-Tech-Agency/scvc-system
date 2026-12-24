@@ -29,6 +29,8 @@ What an implementation must keep:
 
 It also returns the dashboards of people who already left the company, until their row is deleted. `app`'s `DashboardCompanyData` keeps only the current members (`party::find_current_member_ids`, which also answers for a company already removed, as it is when the export is built) and writes `paineis/<user_id>.json` with `user_id`, `layout` and `updated_at`, never a value or a name.
 
+The pages go by position, because the export's contract receives a page number, so a dashboard deleted between two pages could hide another one. It needs more than 200 dashboards in one company. Review it when a company passes 150: read by key inside a single call, without changing the contract.
+
 ## Events
 
 Publishes only `ActionPerformed`.
@@ -42,6 +44,8 @@ Publishes only `ActionPerformed`.
 `removed_at` comes from the event's payload, never from `occurred_at` or the time of delivery: an event may arrive late, and a member added back keeps the dashboard started after the removal. The 5 seconds absorb the difference between `party`'s clock and the database's (ADR 0030 D8). A dashboard saved between the read and the deletion makes the event fail and be delivered again.
 
 All are idempotent through `dashboard.inbox`, in the same transaction as the deletion.
+
+Accepted case: when a save already authorized finishes after `MemberRemoved` was handled, the dashboard stays stored until the user's or the company's purge. Nobody reads it and the export leaves it out, but the person finds it again if they become a member again.
 
 ## Audit
 
