@@ -237,6 +237,9 @@ export function AsyncCombobox({
     event.preventDefault();
     holdUntilSettled(true);
   };
+  const keepFocusElsewhere = (event: Event) => {
+    if (document.activeElement?.contains(trigger.current) === false) event.preventDefault();
+  };
   const label = value !== null ? selectedLabel : null;
 
   const triggerButton = (
@@ -417,6 +420,7 @@ export function AsyncCombobox({
         <PopoverContent
           aria-label={title}
           align="start"
+          onCloseAutoFocus={keepFocusElsewhere}
           className="w-(--radix-popover-trigger-width) min-w-72 p-1"
         >
           {content}
