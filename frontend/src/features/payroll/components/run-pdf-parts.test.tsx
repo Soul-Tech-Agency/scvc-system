@@ -4,6 +4,7 @@ import { HttpResponse, http as rawHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
+import { notify } from "@/lib/notify";
 import { parseMultipart, URL_OF, type ParsedForm } from "@/test/finance-documents/factories";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { server } from "@/test/msw/server";
@@ -66,20 +67,28 @@ describe("attachedNotice", () => {
     retain_until: "2031-11-20",
     size_bytes: 600,
   };
-  const repeated = (date: string) => `repetido ${date}`;
 
   it("uses the report's own date, only for a report the run already had", () => {
-    expect(attachedNotice({ document, alreadyAttached: true }, repeated)).toBe("repetido 05/11/2026");
-    expect(attachedNotice({ document, alreadyAttached: false }, repeated)).toBe(RUN_PDF_TEXTS.attached);
-    expect(attachedNotice({ document: { ...document, document_date: null }, alreadyAttached: true }, repeated)).toBe(RUN_PDF_TEXTS.attached);
-  });
-
-  it("keeps today's text while the notice has no approved words", () => {
-    expect(attachedNotice({ document, alreadyAttached: true })).toBe(RUN_PDF_TEXTS.attached);
+    expect(attachedNotice({ document, alreadyAttached: true })).toBe("Este relatório já estava anexado, com data de 05/11/2026.");
+    expect(attachedNotice({ document, alreadyAttached: false })).toBe(RUN_PDF_TEXTS.attached);
+    expect(attachedNotice({ document: { ...document, document_date: null }, alreadyAttached: true })).toBe(RUN_PDF_TEXTS.attached);
   });
 });
 
 describe("RunPdfUpload in parts", () => {
+  it("says the report was already attached, with the date of the first one", async () => {
+    const success = vi.spyOn(notify, "success");
+    server.use(
+      rawHttp.post(URL_OF(`/payroll/runs/${RUN}/documents`), () =>
+        HttpResponse.json({ data: { document_id: "d1", document_date: "2026-11-30", attached_at: "2026-12-02T12:00:00Z" } }, { status: 200 }),
+      ),
+    );
+    await send(fileOf(600, "folha.pdf"));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Este relatório já estava anexado, com data de 30/11/2026."));
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(onAttached).toHaveBeenCalledTimes(1);
+  });
+
   it("continues an interrupted file and goes back to the empty field at the end", async () => {
     api.failPart = ({ n }) => (n > 1 ? "network" : null);
     const container = await send(fileOf(2 * PART_SIZE, "folha.pdf"));

@@ -24,7 +24,7 @@ export const RUN_PDF_TEXTS = {
   attach: "Anexar PDF",
   sending: (percent: number) => `Enviando… ${percent}%`,
   attached: "PDF do contador anexado.",
-  alreadyAttached: null as ((date: string) => string) | null,
+  alreadyAttached: (date: string) => `Este relatório já estava anexado, com data de ${date}.`,
   nothingStored: "Nada foi guardado deste arquivo.",
   retry: "Tentar de novo",
   choose: "Escolha o arquivo PDF.",
@@ -33,12 +33,9 @@ export const RUN_PDF_TEXTS = {
   empty: "O arquivo está vazio.",
 };
 
-export function attachedNotice(
-  { document, alreadyAttached }: AttachedRunDocument,
-  repeated: ((date: string) => string) | null = RUN_PDF_TEXTS.alreadyAttached,
-): string {
-  if (!alreadyAttached || !repeated || !document.document_date) return RUN_PDF_TEXTS.attached;
-  return repeated(formatCalendarDate(document.document_date));
+export function attachedNotice({ document, alreadyAttached }: AttachedRunDocument): string {
+  if (!alreadyAttached || !document.document_date) return RUN_PDF_TEXTS.attached;
+  return RUN_PDF_TEXTS.alreadyAttached(formatCalendarDate(document.document_date));
 }
 
 export const RUN_PDF_ACCEPT = ".pdf";
