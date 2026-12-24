@@ -162,7 +162,7 @@ impl SendAttachmentUseCase {
                 Err(parent.not_found())
             }
             Err(error) => {
-                unsaved.discard().await;
+                unsaved.discard_unless_saved().await;
                 Err(error.into())
             }
         }

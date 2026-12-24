@@ -119,6 +119,19 @@ impl Unsaved {
         self.saved = true;
         delete_all(&*self.file_storage, self.attachment_id, &self.keys).await;
     }
+
+    /// After a save that answered an error, which may still have reached the database: deletes
+    /// the objects only when the repository answers that the attachment was not saved.
+    pub(crate) async fn discard_unless_saved(mut self) {
+        delete_unless_saved(
+            &*self.file_storage,
+            &*self.probe,
+            (self.company_id, self.contract_id, self.attachment_id),
+            &self.keys,
+        )
+        .await;
+        self.saved = true;
+    }
 }
 
 impl Drop for Unsaved {
@@ -128,24 +141,29 @@ impl Drop for Unsaved {
         }
         let file_storage = self.file_storage.clone();
         let probe = self.probe.clone();
-        let (company_id, contract_id, attachment_id) =
-            (self.company_id, self.contract_id, self.attachment_id);
+        let ids = (self.company_id, self.contract_id, self.attachment_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                match probe
-                    .is_saved(company_id, contract_id, attachment_id)
-                    .await
-                {
-                    Ok(false) => delete_all(&*file_storage, attachment_id, &keys).await,
-                    Ok(true) => {}
-                    Err(_) => tracing::warn!(
-                        %attachment_id,
-                        "could not tell whether a dropped contract attachment was saved; its objects are kept"
-                    ),
-                }
+                delete_unless_saved(&*file_storage, &*probe, ids, &keys).await;
             });
         }
+    }
+}
+
+async fn delete_unless_saved(
+    file_storage: &dyn FileStorage,
+    probe: &dyn SavedProbe,
+    (company_id, parent_id, attachment_id): (Uuid, Uuid, Uuid),
+    keys: &[String],
+) {
+    match probe.is_saved(company_id, parent_id, attachment_id).await {
+        Ok(false) => delete_all(file_storage, attachment_id, keys).await,
+        Ok(true) => {}
+        Err(_) => tracing::warn!(
+            %attachment_id,
+            "could not tell whether a contract attachment was saved; its objects are kept"
+        ),
     }
 }
 

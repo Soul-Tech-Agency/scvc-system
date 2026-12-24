@@ -13,7 +13,9 @@ use super::analysis::analyse_xml;
 use super::confirm::resume;
 use super::upload::check_room;
 use super::zip_entries::{Entry, EntryMedia, EntryRefusal, Limits, ZipRefusal, expand};
-use super::{ENTITY, FILE_ENTITY, ImportDeps, company_documents, sha256_hex, staged_bytes};
+use super::{
+    ENTITY, FILE_ENTITY, ImportDeps, company_documents, delete_unrecorded, sha256_hex, staged_bytes,
+};
 use crate::application::repositories::traits::import_repository::BatchChanges;
 use crate::enterprise::entities::invoice_import::{
     ImportBatch, ImportRow, StagedObject, object_key, place_xml,
@@ -152,13 +154,22 @@ pub async fn expand_one(
 
 async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<String>) {
     if !written.is_empty() {
-        let tombstones = written.clone();
+        let unrecorded = written.clone();
+        let company_id = zip.company_id;
         let recorded = deps
             .imports
             .change(
                 zip.company_id,
                 zip.import_id,
-                Box::new(move |_, _| {
+                Box::new(move |_, rows| {
+                    let tombstones = unrecorded
+                        .into_iter()
+                        .filter(|key| {
+                            !rows
+                                .iter()
+                                .any(|row| object_key(company_id, row.id) == *key)
+                        })
+                        .collect();
                     Ok(BatchChanges {
                         tombstones,
                         ..BatchChanges::default()
@@ -169,9 +180,7 @@ async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<Strin
         match recorded {
             Ok(changes) => release(deps, &changes.tombstones).await,
             Err(_) => {
-                for key in &written {
-                    let _ = deps.storage.delete(key).await;
-                }
+                delete_unrecorded(deps, zip.company_id, zip.import_id, zip.id, &written).await;
             }
         }
     }
