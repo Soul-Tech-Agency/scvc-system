@@ -160,6 +160,9 @@ impl SalaryLedgerRepository for FakeStore {
             {
                 *slot = previous;
             }
+        } else {
+            self.forget_changed_termination(&previous, &saved);
+            self.publish_termination(saved.company_id(), saved.id(), origin, now);
         }
         outcome
     }

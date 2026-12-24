@@ -207,6 +207,28 @@ impl Employee {
         }
     }
 
+    /// The day after `terminated_on` came: the access ends (#88). Never for a removed record.
+    #[cfg(test)]
+    pub fn termination_in_effect(&self, today: NaiveDate) -> bool {
+        !self.is_removed() && self.status(today) == EmploymentStatus::Terminated
+    }
+
+    /// The same person has a later record, not removed, linked to the same account.
+    #[cfg(test)]
+    pub fn rehired_with_the_account(&self, others: &[Employee]) -> bool {
+        others.iter().any(|other| {
+            other.id != self.id
+                && other.company_id == self.company_id
+                && other.partner_id == self.partner_id
+                && other.user_id.is_some()
+                && other.user_id == self.user_id
+                && !other.is_removed()
+                && self
+                    .terminated_on
+                    .is_some_and(|last| other.admitted_on > last)
+        })
+    }
+
     pub fn holds_uniqueness(&self) -> bool {
         !self.is_removed() && self.terminated_on.is_none()
     }

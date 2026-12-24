@@ -402,7 +402,8 @@ pub(super) async fn insert_employee(
     Ok(())
 }
 
-/// The `UPDATE` with the version read; it also takes the employee row's lock.
+/// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
+/// `terminated_on` clears `termination_published_at`, so the date in force is published again.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
@@ -410,7 +411,9 @@ pub(super) async fn update_employee(
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-             deleted_at = $8, version = version + 1
+             deleted_at = $8, version = version + 1,
+             termination_published_at = CASE WHEN terminated_on IS NOT DISTINCT FROM $6
+                                             THEN termination_published_at END
          WHERE id = $1 AND company_id = $2 AND version = $9",
     )
     .bind(employee.id())

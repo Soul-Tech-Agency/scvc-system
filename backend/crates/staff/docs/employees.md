@@ -108,4 +108,4 @@ A partner of another company or removed, or a user id that is no account, answer
 |---|---|
 | `staff.employee_salaries` | the salary terms, one row per salaried employee (`employee_id` primary key); the terms are part of the employee's aggregate (his `version`) |
 | `staff.salary_launches` | the salary ledger, see `docs/salary.md` |
-| `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `notes`, and `deleted_at` are the nullable columns |
+| `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `termination_published_at` (when `EmployeeTerminated` was published for the date in force), `notes`, and `deleted_at` are the nullable columns |

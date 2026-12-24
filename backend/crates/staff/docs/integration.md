@@ -41,12 +41,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 |---|---|---|---|
 | `EmployeeSalaryLaunchRequested` | a month is launched or asked again (register, update, terminate undone, the job) | `company_id`, `launch_id`, `partner_id`, `reference_month`, `amount`, `due_on`, `category_id` | `finance` |
 | `EmployeeSalaryLaunchWithdrawn` | a launched month is withdrawn (terminate, remove, or a registration that arrives after the withdrawal was asked) | `company_id`, `launch_id`, `reason` (`terminated`/`removed`) | `finance` |
-
-Second slice of the employees' feature:
-
-| Event | When | Payload | Consumed by |
-|---|---|---|---|
-| `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`) | `company_id`, `employee_id`, `user_id: Option<Uuid>`, `terminated_on` | `party` (removes the membership, never an owner's) |
+| `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`): in the transaction of the write that sets a `terminated_on` already in effect, otherwise by the daily job | `company_id`, `employee_id`, `user_id: Option<Uuid>` (`None` without an account, or when the person has a later record, not removed, with the same account), `terminated_on` | `party` (removes the membership, never an owner's) |
 
 **Consumes**
 
@@ -62,7 +57,9 @@ Second slice of the employees' feature:
 
 **Salary launcher** (`staff::launch_salaries(pool, request_id)`, `LaunchSalariesUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4). Companies from `staff.employee_salaries` and from months `requested` or `rejected`; per employee with a salary, not removed, not terminated before the previous month, and per employee with a month `requested` or `rejected` (removed or long terminated included), one transaction (see `docs/salary.md`); one employee's failure is logged and doesn't stop the run; one `ActionPerformed` `staff.salary_launch_run` per run with counts.
 
-A daily job (`System`, run by `app`), with the second slices: publishes `EmployeeTerminated` for each termination whose effect day came and wasn't published yet (`staff.employees` gains `termination_published_at`, nullable); deletes the reference photos of employees whose termination took effect; turns the `PendingReview` checks older than 30 days into `Unreviewed` and deletes their photos; retries the deletions that failed. Each run records one `ActionPerformed` with counts.
+**Terminations** (`staff::publish_terminations(pool, companies, request_id)`, `PublishTerminationsUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (#88). For each employee not removed whose `terminated_on` is before Brasília's today and whose `termination_published_at` is empty, one transaction marks the row and publishes `EmployeeTerminated`; its first run covers the terminations from before the release. The `UPDATE` that marks takes the row's lock and checks again, so two runs, or a run and a `terminate`, publish once. The mark doesn't change the `version`, and only a changed or undone `terminated_on` clears it. A removed company is skipped, one employee's failure is logged and doesn't stop the run, and each run records one `ActionPerformed` `staff.termination_run` with counts.
+
+With the face check's slice, a daily job (`System`, run by `app`) deletes the reference photos of employees whose termination took effect; turns the `PendingReview` checks older than 30 days into `Unreviewed` and deletes their photos; retries the deletions that failed. Each run records one `ActionPerformed` with counts.
 
 ## Audit
 

@@ -43,7 +43,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions, expires codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
-| `MemberRemoved` | whenever an active membership ends, one per membership, in the same transaction: member `remove` (by a manager or the member leaving), user `remove` (one per company, beside `UserRemoved`), member `purge` and user `purge` of a membership still active (see Ended memberships) | `company_id`, `user_id`, `removed_at` (the member's `deleted_at`; the purge's time for a purge) | none yet; `dashboard` (ADR 0030 D8) and `app`'s upload sessions (ADR 0029 D9) when they are built |
+| `MemberRemoved` | whenever an active membership ends, one per membership, in the same transaction: member `remove` (by a manager or the member leaving), `remove_employee_access` (a termination that took effect), user `remove` (one per company, beside `UserRemoved`), member `purge` and user `purge` of a membership still active (see Ended memberships) | `company_id`, `user_id`, `removed_at` (the member's `deleted_at`; the purge's time for a purge) | none yet; `dashboard` (ADR 0030 D8) and `app`'s upload sessions (ADR 0029 D9) when they are built |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `CompanyAssistantDisabled` | after company `update_assistant` turns the assistant off (`true` to `false`); never when turning it on or when nothing changes | `company_id` | `auth` (revokes every assistant connection of the company) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
@@ -58,7 +58,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 
 - a membership already ended publishes nothing, so purging a removed member, or the old row of a member added again, publishes no event;
 - `purge_unconfirmed` ends no membership (an unconfirmed user has none), and neither does a company `remove`; a company `purge` publishes only `CompanyPurged`;
-- the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`, not built yet, backlog #88), uses the same save or publishes the same event in its transaction.
+- the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`), uses the same save or publishes the same event in its transaction.
 
 **Consumes**
 
@@ -68,7 +68,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change in `docs/users.md`) |
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
-| `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`); not built yet, backlog #88 |
+| `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`) |
 
 ## Tables
 

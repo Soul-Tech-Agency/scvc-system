@@ -2,6 +2,7 @@ pub mod clear_purged_partner;
 pub mod get;
 pub mod get_own;
 pub mod list;
+pub mod publish_terminations;
 pub mod purge;
 pub mod register;
 pub mod remove;
