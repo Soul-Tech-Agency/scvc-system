@@ -121,7 +121,7 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent
-        className="h-dvh max-w-none gap-3 overflow-y-auto rounded-none sm:h-auto sm:max-w-3xl sm:rounded-lg"
+        className="h-dvh max-w-none gap-3 overflow-y-auto rounded-none max-sm:max-h-dvh max-sm:rounded-none sm:h-auto sm:max-w-3xl sm:rounded-lg"
         onCloseAutoFocus={onCloseAutoFocus}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft") move(-1);

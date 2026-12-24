@@ -379,7 +379,7 @@ export function DuplicatasDialog({
       }}
     >
       <DialogContent
-        className="max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-lg"
+        className="max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-lg"
         showCloseButton={!pending}
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}

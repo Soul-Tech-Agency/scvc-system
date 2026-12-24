@@ -206,7 +206,7 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 
 ## Responsive
 
-360 px as above: the loads as blocks with 44 px checkboxes; the dialog is full width with 16 px margins and a stacked footer, the confirm on top (6.4); the sticky bar never hides the field in focus (`scroll-margin`).
+360 px as above: the loads as blocks with 44 px checkboxes; the confirmation stays in the center, 16 px from the edges, with a stacked footer, the confirm on top (6.4); the sticky bar never hides the field in focus (`scroll-margin`).
 
 ## Accessibility
 

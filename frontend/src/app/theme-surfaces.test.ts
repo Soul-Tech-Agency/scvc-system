@@ -135,17 +135,32 @@ describe("the shape of the surfaces", () => {
     expect(blockAfter(surface, "@media print {")).toContain("border-color: var(--border)");
   });
 
+  it("shows the focus in high contrast, where the ring is not drawn", () => {
+    const forced = blockAfter(css, "@media (forced-colors: active) {");
+    expect(blockAfter(forced, ":focus-visible {")).toContain("outline: 2px solid Highlight");
+  });
+
   it("draws the dark card with a line, not with a shadow that cannot be seen", () => {
     expect(css).toMatch(/--elevation-card: 0 0 0 1px color-mix\(in oklch, var\(--border\)/);
   });
 });
 
+const NARROWED_DIALOG = /<DialogContent\b(?:(?!\s<\/?[A-Za-z])[\s\S])*?max-sm:(max-)?w-\[/;
+
 describe("dialogs on the phone", () => {
+  it("reads the whole opening tag, past the arrows of its handlers", () => {
+    const tag = (className: string) =>
+      `<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="${className}">\n  <DialogHeader>`;
+    expect(tag("max-sm:w-[20rem]")).toMatch(NARROWED_DIALOG);
+    expect(tag("sm:max-w-md")).not.toMatch(NARROWED_DIALOG);
+    expect(`${tag("sm:max-w-md")}<p className="max-sm:w-[20rem]" />`).not.toMatch(NARROWED_DIALOG);
+  });
+
   it("lets every dialog reach both edges: no screen narrows its own", () => {
     const source = join(import.meta.dirname, "..");
     const narrowed = readdirSync(source, { recursive: true, encoding: "utf8" })
       .filter((path) => path.endsWith(".tsx") && !path.endsWith(".test.tsx"))
-      .filter((path) => /<DialogContent[^>]*max-sm:(max-)?w-\[/.test(readFileSync(join(source, path), "utf8")));
+      .filter((path) => NARROWED_DIALOG.test(readFileSync(join(source, path), "utf8")));
     expect(narrowed).toEqual([]);
   });
 });

@@ -251,7 +251,7 @@ Codes and fields follow ADR 0032 (`docs/arch-manual-reversal`); if it lands with
 
 ## Responsive
 
-360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top). The manual variant's summary pairs stack, and its body scrolls between the fixed title and footer.
+360 px as above. The estorno confirmation stays in the center, 16 px from the edges, with its buttons stacked (the confirm on top). The manual variant is a `Dialog`: full width at the bottom, with rounded top corners. Its summary pairs stack, and its body scrolls between the fixed title and footer.
 
 ## Accessibility
 

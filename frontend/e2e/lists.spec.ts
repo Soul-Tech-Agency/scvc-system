@@ -695,6 +695,21 @@ test.describe("list: focus on a chosen filter", () => {
   });
 });
 
+test.describe("list: focus in high contrast", () => {
+  test("draws an outline on every stop, because the ring is a shadow", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page);
+    await loaded(page);
+    await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
+
+    for (let stop = 0; stop < 12; stop += 1) {
+      await page.keyboard.press("Tab");
+      await expect(page.locator(":focus-visible")).toHaveCSS("outline-style", "solid");
+      await expect(page.locator(":focus-visible")).toHaveCSS("outline-width", "2px");
+    }
+  });
+});
+
 test.describe("list: the calendar inside the period", () => {
   test("opens over the period and closes alone with Esc, keeping the period open", async ({ page }) => {
     test.skip(isPhone(page), "the phone opens the period as a sheet; see the phone test");

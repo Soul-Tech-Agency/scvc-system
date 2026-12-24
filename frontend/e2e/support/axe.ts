@@ -78,6 +78,7 @@ type FocusLook = { shadow: string; outline: string; border: string };
 declare global {
   interface Window {
     restingLooks?: WeakMap<Element, FocusLook>;
+    looksAroundFocus?: WeakMap<Element, FocusLook>;
     focusLook?: (element: Element) => FocusLook;
   }
 }
@@ -103,12 +104,14 @@ async function rememberRestingLooks(page: Page): Promise<void> {
       };
     };
     window.restingLooks ??= new WeakMap();
+    window.looksAroundFocus = new WeakMap();
     void document.body.offsetWidth;
     finishTransitions();
     const active = document.activeElement;
     for (const element of document.body.querySelectorAll("*")) {
-      if (active !== document.body && element.contains(active)) continue;
-      window.restingLooks.set(element, window.focusLook(element));
+      if (element === active) continue;
+      const looks = active !== document.body && element.contains(active) ? window.looksAroundFocus : window.restingLooks;
+      looks.set(element, window.focusLook(element));
     }
   });
 }
@@ -119,10 +122,17 @@ export async function focusIndicatorProblems(page: Page, maxStops: number): Prom
     await rememberRestingLooks(page);
     await page.keyboard.press("Tab");
     const problem = await page.evaluate(() => {
-      const { restingLooks, focusLook } = window;
+      const { restingLooks, looksAroundFocus, focusLook } = window;
       const active = document.activeElement;
       if (!(active instanceof HTMLElement) || active === document.body) return null;
-      if (!restingLooks?.has(active) || !focusLook) return null;
+      const name =
+        active.getAttribute("aria-label") ||
+        active.textContent?.trim().slice(0, 40) ||
+        active.id ||
+        active.tagName;
+      const stop = `${active.tagName.toLowerCase()} "${name}"`;
+      const own = looksAroundFocus?.get(active) ?? restingLooks?.get(active);
+      if (!own || !restingLooks || !focusLook) return `${stop} was not measured: no look at rest`;
       const candidates: Element[] = [active];
       let parent = active.parentElement;
       for (let depth = 0; depth < 3 && parent; depth += 1) {
@@ -134,7 +144,7 @@ export async function focusIndicatorProblems(page: Page, maxStops: number): Prom
         ?.querySelector("[data-slot='input-otp-slot'][data-active='true']");
       if (slot) candidates.push(slot);
       const visible = candidates.some((element) => {
-        const resting = restingLooks.get(element);
+        const resting = element === active ? own : restingLooks.get(element);
         if (!resting) return false;
         focusLook(element);
         for (const animation of element.getAnimations()) {
@@ -147,13 +157,7 @@ export async function focusIndicatorProblems(page: Page, maxStops: number): Prom
           focused.border !== resting.border
         );
       });
-      if (visible) return null;
-      const name =
-        active.getAttribute("aria-label") ||
-        active.textContent?.trim().slice(0, 40) ||
-        active.id ||
-        active.tagName;
-      return `${active.tagName.toLowerCase()} "${name}" shows no focus indicator`;
+      return visible ? null : `${stop} shows no focus indicator`;
     });
     if (problem) problems.push(problem);
   }
