@@ -66,9 +66,7 @@ async function expectGrains(page: Page) {
 
 async function goByMenu(page: Page, name: string, path: string) {
   if ((page.viewportSize()?.width ?? 1280) < 1024) await page.getByRole("button", { name: /menu/i }).first().click();
-  const link = page.getByRole("link", { name, exact: true }).first();
-  if (!(await link.isVisible())) await page.getByRole("button", { name: "Estoque" }).click();
-  await link.click();
+  await page.getByRole("link", { name, exact: true }).first().click();
   await expect(page).toHaveURL(new RegExp(path));
 }
 
