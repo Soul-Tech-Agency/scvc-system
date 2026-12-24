@@ -10,7 +10,7 @@ describe("printable forms permissions", () => {
     expect(permissionLabel("printable_form:issue")).toBe("Preencher e emitir");
     expect(permissionLabel("printable_form_template:manage")).toBe("Montar e publicar");
     expect(resourceHint("printable_form")).toBe(
-      "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles.",
+      "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
     );
   });
 });

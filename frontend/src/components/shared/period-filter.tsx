@@ -256,7 +256,7 @@ export function PeriodFilter({
       />
       {custom ? (
         <div className="flex flex-col gap-4" onKeyDown={applyOnEnter}>
-          <Field data-invalid={errors.from ? true : undefined}>
+          <Field data-invalid={errors.from || fromApiError ? true : undefined}>
             <FieldLabel htmlFor={fromId}>{FROM_LABEL}</FieldLabel>
             <DateInput
               id={fromId}
@@ -270,7 +270,7 @@ export function PeriodFilter({
               <FieldErrorMessage id={`${fromId}-error`} message={errors.from ?? fromApiError} />
             ) : null}
           </Field>
-          <Field data-invalid={errors.to ? true : undefined}>
+          <Field data-invalid={errors.to || toApiError ? true : undefined}>
             <FieldLabel htmlFor={toId}>{TO_LABEL}</FieldLabel>
             <DateInput
               id={toId}

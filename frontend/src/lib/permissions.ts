@@ -144,7 +144,8 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
   camera: "Editar também gera uma nova chave para a câmera.",
-  printable_form: "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles.",
+  printable_form:
+    "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
   finance_report:
     "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
