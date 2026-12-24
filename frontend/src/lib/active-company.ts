@@ -111,7 +111,8 @@ function onStorage(event: StorageEvent): void {
     leaveSession();
     return;
   }
-  if (event.key === ACTIVE_COMPANY_KEY && !tabCompany) {
+  const hadCompany = (tabCompany ?? read("sessionStorage", ACTIVE_COMPANY_KEY)) !== null;
+  if (event.key === ACTIVE_COMPANY_KEY && !hadCompany) {
     hold(event.newValue);
     emit();
   }
@@ -119,10 +120,12 @@ function onStorage(event: StorageEvent): void {
 
 function onFocus(): void {
   if (document.visibilityState === "hidden") return;
-  if (isAnotherUser(read("localStorage", SESSION_USER_KEY))) {
+  const sharedUser = read("localStorage", SESSION_USER_KEY);
+  if (isAnotherUser(sharedUser)) {
     leaveSession();
     return;
   }
+  if (sharedUser === null || sharedUser !== tabUser) return;
   const companyId = getActiveCompanyId();
   if (companyId) write("localStorage", ACTIVE_COMPANY_KEY, companyId);
 }

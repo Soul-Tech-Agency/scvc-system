@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { otherTabChooses, otherTabSignsInAs, otherTabSignsOut } from "@/test/other-tab";
 
@@ -19,13 +19,18 @@ import { DRAFT_PREFIX, draftKey } from "./drafts";
 
 const draftsInTab = () => Object.keys(window.sessionStorage).filter((key) => key.startsWith(DRAFT_PREFIX));
 
-async function reloaded() {
+async function reloaded({ listening = false } = {}) {
   const added = [window, document].map((target) => ({ target, spy: vi.spyOn(target, "addEventListener") }));
   vi.resetModules();
   const tab = await import("./active-company");
   for (const { target, spy } of added) {
-    for (const [type, listener] of spy.mock.calls) target.removeEventListener(type, listener);
+    const calls = [...spy.mock.calls];
     spy.mockRestore();
+    const stop = () => {
+      for (const [type, listener] of calls) target.removeEventListener(type, listener);
+    };
+    if (listening) onTestFinished(stop);
+    else stop();
   }
   return tab;
 }
@@ -151,7 +156,30 @@ describe("the company of this tab", () => {
     expect(tab.getActiveCompanyId()).toBe("company-1");
   });
 
+  it("survives a reload when another tab chooses before the first read here", async () => {
+    setActiveCompanyId("company-1");
+
+    const tab = await reloaded({ listening: true });
+    otherTabChooses("company-2");
+
+    expect(tab.getActiveCompanyId()).toBe("company-1");
+    expect(window.sessionStorage.getItem(ACTIVE_COMPANY_KEY)).toBe("company-1");
+  });
+
+  it("stays without a company after losing it, whatever another tab chooses", async () => {
+    setActiveCompanyId("company-1");
+    clearActiveCompanyId();
+
+    otherTabChooses("company-2");
+    expect(getActiveCompanyId()).toBeNull();
+
+    const tab = await reloaded({ listening: true });
+    otherTabChooses("company-3");
+    expect(tab.getActiveCompanyId()).toBeNull();
+  });
+
   it("opens a new tab on the company of the tab that last had the focus", async () => {
+    shareSessionUser("u1");
     setActiveCompanyId("company-1");
     otherTabChooses("company-2");
     window.dispatchEvent(new Event("focus"));
@@ -171,6 +199,7 @@ describe("the company of this tab", () => {
     }
 
     setActiveCompanyId("company-1");
+    shareSessionUser("u1");
     window.dispatchEvent(new Event("focus"));
     expect(getActiveCompanyId()).toBe("company-1");
 
@@ -179,6 +208,7 @@ describe("the company of this tab", () => {
   });
 
   it("is left without touching the one the other tabs open", async () => {
+    shareSessionUser("u1");
     setActiveCompanyId("company-1");
     otherTabChooses("company-2");
 
@@ -246,6 +276,17 @@ describe("the session shared by the tabs", () => {
     expect(getActiveCompanyId()).toBe("company-9");
     expect(window.localStorage.getItem(ACTIVE_COMPANY_KEY)).toBe("company-9");
     expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing on the focus when the tab missed the sign-out", () => {
+    const { left, unsubscribe } = inSession();
+    window.localStorage.clear();
+
+    window.dispatchEvent(new Event("focus"));
+    unsubscribe();
+
+    expect(window.localStorage.length).toBe(0);
+    expect(left).not.toHaveBeenCalled();
   });
 
   it("goes on with its company and drafts when the same user signs in again", () => {

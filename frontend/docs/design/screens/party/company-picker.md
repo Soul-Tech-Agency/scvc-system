@@ -78,7 +78,7 @@ None. Each row is a choice.
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the person's companies | `GET /companies?per_page=100` (`party_company_list`): the active companies the user is a member of, newest first, each with `id`, `name`, `document`, `kind`, `created_at`, `deleted_at`, and `membership { member_id, role, permissions }`. It takes only `page` and `per_page` |
-| Choose a row | stores the id in `localStorage` (`active_company_id`), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | none (the list is already loaded) |
+| Choose a row | makes it the company of this tab and the one a new tab opens (`frontend/CLAUDE.md`, "Active company"), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | none (the list is already loaded) |
 | Criar companhia / Criar outra companhia | goes to `/companhias/nova`, keeping `retorno` | none |
 | Sair (user menu in the Bare header) | ends the session | `DELETE /auth/sessions/current` |
 
