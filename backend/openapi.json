@@ -31009,6 +31009,16 @@
               }
             }
           },
+          "429": {
+            "description": "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {

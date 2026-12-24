@@ -682,6 +682,7 @@ mod tests {
             ("/purchase-requests/{id}/quotes/{quote_id}", "patch"),
             ("/purchase-requests/{id}/mark", "post"),
             ("/purchase-requests/{id}/unmark", "post"),
+            ("/observations", "post"),
         ] {
             assert!(has(path, method, "429"), "{method} {path} has no 429");
         }

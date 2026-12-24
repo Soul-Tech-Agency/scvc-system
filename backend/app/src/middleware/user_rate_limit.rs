@@ -26,6 +26,8 @@ const UPLOAD_OPEN_LIMIT: usize = 120;
 const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
 const QUOTING_LIMIT: usize = 120;
 const QUOTING_WINDOW: Duration = Duration::from_secs(10 * 60);
+const OBSERVATION_LIMIT: usize = 120;
+const OBSERVATION_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 enum Path {
     Exact(&'static str),
@@ -201,6 +203,14 @@ impl UserRateLimit {
                     refunds_no_render: false,
                     counts_keys: false,
                 },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/observations"),
+                    limiter: RateLimiter::shared(OBSERVATION_LIMIT, OBSERVATION_WINDOW),
+                    retry_after: OBSERVATION_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: false,
+                },
             ]),
         }
     }
@@ -302,6 +312,11 @@ mod tests {
                 patch(|| async { "ok" }).get(|| async { "ok" }),
             )
             .route("/purchase-requests/{id}/{action}", post(|| async { "ok" }))
+            .route(
+                "/observations",
+                post(|| async { "ok" }).get(|| async { "ok" }),
+            )
+            .route("/observations/{id}", patch(|| async { "ok" }))
             .route(
                 "/purchase-requests/{id}/quotes/{quote_id}",
                 patch(|| async { "ok" }).delete(|| async { "ok" }),
@@ -801,6 +816,53 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_user_registers_120_observations_in_ten_minutes_on_a_counter_of_its_own() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        quote_until_the_limit(&router, user).await;
+        let one = format!("/observations/{TEMPLATE}");
+        let others = [
+            (Method::GET, "/observations"),
+            (Method::PATCH, one.as_str()),
+        ];
+        for (method, path) in &others {
+            statuses(&router, method.clone(), path, user, 30).await;
+        }
+
+        let allowed = statuses(&router, Method::POST, "/observations", user, 120).await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, "/observations", user))
+            .await
+            .unwrap();
+
+        assert!(allowed.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        assert_eq!(
+            statuses_of_one(&router, "/observations").await,
+            StatusCode::OK
+        );
+        for (method, path) in others {
+            assert_eq!(
+                statuses(&router, method, path, user, 1).await,
+                [StatusCode::OK],
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_has_no_limit_of_observations() {
+        let router = router();
+        let key = Some(CallerKind::Integration(Uuid::now_v7()));
+
+        let answers = statuses(&router, Method::POST, "/observations", key, 121).await;
+
+        assert!(answers.iter().all(|status| *status == StatusCode::OK));
     }
 
     #[tokio::test]
