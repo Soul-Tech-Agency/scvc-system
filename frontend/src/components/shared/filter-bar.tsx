@@ -96,6 +96,7 @@ export type FilterBarProps<TValues extends object> = {
   sheetFrom?: number;
   canApply?: boolean;
   onApplyBlocked?: () => void;
+  errorId?: string;
 };
 
 export function FilterBar<TValues extends object>({
@@ -116,6 +117,7 @@ export function FilterBar<TValues extends object>({
   sheetFrom = SHEET_FROM,
   canApply = true,
   onApplyBlocked,
+  errorId,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const surfaceKey = isDesktop ? "desktop" : "phone";
@@ -185,6 +187,8 @@ export function FilterBar<TValues extends object>({
             variant="outline"
             aria-haspopup="dialog"
             aria-expanded={open}
+            aria-invalid={errorId ? true : undefined}
+            aria-describedby={errorId}
             onClick={openSheet}
           >
             <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />

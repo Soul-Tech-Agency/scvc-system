@@ -11,9 +11,8 @@ afterEach(() => {
 describe("usePdfFile", () => {
   it("removes the print frame and revokes its URL even when the frame never loads", async () => {
     vi.useFakeTimers();
-    URL.createObjectURL = vi.fn(() => "blob:pdf");
-    const revoke = vi.fn();
-    URL.revokeObjectURL = revoke;
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pdf");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const { result } = renderHook(() => usePdfFile(async () => ({ blob: new Blob(["%PDF"], { type: "application/pdf" }), fileName: null })));
     await act(async () => {
       await result.current.print();

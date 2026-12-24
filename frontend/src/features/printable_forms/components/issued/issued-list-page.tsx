@@ -169,6 +169,7 @@ function NumberFilter({ value, onChange }: { value: string | null; onChange: (va
 function IssuedList({ ownOnly }: { ownOnly: boolean }) {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
+  const periodErrorId = useId();
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
   const [today] = useState(() => todayInBrasilia());
@@ -342,12 +343,18 @@ function IssuedList({ ownOnly }: { ownOnly: boolean }) {
             </>
           )}
           chips={chips}
+          errorId={periodError ? periodErrorId : undefined}
           filterCount={3}
           activeCount={[filters.modelo, filters.numero].filter(Boolean).length + (period.value.preset === "todos" ? 0 : 1)}
           isFiltered={isFiltered}
           onClear={clearAll}
         />
       </div>
+      {periodError ? (
+        <p id={periodErrorId} role="alert" className="mb-4 text-sm text-destructive">
+          {periodError}
+        </p>
+      ) : null}
       {issued.isPending && !issued.data ? (
         <LoadingState rows={8} mobileRows={5} />
       ) : (

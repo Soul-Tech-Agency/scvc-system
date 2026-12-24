@@ -21,7 +21,7 @@ import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -97,7 +97,7 @@ function TemplatesList() {
   const router = useRouter();
   const canManage = useCan("printable_form_template:manage");
   const canIssue = useCan("printable_form:issue");
-  const canRead = useCanAny(["printable_form:read", "printable_form:issue"]);
+  const canRead = useCan("printable_form:read");
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
   const [creating, setCreating] = useState(false);
@@ -219,7 +219,7 @@ function TemplatesList() {
 
   const issuedCell = (template: TemplateSummary) => {
     const count = template.issued_count ?? 0;
-    return canRead && count > 0 ? <TextLink href={issuedOfTemplateHref(template.id)}>{String(count)}</TextLink> : String(count);
+    return count > 0 ? <TextLink href={issuedOfTemplateHref(template.id)}>{String(count)}</TextLink> : String(count);
   };
 
   const helper = createDataTableColumnHelper<TemplateSummary>();
@@ -242,12 +242,16 @@ function TemplatesList() {
       meta: { align: "right", className: "tabular-nums" },
       cell: (info) => (info.row.original.published_version ? `v${info.row.original.published_version}` : <EmptyValue />),
     }),
-    helper.display({
-      id: "issued",
-      header: TEMPLATES_TEXTS.columns.issued,
-      meta: { align: "right", className: "tabular-nums" },
-      cell: (info) => issuedCell(info.row.original),
-    }),
+    ...(canRead
+      ? [
+          helper.display({
+            id: "issued",
+            header: TEMPLATES_TEXTS.columns.issued,
+            meta: { align: "right", className: "tabular-nums" },
+            cell: (info) => issuedCell(info.row.original),
+          }),
+        ]
+      : []),
     helper.display({
       id: "actions",
       header: TEMPLATES_TEXTS.columns.actions,
@@ -370,7 +374,9 @@ function TemplatesList() {
                 {canManage ? <StatusBadges template={row} /> : null}
               </span>
               <span className="text-sm text-muted-foreground">
-                {`${row.published_version ? `v${row.published_version}` : "—"} · ${TEMPLATES_TEXTS.issuedCount(row.issued_count ?? 0)}`}
+                {[row.published_version ? `v${row.published_version}` : "—", canRead ? TEMPLATES_TEXTS.issuedCount(row.issued_count ?? 0) : null]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
               {issueButton(row, "h-11 w-full")}
             </div>

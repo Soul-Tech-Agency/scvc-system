@@ -113,6 +113,22 @@ describe("TemplatesPage", () => {
     expect(recorded.queries[0].get("status")).toBeNull();
   });
 
+  it("hides the company-wide issued count from who only issues", async () => {
+    serveTemplates([aSummary({ issued_count: 41 })]);
+    renderForms(<TemplatesPage />, { membership: member(["printable_form:issue"]) });
+    const table = await screen.findByRole("table", { name: "Lista de modelos de formulário" });
+    expect(within(table).queryByRole("columnheader", { name: "Emitidas" })).not.toBeInTheDocument();
+    expect(within(table).queryByText("41")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Ações do modelo Contrato de compra de grãos" }));
+    expect(screen.queryByRole("menuitem", { name: "Ver formulários emitidos" })).not.toBeInTheDocument();
+  });
+
+  it("links the issued count to the filtered list for who reads", async () => {
+    serveTemplates([aSummary({ issued_count: 41 })]);
+    renderForms(<TemplatesPage />, { membership: member(["printable_form:read"]) });
+    expect(await screen.findByRole("link", { name: "41" })).toHaveAttribute("href", `/formularios/emitidos?modelo=${TEMPLATE_ID}`);
+  });
+
   it("shows the empty state for who only issues and forbids without permission", async () => {
     serveTemplates([]);
     const { unmount } = renderForms(<TemplatesPage />, { membership: member(["printable_form:issue"]) });

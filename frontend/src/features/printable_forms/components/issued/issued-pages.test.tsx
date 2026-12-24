@@ -81,6 +81,7 @@ describe("IssuedListPage", () => {
     expect(screen.getByText("Somente os que você emitiu.")).toBeInTheDocument();
     issuer.unmount();
     renderForms(<IssuedListPage />, { membership: member(["partner:read"]) });
+    expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Nenhum formulário emitido" })).not.toBeInTheDocument();
   });
 
@@ -96,7 +97,7 @@ describe("IssuedListPage", () => {
       }),
     );
     renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=2025-01-01&ate=2026-12-31" });
-    expect(await screen.findByText("O período pode ter no máximo 366 dias.")).toBeInTheDocument();
+    expect((await screen.findAllByText("O período pode ter no máximo 366 dias.")).length).toBeGreaterThanOrEqual(2);
     const query = recorded.queries.at(-1);
     expect(query?.get("from")).toBe("2025-01-01");
     expect(query?.get("to")).toBe("2026-12-31");
@@ -110,7 +111,7 @@ describe("IssuedListPage", () => {
       ),
     );
     renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=1999-12-31&ate=2000-01-10" });
-    expect(await screen.findByText("Informe uma data entre 01/01/2000 e 31/12/2100.")).toBeInTheDocument();
+    expect((await screen.findAllByText("Informe uma data entre 01/01/2000 e 31/12/2100.")).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("button", { name: /Período/ })).toHaveAttribute("aria-invalid", "true");
   });
 
