@@ -6329,6 +6329,54 @@ export interface paths {
         patch: operations["finance_transaction_update"];
         trace?: never;
     };
+    "/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["app_upload_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_upload_get"];
+        put?: never;
+        post?: never;
+        delete: operations["app_upload_cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/{id}/parts/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["app_upload_part_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -6925,7 +6973,11 @@ export interface components {
              */
             document_date?: string | null;
             /** Format: binary */
-            file: string;
+            file?: string | null;
+            /** @example relatorio.pdf */
+            file_name?: string | null;
+            /** Format: uuid */
+            upload_id?: string | null;
         };
         AttachInvoiceBody: {
             data: components["schemas"]["InvoiceData"];
@@ -18812,6 +18864,68 @@ export interface components {
             /** @example 1.50 */
             rate?: string | null;
             withheld_by_default?: boolean | null;
+        };
+        UploadOpenInput: {
+            purpose: components["schemas"]["UploadPurpose"];
+            /** @description The whole file's SHA-256, in lowercase hex */
+            sha256: string;
+            /**
+             * Format: int64
+             * @example 7340032
+             */
+            size_bytes: number;
+            /**
+             * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement", id }],
+             *     type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
+             *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
+             *     attachments, and `{ run_id }` for `payroll_run_document`
+             */
+            target: Record<string, never>;
+        };
+        UploadPartBody: {
+            data: components["schemas"]["UploadPartData"];
+        };
+        UploadPartData: {
+            /** Format: date-time */
+            expires_at: string;
+            received: number[];
+            /**
+             * @description `open`, `complete` or `claimed`
+             * @example open
+             */
+            state: string;
+        };
+        /**
+         * @description What a staged file may become (ADR 0029 D3): each value is one target route, with the media
+         *     types and the largest size that route takes.
+         * @enum {string}
+         */
+        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document";
+        UploadSessionBody: {
+            data: components["schemas"]["UploadSessionData"];
+        };
+        UploadSessionData: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 1048576
+             */
+            part_size: number;
+            /** Format: int32 */
+            parts_total: number;
+            purpose: components["schemas"]["UploadPurpose"];
+            /** @description The parts already stored */
+            received: number[];
+            /** Format: int64 */
+            size_bytes: number;
+            /**
+             * @description `open`, `complete`, `claimed`, `settled`, `expired`, `canceled` or `failed`
+             * @example open
+             */
+            state: string;
         };
         UserBody: {
             data: components["schemas"]["UserData"];
@@ -49000,6 +49114,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Sent with `upload_id`, and the run already has the same bytes: the document already attached, nothing stored again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDocumentBody"];
+                };
+            };
             /** @description The accountant's PDF, stored and attached to the run (kept 5 years) */
             201: {
                 headers: {
@@ -49027,7 +49150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:create` or `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll:create` or `payroll:read`, or `upload_id` outside a user session (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -49036,8 +49159,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such run in the company (`not_found`) */
+            /** @description No such run in the company, or no such upload of the caller (`not_found`, field `upload_id`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload isn't finished (`upload_incomplete`) or is being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload ended (`upload_expired`) */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -49054,7 +49195,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a PDF, empty or over 20 MB (`invalid`, field `file`) */
+            /** @description Not a PDF, empty, over 20 MB, or not exactly one of `file` and `upload_id` (`invalid`, field `file`); an upload of another record (`invalid`, field `upload_id`); a `file_name` with nothing left of it (`invalid`, field `file_name`); staged bytes that don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -66830,6 +66971,371 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    app_upload_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadOpenInput"];
+            };
+        };
+        responses: {
+            /** @description The live upload of the same file on the same target (a resume), with the parts already stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSessionBody"];
+                };
+            };
+            /** @description The upload, opened; it expires in 1 hour until its first part, then 24 hours after the opening */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSessionBody"];
+                };
+            };
+            /** @description A malformed body (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user session, or the target route's own refusal (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The purpose's module does not serve the company's kind, or the target route's own refusal (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unknown purpose, a size above the purpose's largest limit or a malformed digest (`invalid`), or the target route's own refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another upload of the member is being opened (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    app_upload_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The upload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSessionBody"];
+                };
+            };
+            /** @description A malformed id (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user session (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such upload of this member in this company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    app_upload_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Canceled, or already ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed id (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user session (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such upload of this member in this company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file is being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    app_upload_part_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The part's SHA-256, in lowercase hex */
+                "Part-Sha256": string;
+            };
+            path: {
+                /** @description The upload's id */
+                id: string;
+                /** @description The part's number, from 1; part 1 goes alone first */
+                n: number;
+            };
+            cookie?: never;
+        };
+        /** @description The part: exactly `part_size` bytes, except the last one */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description The part is stored, now or by an earlier request with the same bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPartBody"];
+                };
+            };
+            /** @description A malformed path (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user session (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such upload of this member in this company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The part was already received with other bytes (`conflict`), or part 1 has not passed yet (`part_order`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload expired, was canceled, failed, or was already used (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another number, size or digest, or no `Content-Length` (`invalid` on `part`), or part 1 shows a type the target does not take or a size above its limit (`invalid` on `file`, and the upload ends) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
         };
     };
     party_user_register: {
