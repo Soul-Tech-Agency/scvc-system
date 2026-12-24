@@ -7,7 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -15,6 +15,7 @@ import {
   fixationKeys,
   purchaseWithholdingKeys,
   freightKeys,
+  inCompany,
   inputPurchaseKeys,
   purchaseKeys,
   saleKeys,
@@ -37,12 +38,14 @@ export type RegisterTitleBody = components["schemas"]["RegisterTitleBody"];
 export type UpdateTitleBody = components["schemas"]["UpdateTitleBody"];
 export type InstallmentBody = components["schemas"]["InstallmentBody"];
 
-export async function fetchTitles(params: TitleListParams, signal?: AbortSignal): Promise<TitlePage> {
-  return dataOf(await api.GET("/titles", { params: { query: params }, signal }));
+export async function fetchTitles(params: TitleListParams, signal?: AbortSignal, companyId?: string): Promise<TitlePage> {
+  return dataOf(await api.GET("/titles", { params: { query: params }, signal, headers: companyHeaders(companyId) }));
 }
 
-export async function fetchTitle(id: string, signal?: AbortSignal): Promise<TitleWithPaymentAccount> {
-  return dataOf(await api.GET("/titles/{id}", { params: { path: { id } }, signal })).data;
+export async function fetchTitle(id: string, signal?: AbortSignal, companyId?: string): Promise<TitleWithPaymentAccount> {
+  return dataOf(
+    await api.GET("/titles/{id}", { params: { path: { id } }, signal, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
 export async function registerTitle(body: RegisterTitleBody): Promise<TitleDetail> {
@@ -61,30 +64,36 @@ export function overdueTitleParams(kind: string): TitleListParams {
   return { kind, status: "overdue", page: 1, per_page: 1 };
 }
 
-export function titleListQueryOptions(params: TitleListParams) {
+export function titleListQueryOptions(params: TitleListParams, companyId?: string) {
   return queryOptions({
-    queryKey: titleKeys.list(params),
-    queryFn: ({ signal }) => fetchTitles(params, signal),
+    queryKey: inCompany(titleKeys.list(params), companyId),
+    queryFn: ({ signal }) => fetchTitles(params, signal, companyId),
   });
 }
 
-export function titleQueryOptions(id: string) {
+export function titleQueryOptions(id: string, companyId?: string) {
   return queryOptions({
-    queryKey: titleKeys.detail(id),
-    queryFn: ({ signal }) => fetchTitle(id, signal),
+    queryKey: inCompany(titleKeys.detail(id), companyId),
+    queryFn: ({ signal }) => fetchTitle(id, signal, companyId),
   });
 }
 
-export function useTitles(params: TitleListParams, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...titleListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+export function useTitles(
+  params: TitleListParams,
+  { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {},
+) {
+  return useQuery({ ...titleListQueryOptions(params, companyId), placeholderData: keepPreviousData, enabled });
 }
 
 export function useOverdueTitles(kind: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...titleListQueryOptions(overdueTitleParams(kind)), enabled });
 }
 
-export function useTitle(id: string, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...titleQueryOptions(id), enabled });
+export function useTitle(
+  id: string,
+  { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {},
+) {
+  return useQuery({ ...titleQueryOptions(id, companyId), enabled });
 }
 
 export function refreshTitleQueries(

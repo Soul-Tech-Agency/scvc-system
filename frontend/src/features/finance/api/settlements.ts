@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -19,8 +19,11 @@ import { documentKeys } from "../documents/api/keys";
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
 
-export async function registerSettlement(body: RegisterSettlementBody): Promise<Settlement> {
-  return dataOf(await api.POST("/settlements", { body })).data;
+export async function registerSettlement({
+  companyId,
+  ...body
+}: RegisterSettlementBody & { companyId?: string }): Promise<Settlement> {
+  return dataOf(await api.POST("/settlements", { body, headers: companyHeaders(companyId) })).data;
 }
 
 export async function removeSettlement(id: string): Promise<Settlement> {

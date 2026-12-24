@@ -707,6 +707,7 @@ function Form({
               kind={link_kind}
               selected={extra}
               originId={target.id}
+              companyId={upload.companyId}
               disabled={frozen}
               onAdd={(choice) => setExtra((old) => [...old, choice])}
               onRemove={(choice) => setExtra((old) => old.filter((each) => !(each.id === choice.id && each.target === choice.target)))}

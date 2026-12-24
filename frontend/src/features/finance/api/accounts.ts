@@ -6,12 +6,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
   categoryReportKeys,
   financeAccountKeys,
+  inCompany,
   transactionKeys,
   type AccountListParams,
 } from "./keys";
@@ -33,12 +34,15 @@ export const ALL_ACCOUNTS_PARAMS: AccountListParams = { page: 1, per_page: ACCOU
 export async function fetchAccounts(
   params: AccountListParams,
   signal?: AbortSignal,
+  companyId?: string,
 ): Promise<AccountPage> {
-  return dataOf(await api.GET("/accounts", { params: { query: params }, signal }));
+  return dataOf(await api.GET("/accounts", { params: { query: params }, signal, headers: companyHeaders(companyId) }));
 }
 
-export async function fetchAccount(id: string, signal?: AbortSignal): Promise<AccountDetail> {
-  return dataOf(await api.GET("/accounts/{id}", { params: { path: { id } }, signal })).data;
+export async function fetchAccount(id: string, signal?: AbortSignal, companyId?: string): Promise<AccountDetail> {
+  return dataOf(
+    await api.GET("/accounts/{id}", { params: { path: { id } }, signal, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
 export async function registerAccount(body: RegisterAccountBody): Promise<Account> {
@@ -58,25 +62,25 @@ export async function transferBetweenAccounts(id: string, body: TransferBody): P
   return dataOf(result).data;
 }
 
-export function accountListQueryOptions(params: AccountListParams = ALL_ACCOUNTS_PARAMS) {
+export function accountListQueryOptions(params: AccountListParams = ALL_ACCOUNTS_PARAMS, companyId?: string) {
   return queryOptions({
-    queryKey: financeAccountKeys.list(params),
-    queryFn: ({ signal }) => fetchAccounts(params, signal),
+    queryKey: inCompany(financeAccountKeys.list(params), companyId),
+    queryFn: ({ signal }) => fetchAccounts(params, signal, companyId),
   });
 }
 
-export function accountQueryOptions(id: string) {
+export function accountQueryOptions(id: string, companyId?: string) {
   return queryOptions({
-    queryKey: financeAccountKeys.detail(id),
-    queryFn: ({ signal }) => fetchAccount(id, signal),
+    queryKey: inCompany(financeAccountKeys.detail(id), companyId),
+    queryFn: ({ signal }) => fetchAccount(id, signal, companyId),
   });
 }
 
 export function useAccounts(
   params: AccountListParams = ALL_ACCOUNTS_PARAMS,
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {},
 ) {
-  return useQuery({ ...accountListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+  return useQuery({ ...accountListQueryOptions(params, companyId), placeholderData: keepPreviousData, enabled });
 }
 
 export function useAccount(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {

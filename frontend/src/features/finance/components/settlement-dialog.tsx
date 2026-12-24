@@ -217,7 +217,7 @@ function SettlementForm({
   const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
-  const accounts = useAccounts(undefined, { enabled: canReadAccounts });
+  const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
   const open = openInstallments(title);
   const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
   const owedOf = useMemo(() => {
@@ -258,7 +258,7 @@ function SettlementForm({
   const net = settlementNet(amount ?? 0, interest, discount);
   const canUseShared = useCan("shared_account:use");
   const mayUseOffered = allowOffered && canReadAccounts && canUseShared;
-  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered });
+  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered, companyId: upload.companyId });
   const offeredChoice =
     mayUseOffered && values.account
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
@@ -306,6 +306,7 @@ function SettlementForm({
   const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
     try {
       await registerIntercompany.mutateAsync({
+        companyId: upload.companyId,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -323,7 +324,7 @@ function SettlementForm({
         }
         if (isNotFound(error)) {
           const titleStillThere = await queryClient
-            .fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 })
+            .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
             .then(() => true)
             .catch((reason: unknown) => !isNotFound(reason));
           if (!titleStillThere) {
@@ -369,6 +370,7 @@ function SettlementForm({
     let registered: Settlement;
     try {
       registered = await register.mutateAsync({
+        companyId: upload.companyId,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -477,6 +479,7 @@ function SettlementForm({
                 {...controlProps}
                 ref={field.ref}
                 offered={allowOffered}
+                companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {
                   accountTouched.current = true;

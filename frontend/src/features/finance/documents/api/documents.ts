@@ -1,4 +1,4 @@
-import { createApiClient, API_BASE_URL, dataOf } from "@/lib/api/client";
+import { companyHeaders, createApiClient, API_BASE_URL, dataOf } from "@/lib/api/client";
 import { singleUpload, uploadWithProgress, type UploadOptions, type UploadProgress } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
@@ -21,10 +21,6 @@ const documentsApi = createApiClient<DocumentPaths>(API_BASE_URL);
 type Wrapped<T> = { data: T };
 
 type SendOptions = Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId">;
-
-function companyHeaders(companyId: string | undefined): { "X-Company-Id": string } | undefined {
-  return companyId ? { "X-Company-Id": companyId } : undefined;
-}
 
 export async function fetchTitleDocuments(titleId: string, signal?: AbortSignal, companyId?: string): Promise<TitleDocuments> {
   return dataOf(
