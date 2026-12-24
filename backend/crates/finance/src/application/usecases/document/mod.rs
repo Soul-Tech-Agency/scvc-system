@@ -20,6 +20,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::document_repository::{
     DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, StoredIdempotency, TargetInfo,
     Visibility,
@@ -63,6 +64,37 @@ pub fn visibility(actor: &Actor) -> Visibility {
 pub fn sees_payroll(actor: &Actor) -> bool {
     actor.caller().assistant_connection_id().is_none()
         && (actor.is_owner() || actor.has(PAYROLL_READ))
+}
+
+/// #111 AC-8c: the partners whose titles' documents the assistant is not shown, employees; none
+/// for a person.
+pub async fn hidden_partners(
+    partners: &dyn PartnerDirectory,
+    actor: &Actor,
+) -> Result<Vec<Uuid>, UseCaseError> {
+    if actor.caller().assistant_connection_id().is_none() {
+        return Ok(Vec::new());
+    }
+    partners.employee_ids(actor.company_id()).await
+}
+
+impl Documents {
+    pub async fn hidden_partners(&self, actor: &Actor) -> Result<Vec<Uuid>, UseCaseError> {
+        hidden_partners(self.ports.partners.as_ref(), actor).await
+    }
+
+    pub async fn views(
+        &self,
+        actor: &Actor,
+        ids: &[Uuid],
+    ) -> Result<Vec<DocumentView>, UseCaseError> {
+        let hidden_partners = self.hidden_partners(actor).await?;
+        Ok(self
+            .repositories
+            .documents
+            .views(actor.company_id(), ids, &hidden_partners)
+            .await?)
+    }
 }
 
 /// Decision 8: attaching to a title takes `settlement:create` or `title:update`; to a
@@ -119,6 +151,7 @@ pub async fn seen_duplicates(
     documents: &Documents,
     company_id: Uuid,
     visibility: Visibility,
+    hidden_partners: &[Uuid],
     view: &DocumentView,
 ) -> Result<Vec<DuplicateAnswer>, UseCaseError> {
     let matches = documents
@@ -139,7 +172,7 @@ pub async fn seen_duplicates(
         )
         .await?;
     Ok(
-        duplicate_report(documents, company_id, visibility, &matches)
+        duplicate_report(documents, company_id, visibility, hidden_partners, &matches)
             .await?
             .0,
     )
@@ -205,10 +238,18 @@ pub async fn answers(
             .names(actor.company_id(), &users)
             .await?
     };
+    let hidden_partners = documents.hidden_partners(actor).await?;
     let mut answers = Vec::with_capacity(views.len());
     for view in views {
         let duplicates = if with_duplicates {
-            seen_duplicates(documents, actor.company_id(), visibility, &view).await?
+            seen_duplicates(
+                documents,
+                actor.company_id(),
+                visibility,
+                &hidden_partners,
+                &view,
+            )
+            .await?
         } else {
             Vec::new()
         };
@@ -232,9 +273,7 @@ pub async fn seen_view(
 ) -> Result<DocumentView, UseCaseError> {
     let visibility = visibility(actor);
     documents
-        .repositories
-        .documents
-        .views(actor.company_id(), &[document_id])
+        .views(actor, &[document_id])
         .await?
         .into_iter()
         .find(|view| document_seen(visibility, view))
@@ -419,6 +458,7 @@ pub async fn duplicate_report(
     documents: &Documents,
     company_id: Uuid,
     visibility: Visibility,
+    hidden_partners: &[Uuid],
     matches: &[DuplicateMatch],
 ) -> Result<(Vec<DuplicateAnswer>, usize), UseCaseError> {
     let mut ids: Vec<Uuid> = matches.iter().map(|found| found.document_id).collect();
@@ -430,7 +470,7 @@ pub async fn duplicate_report(
     let views: HashMap<Uuid, DocumentView> = documents
         .repositories
         .documents
-        .views(company_id, &ids)
+        .views(company_id, &ids, hidden_partners)
         .await?
         .into_iter()
         .map(|view| (view.document.id(), view))

@@ -91,6 +91,9 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &Re
             .push(" AND assistant_connection_id = ")
             .push_bind(connection_id);
     }
+    if filter.without_documents {
+        query.push(" AND route <> '/documents' AND route NOT LIKE '/documents/%'");
+    }
 }
 
 pub struct PgRequestRecordRepository {
@@ -615,6 +618,7 @@ mod tests {
                     method: Some("GET".to_string()),
                     status: Some(200),
                     assistant_connection_id: None,
+                    without_documents: false,
                 },
                 &page,
             )
@@ -711,5 +715,51 @@ mod tests {
             "user",
             Uuid::now_v7(),
         )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_assistant_neither_lists_nor_counts_the_records_of_documents(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let mut kept = Vec::new();
+        for (value, about_a_document) in [
+            ("/documents", true),
+            ("/documents/{id}", true),
+            ("/documents-other", false),
+            ("/titles/{id}/documents", false),
+            ("/partners", false),
+        ] {
+            let mut fields = request_record_fields(
+                Some(company_id),
+                CallerKind::User(Uuid::now_v7()),
+                minutes_ago(1),
+            );
+            fields.route = value.to_owned();
+            let record = RequestRecord::new(fields).unwrap();
+            assert_eq!(record.is_about_a_document(), about_a_document, "{value}");
+            if !about_a_document {
+                kept.push(record.id());
+            }
+            repository
+                .register(record, Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        let page = PageRequest::new(None, None).unwrap();
+        let filter = RequestRecordFilter {
+            without_documents: true,
+            ..RequestRecordFilter::default()
+        };
+        let mut found = repository.list(company_id, &filter, &page).await.unwrap();
+        assert_eq!(found.total, i64::try_from(kept.len()).unwrap());
+        found.items.sort_by_key(RequestRecord::id);
+        kept.sort();
+        let ids: Vec<Uuid> = found.items.iter().map(RequestRecord::id).collect();
+        assert_eq!(ids, kept);
+        let everything = repository
+            .list(company_id, &RequestRecordFilter::default(), &page)
+            .await
+            .unwrap();
+        assert_eq!(everything.total, 5);
     }
 }

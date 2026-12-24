@@ -1,7 +1,7 @@
 //! The inter-company title of a payroll payment, and its settlements, come in
 //! `payroll_record_ids` (ADR 0025). A document linked to one of them is left out of every list,
-//! refused by the document get as an unknown one is, whatever else it is linked to, and never named
-//! in the `warnings.duplicates` of another document.
+//! refused by the document get as an unknown one is, whatever else it is linked to, and so is one
+//! whose links cannot all be read. The API leaves them out first; this is the second barrier.
 
 use axum::Router;
 use axum::extract::Path;
@@ -39,29 +39,26 @@ fn link(target: &str, title: &str, settlement: Option<&str>) -> Value {
     })
 }
 
-fn repeated(id: &str, file_name: &str, title: &str, more_targets: u64) -> Value {
+fn repeated(id: &str, file_name: &str, title: &str) -> Value {
     json!({
         "document_id": id, "reason": "same_file", "file_name": file_name,
         "targets": [{
             "target": "title", "id": title, "title_id": title, "label": "Conta inventada",
             "title_kind": "payable",
         }],
-        "more_targets": more_targets,
+        "more_targets": 0,
     })
 }
 
 fn ordinary_repetition() -> Value {
-    repeated(PLAIN, "cupom-2026-11-06-1.pdf", PLAIN_TITLE, 0)
+    repeated(PLAIN, "cupom-2026-11-06-1.pdf", PLAIN_TITLE)
 }
 
 fn document(id: &str) -> Value {
     let duplicates = match id {
-        PAIR => vec![
-            repeated(BY_TITLE, FILE_NAME, PAYROLL_TITLE, 0),
-            repeated(BY_BOTH, FILE_NAME, PLAIN_TITLE, 1),
-        ],
+        PAIR => vec![repeated(BY_TITLE, FILE_NAME, PAYROLL_TITLE)],
         TRIO => vec![
-            repeated(BY_TITLE, FILE_NAME, PAYROLL_TITLE, 0),
+            repeated(BY_TITLE, FILE_NAME, PAYROLL_TITLE),
             ordinary_repetition(),
         ],
         _ => vec![],
@@ -287,4 +284,35 @@ fn a_title_s_documents_and_the_result_of_a_write_follow_the_same_rule() {
         crate::privacy::apply("", &mut written, &employees),
         Err(UNAVAILABLE)
     );
+}
+
+#[test]
+fn a_document_whose_links_cannot_be_read_is_left_out() {
+    let employees = Employees::default();
+    let mut without_a_title = link("title", PLAIN_TITLE, None);
+    without_a_title["title_id"] = Value::Null;
+    let mut broken = vec![
+        document(PLAIN),
+        document(PLAIN),
+        document(PLAIN),
+        document(PLAIN),
+    ];
+    broken[0].as_object_mut().unwrap().remove("links");
+    broken[1]["links"] = Value::Null;
+    broken[2]["links"] = json!([]);
+    broken[3]["links"] = json!([link("title", PLAIN_TITLE, None), without_a_title]);
+    for document in &broken {
+        assert_eq!(
+            crate::privacy::apply(
+                "finance_document_get",
+                &mut json!({ "data": document }),
+                &employees
+            ),
+            Err(UNAVAILABLE)
+        );
+    }
+    broken.push(document(PLAIN));
+    let mut list = json!({ "data": broken });
+    crate::privacy::apply("finance_document_list", &mut list, &employees).unwrap();
+    assert_eq!(list, json!({ "data": [document(PLAIN)] }));
 }

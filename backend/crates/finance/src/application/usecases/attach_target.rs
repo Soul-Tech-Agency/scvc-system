@@ -7,7 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
-use super::document::{may_attach, sees_payroll};
+use super::document::{hidden_partners, may_attach, sees_payroll};
 use super::invalid;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::document_repository::TargetInfo;
@@ -266,10 +266,11 @@ impl ListAttachTargetsUseCase {
         let infos = documents.targets(company_id, &links).await?;
         let labels = documents.target_labels(company_id, &links).await?;
         let payroll_ok = sees_payroll(actor);
+        let hidden_partners = hidden_partners(self.partners.as_ref(), actor).await?;
         let title_ids: Vec<Uuid> = infos.iter().map(|info| info.title_id).collect();
         let restricted: HashMap<Uuid, bool> = if !payroll_ok {
             documents
-                .title_documents(company_id, &title_ids)
+                .title_documents(company_id, &title_ids, &hidden_partners)
                 .await?
                 .into_iter()
                 .map(|(id, found)| (id, found.restricted))

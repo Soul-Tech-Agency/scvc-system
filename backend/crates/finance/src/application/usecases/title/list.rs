@@ -100,7 +100,13 @@ impl ListTitlesUseCase {
         )
         .await?;
         let ids: Vec<Uuid> = titles.items.iter().map(Title::id).collect();
-        let documents = title_summaries(&self.repositories, actor, &ids).await?;
+        let documents = title_summaries(
+            &self.repositories,
+            self.ports.partners.as_ref(),
+            actor,
+            &ids,
+        )
+        .await?;
 
         Ok(ListTitlesResponse {
             meta: PageMeta::new(&page, titles.total),

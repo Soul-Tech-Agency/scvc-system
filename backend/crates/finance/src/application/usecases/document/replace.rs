@@ -156,12 +156,7 @@ impl ReplaceDocumentUseCase {
         actor: &Actor,
         document_id: Uuid,
     ) -> Result<DocumentAnswer, UseCaseError> {
-        let views = self
-            .documents
-            .repositories
-            .documents
-            .views(actor.company_id(), &[document_id])
-            .await?;
+        let views = self.documents.views(actor, &[document_id]).await?;
         answers(&self.documents, actor, views, true)
             .await?
             .into_iter()

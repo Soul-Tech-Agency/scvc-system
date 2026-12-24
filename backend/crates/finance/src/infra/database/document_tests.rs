@@ -450,11 +450,16 @@ impl Docs {
     }
 
     pub async fn indicators(&self, title: &Title, actor: &Actor) -> (bool, bool, bool) {
-        let summary = title_summaries(&self.repositories, actor, &[title.id()])
-            .await
-            .unwrap()
-            .remove(&title.id())
-            .unwrap();
+        let summary = title_summaries(
+            &self.repositories,
+            self.kit.ports.partners.as_ref(),
+            actor,
+            &[title.id()],
+        )
+        .await
+        .unwrap()
+        .remove(&title.id())
+        .unwrap();
         (
             summary.missing_receipt,
             summary.missing_invoice,
@@ -1082,9 +1087,14 @@ async fn a_member_without_folha_sees_correct_indicators_on_a_payroll_account_wit
     ] {
         assert_eq!(docs.listed(filter).await, [title.id()]);
     }
-    let summary = title_summaries(&docs.repositories, &member, &[title.id()])
-        .await
-        .unwrap()[&title.id()];
+    let summary = title_summaries(
+        &docs.repositories,
+        docs.kit.ports.partners.as_ref(),
+        &member,
+        &[title.id()],
+    )
+    .await
+    .unwrap()[&title.id()];
     assert!(summary.payroll && summary.documents_restricted);
     assert_eq!(summary.documents_count, None);
     let listed = TitleDocumentsUseCase::new(docs.documents())
@@ -1191,9 +1201,14 @@ async fn a_document_linked_to_a_payroll_and_a_normal_title_is_hidden_under_both_
         .await
         .unwrap();
     assert!(list.data.is_empty());
-    let summary = title_summaries(&docs.repositories, &member, &[normal.id()])
-        .await
-        .unwrap()[&normal.id()];
+    let summary = title_summaries(
+        &docs.repositories,
+        docs.kit.ports.partners.as_ref(),
+        &member,
+        &[normal.id()],
+    )
+    .await
+    .unwrap()[&normal.id()];
     assert_eq!(summary.documents_count, None);
     assert_eq!(
         ListDocumentsUseCase::new(docs.documents())

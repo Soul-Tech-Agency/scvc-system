@@ -44,6 +44,9 @@ impl GetChangeRecordUseCase {
             .change_record_repository
             .find_by_id(actor.company_id(), request.id)
             .await?
+            .filter(|record| {
+                actor.caller().assistant_connection_id().is_none() || !record.is_about_a_document()
+            })
             .ok_or(UseCaseError::NotFound("change_record"))?;
 
         let data = name_actors(
@@ -333,6 +336,30 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::Forbidden("change_record:read"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_documents_record_is_not_found_through_an_assistant_connection() {
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "finance.document.update".to_owned();
+        let id = fields.id;
+        let usecase = usecase(
+            vec![ChangeRecord::new(fields).unwrap()],
+            FakeActorDirectory::default(),
+        );
+        let owner = owner_of(company_id);
+        let request = || GetChangeRecordRequest { id };
+        assert!(usecase.handle(&owner, request()).await.is_ok());
+        let through_assistant = owner.with_assistant_connection(Uuid::now_v7());
+        assert!(matches!(
+            usecase.handle(&through_assistant, request()).await,
+            Err(UseCaseError::NotFound("change_record"))
         ));
     }
 }

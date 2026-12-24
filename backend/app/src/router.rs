@@ -693,6 +693,7 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 mod tests {
     mod cameras_wiring;
     mod dashboard_wiring;
+    mod document_answers;
     mod documents_app_integration;
     mod documents_in_parts;
     mod e2e_nfe_approval;

@@ -15,6 +15,8 @@ pub struct RequestRecordFilter {
     pub method: Option<String>,
     pub status: Option<i16>,
     pub assistant_connection_id: Option<Uuid>,
+    /// Leaves out the records of finance documents, for an assistant caller.
+    pub without_documents: bool,
 }
 
 #[async_trait]

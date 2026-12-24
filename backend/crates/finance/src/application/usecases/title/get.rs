@@ -89,9 +89,14 @@ impl GetTitleUseCase {
             _ => None,
         };
 
-        let documents = title_summaries(&self.repositories, actor, &[title.id()])
-            .await?
-            .remove(&title.id());
+        let documents = title_summaries(
+            &self.repositories,
+            self.ports.partners.as_ref(),
+            actor,
+            &[title.id()],
+        )
+        .await?
+        .remove(&title.id());
         let settlement_ids: Vec<Uuid> = settlements
             .iter()
             .map(|settlement| settlement.id())

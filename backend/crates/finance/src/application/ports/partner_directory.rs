@@ -56,6 +56,9 @@ pub trait PartnerDirectory: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<PartnerType>>, UseCaseError>;
 
+    /// The partners the assistant is not shown: employees, former ones included.
+    async fn employee_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError>;
+
     async fn summaries(
         &self,
         company_id: Uuid,

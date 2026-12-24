@@ -68,7 +68,7 @@ pub struct DocumentView {
     /// Every link row ever made, unlinked ones included.
     pub links: Vec<LinkView>,
     pub previous_versions: i64,
-    /// Sticky restriction (M7).
+    /// Sticky hidden_partners (M7).
     pub restricted: bool,
     /// For a comprovante/recibo with an amount: the effective total of its active payments.
     pub linked_net: Option<LinkedNet>,
@@ -164,6 +164,7 @@ pub struct NewDocument {
     pub links: Vec<DocumentLink>,
     /// The caller holds Folha: a restricted document may answer as the "same bytes" one.
     pub see_restricted: bool,
+    pub hidden_partners: Vec<Uuid>,
 }
 
 /// Who owns an `Idempotency-Key`: a session's user or an integration key, whose ids may
@@ -310,6 +311,7 @@ pub trait DocumentRepository: Send + Sync {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError>;
 
     async fn list(
@@ -317,6 +319,7 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
+        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError>;
 
@@ -361,12 +364,14 @@ pub trait DocumentRepository: Send + Sync {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError>;
 
     async fn by_access_key(
         &self,
         company_id: Uuid,
         access_key: &str,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError>;
 
     /// Whether a version was saved, waiting for a save of it still in flight (the `Unsaved`
@@ -450,6 +455,7 @@ pub trait DocumentRepository: Send + Sync {
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError>;
 
     async fn settlement_documents(

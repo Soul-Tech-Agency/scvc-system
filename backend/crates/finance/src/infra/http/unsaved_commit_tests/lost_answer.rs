@@ -87,8 +87,9 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError> {
-        self.0.views(company_id, ids).await
+        self.0.views(company_id, ids, hidden_partners).await
     }
 
     async fn list(
@@ -96,9 +97,12 @@ impl DocumentRepository for LostDocumentAnswer {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
+        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
-        self.0.list(company_id, filter, visibility, page).await
+        self.0
+            .list(company_id, filter, visibility, hidden_partners, page)
+            .await
     }
 
     async fn of_title(
@@ -147,9 +151,10 @@ impl DocumentRepository for LostDocumentAnswer {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError> {
         self.0
-            .same_bytes(company_id, sha256, targets, see_restricted)
+            .same_bytes(company_id, sha256, targets, see_restricted, hidden_partners)
             .await
     }
 
@@ -157,8 +162,11 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         access_key: &str,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError> {
-        self.0.by_access_key(company_id, access_key).await
+        self.0
+            .by_access_key(company_id, access_key, hidden_partners)
+            .await
     }
 
     async fn version_saved(
@@ -272,8 +280,11 @@ impl DocumentRepository for LostDocumentAnswer {
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
-        self.0.title_documents(company_id, title_ids).await
+        self.0
+            .title_documents(company_id, title_ids, hidden_partners)
+            .await
     }
 
     async fn settlement_documents(

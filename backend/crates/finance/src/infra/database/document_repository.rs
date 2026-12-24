@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::competence;
 use super::corrupt;
+use super::payroll_records::{payroll_record_titles, restricted_documents};
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
@@ -817,15 +818,15 @@ async fn target_rows(
     let mut found = Vec::new();
     if !title_ids.is_empty() {
         for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT t.id, t.id AS title_id, t.partner_id,
-                    EXISTS (SELECT 1 FROM finance.payroll_titles p
-                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+            concat!("WITH ", payroll_record_titles!(), "
+             SELECT t.id, t.id AS title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM payroll_record_titles p WHERE p.title_id = t.id) AS payroll,
                     false AS reversed, false AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.title_id = t.id AND l.unlinked_at IS NULL) AS visible_links
              FROM finance.titles t
-             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
+             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL"),
         )
         .bind(company_id)
         .bind(&title_ids)
@@ -845,16 +846,16 @@ async fn target_rows(
     }
     if !settlement_ids.is_empty() {
         for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT s.id, s.title_id, t.partner_id,
-                    EXISTS (SELECT 1 FROM finance.payroll_titles p
-                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+            concat!("WITH ", payroll_record_titles!(), "
+             SELECT s.id, s.title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM payroll_record_titles p WHERE p.title_id = t.id) AS payroll,
                     s.deleted_at IS NOT NULL AS reversed, s.kind = 'offset' AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS visible_links
              FROM finance.settlements s
              JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
-             WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
+             WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL"),
         )
         .bind(company_id)
         .bind(&settlement_ids)
@@ -919,17 +920,21 @@ async fn same_bytes_in(
     sha256: &str,
     targets: &[LinkTarget],
     see_restricted: bool,
+    hidden_partners: &[Uuid],
 ) -> Result<Option<Uuid>, RepositoryError> {
     let title_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.title_id()).collect();
     let settlement_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.settlement_id()).collect();
-    Ok(sqlx::query_scalar(
-        "SELECT v.document_id FROM finance.document_versions v
+    Ok(sqlx::query_scalar(concat!(
+        "WITH ",
+        restricted_documents!("$6"),
+        "
+         SELECT v.document_id FROM finance.document_versions v
          JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
          WHERE v.company_id = $1 AND v.sha256 = $2
            AND v.superseded_at IS NULL AND v.purged_at IS NULL
            AND ($5 OR NOT EXISTS (
-             SELECT 1 FROM finance.restricted_documents r
-             WHERE r.company_id = $1 AND r.document_id = v.document_id))
+             SELECT 1 FROM restricted_documents r
+             WHERE r.document_id = v.document_id))
            AND NOT EXISTS (
              SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS wanted(title_id, settlement_id)
              WHERE NOT EXISTS (
@@ -937,13 +942,14 @@ async fn same_bytes_in(
                WHERE l.document_id = v.document_id
                  AND l.title_id IS NOT DISTINCT FROM wanted.title_id
                  AND l.settlement_id IS NOT DISTINCT FROM wanted.settlement_id))
-         ORDER BY v.uploaded_at, v.document_id LIMIT 1",
-    )
+         ORDER BY v.uploaded_at, v.document_id LIMIT 1"
+    ))
     .bind(company_id)
     .bind(sha256)
     .bind(&title_ids)
     .bind(&settlement_ids)
     .bind(see_restricted)
+    .bind(hidden_partners)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -1038,14 +1044,9 @@ async fn is_restricted(
     company_id: Uuid,
     document_id: Uuid,
 ) -> Result<bool, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM finance.restricted_documents
-         WHERE company_id = $1 AND document_id = $2)",
-    )
-    .bind(company_id)
-    .bind(document_id)
-    .fetch_one(&mut *conn)
-    .await?)
+    Ok(restricted_in(conn, company_id, &[document_id], &[])
+        .await?
+        .contains(&document_id))
 }
 
 /// Marks a locked document and its versions purged, clears the personal texts and deletes the
@@ -1083,6 +1084,7 @@ pub(super) async fn views_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     ids: &[Uuid],
+    hidden_partners: &[Uuid],
 ) -> Result<Vec<DocumentView>, RepositoryError> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -1144,7 +1146,7 @@ pub(super) async fn views_in(
         };
         links.entry(view.link.document_id).or_default().push(view);
     }
-    let restricted = restricted_in(conn, company_id, ids).await?;
+    let restricted = restricted_in(conn, company_id, ids, hidden_partners).await?;
     let mut linked: HashMap<Uuid, LinkedNet> = HashMap::new();
     for (document_id, settlement_id, net) in sqlx::query_as::<_, (Uuid, Uuid, i64)>(
         "SELECT l.document_id, s.id, (s.amount + s.interest - s.discount)::bigint
@@ -1298,9 +1300,10 @@ impl DocumentRepository for PgDocumentRepository {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        views_in(&mut conn, company_id, ids).await
+        views_in(&mut conn, company_id, ids, hidden_partners).await
     }
 
     async fn list(
@@ -1308,10 +1311,14 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
+        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
-        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT d.id, count(*) OVER ()
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+            "WITH ",
+            restricted_documents!("$14"),
+            "
+             SELECT d.id, count(*) OVER ()
              FROM finance.documents d
              JOIN finance.document_versions v
                ON v.document_id = d.id AND v.company_id = d.company_id AND v.superseded_at IS NULL
@@ -1323,9 +1330,7 @@ impl DocumentRepository for PgDocumentRepository {
                    AND ((l.target = 'title' AND $2) OR (l.target = 'settlement' AND $3))
                    AND ($6::uuid IS NULL OR l.owner_title_id = $6)
                    AND ($7::uuid IS NULL OR l.settlement_id = $7))
-               AND ($4 OR NOT EXISTS (
-                 SELECT 1 FROM finance.restricted_documents x
-                 WHERE x.company_id = $1 AND x.document_id = d.id))
+               AND ($4 OR d.id NOT IN (SELECT document_id FROM restricted_documents))
                AND ($5::text IS NULL OR d.doc_type = $5)
                AND ($8::date IS NULL OR r.document_date >= $8)
                AND ($9::date IS NULL OR r.document_date <= $9)
@@ -1337,21 +1342,17 @@ impl DocumentRepository for PgDocumentRepository {
                    JOIN finance.documents od ON od.id = o.document_id AND od.purged_at IS NULL
                    WHERE o.company_id = $1 AND o.sha256 = v.sha256 AND o.document_id <> d.id
                      AND o.superseded_at IS NULL AND o.purged_at IS NULL
-                     AND ($4 OR NOT EXISTS (
-                       SELECT 1 FROM finance.restricted_documents x
-                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))
+                     AND ($4 OR o.document_id NOT IN (SELECT document_id FROM restricted_documents)))
                  OR EXISTS (
                    SELECT 1 FROM finance.document_payment_proofs p
                    JOIN finance.document_payment_proofs o
                      ON o.company_id = p.company_id AND o.transaction_id = p.transaction_id
                     AND o.document_id <> p.document_id
                    WHERE p.document_id = d.id AND p.transaction_id IS NOT NULL
-                     AND ($4 OR NOT EXISTS (
-                       SELECT 1 FROM finance.restricted_documents x
-                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))) = $11)
+                     AND ($4 OR o.document_id NOT IN (SELECT document_id FROM restricted_documents)))) = $11)
              ORDER BY d.created_at DESC, d.id DESC
-             LIMIT $12 OFFSET $13",
-        )
+             LIMIT $12 OFFSET $13"
+        ))
         .bind(company_id)
         .bind(visibility.titles)
         .bind(visibility.settlements)
@@ -1365,6 +1366,7 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(filter.duplicate)
         .bind(page.limit())
         .bind(page.offset())
+        .bind(hidden_partners)
         .fetch_all(&self.pool)
         .await?;
         let total = rows.first().map_or(0, |(_, total)| *total);
@@ -1501,15 +1503,25 @@ impl DocumentRepository for PgDocumentRepository {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        same_bytes_in(&mut conn, company_id, sha256, targets, see_restricted).await
+        same_bytes_in(
+            &mut conn,
+            company_id,
+            sha256,
+            targets,
+            see_restricted,
+            hidden_partners,
+        )
+        .await
     }
 
     async fn by_access_key(
         &self,
         company_id: Uuid,
         access_key: &str,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError> {
         #[allow(clippy::type_complexity)]
         let row: Option<(
@@ -1519,19 +1531,23 @@ impl DocumentRepository for PgDocumentRepository {
             String,
             Option<String>,
             bool,
-        )> = sqlx::query_as(
-            "SELECT i.document_id, i.signature, i.content_digest, v.sha256,
+        )> = sqlx::query_as(concat!(
+            "WITH ",
+            restricted_documents!("$3"),
+            "
+                 SELECT i.document_id, i.signature, i.content_digest, v.sha256,
                         CASE WHEN v.media = 'xml' THEN v.sha256 END,
-                        EXISTS (SELECT 1 FROM finance.restricted_documents r
-                                WHERE r.company_id = i.company_id AND r.document_id = i.document_id)
+                        EXISTS (SELECT 1 FROM restricted_documents r
+                                WHERE r.document_id = i.document_id)
                  FROM finance.document_invoices i
                  JOIN finance.documents d ON d.id = i.document_id AND d.purged_at IS NULL
                  JOIN finance.document_versions v
                    ON v.document_id = i.document_id AND v.superseded_at IS NULL
-                 WHERE i.company_id = $1 AND i.access_key = $2",
-        )
+                 WHERE i.company_id = $1 AND i.access_key = $2"
+        ))
         .bind(company_id)
         .bind(access_key)
+        .bind(hidden_partners)
         .fetch_optional(&self.pool)
         .await?;
         row.map(
@@ -1643,6 +1659,7 @@ impl DocumentRepository for PgDocumentRepository {
             &new.version.sha256,
             &targets,
             new.see_restricted,
+            &new.hidden_partners,
         )
         .await?
         {
@@ -2020,12 +2037,13 @@ impl DocumentRepository for PgDocumentRepository {
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         if title_ids.is_empty() {
             return Ok(HashMap::new());
         }
         let rows: Vec<(Uuid, bool, bool, bool, bool, i64, i64, bool)> = sqlx::query_as(
-            "WITH ids AS (
+            concat!("WITH ", restricted_documents!("$3"), ", ids AS (
                SELECT t.id AS title_id FROM finance.titles t
                WHERE t.company_id = $1 AND t.id = ANY($2)
              ), docs AS (
@@ -2053,13 +2071,14 @@ impl DocumentRepository for PgDocumentRepository {
                     (SELECT count(DISTINCT x.document_id) FROM docs x
                      WHERE x.title_id = i.title_id AND x.own),
                     EXISTS (SELECT 1 FROM docs x
-                            JOIN finance.restricted_documents r
-                              ON r.document_id = x.document_id AND r.company_id = $1
+                            JOIN restricted_documents r ON r.document_id = x.document_id
                             WHERE x.title_id = i.title_id)
-             FROM ids i",
+                      OR EXISTS (SELECT 1 FROM restricted_titles r WHERE r.title_id = i.title_id)
+             FROM ids i"),
         )
         .bind(company_id)
         .bind(title_ids)
+        .bind(hidden_partners)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -2498,16 +2517,20 @@ async fn restricted_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_ids: &[Uuid],
+    hidden_partners: &[Uuid],
 ) -> Result<HashSet<Uuid>, RepositoryError> {
     if document_ids.is_empty() {
         return Ok(HashSet::new());
     }
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "SELECT document_id FROM finance.restricted_documents
-         WHERE company_id = $1 AND document_id = ANY($2)",
-    )
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "WITH ",
+        restricted_documents!("$3"),
+        "
+         SELECT document_id FROM restricted_documents WHERE document_id = ANY($2)"
+    ))
     .bind(company_id)
     .bind(document_ids)
+    .bind(hidden_partners)
     .fetch_all(&mut *conn)
     .await?
     .into_iter()

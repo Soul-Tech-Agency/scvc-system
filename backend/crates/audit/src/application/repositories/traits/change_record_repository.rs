@@ -16,6 +16,8 @@ pub struct ChangeRecordFilter {
     pub entity_id: Option<Uuid>,
     pub request_id: Option<Uuid>,
     pub assistant_connection_id: Option<Uuid>,
+    /// Leaves out the records of finance documents, for an assistant caller.
+    pub without_documents: bool,
 }
 
 #[async_trait]

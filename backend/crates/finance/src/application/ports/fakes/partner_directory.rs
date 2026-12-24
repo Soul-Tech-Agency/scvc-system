@@ -117,6 +117,19 @@ impl PartnerDirectory for FakePartnerDirectory {
             .collect())
     }
 
+    async fn employee_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(self
+            .types
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((company, _), types)| {
+                *company == company_id && types.contains(&PartnerType::Employee)
+            })
+            .map(|((_, partner), _)| *partner)
+            .collect())
+    }
+
     async fn summaries(
         &self,
         company_id: Uuid,

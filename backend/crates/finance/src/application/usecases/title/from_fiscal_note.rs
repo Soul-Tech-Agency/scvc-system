@@ -577,6 +577,11 @@ mod tests {
             self.inner.types(company_id, ids).await
         }
 
+        async fn employee_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+            self.watch();
+            self.inner.employee_ids(company_id).await
+        }
+
         async fn summaries(
             &self,
             company_id: Uuid,

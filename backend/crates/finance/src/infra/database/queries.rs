@@ -6,6 +6,7 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::payroll_records::payroll_record_titles;
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -506,31 +507,18 @@ pub async fn find_payroll_record_ids(
     company_id: Uuid,
 ) -> Result<Vec<Uuid>, RepositoryError> {
     Ok(sqlx::query_scalar(
-        "WITH payments AS (
-           SELECT i.id, i.expense_company_id, i.payable_title_id, i.account_company_id,
-                  i.receivable_title_id, i.transaction_id
-           FROM finance.intercompany_payments i
-           LEFT JOIN finance.settlements s
-             ON s.id = i.settlement_id AND s.company_id = i.expense_company_id
-           LEFT JOIN finance.payroll_titles p
-             ON p.title_id = s.title_id AND p.company_id = s.company_id
-           WHERE (i.expense_company_id = $1 OR i.account_company_id = $1)
-             AND (p.title_id IS NOT NULL OR (i.settlement_id IS NOT NULL AND s.id IS NULL))
-         ), titles AS (
-           SELECT title_id FROM finance.payroll_titles WHERE company_id = $1
-           UNION
-           SELECT payable_title_id FROM payments WHERE expense_company_id = $1
-           UNION
-           SELECT receivable_title_id FROM payments WHERE account_company_id = $1
-         )
-         SELECT title_id FROM titles
+        concat!(
+            "WITH ",
+            payroll_record_titles!(),
+            " SELECT title_id FROM payroll_record_titles
          UNION ALL
-         SELECT s.id FROM finance.settlements s JOIN titles t ON t.title_id = s.title_id
+         SELECT s.id FROM finance.settlements s JOIN payroll_record_titles t ON t.title_id = s.title_id
          WHERE s.company_id = $1
          UNION ALL
          SELECT id FROM payments
          UNION ALL
-         SELECT transaction_id FROM payments WHERE account_company_id = $1",
+         SELECT transaction_id FROM payments WHERE account_company_id = $1"
+        ),
     )
     .bind(company_id)
     .fetch_all(pool)
@@ -575,7 +563,7 @@ pub async fn find_document_by_access_key(
 
     Ok(
         super::document_repository::PgDocumentRepository::new(pool.clone())
-            .by_access_key(company_id, access_key)
+            .by_access_key(company_id, access_key, &[])
             .await?
             .map(|holder| DocumentNoteRef {
                 document_id: holder.document_id,
