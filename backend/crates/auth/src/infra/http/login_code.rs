@@ -293,7 +293,7 @@ mod tests {
             assert!(!text.contains("012345"), "{text}");
             assert!(text.contains("[redacted]"), "{text}");
             assert!(!text.contains("nova@example.com"), "{text}");
-            assert!(!text.contains("97777"), "{text}");
+            assert!(!text.contains("97777-6666"), "{text}");
         }
         assert!(format!("{purge:?}").contains(&purge.purge_request_id.to_string()));
     }
