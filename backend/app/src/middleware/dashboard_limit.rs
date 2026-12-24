@@ -10,9 +10,11 @@ use axum::response::Response;
 use shared_kernel::Actor;
 use shared_kernel::http::error_response;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 use tracing::Instrument;
 use uuid::Uuid;
+
+use super::timeout::timed_out;
 
 const MAX_EVALUATIONS: u32 = 4;
 const POOL_SHARE: u32 = 4;
@@ -20,6 +22,7 @@ const MAX_EVALUATIONS_PER_MEMBER: usize = 2;
 const MAX_EVALUATIONS_PER_COMPANY: usize = 2;
 const BODY_LIMIT: usize = 32 * 1024;
 const SLOT_WAIT: Duration = Duration::from_secs(3);
+const EVALUATION_LIMIT: Duration = Duration::from_secs(40);
 
 #[derive(Clone)]
 pub struct DashboardLimit {
@@ -128,9 +131,9 @@ pub async fn limit(
 
 async fn run_to_the_end(held: Vec<OwnedSemaphorePermit>, request: Request, next: Next) -> Response {
     let evaluation = async move {
-        let response = next.run(request).await;
+        let answer = timeout(EVALUATION_LIMIT, next.run(request)).await;
         drop(held);
-        response
+        answer.unwrap_or_else(|_| timed_out(EVALUATION_LIMIT))
     };
     match tokio::spawn(evaluation.in_current_span()).await {
         Ok(response) => response,
@@ -325,6 +328,31 @@ mod tests {
         let next = server.send(EVALUATIONS[0], member, company);
 
         assert_eq!(next.await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_evaluation_that_never_ends_frees_its_slots_after_40_seconds() {
+        let server = Server::new(20);
+        let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
+        let started = Instant::now();
+        let abandoned = server.send(EVALUATIONS[0], member, company);
+        let waiting = server.send(EVALUATIONS[3], member, company);
+        server.inside(2).await;
+        abandoned.abort();
+
+        tokio::time::sleep(Duration::from_secs(36)).await;
+        let refused = server.send(EVALUATIONS[0], member, company);
+        assert_busy(refused.await.unwrap()).await;
+        server.send(EVALUATIONS[0], member, company);
+        server.send(EVALUATIONS[0], member, company);
+        server.inside(2).await;
+
+        assert_eq!(started.elapsed().as_secs(), 40);
+        let response = waiting.await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"]["code"], "timeout");
     }
 
     #[sqlx::test]
