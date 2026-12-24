@@ -88,7 +88,7 @@ Every field starts with the saved value. Labels, masks, required marks, and vali
 - **The plantio without `field:read`:** a farm company's saída with a plantio, edited by a member without `field:read`, shows in "Mais detalhes" the line "Esta saída está ligada a um talhão. Ela continua ligada." and the screen never sends `planting_id`, so the link is not cleared by someone who cannot see it.
 - **No balance line.** The creation form's "Saldo da conta" and "ficará com saldo negativo" lines are not shown here: the balance today already holds this lançamento, and a projection would be wrong for a change of date or account. The extrato shows the result after saving.
 - **What is sent:** only the fields that changed [proposal, so the audit and a concurrent edit see only the real change; if the Architect asks for the whole body, the screen sends every editable field]. Plus the concurrency token the read gives (`version` or what the Architect chooses for AC-8).
-- **Autofocus:** the value (the most common correction). Enter submits.
+- **Autofocus:** the value (the most common correction). Enter submits. The filled value is selected, on the first click or tap too, so what is typed replaces it (2026-12-24).
 
 ## Actions
 

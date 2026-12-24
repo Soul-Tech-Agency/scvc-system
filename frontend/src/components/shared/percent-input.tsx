@@ -15,6 +15,7 @@ import {
   percentInputText,
   rateFromHundredths,
 } from "@/lib/percent";
+import { decimalOverZero, isZero, useSelectZero } from "@/lib/zero-input";
 
 export type PercentInputProps = Omit<
   ComponentProps<"input">,
@@ -83,6 +84,7 @@ export function PercentInput({
   const display = whole ? wholeTextOf : textOf;
   const [text, setText] = useState(() => display(value) ?? "");
   const [synced, setSynced] = useState(value);
+  const zeroHandlers = useSelectZero(isZero(value), props);
 
   if (synced !== value) {
     setSynced(value);
@@ -91,7 +93,7 @@ export function PercentInput({
   }
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextText = sanitize(event.target.value);
+    const nextText = sanitize(isZero(value) ? decimalOverZero(event.target, text) : event.target.value);
     const next = whole ? wholeValueOf(nextText, invalidMessage ?? "") : valueOf(nextText);
     setText(nextText);
     setSynced(next);
@@ -102,6 +104,7 @@ export function PercentInput({
     <InputGroup data-disabled={disabled || undefined} className={className}>
       <InputGroupInput
         {...props}
+        {...zeroHandlers}
         type="text"
         inputMode={whole ? "numeric" : "decimal"}
         autoComplete="off"

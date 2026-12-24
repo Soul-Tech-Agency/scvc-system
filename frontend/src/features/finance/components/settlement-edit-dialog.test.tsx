@@ -204,6 +204,9 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("47.000,00"));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("textbox", { name: "Valor recebido" }));
+    await userEvent.keyboard("4500000");
+    expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("45.000,00");
   });
 
   it("AC-21: a baixa reversed meanwhile closes the dialog with a toast", async () => {

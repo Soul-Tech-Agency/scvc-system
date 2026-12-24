@@ -86,7 +86,7 @@ The sheet's categories are created by each company in `finance` as today.
 - **AC-14** Given a request not bought, when a member with `purchase_request:delete` cancels it, then the reason is required ("Informe o motivo do cancelamento."), the request is Cancelado with its quotes, and any later change answers 422 `purchase_request_canceled`; a bought request can't be canceled (422 `purchase_request_bought`); there is no route to remove a request ([Canceling](../../../backend/crates/procurement/docs/choosing-and-buying.md#canceling)).
 - **AC-15** Given the list, then it is ordered by number, newest first, and filters by status, "Falta lançar", a period, who asked, a product, and a search by item or by number (`12/2026` finds `012/2026`) ([Routes](../../../backend/crates/procurement/docs/requests-and-quotes.md#routes)).
 - **AC-16** Given earlier quotes from "Casa do Construtor", when the buyer types "constru" in a new quote's store, then "Casa do Construtor" is suggested; the same for who asked and who bought ([Usecases](../../../backend/crates/procurement/docs/requests-and-quotes.md#usecases)).
-- **AC-17** Given a member with only `purchase_request:create` and `:read`, then he registers and sees requests without prices (quotes, choice, approval, and expense come `null`), and registering a quote or buying answers 403; approving without `purchase_approval:create`, or by an integration key, answers 403 ([permissions](../../../backend/crates/procurement/CLAUDE.md#this-modules-permissions)).
+- **AC-17** Given a member with only `purchase_request:create` and `:read`, then he registers and sees requests without prices (quotes, choice, approval, and expense come `null`), and registering a quote or buying answers 403; approving without `purchase_approval:create`, or by an integration key, answers 403 ([permissions](../../../backend/crates/procurement/CLAUDE.md#this-modules-permissions)). The exception (user, 2026-12-24): on the requests of a task he is a responsible of, he sees the prices, adds and corrects quotes, and marks one, without those permissions; buying still needs them ([the task's responsible](../../../backend/crates/procurement/docs/requests-and-quotes.md#the-tasks-responsible)).
 - **AC-18** Every audit record marks the item, the notes, who asked, who bought, the stores' names, the reasons, and the approval's note as personal fields; the company's data export adds `compras_internas/pedidos_de_compra.csv`, `cotacoes.csv`, and `configuracoes.csv`; the company purge deletes them ([Audit](../../../backend/crates/procurement/docs/integration.md#audit), [Public queries](../../../backend/crates/procurement/docs/integration.md#public-queries)).
 - **AC-19** Given a farm and a cerealista, then both use the module; the release only adds the schema `procurement` and its tables, and the new partner type only widens the `CHECK`s ([production data](../../../backend/docs/production-data.md)).
 
@@ -113,6 +113,8 @@ The sheet's categories are created by each company in `finance` as today.
 - Every expense's payment method, who bought, cards, and the month's summary: the Expenses row below.
 
 ## Expenses (a new backlog row)
+
+**Cards and bills** are now in [credit-and-debit-cards](credit-and-debit-cards.md) (user, 2026-12-24), which wins over the Cards row below and lists what changed from it.
 
 The expense sheet covers every expense, quoted or not, so it is its own feature, to be specified later. The user's decisions, to write into `finance`'s docs when it is specified:
 

@@ -9,7 +9,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
-import { MoneyInput } from "@/components/shared/money-input";
+import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -121,6 +121,7 @@ function FeeForm({
   });
   const fee = useWatch({ control: form.control, name: "fee" });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
+  const [typed, setTyped] = useState(false);
   const waived = withdrawal.waived_quantity > 0;
   const line =
     typeof fee === "number" && fee >= 0
@@ -135,9 +136,9 @@ function FeeForm({
   }, [form]);
 
   useEffect(() => {
-    if (current !== null || defaultFee === null || form.getFieldState("fee").isDirty) return;
+    if (current !== null || defaultFee === null || typed) return;
     if (form.getValues("fee") === null) form.setValue("fee", defaultFee);
-  }, [current, defaultFee, form]);
+  }, [current, defaultFee, typed, form]);
 
   const refresh = () => {
     const closes = blocking?.kind === "undone";
@@ -212,12 +213,16 @@ function FeeForm({
         label={WITHDRAWAL_FEE_TEXTS.fee}
         description={help}
         render={({ field, controlProps }) => (
-          <MoneyInput
+          <PrefilledMoneyInput
             {...controlProps}
             ref={field.ref}
             name={field.name}
             value={field.value}
-            onChange={field.onChange}
+            replaceable={!typed}
+            onChange={(next) => {
+              setTyped(true);
+              field.onChange(next);
+            }}
             onBlur={field.onBlur}
             suffix={WITHDRAWAL_FEE_TEXTS.perSack}
             className="sm:max-w-60"

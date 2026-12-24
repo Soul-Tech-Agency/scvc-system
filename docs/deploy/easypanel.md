@@ -129,7 +129,7 @@ Crie um bucket **privado** e uma chave que só acesse esse bucket, e preencha as
 
 Confira os valores na tela do próprio provedor: endpoints e nomes mudam. Nesse caso deixe `COMPOSE_PROFILES` vazio e não crie o domínio `s3`. `S3_SERVER_SIDE_ENCRYPTION=true` só se o provedor suportar SSE-S3 (AES256), como a AWS.
 
-**Regra de ciclo de vida.** Onde o provedor suportar, crie uma regra que **cancela uploads multipart incompletos após 1 dia** (AWS S3: `AbortIncompleteMultipartUpload` com `DaysAfterInitiation: 1`; R2 e B2 têm a opção nas configurações do bucket). Um upload cortado deixa partes que continuam cobradas até serem canceladas. Com o RustFS não há essa configuração documentada: confira a documentação dele. Veja também [mcp.md](mcp.md), "The bucket".
+**Regra de ciclo de vida.** Onde o provedor suportar, crie uma regra que **cancela uploads multipart incompletos após 1 dia** (AWS S3: `AbortIncompleteMultipartUpload` com `DaysAfterInitiation: 1`; R2 e B2 têm a opção nas configurações do bucket). Um upload cortado deixa partes que continuam cobradas até serem canceladas. No RustFS 1.0.1, medido em 24/12/2026 num contêiner local: ele aceita a regra de 1 dia e, sem nada configurado, apagou um upload incompleto de 25 h e manteve os de 0 h e 23 h (idades simuladas). Não foi medido se a regra em si apaga, nem de quanto em quanto tempo a varredura dele roda. Veja também [mcp.md](mcp.md), "The bucket".
 
 ### Migrar para o Cloudflare R2 depois
 
@@ -295,9 +295,128 @@ Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **
 
 **Voltar para uma versão anterior (rollback)**
 
+Voltar o código **não desfaz as mudanças do banco** (as migrações). Se a versão nova mudou o banco, a `api` antiga pode se recusar a iniciar, e o sistema fica fora do ar. Por isso, **antes** de voltar, compare as migrações dos dois commits.
+
+**Volte sempre junto com o Maestro, nunca só com um clique.** O workflow Deploy e o EasyPanel sobem a **ponta da branch de produção** (`build/first-round`): um clique em Deploy traz a versão nova de volta, não a antiga. Para subir um commit antigo, a branch de produção precisa mudar antes, e só o Maestro faz isso, depois da ordem do responsável pelo sistema. **Nenhum jeito de subir um commit antigo pelo EasyPanel foi testado ainda.** Depois do Deploy, e antes de liberar o sistema para as pessoas, o Maestro confere no EasyPanel que o SHA que subiu é o do commit antigo.
+
+**1. Compare.** No terminal, dentro da pasta do repositório (ou peça ao Maestro), com o commit para o qual você quer voltar e o commit no ar:
+
+```
+git fetch origin
+git diff --name-only <commit antigo> <commit no ar> -- '*/migrations/*.up.sql'
+```
+
+O **commit no ar** é o último que funcionou, o da variável `PRODUCTION_REF`, e **nunca** o da tentativa de voltar. Se a versão nova falhou no próprio Deploy, a `PRODUCTION_REF` ainda aponta para o commit antigo: use então o SHA da versão nova, no resumo da execução Deploy, porque ela pode ter mudado o banco antes de falhar.
+
+Se a lista sair vazia, mas o log da `api` mostrar `was previously applied but is missing`, você comparou o commit errado: refaça com o da versão nova.
+
+**2. Não apareceu nenhum arquivo:** confira também o registro de entrega da versão nova (`docs/delivery/log/`). Se ele diz **"só para a frente"**, não volte: trate como o item 3. Se diz que pode voltar, volte com o Maestro, pelo Deploy do commit antigo. Se não diz nada (os registros antigos não têm essa linha), pergunte ao Maestro antes.
+
 - Para um commit que **tem** o `backup-gate`: ele faz o backup do banco atual (já migrado) antes da `api` antiga subir, o que guarda os dados escritos pela versão nova. Normal.
 - Para um commit **sem** o `backup-gate`: não há backup automático (e, se o EasyPanel usar `--remove-orphans`, o contêiner do gate é removido). Antes do Deploy, rode no servidor `docker exec scvc-backup sh /backup-db.sh predeploy` e só continue com `pre-deploy backup: ok`.
-- Lembrete: voltar o código não desfaz migração; o dump desse Deploy é o ponto de volta.
+
+**3. Apareceu um arquivo ou mais: não volte só o código.** A `api` antiga não inicia e fica reiniciando sem parar, com esta linha no log (o número muda):
+
+```
+stopped error=migration 20261224120000 was previously applied but is missing in the resolved migrations
+```
+
+Restart não resolve. O `backup-gate` também não avisa: ele termina com `ok`, porque o backup funcionou. Há dois caminhos:
+
+- **Corrigir para a frente (prefira este).** Faça o Deploy de um commit novo com a correção. Se a `api` já caiu porque você voltou só o código, o Deploy da versão nova outra vez põe o sistema no ar. **Nada se perde.**
+- **Restaurar o dump junto com o commit antigo. PERDE tudo o que foi gravado depois do Deploy da versão nova.** Só use se não der para corrigir para a frente. O passo a passo está logo abaixo. Além da perda:
+  - **Notas fiscais:** as autorizadas depois do dump continuam valendo na SEFAZ, mas somem do sistema, e os números delas seriam usados de novo.
+  - **Acessos:** membros removidos depois do dump voltam a ter acesso, e senhas trocadas voltam a ser as antigas.
+  - **Mensagens:** as que estavam pendentes na hora do dump podem ser enviadas outra vez.
+
+Exceção: quando todas as migrações que aparecem são de um módulo novo, cuja pasta não existe no commit antigo, a `api` antiga inicia. Na dúvida, trate como o item 3 e pergunte ao Maestro.
+
+**Restaurar o dump junto com o commit antigo**
+
+Faça tudo longe das 06:00 e das 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia dos arquivos. Antes do passo 1, com o sistema ainda como está, ache o dump e confira as notas. São só leituras, no "Console do banco (psql, somente leitura)".
+
+**Ache o dump certo.** A lista mistura os dumps dos Deploys com os diários e os manuais, então escolha pela hora da migração:
+
+- Para **cada** arquivo que apareceu na comparação, rode a consulta abaixo. O `<módulo>` é a pasta logo depois de `backend/crates/` (para `backend/app/migrations/`, use `outbox`), e o `<número>` é o do começo do nome do arquivo:
+
+  ```
+  SELECT installed_on AT TIME ZONE 'UTC' FROM <módulo>._sqlx_migrations WHERE version = <número>;
+  ```
+
+- Sem linha no resultado, ou com o erro `does not exist`, essa migração não chegou a rodar: ignore-a. Se nenhuma rodou, pare e fale com o Maestro.
+- Fique com a hora **mais antiga** de todas.
+- Rode `docker exec scvc-backup sh /backup-db.sh list`. O dump certo é o **último da lista antes dessa hora**. A hora de cada dump está no nome dele, também em UTC. Qualquer dump depois dela já tem o banco mudado, e com ele a `api` antiga não inicia.
+
+Exemplo: se a migração mais antiga rodou às `19:52:29` e a lista tem dumps das `19:52:23`, `19:52:26` e `19:52:49`, o certo é o das `19:52:26`.
+
+**Liste as notas emitidas desde o dump**, com a data e a hora do nome dele nos três lugares:
+
+```
+SELECT i.company_id, i.series, i.number, s.status, s.environment
+FROM fiscal.invoices i
+JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+WHERE i.created_at >= '<AAAA-MM-DD HH:MM:SS>+00'
+   OR s.processing_since >= '<AAAA-MM-DD HH:MM:SS>+00'
+   OR EXISTS (
+     SELECT 1 FROM fiscal.sefaz_answers a
+     WHERE a.invoice_id = i.id AND a.answered_at >= '<AAAA-MM-DD HH:MM:SS>+00'
+   )
+ORDER BY i.company_id, i.series, i.number;
+```
+
+**Se aparecer alguma nota, não restaure sem o Maestro.** Guarde a lista: depois da restauração, ela não existe mais no sistema.
+
+Agora os passos:
+
+1. No EasyPanel, pare `api`, `mcp` e `web`, para ninguém gravar mais nada. No servidor, confirme que os três pararam:
+
+   ```
+   docker ps --format '{{.Label "com.docker.compose.service"}} {{.Names}}' | grep -E '^(api|mcp|web) '
+   ```
+
+   Nenhum contêiner deste sistema pode aparecer (se houver outro sistema no servidor, veja pelo nome). Com os três parados, repita a consulta das notas: alguma pode ter saído nesse meio-tempo.
+2. Guarde o banco como está agora: `docker exec scvc-backup sh /backup-db.sh predeploy`. Só continue com `pre-deploy backup: ok`.
+3. Confira o nome do dump escolhido. **Não é o mais recente:** o do passo 2 e o de uma tentativa de voltar já têm o banco mudado.
+4. Troque o banco pelo dump. Primeiro rode **só** esta linha, digite a `POSTGRES_PASSWORD` (ela não aparece) e tecle Enter:
+
+   ```
+   read -rs RESTORE_POSTGRES_PASSWORD
+   ```
+
+   Depois rode o resto:
+
+   ```
+   export RESTORE_POSTGRES_PASSWORD
+   docker exec -e RESTORE_POSTGRES_PASSWORD -e CONFIRM_REPLACE=scvc scvc-backup sh /backup-db.sh restore <nome do dump> scvc replace
+   unset RESTORE_POSTGRES_PASSWORD
+   ```
+
+   Só continue com `restore: ok`.
+
+   Em seguida, com a `api` ainda parada, restaure os arquivos ("Arquivos: restaurar tudo"), com as pastas `deleted/` a partir do dia do dump, inclusive. Não inicie a `api` à mão no fim: quem a inicia é o passo 5.
+5. Com o Maestro, faça o Deploy do **commit antigo**, confira no EasyPanel o SHA que subiu e depois o `/health`. Não faça o Deploy da versão nova aqui: ela mudaria o banco de novo.
+
+Se algo der errado depois do passo 5 e as pessoas já tiverem gravado dados, não restaure direto outra vez: pare os três serviços de novo, repita a consulta das notas e recomece do passo 2, para guardar o que foi gravado.
+
+Testado em 2026-12-24, fora do EasyPanel, com este compose, o binário de cada versão e dados fictícios:
+
+| Banco já mudado por | `api` antiga | Resultado |
+|---|---|---|
+| `e6bad9c0` (uma migração, em um módulo novo) | `203508ea` | iniciou, com todos os dados |
+| `58393eec` (mais duas, em módulos que já existiam) | `e6bad9c0` | **não iniciou**, nem com Restart; `58393eec` outra vez: iniciou, com todos os dados |
+| o mesmo | `e6bad9c0`, com o dump do Deploy de `58393eec` | iniciou; o que foi gravado depois daquele Deploy se perdeu |
+| o mesmo | `e6bad9c0`, com o dump do Deploy de volta | não iniciou |
+| `58393eec` | `203508ea` | **não iniciou**; com o dump do Deploy de `58393eec`, iniciou |
+
+A escolha do dump pela hora da migração foi testada do mesmo jeito, com dumps extras (`once`, o mesmo comando do diário) antes e depois dos Deploys:
+
+| Volta | Dump escolhido | Resultado |
+|---|---|---|
+| de `58393eec` para `e6bad9c0` | o do Deploy de `58393eec` | iniciou, com o que existia antes daquele Deploy |
+| a mesma, com o dump extra feito depois do Deploy de `58393eec` | nenhum: serve de contraprova | **não iniciou** |
+| de `58393eec` para `203508ea`, passando por `e6bad9c0` | o do Deploy de `e6bad9c0`, o primeiro que mudou o banco | iniciou, com o que existia antes daquele Deploy |
+
+Não foram testados nesta sequência: a restauração dos arquivos e o Deploy de um commit antigo pelo EasyPanel.
 
 **O que ainda não foi verificado (confirme no primeiro Deploy de produção com o `backup-gate`)**
 
@@ -403,7 +522,7 @@ unset RESTORE_POSTGRES_PASSWORD
 
 O `replace` só mexe no `scvc` atual **depois** que o backup inteiro carregou sem erro em `scvc_restoring`. Aí ele renomeia o `scvc` para `scvc_replaced`, o `scvc_restoring` para `scvc` e só então apaga o `scvc_replaced`; se a troca falhar no meio, ele tenta desfazê-la e diz onde está cada cópia. Se sobrar um `scvc_replaced` de uma tentativa anterior, o comando para e explica o que fazer antes de rodar de novo (nunca apaga essa cópia sozinho).
 
-Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então clique em **Deploy**: o `backup-gate` faz o dump do banco restaurado (passa na proteção de tamanho, pois é parecido com o último dump bom), a `api` aplica as migrações mais novas que o backup, se houver, e depois sobem `mcp` e `web`: assim ninguém vê anexos faltando. Não inicie a `api` à mão: isso migraria sem backup. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma.
+Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então clique em **Deploy**: o `backup-gate` faz o dump do banco restaurado (passa na proteção de tamanho, pois é parecido com o último dump bom), a `api` aplica as migrações mais novas que o backup, se houver, e depois sobem `mcp` e `web`: assim ninguém vê anexos faltando. Não inicie a `api` à mão: isso migraria sem backup. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma. A única exceção é voltar para uma versão anterior quando a nova mudou o banco, com os passos de "Voltar para uma versão anterior".
 
 ### Arquivos: como funciona
 
@@ -604,7 +723,7 @@ Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKE
 
 ## Atualizar para uma nova versão
 
-1. Leia o registro de entrega da versão (`docs/delivery/`) e as notas de lançamento.
+1. Leia o registro de entrega da versão (`docs/delivery/`) e as notas de lançamento. Todo registro diz se a versão pode voltar ou se é **"só para a frente"**; sem essa linha, peça ao Maestro para completar antes do Deploy.
 2. **CI verde:** só faça o Deploy de um commit cujas execuções `Backend` e `Frontend` do GitHub Actions passaram para aquele SHA exato (veja `docs/deploy/ci.md`). O botão **Deploy** do passo 6 confere isso sozinho e não faz o Deploy se não estiver verde. Mudanças em `.github/**` (inclusive `.github/migration-gate/allow.txt`) só valem com a aprovação do usuário registrada em `docs/delivery/decisions.md`.
 3. **Confira que o "License gate" está verde no commit exato que vai subir:** no GitHub, aba Actions, workflow "License gate", há pelo menos uma execução de `push` desse commit (o mesmo hash que o EasyPanel vai usar) que terminou com sucesso em todos os jobs, e nenhuma execução desse hash está vermelha. Uma execução duplicada cancelada não bloqueia. Sem execução verde para esse hash, ou com alguma vermelha: não faça o Deploy. Uma dependência com licença GPL, AGPL ou SSPL, ou fora da lista de licenças permitidas, precisa da aprovação do usuário antes; avisos de LGPL/MPL não bloqueiam.
 4. **Confira que o R2 dos backups está de pé** (`BACKUP_*` preenchidas, token válido, bucket acessível): o Deploy faz o backup sozinho e **não inicia a `api` se ele falhar**. Não há passo manual de backup (exceção: voltar para um commit sem o `backup-gate`; veja "Voltar para uma versão anterior").
@@ -612,7 +731,7 @@ Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKE
 6. **Deploy pelo GitHub:** Actions → **Deploy** → **Run workflow**, com "Use workflow from" em `build/first-round` (outra branch é recusada). O workflow confere que `Backend` e `Frontend` estão verdes para o SHA atual de `build/first-round` (ou, num commit só de `docs/`, para o commit anterior com execuções e código idêntico) e só então chama o webhook de Deploy do EasyPanel; se algo não estiver verde, ou a API do GitHub falhar, ele para com o motivo no log e nada sobe. Ele também exige a suíte completa verde para esse código: uma execução de **Tests nightly** com o job `Full suites green at <sha>` com sucesso. Se não houver, o erro manda rodar à mão: Actions → **Tests nightly** → **Run workflow** em `build/first-round`; espere ficar verde e rode o Deploy de novo. Não faça push em `build/first-round` enquanto ele roda (o EasyPanel sobe a ponta da branch). Uma vez, **antes do primeiro Deploy**: no GitHub → Settings → Environments, crie o ambiente `production`; em "Deployment branches and tags" escolha "Selected branches and tags" e deixe só `build/first-round`; se quiser aprovar cada Deploy, marque "Required reviewers" com o seu usuário; e, dentro desse ambiente, cadastre o segredo `EASYPANEL_WEBHOOK` com a URL do webhook de Deploy do serviço Compose (copiada no EasyPanel). Tem de ser segredo **do ambiente**, não do repositório (um segredo do repositório pode ser lido por qualquer workflow de qualquer branch). O Auto Deploy do EasyPanel continua desligado. O build roda no servidor; o Compose recria a `api` (o contêiner antigo cai com `SIGTERM`, até 45 s para terminar as requisições), o `backup-gate` faz o backup e só com `backup gate: ok` a `api` nova inicia e aplica as migrações. **A `api` fica fora do ar durante o backup (`took Ns`) mais as migrações.** Acompanhe o log do `backup-gate` e anote o `took Ns` e o tamanho do dump no registro de entrega. Se ele falhar, o sistema fica fora do ar até um Deploy que passe: use a tabela de "Backup automático no Deploy".
 7. Confira `/health`, o login e o `mcp` como no primeiro boot.
 8. Confira no EasyPanel o SHA que subiu (tem de ser o do resumo da execução Deploy) e atualize a variável do repositório `PRODUCTION_REF` (GitHub → Settings → Secrets and variables → Actions → Variables) para o SHA que acabou de ir para produção: é dele que o `migration-gate` parte no próximo push.
-9. Se algo falhar: voltar o código não desfaz migrações; corrija com um novo commit (a regra do projeto é só avançar) ou restaure o backup do Deploy (o dump de antes da migração). Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
+9. Se algo falhar: **não volte para o commit antigo sem antes comparar as migrações** ("Voltar para uma versão anterior"). Sem migração nova, e se o registro da versão não diz "só para a frente", volte com o Maestro. Com uma ou mais, voltar só o código deixa o sistema fora do ar: corrija com um novo commit (a regra do projeto é só avançar) ou restaure o dump daquele Deploy junto com o commit antigo, o que **perde o que foi gravado depois dele**. Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
 
 ## Segurança em resumo
 
