@@ -114,8 +114,17 @@ pub struct EmployeeTerminated {
     pub terminated_on: NaiveDate,
 }
 
+/// `staff` tells that a manager released an employee's account to punch the clock and linked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeClockReleased {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub user_id: Uuid,
+}
+
 impl_event!(
     EmployeeTerminated,
+    TimeClockReleased,
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
     ScheduledSalaryRegistered,
@@ -200,6 +209,21 @@ mod tests {
             assert_eq!(envelope.payload["user_id"].is_null(), user_id.is_none());
             assert_eq!(envelope.payload.as_object().unwrap().len(), 4);
         }
+    }
+
+    #[test]
+    fn the_time_clock_release_has_the_fields_of_the_catalog() {
+        let event = TimeClockReleased {
+            company_id: Uuid::now_v7(),
+            employee_id: Uuid::now_v7(),
+            user_id: Uuid::now_v7(),
+        };
+        assert_round_trip(event.clone());
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        assert_eq!(envelope.event_type, "TimeClockReleased");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 3);
     }
 
     #[test]

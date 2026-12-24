@@ -1,3 +1,4 @@
+pub mod add_employee_access;
 pub mod get;
 pub mod list;
 pub mod list_names;
@@ -11,7 +12,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberAdded, MemberRemoved};
 use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
 use shared_kernel::{Actor, DomainError, Origin, UseCaseError};
 
@@ -47,6 +48,26 @@ pub fn member_removed(
             removed_at,
         },
     )
+}
+
+/// The audit record and the `MemberAdded` of a membership created in `company`.
+fn member_added(
+    actor: &Actor,
+    company: &Company,
+    member: &Member,
+) -> (ActionPerformed, EventEnvelope) {
+    let action = ActionPerformed::new(actor, "party.member.register", "member", member.id())
+        .after(member_json(member))
+        .subject_ids([member.user_id()]);
+    let event = EventEnvelope::new(
+        actor,
+        &MemberAdded {
+            company_id: company.id(),
+            company_name: company.name().to_string(),
+            user_id: member.user_id(),
+        },
+    );
+    (action, event)
 }
 
 struct EndedMembership {

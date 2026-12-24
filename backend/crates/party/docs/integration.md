@@ -71,6 +71,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
 | `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`) |
+| `TimeClockReleased` | `staff` | adds the employee's account as a member without permissions and publishes `MemberAdded` (see `add_employee_access` in `docs/companies-and-members.md`) |
 
 ## Tables
 

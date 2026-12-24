@@ -2,6 +2,7 @@ mod company_export_ready;
 mod company_purge_confirmed;
 mod contact_change_confirmed;
 mod employee_terminated;
+mod time_clock_released;
 mod user_confirmed;
 
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use sqlx::PgPool;
 
 use crate::application::usecases::company::confirm_purge::ConfirmCompanyPurgeUseCase;
 use crate::application::usecases::company::purge::PurgeCompanyUseCase;
+use crate::application::usecases::member::add_employee_access::AddEmployeeAccessUseCase;
 use crate::application::usecases::member::remove_employee_access::RemoveEmployeeAccessUseCase;
 use crate::application::usecases::user::apply_contact_change::ApplyContactChangeUseCase;
 use crate::application::usecases::user::confirm::ConfirmUserUseCase;
@@ -21,6 +23,7 @@ use company_export_ready::CompanyExportReadySubscriber;
 use company_purge_confirmed::CompanyPurgeConfirmedSubscriber;
 use contact_change_confirmed::ContactChangeConfirmedSubscriber;
 use employee_terminated::EmployeeTerminatedSubscriber;
+use time_clock_released::TimeClockReleasedSubscriber;
 use user_confirmed::UserConfirmedSubscriber;
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
@@ -32,7 +35,7 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             users.clone(),
         ))),
         Arc::new(ContactChangeConfirmedSubscriber::new(
-            ApplyContactChangeUseCase::new(users, contact_changes),
+            ApplyContactChangeUseCase::new(users.clone(), contact_changes),
         )),
         Arc::new(CompanyPurgeConfirmedSubscriber::new(
             ConfirmCompanyPurgeUseCase::new(companies.clone()),
@@ -41,7 +44,10 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             companies.clone(),
         ))),
         Arc::new(EmployeeTerminatedSubscriber::new(
-            RemoveEmployeeAccessUseCase::new(companies),
+            RemoveEmployeeAccessUseCase::new(companies.clone()),
+        )),
+        Arc::new(TimeClockReleasedSubscriber::new(
+            AddEmployeeAccessUseCase::new(users, companies),
         )),
     ]
 }
@@ -69,6 +75,7 @@ mod tests {
                 ("party.CompanyPurgeConfirmed", "CompanyPurgeConfirmed"),
                 ("party.CompanyExportReady", "CompanyExportReady"),
                 ("party.EmployeeTerminated", "EmployeeTerminated"),
+                ("party.TimeClockReleased", "TimeClockReleased"),
             ]
         );
     }
