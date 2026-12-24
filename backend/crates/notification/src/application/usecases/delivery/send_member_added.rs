@@ -26,6 +26,7 @@ pub struct SendMemberAddedUseCase {
     recipient_directory: Arc<dyn RecipientDirectory>,
     message_gateway: Arc<dyn MessageGateway>,
     app_name: String,
+    app_url: Option<String>,
 }
 
 fn login_with(recipient: &Recipient) -> LoginWith {
@@ -45,12 +46,14 @@ impl SendMemberAddedUseCase {
         recipient_directory: Arc<dyn RecipientDirectory>,
         message_gateway: Arc<dyn MessageGateway>,
         app_name: String,
+        app_url: Option<String>,
     ) -> Self {
         Self {
             delivery_repository,
             recipient_directory,
             message_gateway,
             app_name,
+            app_url,
         }
     }
 
@@ -77,6 +80,7 @@ impl SendMemberAddedUseCase {
                 let content = Content::MemberAdded {
                     company_name: request.company_name.clone(),
                     login_with: login_with(recipient),
+                    app_url: self.app_url.clone(),
                 };
                 Outgoing::by_email_and_whatsapp(recipient, content)
             })
@@ -116,6 +120,10 @@ mod tests {
     }
 
     fn setup(directory: FakeRecipientDirectory) -> Setup {
+        setup_at(directory, None)
+    }
+
+    fn setup_at(directory: FakeRecipientDirectory, app_url: Option<String>) -> Setup {
         let repository = Arc::new(FakeDeliveryRepository::default());
         let gateway = Arc::new(FakeMessageGateway::default());
         let usecase = SendMemberAddedUseCase::new(
@@ -123,6 +131,7 @@ mod tests {
             Arc::new(directory),
             gateway.clone(),
             APP_NAME.to_string(),
+            app_url,
         );
         Setup {
             repository,
@@ -167,6 +176,28 @@ mod tests {
         assert_eq!(sent[1].channel, Channel::WhatsApp);
         assert_eq!(sent[1].destination, "+5514999999999");
         assert_eq!(sent[1].body, body);
+    }
+
+    #[tokio::test]
+    async fn the_message_ends_with_the_address_of_the_system_when_it_is_configured() {
+        let company_id = Uuid::now_v7();
+        let mut ana = ana();
+        ana.email = None;
+        let setup = setup_at(
+            FakeRecipientDirectory::default().with_members(company_id, vec![member(&ana)]),
+            Some("https://app.example.com".to_string()),
+        );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            setup.gateway.sent()[0].body,
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu telefone em https://app.example.com."
+        );
     }
 
     #[tokio::test]

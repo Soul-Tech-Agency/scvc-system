@@ -177,7 +177,7 @@ mod tests {
             )
             .unwrap();
             PgTimePunchRepository::new(pool.clone())
-                .register(&punch, None, None, &action(punch.id()))
+                .register(&punch, None, None, None, &action(punch.id()))
                 .await
                 .unwrap();
         }

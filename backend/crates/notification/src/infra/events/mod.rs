@@ -95,6 +95,7 @@ pub fn subscribers(
             directory.clone(),
             gateway.clone(),
             app_name.clone(),
+            app_url.clone(),
         ))),
         Arc::new(CompanyPurgeScheduledSubscriber::new(
             SendCompanyPurgeScheduledUseCase::new(

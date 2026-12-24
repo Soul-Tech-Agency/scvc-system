@@ -15982,6 +15982,16 @@
               }
             }
           },
+          "422": {
+            "description": "The account is linked to an employee whose admission is still to come (`not_admitted_yet`); the message carries his own admission date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -16142,11 +16152,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed",
+            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed; `meta.last_punch_id` is his latest punch not disregarded, whatever its day, or `null`",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimeSheetBody"
+                  "$ref": "#/components/schemas/OwnTimeSheetBody"
                 }
               }
             }
@@ -62892,6 +62902,22 @@
             "$ref": "#/components/parameters/XCompanyId"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RegisterOwnPunchBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed",
@@ -62904,7 +62930,7 @@
             }
           },
           "400": {
-            "description": "No active company (`company_required`)",
+            "description": "No active company (`company_required`) or a malformed body (`bad_request`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -62924,7 +62950,7 @@
             }
           },
           "409": {
-            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again",
+            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again. Or his latest punch isn't `last_punch_id` any more (`punches_changed`): nothing is recorded, read the sheet again",
             "content": {
               "application/json": {
                 "schema": {
@@ -84198,6 +84224,42 @@
           }
         }
       },
+      "OwnSheetMeta": {
+        "type": "object",
+        "required": [
+          "server_time",
+          "last_punch_id"
+        ],
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The employee's latest punch not disregarded, whatever its day; sent back as `last_punch_id` when he punches"
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OwnTimeSheetBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OwnSheetMeta"
+          }
+        }
+      },
       "OwnerBalanceData": {
         "type": "object",
         "required": [
@@ -91528,6 +91590,19 @@
           "text": {
             "type": "string",
             "example": "Goteira sobre os sacos de adubo"
+          }
+        }
+      },
+      "RegisterOwnPunchBody": {
+        "type": "object",
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked"
           }
         }
       },

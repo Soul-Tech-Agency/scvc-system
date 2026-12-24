@@ -12001,6 +12001,19 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        OwnSheetMeta: {
+            /**
+             * Format: uuid
+             * @description The employee's latest punch not disregarded, whatever its day; sent back as `last_punch_id` when he punches
+             */
+            last_punch_id: string | null;
+            /** Format: date-time */
+            server_time: string;
+        };
+        OwnTimeSheetBody: {
+            data: components["schemas"]["TimeSheetData"];
+            meta: components["schemas"]["OwnSheetMeta"];
+        };
         OwnerBalanceData: {
             /** @example house */
             group: string;
@@ -14488,6 +14501,13 @@ export interface components {
             task_id?: string | null;
             /** @example Goteira sobre os sacos de adubo */
             text?: string;
+        };
+        RegisterOwnPunchBody: {
+            /**
+             * Format: uuid
+             * @description `meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked
+             */
+            last_punch_id?: string | null;
         };
         RegisterPartnerBody: {
             address?: components["schemas"]["PartnerAddressInput"] | null;
@@ -31273,6 +31293,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The account is linked to an employee whose admission is still to come (`not_admitted_yet`); the message carries his own admission date */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -31372,13 +31401,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed */
+            /** @description The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed; `meta.last_punch_id` is his latest punch not disregarded, whatever its day, or `null` */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TimeSheetBody"];
+                    "application/json": components["schemas"]["OwnTimeSheetBody"];
                 };
             };
             /** @description No active company (`company_required`) */
@@ -65539,7 +65568,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegisterOwnPunchBody"] | null;
+            };
+        };
         responses: {
             /** @description The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed */
             201: {
@@ -65550,7 +65583,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPunchBody"];
                 };
             };
-            /** @description No active company (`company_required`) */
+            /** @description No active company (`company_required`) or a malformed body (`bad_request`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -65568,7 +65601,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again */
+            /** @description The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again. Or his latest punch isn't `last_punch_id` any more (`punches_changed`): nothing is recorded, read the sheet again */
             409: {
                 headers: {
                     [name: string]: unknown;

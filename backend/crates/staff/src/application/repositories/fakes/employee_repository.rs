@@ -63,6 +63,24 @@ impl EmployeeRepository for FakeStore {
         Ok(found.pop())
     }
 
+    async fn find_upcoming_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        Ok(self
+            .employees()
+            .into_iter()
+            .filter(|employee| {
+                employee.company_id() == company_id
+                    && employee.user_id() == Some(user_id)
+                    && !employee.is_removed()
+                    && employee.admitted_on() > today
+            })
+            .min_by_key(|employee| (employee.admitted_on(), employee.id())))
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
