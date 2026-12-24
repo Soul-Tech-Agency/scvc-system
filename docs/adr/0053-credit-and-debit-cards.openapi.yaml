@@ -16,7 +16,7 @@ paths:
         "403": { description: forbidden }
     post:
       operationId: finance_card_register
-      description: C1 accepts kind debit; C2 adds credit. account:create.
+      description: C1 accepts kind debit; credit is refused (422 invalid) until C2 to C5 are in the same release. account:create.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/RegisterCard' } } }
@@ -26,7 +26,7 @@ paths:
         "403": { description: forbidden }
         "404": { description: "not_found (bank account)" }
         "409": { description: "account_name_in_use (an account or a card has the name)" }
-        "422": { description: "invalid, with field; for name, a full card number is refused with a fixed message" }
+        "422": { description: "invalid, with field; a full card number in name or brand is refused with a fixed message, never echoed" }
   /cards/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -56,7 +56,7 @@ paths:
   /accounts/{id}:
     delete:
       operationId: finance_account_remove
-      description: Changed in C1, one more refusal.
+      description: Changed in C1, one more refusal. POST and PATCH /accounts also refuse a full card number in the name (422 invalid, field name).
       responses:
         "422": { description: "account_has_balance, or account_has_card (a card not removed uses this account)" }
   /settlements:
@@ -84,21 +84,21 @@ paths:
       responses:
         "200": { description: "today's response, with card" }
         "409": { description: "conflict or card_account_changed" }
-        "422": { description: "today's refusals; settlement_on_card for a credit card with bills (C2)" }
+        "422": { description: "today's refusals; settlement_on_card for a payment on a card with bills, card_has_bills for one moved to it (C2)" }
   /accounts:
     get:
       operationId: finance_account_list
       description: >-
-        Changed in C2. meta gains totals { balance, cards_owed }: balance leaves out the credit cards with bills; cards_owed is what is owed on them.
+        Changed in C2. meta gains totals { balance, cards_owed }: balance leaves out the credit cards with bills; cards_owed is the sum, card by card, of what is owed on them, never below zero.
         Each account gains has_bills.
       responses:
         "200": { description: "today's response, with the additions" }
   /finance/reports/receiving-capacity:
     get:
       operationId: finance_receiving_capacity
-      description: Changed in C2. cash keeps its meaning (every account, credit cards subtracted); cards_owed is added.
+      description: Changed in C2. cash = cash_in_accounts - cash_on_cards, both added. A card with bills lowers cash by what it owes and never raises it; a card account not converted counts as today.
       responses:
-        "200": { description: "today's response, with cards_owed" }
+        "200": { description: "today's response, with cash_in_accounts and cash_on_cards" }
   /payables:
     get:
       operationId: finance_payable_list
@@ -132,7 +132,7 @@ paths:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
       operationId: finance_card_bill_get
-      description: C2. The bill with its lines and payments, reversed ones included. title:read.
+      description: C2. The bill with its lines and payments, reversed ones included. title:read. For the assistant, a bill with a payroll line has lines null and lines_restricted true.
       responses:
         "200": { description: The bill, content: { application/json: { schema: { $ref: '#/components/schemas/BillDetailBody' } } } }
         "404": { description: not_found }
@@ -145,9 +145,9 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/PayBill' } } }
       responses:
-        "201": { description: The bill after the payment, content: { application/json: { schema: { $ref: '#/components/schemas/BillDetailBody' } } } }
+        "201": { description: "The payment only, never the bill", content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/BillPayment' } } } } } }
         "404": { description: "not_found (bill, account or category)" }
-        "409": { description: conflict }
+        "409": { description: "conflict (expected_open_amount is no longer what is open)" }
         "422": { description: "card_bill_overpaid; period_closed; invalid, with field (account_id of a card; interest without interest_category_id)" }
   /card-bill-payments/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
@@ -157,7 +157,7 @@ paths:
       responses:
         "204": { description: Reversed }
         "404": { description: "not_found, or already reversed" }
-        "422": { description: period_closed }
+        "422": { description: "period_closed (the bank account's month), or card_credit_in_closed_bill (it would change the credit of a bill already checked)" }
 components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -261,16 +261,15 @@ components:
         total: { $ref: '#/components/schemas/Money' }
         paid: { $ref: '#/components/schemas/Money' }
         taken: { $ref: '#/components/schemas/Money', description: taken to the next bills (C3) }
-        credit_in: { $ref: '#/components/schemas/Money', description: credit received from the bill before }
+        credit_in: { $ref: '#/components/schemas/Money', description: "credit received from the bill before; the printed total is total - credit_in" }
         open_amount: { $ref: '#/components/schemas/Money' }
     BillLine:
       type: object
-      description: For an assistant that may not see payroll, a payroll line keeps its amount with description, title_id and settlement_id null.
       required: [entry_id, kind, description, occurred_on, installment, installments, amount, title_id, settlement_id, reversed]
       properties:
         entry_id: { type: string, format: uuid }
         kind: { type: string, enum: [opening, purchase, charge, credit, carry] }
-        description: { type: [string, 'null'] }
+        description: { type: string }
         occurred_on: { type: [string, 'null'], format: date }
         installment: { type: integer }
         installments: { type: integer }
@@ -295,10 +294,11 @@ components:
       properties:
         data:
           type: object
-          required: [bill, lines, payments]
+          required: [bill, lines, lines_restricted, payments]
           properties:
             bill: { $ref: '#/components/schemas/Bill' }
-            lines: { type: array, items: { $ref: '#/components/schemas/BillLine' } }
+            lines: { type: [array, 'null'], items: { $ref: '#/components/schemas/BillLine' } }
+            lines_restricted: { type: boolean, description: true only for the assistant, on a bill with a payroll line }
             payments: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }
     BillList:
       type: object
@@ -307,10 +307,11 @@ components:
     PayBill:
       type: object
       additionalProperties: false
-      required: [account_id, amount, paid_on]
+      required: [account_id, amount, paid_on, expected_open_amount]
       properties:
         account_id: { type: string, format: uuid }
         amount: { $ref: '#/components/schemas/Money', description: without the interest }
+        expected_open_amount: { $ref: '#/components/schemas/Money', description: what the screen showed as open }
         paid_on: { type: string, format: date }
         interest: { $ref: '#/components/schemas/Money' }
         interest_category_id: { type: string, format: uuid }
