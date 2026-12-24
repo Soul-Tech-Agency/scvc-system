@@ -48,7 +48,7 @@ paths:
           description: Saved; the new version.
           content: { application/json: { schema: { $ref: '#/components/schemas/DashboardData' } } }
         '409':
-          description: Stale version.
+          description: Stale version, or a card sent or removed as unsupported that this build reads (D13.2).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
@@ -141,7 +141,7 @@ paths:
       operationId: dashboard_values
       tags: [dashboard]
       description: >-
-        Evaluates every stored card, live, on one read-only snapshot. At most min(4, pool/4) evaluations at once on the
+        Evaluates every stored number card, live (charts are left out, ADR 0030 D13.5), on one read-only snapshot. At most min(4, pool/4) evaluations at once on the
         server and 2 per member and per company; waits up to 3 s for a slot, then 503 busy. A card whose leaf the member
         cannot read is no_permission and carries no value. A failing source, or a source not reached within the
         evaluation's 20 s deadline, makes only its cards failed; the answer is still 200. The current harvest is per crop of the leaf's product.
@@ -172,7 +172,7 @@ paths:
       description: >-
         Evaluates one card - an unsaved card from the editor, or a stored card by card_id (the card's "Tentar de novo",
         ADR 0030 Delta 3); exactly one of the two (else 422 invalid); a card_id not in the member's layout is 404. Stores
-        nothing; same caps as values.
+        nothing; same caps as values. A chart is 422 here: it has its own route.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
         required: true
@@ -192,6 +192,45 @@ paths:
             application/json:
               schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/CardValue' } } }
               example: { data: { id: "0d000000-0000-4000-8000-000000000003", state: ok, value: "142.50", unit: brl_per_sc, warnings: [], harvests: [ { id: "0d000000-0000-4000-8000-000000000020", name: "Soja 2026/27", crop: soja } ], lines: null } }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /dashboard/charts/preview:
+    post:
+      operationId: dashboard_chart_preview
+      tags: [dashboard]
+      description: >-
+        Evaluates one chart, unsaved (card) or stored (card_id), exactly one of the two (else 422 invalid). A number card is
+        422; a card_id not in the member's layout is 404. Stores nothing. Its caps are apart from the numbers' (ADR 0030
+        D13.5): 2 per member, 2 per company, half of the server's slots; waits up to 3 s, then 503 busy.
+      parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                card: { oneOf: [ { $ref: '#/components/schemas/ReadyChartCard' }, { $ref: '#/components/schemas/SeriesChartCard' } ] }
+                card_id: { type: string, format: uuid }
+              oneOf: [ { required: [card] }, { required: [card_id] } ]
+      responses:
+        '200':
+          description: The chart.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/CardValue' }
+                  meta:
+                    type: object
+                    required: [version, evaluated_at]
+                    properties:
+                      version: { type: integer, minimum: 0, description: The layout's version when the chart was read. }
+                      evaluated_at: { type: string, format: date-time }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
@@ -220,6 +259,7 @@ components:
               additionalProperties: false
               properties:
                 account_id: { type: string, format: uuid }
+                category_id: { type: string, format: uuid, description: "S2c, only finance.category_amount." }
                 due_until: { type: string, format: date }
                 owner: { type: string, enum: [company, third_parties] }
                 product_id: { type: string, format: uuid }
@@ -250,17 +290,101 @@ components:
             op: { type: string, enum: [sub, div] }
             args: { type: array, minItems: 2, maxItems: 2, items: { $ref: '#/components/schemas/Formula' } }
     Card:
+      description: >-
+        ADR 0030 D13.2 (Delta 5). S2-0 adds UnsupportedCard; S2a adds ReadyChartCard; S2c adds SeriesChartCard and changes
+        nothing S2a stored. The kind of a stored card never changes.
+      oneOf:
+        - { $ref: '#/components/schemas/NumberCard' }
+        - { $ref: '#/components/schemas/ReadyChartCard' }
+        - { $ref: '#/components/schemas/SeriesChartCard' }
+        - { $ref: '#/components/schemas/UnsupportedCard' }
+    NumberCard:
       type: object
       additionalProperties: false
       required: [id, kind, title, width, format, formula]
-      description: formula is required for kind number (the only kind in S1); a chart kind (S2) will carry series instead.
+      description: The only kind of S1.
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [number], description: "Charts come with S2 (spec S2)." }
+        kind: { type: string, enum: [number] }
         title: { type: string, minLength: 1, maxLength: 60 }
         width: { type: integer, enum: [1, 2, 3] }
         format: { type: string, enum: [auto, number, percent, integer], description: "auto - per unit, with the unit; number - as auto, without the unit; integer - 0 decimals, with the unit; percent - x 100, 2 decimals, '%', only on a unitless result (else 422 invalid, field cards/n/format)." }
         formula: { $ref: '#/components/schemas/Formula' }
+    ReadyChartCard:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, width, ready]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [chart] }
+        title: { type: string, minLength: 1, maxLength: 60 }
+        width: { type: integer, enum: [2, 3] }
+        ready:
+          type: object
+          additionalProperties: false
+          required: [chart, options]
+          properties:
+            chart: { $ref: '#/components/schemas/ReadyChartId' }
+            options:
+              type: object
+              additionalProperties: false
+              description: >-
+                Only what the chart takes. months and period are required where they apply; an absent account_id or harvest
+                is all of them (every harvest and sem safra).
+              properties:
+                months: { type: integer, enum: [6, 12] }
+                period: { type: string, enum: [this_month, last_month, this_year] }
+                account_id: { type: string, format: uuid }
+                category_id: { type: string, format: uuid }
+                product_id: { type: string, format: uuid }
+                harvest: { type: string, format: uuid, description: "A harvest id; current is refused in a chart (422)." }
+                crop: { type: string, description: S2d only. }
+    ReadyChartId:
+      type: string
+      description: Permanent ids, the spec's charts 1 to 21 in order. S2d adds its own.
+      enum:
+        [money_in_and_out, account_balance_by_month, open_by_due_month, expenses_by_category, money_left_by_month,
+         expected_cash, balance_by_account, overdue_by_delay, income_by_category, expenses_by_month, category_by_month,
+         grain_trades_by_month, own_stock_by_month, stock_by_product, grain_trade_values_by_month,
+         grain_average_prices_by_month, board_price_by_month, third_party_stock_by_month, stock_by_harvest,
+         stock_at_board_price, farm_sales_by_month]
+    SeriesChartCard:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, width, months, format, series]
+      description: >-
+        S2c. At most 12 leaves in all the series together, constants included; one unit for every series; only metrics that
+        read month or month_end (catalog); no harvest current, season or due_until.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [chart] }
+        title: { type: string, minLength: 1, maxLength: 60 }
+        width: { type: integer, enum: [2, 3] }
+        months: { type: integer, enum: [6, 12] }
+        format: { type: string, enum: [auto, number, percent, integer] }
+        series:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, formula]
+            properties:
+              label: { type: string, minLength: 1, maxLength: 40, description: Personal data in the audit (D8). }
+              formula: { $ref: '#/components/schemas/Formula' }
+    UnsupportedCard:
+      type: object
+      additionalProperties: false
+      required: [id, kind]
+      description: >-
+        A stored card this build cannot read. Answered with title and width; sent back with the id, it keeps the stored card
+        unchanged (title and width sent are ignored). For an id stored as a card this build reads, 409 conflict; for one not stored, 400.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [unsupported] }
+        title: { type: string }
+        width: { type: integer }
     DashboardInput:
       type: object
       additionalProperties: false
@@ -268,6 +392,13 @@ components:
       properties:
         version: { type: integer, minimum: 0 }
         cards: { type: array, maxItems: 24, items: { $ref: '#/components/schemas/Card' } }
+        remove_unsupported:
+          type: array
+          items: { type: string, format: uuid }
+          description: >-
+            S2-0 (D13.2). The stored unsupported cards to remove; an id stored as a card this
+            build reads is 409, one not stored is 400. One neither here nor in
+            cards is put back after the card it followed and counts in the 24; when it does not fit, 422 on cards.
     DashboardData:
       type: object
       required: [data]
@@ -284,26 +415,116 @@ components:
       properties:
         data:
           type: object
-          required: [metrics, accounts, products, harvests]
+          required: [metrics, charts, categories, accounts, products, harvests]
           properties:
             metrics:
               type: array
               items:
                 type: object
-                required: [id, name, unit, params]
+                required: [id, name, unit, params, reads]
                 properties:
                   id: { type: string }
                   name: { type: string }
                   unit: { type: string, enum: [brl, quantity, count, brl_per_sc, brl_or_quantity] }
-                  params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, season, owner, unit] } }
+                  params: { type: array, items: { type: string, enum: [account_id, due_until, product_id, harvest, season, owner, unit, category_id] } }
+                  reads: { type: array, items: { type: string, enum: [now, month, month_end] }, description: "A number card takes now; a chart's series, month and month_end (D13.9)." }
+            charts:
+              type: array
+              description: The ready-made charts the member may add in this company (permission and kind).
+              items:
+                type: object
+                required: [id, shape, options, customizable]
+                properties:
+                  id: { $ref: '#/components/schemas/ReadyChartId' }
+                  shape: { type: string, enum: [columns, bars] }
+                  options: { type: array, items: { type: object, required: [name, required], properties: { name: { type: string, enum: [months, period, account_id, category_id, product_id, harvest, crop] }, required: { type: boolean } } } }
+                  customizable: { type: boolean, description: "Personalizar opens it as a formula; false until S2c." }
+                  series:
+                    type: [array, 'null']
+                    description: S2c, only when customizable. The equivalent formulas, already resolved for the member's permission; the screen fills in the options.
+                    items: { type: object, required: [key, formula], properties: { key: { type: string }, formula: { $ref: '#/components/schemas/Formula' } } }
+                  format: { type: [string, 'null'], enum: [auto, number, percent, integer, null] }
+            categories:
+              type: array
+              description: Only with category:read, else empty; payroll categories only with a payroll permission; never the inter-company ones.
+              items: { type: object, required: [id, name, kind], properties: { id: { type: string, format: uuid }, name: { type: string }, kind: { type: string, enum: [income, expense] } } }
             accounts: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
             products: { type: array, items: { type: object, required: [id, name, grain, crop, unit_label], properties: { id: { type: string, format: uuid }, name: { type: string }, grain: { type: boolean }, crop: { type: [string, 'null'] }, unit_label: { type: string } } } }
             harvests: { type: array, items: { type: object, required: [id, name, crop, season, starts_on, ends_on, current], properties: { id: { type: string, format: uuid }, name: { type: string }, crop: { type: string }, season: { type: [string, 'null'], enum: [first, second, third, null], description: "null for a harvest with no type (most of production's); its own line on a card" }, starts_on: { type: string, format: date }, ends_on: { type: string, format: date }, current: { type: boolean, description: "its period contains today (Brasília); per crop, several may be current" } } } }
+    ChartNote:
+      type: string
+      enum: [transfers_left_out, one_account, not_profit, expected_cash, payroll_hidden, payroll_left_out, grain_and_withheld_left_out, only_priced, todays_shareholders, farm_own_stock, company_stock, money_dated_ahead, offsets_included]
+    ChartName:
+      description: Never null. hidden is a product without product:read or a harvest without harvest:read.
+      oneOf:
+        - { type: object, additionalProperties: false, required: [text], properties: { text: { type: string } } }
+        - { type: object, additionalProperties: false, required: [code], properties: { code: { type: string, enum: [personnel, no_harvest, no_partner, hidden] } } }
+    ChartChosen:
+      type: object
+      required: [product, harvest]
+      description: What the chart was saved with; null when not chosen.
+      properties:
+        product: { oneOf: [ { $ref: '#/components/schemas/ChartName' }, { type: 'null' } ] }
+        harvest: { oneOf: [ { $ref: '#/components/schemas/ChartName' }, { type: 'null' } ] }
+    ColumnsChart:
+      type: object
+      required: [shape, empty, notes, chosen, columns, series]
+      properties:
+        shape: { type: string, enum: [columns] }
+        empty: { type: boolean }
+        notes: { type: array, items: { $ref: '#/components/schemas/ChartNote' } }
+        chosen: { $ref: '#/components/schemas/ChartChosen' }
+        columns:
+          type: array
+          items:
+            type: object
+            required: [kind]
+            properties:
+              kind: { type: string, enum: [month, overdue, later, late] }
+              month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', description: Only with month. }
+              in_progress: { type: boolean, description: "Only with month; false in open_by_due_month and expected_cash." }
+              days: { type: string, enum: ['30', '60', '90', over_90], description: Only with late. }
+        series:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            required: [key, label, points]
+            properties:
+              key: { type: [string, 'null'], enum: [money_in, money_out, balance, to_receive, to_pay, left, expected, expenses, category, bought, sold, stock, price, null] }
+              label: { type: [string, 'null'], description: The member's own name; null in a ready-made chart. }
+              points:
+                type: array
+                description: One per column, in order.
+                items:
+                  type: object
+                  required: [value]
+                  properties:
+                    value: { type: [string, 'null'], description: "Decimal string, rounded once (D5). Zero is a value; null comes with reason." }
+                    reason: { type: string, enum: [no_account, no_priced_purchase, no_priced_sale, no_board_price, division_by_zero, too_large] }
+    BarsChart:
+      type: object
+      required: [shape, empty, notes, chosen, period, bars, rest, total, left_out, without_price]
+      properties:
+        shape: { type: string, enum: [bars] }
+        empty: { type: boolean }
+        notes: { type: array, items: { $ref: '#/components/schemas/ChartNote' } }
+        chosen: { $ref: '#/components/schemas/ChartChosen' }
+        period: { description: null where the chart is about now., oneOf: [ { type: object, required: [from, to], properties: { from: { type: string, format: date }, to: { type: string, format: date } } }, { type: 'null' } ] }
+        bars: { type: array, maxItems: 8, items: { type: object, required: [key, name, value], properties: { key: { type: string, description: "The id, or personnel, no_harvest, no_partner." }, name: { $ref: '#/components/schemas/ChartName' }, value: { type: string } } } }
+        rest: { oneOf: [ { type: object, required: [count, value], properties: { count: { type: integer }, value: { type: string } } }, { type: 'null' } ] }
+        total: { oneOf: [ { type: object, required: [kind, value], properties: { kind: { type: string, enum: [all, without_personnel] }, value: { type: string } } }, { type: 'null' } ] }
+        left_out: { type: integer, description: Bars not drawn where they do not add up (products, talhões). }
+        without_price: { type: array, items: { $ref: '#/components/schemas/ChartName' }, description: Products with stock and no lousa (stock_at_board_price). }
     CardValue:
       type: object
       required: [id, state, value, unit, warnings, harvests, lines]
       properties:
         id: { type: string, format: uuid }
+        chart:
+          description: Only in POST /dashboard/charts/preview; null in any state but ok.
+          oneOf: [ { $ref: '#/components/schemas/ColumnsChart' }, { $ref: '#/components/schemas/BarsChart' }, { type: 'null' } ]
         state:
           type: string
           enum: [ok, no_permission, unavailable, division_by_zero, too_large, no_current_harvest, failed]
@@ -314,12 +535,12 @@ components:
         reason:
           description: >-
             Only with unavailable or failed (else null), from the first leaf that gave the state. unavailable - not_found
-            (no id ever), no_board_price (with the product_id that has no lousa, the leaf's or another), no_priced_purchase, no_priced_sale, not_served; failed - source_failed, deadline.
+            (no id ever), no_board_price (with the product_id that has no lousa, the leaf's or another), no_priced_purchase, no_priced_sale, not_served, card_has_bills (ADR 0053 D11); failed - source_failed, deadline.
           oneOf:
             - type: object
               required: [code]
               properties:
-                code: { type: string, enum: [not_found, no_board_price, no_priced_purchase, no_priced_sale, not_served, source_failed, deadline] }
+                code: { type: string, enum: [not_found, no_board_price, no_priced_purchase, no_priced_sale, not_served, card_has_bills, source_failed, deadline] }
                 product_id: { type: string, format: uuid, description: Only with no_board_price. }
             - type: 'null'
         unit: { oneOf: [ { $ref: '#/components/schemas/Unit' }, { type: 'null' } ] }
