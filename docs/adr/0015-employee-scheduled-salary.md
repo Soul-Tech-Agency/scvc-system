@@ -48,7 +48,7 @@ last             = min(window_end, month(terminated_on))   (window_end when not 
 to_launch        = every month M in [first, last] without a ledger row of status <> 'withdrawn'
 due_on(M)        = Registrado: 5th business day of M (Decision 5)
                    PJ: day pay_day of M, kept as is (Q-E1)
-amount, category = the terms at the moment of the launch (Q-E3)
+amount, category = the terms at the moment of the launch (Q-E3, replaced for the amount by #74 P3, see the questions table)
 ```
 
 - `terms.starts_month` is the current month when the salary is first set (on register, or later on an existing employee, AC-26/Q-E7). It prevents backfilling an employee admitted in 2024 and closes gaps if the job did not run for a while (every month from `first` up to `window_end` is covered, so a downtime longer than a month never skips one).
@@ -361,7 +361,7 @@ Gates: QA [Backend] on S1 and S2; Code Reviewer on all; QA [Security] (personal 
 |---|---|---|
 | Q-E1 PJ day on Sunday/holiday | kept as is | shift to next business day: one call to `calendar` in `due_on(M)`; preview follows |
 | Q-E2 termination | stop; withdraw unpaid months after the termination month | see Decision 6 |
-| Q-E3 salary change | only months not yet launched | "also open launched months": `update` withdraws unpaid future launches and relaunches them (withdraw + new rows; `finance` keeps total fixed) |
+| Q-E3 salary change (**replaced on 2026-11-13, #74 P3:** a raise has a start reference month and also changes the launched months from it on that have no settlement; every mention of Q-E3 in this ADR reads so) | only months not yet launched | "also open launched months": `update` withdraws unpaid future launches and relaunches them (withdraw + new rows; `finance` keeps total fixed) |
 | Q-E4 category | one category on the employee, required with salary | per-month category: no schema change needed (the ledger stores it); a default per company: `finance` setting + port |
 | Q-E5 holidays | federal list + Sexta-feira Santa, computed | Decision 5 |
 | Q-E6 PJ day 1–28 | 1–28 | "last day of month": `due_rule = last_day` (new enum value, additive) |
