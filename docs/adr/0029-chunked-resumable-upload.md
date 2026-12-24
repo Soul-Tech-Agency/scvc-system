@@ -178,7 +178,13 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 
 **Checks again at the claim** (spec AC-6). The route's own checks run again in step 1 and inside its transaction, as today: a permission lost, a record removed, or a limit reached by another member's upload after the opening answers the route's usual message, and `release` leaves the parts for the 24 h.
 
-**Replay order.** A retry with the same `Idempotency-Key` after a settle is answered by the module's replay (step 1) without claiming, so it never meets the 410.
+**Replay order** (revised at the build of S1-F, 2026-12-24). With an `Idempotency-Key` already used, the route still tries the claim before answering, because the key alone doesn't say which file came:
+- the upload has ended (410): it is the retry after a settle, answered by the module's replay;
+- the claim succeeds: the bytes are read and the request's hash compared, as the single request does today: equal is the replay (and settles), different is the key-reused refusal (and releases). Another file is never answered in silence with the old document.
+
+A request that saved no key (the same bytes already attached, a note only linked, the contract attachments, the payroll report) and lost its answer gets 410 on the retry. Nothing is lost: the member sends the file again and gets 200 with the existing record.
+
+**A dropped request** (the client gone or the timeout, during the copy) releases its claim from the module's drop guard, after the guard has settled what was stored, so the retry doesn't wait for the 15-minute lease. The lease remains for a crash.
 
 **Timeouts.** The target request with `upload_id` has a tiny body; the copy from the staged parts to the module's key happens inside the API, under the route's existing timeout (5 or 10 minutes). The proxy's read timeout does not apply to the response wait.
 
