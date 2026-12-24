@@ -27,7 +27,7 @@ An input purchase reverted (its payable already had a settlement) publishes noth
 ## Routes
 
 - `POST /input-purchases` and `POST /titles` take the optional `purchase_request_id`.
-- An input purchase and a title carry `purchase_request_id` and `purchase_request_number` (the text `012/2026`, from `PurchaseRequestDirectory`), `null` when they name none or `procurement` no longer finds it.
+- An input purchase and a title carry `purchase_request_id` and `purchase_request_number` (the text `012/2026`, from `PurchaseRequestDirectory`), `null` when they name none or `procurement` no longer finds it or can't be read. A list asks for all its numbers at once.
 
 ## Errors
 

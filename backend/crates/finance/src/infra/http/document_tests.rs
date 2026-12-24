@@ -34,6 +34,7 @@ fn router(docs: &Docs) -> axum::Router {
         ports.stock,
         ports.members,
         ports.plantings,
+        ports.purchase_requests,
         docs.kit.storage.clone(),
         docs.fiscal.clone(),
         shared_kernel::nfe::TrustAnchors::empty(),

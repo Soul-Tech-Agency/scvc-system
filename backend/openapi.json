@@ -24638,7 +24638,7 @@
             }
           },
           "404": {
-            "description": "The supplier, a product, the category, or the account doesn't exist in the company (`not_found`)",
+            "description": "The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24648,7 +24648,7 @@
             }
           },
           "409": {
-            "description": "The category or the account was removed at the same time (`conflict`)",
+            "description": "The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24658,7 +24658,7 @@
             }
           },
           "422": {
-            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)",
+            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64478,7 +64478,7 @@
             }
           },
           "404": {
-            "description": "The partner (when sent), the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`)",
+            "description": "The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64488,7 +64488,7 @@
             }
           },
           "409": {
-            "description": "The category was removed at the same time (`conflict`)",
+            "description": "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64498,7 +64498,7 @@
             }
           },
           "422": {
-            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)",
+            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -81065,6 +81065,8 @@
               "total",
               "items",
               "barter_contract_id",
+              "purchase_request_id",
+              "purchase_request_number",
               "created_at"
             ],
             "properties": {
@@ -81105,6 +81107,21 @@
                 "items": {
                   "$ref": "#/components/schemas/InputPurchaseItemData"
                 }
+              },
+              "purchase_request_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The purchase request this input purchase is the expense of"
+              },
+              "purchase_request_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "012/2026"
               },
               "purchased_on": {
                 "type": "string",
@@ -92370,6 +92387,14 @@
               }
             ]
           },
+          "purchase_request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The bought purchase request this input purchase is the expense of"
+          },
           "purchased_on": {
             "type": "string",
             "format": "date",
@@ -94076,6 +94101,14 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "purchase_request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only on a payable: the bought purchase request it is the expense of"
           }
         }
       },
@@ -102738,6 +102771,8 @@
               "origin_status",
               "planting_id",
               "planting_name",
+              "purchase_request_id",
+              "purchase_request_number",
               "amount",
               "settled_amount",
               "not_charged_amount",
@@ -102876,6 +102911,21 @@
                   "null"
                 ],
                 "example": "Talhão A · Soja 2025/26"
+              },
+              "purchase_request_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The purchase request this manual payable is the expense of"
+              },
+              "purchase_request_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "012/2026"
               },
               "settled_amount": {
                 "type": "integer",

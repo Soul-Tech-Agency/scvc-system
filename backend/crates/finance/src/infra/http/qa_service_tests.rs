@@ -29,6 +29,7 @@ impl Http {
             kit.ports.stock.clone(),
             kit.ports.members.clone(),
             kit.ports.plantings.clone(),
+            kit.ports.purchase_requests.clone(),
             kit.storage.clone(),
         );
         Self { kit, router }

@@ -22,6 +22,9 @@ pub use application::ports::partner_directory::{
 };
 pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::purchase_request_directory::{
+    PurchaseRequestDirectory, PurchaseRequestInfo,
+};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{
     MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketCursor, ServiceTicketInfo,

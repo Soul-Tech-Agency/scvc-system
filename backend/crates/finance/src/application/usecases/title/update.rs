@@ -7,6 +7,7 @@ use super::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::purchase_request_expense::title_changed;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
@@ -191,6 +192,9 @@ impl UpdateTitleUseCase {
                     .collect();
             }
             changes.titles.push(Stored::Changed(title.clone()));
+            if title.amount() != stored.amount() {
+                changes.events.extend(title_changed(actor, &title, true));
+            }
             let owner = actor.caller().user_id().is_some() && actor.is_owner();
             match period_lock::commit(&self.repositories, changes).await {
                 Err(UseCaseError::PeriodClosed {

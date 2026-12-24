@@ -389,6 +389,7 @@ impl Pg {
             self.ports.stock.clone(),
             self.ports.members.clone(),
             self.ports.plantings.clone(),
+            self.ports.purchase_requests.clone(),
             Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         )
         .into_iter()

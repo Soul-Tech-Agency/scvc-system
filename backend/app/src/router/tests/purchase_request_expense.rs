@@ -100,6 +100,12 @@ impl World {
         .await
     }
 
+    fn payable_of(&self, request: &str, amount: i64) -> Value {
+        json!({ "kind": "payable", "description": "Cimento", "category_id": self.category,
+            "purchase_request_id": request,
+            "installments": [{ "due_on": today(), "amount": amount }] })
+    }
+
     async fn tell(&self, request: &str, origin: &str, origin_id: &str, recorded: bool) {
         let event = EventEnvelope::new(
             &Caller::system(None),
@@ -266,6 +272,127 @@ async fn ac14c_a_reverted_input_purchase_answers_for_the_account_it_keeps(pool: 
     let reverted = world.expense(&request).await;
     assert_eq!(reverted["origin"], "input_purchase");
     assert_eq!(reverted["payment"], "partial");
+}
+
+#[sqlx::test]
+async fn a_payable_naming_the_request_is_its_expense_from_the_register_to_the_last_payment(
+    pool: PgPool,
+) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+
+    let title = world
+        .ok("POST", "/titles", Some(world.payable_of(&request, TOTAL)))
+        .await;
+    world.api.dispatcher.deliver_pending().await;
+    let id = title["id"].as_str().unwrap();
+    let open = world.expense(&request).await;
+    let (status, refused) = world
+        .call("POST", "/titles", Some(world.payable_of(&request, TOTAL)))
+        .await;
+    world.pay(id, 40_000).await;
+    let partial = world.expense(&request).await;
+    world.pay(id, 60_000).await;
+    let paid = world.expense(&request).await;
+
+    let number = world
+        .ok("GET", &format!("/purchase-requests/{request}"), None)
+        .await["number"]
+        .clone();
+    assert_eq!(title["purchase_request_id"], request.as_str());
+    assert_eq!(title["purchase_request_number"], number);
+    assert_eq!(
+        open,
+        json!({ "origin": "title", "origin_id": id, "amount": TOTAL, "recorded": true,
+            "payment": "open" })
+    );
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "purchase_request_has_expense");
+    assert_eq!(partial["payment"], "partial");
+    assert_eq!(paid["payment"], "paid");
+}
+
+#[sqlx::test]
+async fn an_input_purchase_naming_the_request_is_its_expense_from_the_register_to_the_last_payment(
+    pool: PgPool,
+) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let product = world
+        .created(
+            "/products",
+            json!({ "name": "Cimento", "category": "other", "unit": "unit" }),
+        )
+        .await;
+
+    let purchase = world
+        .ok(
+            "POST",
+            "/input-purchases",
+            Some(
+                json!({ "supplier_id": world.supplier, "purchased_on": today(),
+                "category_id": world.category, "purchase_request_id": request,
+                "items": [{ "product_id": product, "quantity": 10, "cost": TOTAL }],
+                "installments": [{ "due_on": today(), "amount": TOTAL }] }),
+            ),
+        )
+        .await;
+    world.api.dispatcher.deliver_pending().await;
+    let open = world.expense(&request).await;
+    let title: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.titles WHERE origin = 'input_purchase' AND origin_id = $1::uuid",
+    )
+    .bind(purchase["id"].as_str().unwrap())
+    .fetch_one(&world.api.pool)
+    .await
+    .unwrap();
+    world.pay(&title.to_string(), 40_000).await;
+    let partial = world.expense(&request).await;
+    world.pay(&title.to_string(), 60_000).await;
+    let paid = world.expense(&request).await;
+
+    assert_eq!(purchase["purchase_request_id"], request.as_str());
+    assert_eq!(
+        open,
+        json!({ "origin": "input_purchase", "origin_id": purchase["id"], "amount": TOTAL,
+            "recorded": true, "payment": "open" })
+    );
+    assert_eq!(partial["payment"], "partial");
+    assert_eq!(paid["payment"], "paid");
+}
+
+#[sqlx::test]
+async fn the_request_follows_a_new_total_and_a_removed_payable_until_another_expense(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let title = world
+        .created("/titles", world.payable_of(&request, TOTAL))
+        .await;
+    world.api.dispatcher.deliver_pending().await;
+
+    world
+        .ok(
+            "PATCH",
+            &format!("/titles/{title}"),
+            Some(json!({ "installments": [{ "due_on": today(), "amount": 120_000 }] })),
+        )
+        .await;
+    world.api.dispatcher.deliver_pending().await;
+    let changed = world.expense(&request).await;
+    world.ok("DELETE", &format!("/titles/{title}"), None).await;
+    world.api.dispatcher.deliver_pending().await;
+    let undone = world.expense(&request).await;
+    let another = world
+        .created("/titles", world.payable_of(&request, 90_000))
+        .await;
+    world.api.dispatcher.deliver_pending().await;
+    let recorded = world.expense(&request).await;
+
+    assert_eq!(changed["amount"], 120_000);
+    assert_eq!(undone["recorded"], false);
+    assert_eq!(recorded["origin_id"], another.as_str());
+    assert_eq!(recorded["amount"], 90_000);
+    assert_eq!(recorded["recorded"], true);
 }
 
 #[sqlx::test]

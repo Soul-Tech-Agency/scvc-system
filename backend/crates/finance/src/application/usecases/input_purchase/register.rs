@@ -12,6 +12,9 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::purchase_request_expense::{
+    has_expense_refusal, input_purchase_changed, require_bought,
+};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
@@ -39,6 +42,7 @@ pub struct RegisterInputPurchaseRequest {
     pub items: Vec<InputItemInput>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub paid_from: Option<PaidFromInput>,
+    pub purchase_request_id: Option<Uuid>,
 }
 
 pub struct RegisterInputPurchaseResponse {
@@ -88,7 +92,7 @@ impl RegisterInputPurchaseUseCase {
             .iter()
             .map(|item| InputPurchaseItem::new(item.product_id, item.quantity, item.cost))
             .collect::<Result<Vec<_>, _>>()?;
-        let purchase = InputPurchase::new(InputPurchaseDraft {
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
             company_id: actor.company_id(),
             supplier_id: request.supplier_id,
             invoice_number: request.invoice_number.as_deref(),
@@ -96,6 +100,7 @@ impl RegisterInputPurchaseUseCase {
             category_id: request.category_id,
             items,
         })?;
+        purchase.name_purchase_request(request.purchase_request_id);
         let installments = match (&request.installments, request.paid_from) {
             (Some(_), Some(_)) => {
                 return Err(invalid(
@@ -160,6 +165,9 @@ impl RegisterInputPurchaseUseCase {
             }
         }
 
+        let purchase_request =
+            require_bought(&self.ports, actor.company_id(), request.purchase_request_id).await?;
+
         let mut title = generated(GeneratedTitle {
             company_id: actor.company_id(),
             kind: TitleKind::Payable,
@@ -205,9 +213,14 @@ impl RegisterInputPurchaseUseCase {
                     .collect(),
             },
         ));
+        changes
+            .events
+            .extend(input_purchase_changed(actor, &purchase, true));
         changes.input_purchases.push(Stored::New(purchase.clone()));
         changes.titles.push(Stored::New(title));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), error))?;
 
         let labels = load_labels(
             &self.repositories,
@@ -248,6 +261,7 @@ mod tests {
                 amount: 1_200_000,
             }]),
             paid_from: None,
+            purchase_request_id: None,
         }
     }
 

@@ -66,6 +66,7 @@ impl Http {
             ports.stock.clone(),
             ports.members.clone(),
             ports.plantings.clone(),
+            ports.purchase_requests.clone(),
             docs.kit.storage.clone(),
         )
         .merge(service_contracts_router(
@@ -77,6 +78,7 @@ impl Http {
             ports.stock.clone(),
             ports.members.clone(),
             ports.plantings.clone(),
+            ports.purchase_requests.clone(),
             docs.kit.storage.clone(),
         ))
         .merge(documents_router(
@@ -88,6 +90,7 @@ impl Http {
             ports.stock,
             ports.members,
             ports.plantings,
+            ports.purchase_requests,
             docs.kit.storage.clone(),
             docs.fiscal.clone(),
             TrustAnchors::empty(),
