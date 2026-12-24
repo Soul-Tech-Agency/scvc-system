@@ -170,7 +170,11 @@ describe("CamerasPage", () => {
         return HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
       }),
     );
-    const refetch = () => act(() => queryClient.refetchQueries({ queryKey: cameraKeys.lists() }));
+    const refetch = async () => {
+      const previous = Date.now();
+      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(previous));
+      await act(() => queryClient.refetchQueries({ queryKey: cameraKeys.lists() }));
+    };
     await refetch();
     expect(failing).toBe(true);
     expect(await screen.findByText("Não foi possível atualizar o status. Tentando de novo…")).toBeInTheDocument();
