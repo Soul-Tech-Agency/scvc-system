@@ -12,6 +12,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::expense_payment_directory::ExpensePaymentDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::task_directory::TaskDirectory;
@@ -25,6 +26,7 @@ pub fn router(
     members: Arc<dyn MemberDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     tasks: Arc<dyn TaskDirectory>,
+    expense_payments: Arc<dyn ExpensePaymentDirectory>,
 ) -> Router {
     let procurement = Procurement {
         repositories: repositories(&pool),
@@ -33,6 +35,7 @@ pub fn router(
             members,
             companies,
             tasks,
+            expense_payments,
         },
     };
 

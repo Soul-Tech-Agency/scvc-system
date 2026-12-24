@@ -19,8 +19,8 @@ use utoipa_scalar::{Scalar, Servable};
 use crate::adapters::{
     AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
-    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
@@ -495,6 +495,7 @@ fn api_routes(
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(TasksTaskDirectory::new(pool.clone())),
+                Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
             ),
             procurement::COMPANY_KINDS,
         ))
@@ -4747,6 +4748,7 @@ mod tests {
 
     mod manual_reversal;
     mod negative_manual;
+    mod purchase_request_expense;
     mod qa_h4_purchase_confirm;
     mod qa_manual_reversal;
     mod qa_negative_manual;

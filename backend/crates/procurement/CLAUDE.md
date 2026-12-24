@@ -100,7 +100,7 @@ The standard routes of `/purchase-requests` without `DELETE`, the quotes nested 
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears `product_id` and `notes`, and a quote's `link`, `model`, `quantity`, and `notes`. An update that changes nothing writes nothing.
 - Every write on a request takes an optional `version`, the request's version the client read (required to choose or buy on a request with a task); a different one answers 409 `conflict`. Every write on a request or quote answers the whole request.
-- Responses embed `product_name` (`ProductCatalog`), `task` (`TaskDirectory`), `marked_by_name`, `chosen_by_name`, and the approver's `decided_by_name` (`MemberDirectory`), `null` when the other module no longer finds them.
+- Responses embed `product_name` (`ProductCatalog`), `task` (`TaskDirectory`), `marked_by_name`, `chosen_by_name`, the approver's `decided_by_name` (`MemberDirectory`), and the expense's `payment` (`ExpensePaymentDirectory`), `null` when the other module no longer finds them.
 
 ## Errors
 

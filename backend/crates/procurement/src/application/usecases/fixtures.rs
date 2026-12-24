@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{Ports, Repositories, today};
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+use crate::application::ports::fakes::expense_payment_directory::FakeExpensePaymentDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::task_directory::FakeTaskDirectory;
@@ -26,6 +27,7 @@ pub struct Kit {
     pub store: Arc<FakeProcurement>,
     pub members: Arc<FakeMemberDirectory>,
     pub tasks: Arc<FakeTaskDirectory>,
+    pub expense_payments: Arc<FakeExpensePaymentDirectory>,
     pub repositories: Repositories,
     pub ports: Ports,
     pub oil: Uuid,
@@ -80,6 +82,7 @@ impl Kit {
         let companies = Arc::new(FakeCompanyDirectory::default());
         companies.named(company_id, "Fazenda Boa Vista");
         let tasks = Arc::new(FakeTaskDirectory::default());
+        let expense_payments = Arc::new(FakeExpensePaymentDirectory::default());
         Self {
             company_id,
             owner_id,
@@ -92,10 +95,12 @@ impl Kit {
                 members: members.clone(),
                 companies,
                 tasks: tasks.clone(),
+                expense_payments: expense_payments.clone(),
             },
             store,
             members,
             tasks,
+            expense_payments,
             oil,
             soybean,
         }

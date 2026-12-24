@@ -10,11 +10,14 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::expense_payment_directory::{ExpensePayment, ExpenseRef};
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+use crate::application::ports::fakes::expense_payment_directory::FakeExpensePaymentDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::task_directory::FakeTaskDirectory;
 use crate::application::usecases::today;
+use crate::enterprise::value_objects::expense_link::ExpenseOrigin;
 use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
@@ -27,6 +30,7 @@ struct Api {
     soybean: Uuid,
     members: Arc<FakeMemberDirectory>,
     tasks: Arc<FakeTaskDirectory>,
+    expense_payments: Arc<FakeExpensePaymentDirectory>,
 }
 
 fn year() -> i32 {
@@ -52,6 +56,7 @@ async fn api(pool: &PgPool) -> Api {
     let companies = Arc::new(FakeCompanyDirectory::default());
     companies.named(company_id, "Fazenda Boa Vista");
     let tasks = Arc::new(FakeTaskDirectory::default());
+    let expense_payments = Arc::new(FakeExpensePaymentDirectory::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -60,6 +65,7 @@ async fn api(pool: &PgPool) -> Api {
             members.clone(),
             companies,
             tasks.clone(),
+            expense_payments.clone(),
         ),
         company_id,
         owner_id,
@@ -67,6 +73,7 @@ async fn api(pool: &PgPool) -> Api {
         soybean,
         members,
         tasks,
+        expense_payments,
     }
 }
 
@@ -1298,8 +1305,23 @@ async fn the_expense_from_finance_shows_on_the_request(pool: PgPool) {
 
     assert_eq!(
         shown["expense"],
-        json!({ "origin": "title", "origin_id": title, "amount": 40_000, "recorded": true })
+        json!({ "origin": "title", "origin_id": title, "amount": 40_000, "recorded": true,
+                "payment": null })
     );
+    api.expense_payments.set(
+        api.company_id,
+        ExpenseRef {
+            origin: ExpenseOrigin::Title,
+            origin_id: title,
+        },
+        ExpensePayment::Partial,
+    );
+    let read = api
+        .ok(Method::GET, &format!("/purchase-requests/{id}"), None)
+        .await;
+    let listed = api.ok(Method::GET, "/purchase-requests", None).await;
+    assert_eq!(read["expense"]["payment"], "partial");
+    assert_eq!(listed[0]["expense"]["payment"], "partial");
     assert_eq!(shown["pending_expense"], false);
     assert_eq!(shown["choice"]["amount"], 41_000);
     assert_eq!(error(&undo), ("purchase_request_has_expense", None));

@@ -70,7 +70,7 @@ The approval's notices go by WhatsApp, and also by e-mail to whoever has one (`n
   - From those, while it does: `approval_required`.
   - From `Approved`: buys the approved choice; the body need carry no store. A `quote_id` different from the approved one, or, without `quote_id`, a `store_name` or `amount` different from the approved choice, answers `choice_not_approved`.
   - From `AwaitingApproval`: `purchase_request_awaiting_approval`. From `Bought` or `Canceled`: `purchase_request_bought` or `purchase_request_canceled`.
-- `Bought`: `bought_on` and `bought_by`. What was bought is the choice: the quote used (its store and total) or the store and value typed without a quote; what was paid comes from the expense ("Pago", see The expense).
+- `Bought`: `bought_on` and `bought_by`. What was bought is the choice: the quote used (its store and total) or the store and value typed without a quote; what was paid comes from the expense (see The expense).
 - **`undo-buy`**, from `Bought` while it has no expense recorded (`purchase_request_has_expense`): moves to `Approved` when the request has an approval; otherwise it clears the choice and moves to `Quoting`, or to `Waiting` without quotes.
 
 ## Canceling
@@ -85,7 +85,8 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 - `ExpenseLink`: `origin` (`ExpenseOrigin`: `InputPurchase` or `Title`, stored as `input_purchase` / `title`), `origin_id`, `amount` (cents), `recorded` (`false` once undone in `finance`), and `changed_at` (the event's `occurred_at`).
 - **Order:** events don't arrive in order. For the same expense (`origin_id`), the newest event wins. An event about another expense replaces the stored one only when it records it (`recorded: true`) and is newer. With nothing stored, the event is stored, an undo too, so an older event recording the same expense is then ignored.
 - The expense is kept whatever the request's status: one recorded while the purchase was being undone stays visible on the request.
-- The screen shows "Pago R$ {expense.amount}" with a link to the payable or input purchase and, beside it, what was bought, from the choice: the quote used ("Loja B, cotação de R$ 410,00") or, without a quote, the store and value typed ("Agropecuária São José, R$ 380,00, sem cotação"); "Despesa desfeita" when `recorded` is `false`.
+- **Its payment** (`payment`: `open`, `partial`, or `paid`) is read from `finance` on each answer, through `ExpensePaymentDirectory`, and never stored or audited: `open` with nothing settled, `paid` only when the account is settled in full, `partial` in between. What was not charged or forgiven doesn't count, what was settled in a troca does. An input purchase answers for its payable, a reverted one included. It is `null` when `recorded` is `false`, and while `finance` has no live account for the expense. `finance` is asked once per answer (the general list and the list by task too), only about the requests whose prices the caller sees; it needs no `title:read`.
+- The screen shows "Despesa lançada: R$ {expense.amount}" while `payment` is `open` or `null`, "Pago em parte" when `partial`, and "Pago: R$ {expense.amount}" when `paid`, with a link to the payable or input purchase and, beside it, what was bought, from the choice: the quote used ("Loja B, cotação de R$ 410,00") or, without a quote, the store and value typed ("Agropecuária São José, R$ 380,00, sem cotação"); "Despesa desfeita" when `recorded` is `false`.
 
 ## Usecases
 
@@ -105,7 +106,7 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 
 - `POST /purchase-requests/{id}/mark` takes `quote_id` and `reason` (an unknown field answers 400 `bad_request`); `/unmark` takes nothing. Both take the optional `version` and answer the request.
 - `POST /purchase-requests/{id}/choose` takes `quote_id`, or `store_name` and `amount`, and `reason`; `/undo-choice` and `/undo-buy` take nothing; `/approve` and `/reject` take `note`; `/buy` takes `quote_id`, or `store_name` and `amount`, and `reason`, `bought_on`, and `bought_by`; `/cancel` takes `reason`. Each also takes the optional `version` and answers the request.
-- In a request: `mark` is `{ quote_id, reason, marked_by, marked_by_name, marked_at }`; `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, where `quote_id` is `null` without a quote and `lowest` is `true` or `false` for a quote and `null` without one; `approval` is `{ decision, quote_id, store_name, amount, note, decided_by, decided_by_name, decided_at }`; `bought` is `{ bought_on, bought_by }`; `cancellation` is `{ reason, canceled_at }`; `expense` is `{ origin, origin_id, amount, recorded }`; each `null` when absent.
+- In a request: `mark` is `{ quote_id, reason, marked_by, marked_by_name, marked_at }`; `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, where `quote_id` is `null` without a quote and `lowest` is `true` or `false` for a quote and `null` without one; `approval` is `{ decision, quote_id, store_name, amount, note, decided_by, decided_by_name, decided_at }`; `bought` is `{ bought_on, bought_by }`; `cancellation` is `{ reason, canceled_at }`; `expense` is `{ origin, origin_id, amount, recorded, payment }`; each `null` when absent.
 - `GET /procurement/settings` answers `{ approval_required }`; `PATCH /procurement/settings` takes it.
 
 ## Errors

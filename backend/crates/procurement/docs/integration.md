@@ -18,6 +18,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `MemberDirectory` | `names(ids)`: the names of the users that exist and aren't removed, for who chose and who decided; `approvers(company_id)`: the user ids of the company's owners and of its members holding `purchase_approval:create`, for the notice of a request waiting for approval | `party::find_user_contacts` (the names only); `party::find_member_contacts` with `party::find_membership` for each member who isn't an owner (his permissions) |
 | `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed, for the notices | `party::find_companies` |
 | `TaskDirectory` | `find(company_id, task_ids)`: the `id`, `number`, and `title` of the company's tasks that exist; `responsible_for(company_id, user_id, task_ids)`: which of them the user is a responsible of now, as a member or as the employee whose current record is linked to his account. `procurement` also checks the string `task:read`, which an `app` test finds in `tasks::PERMISSIONS` | `tasks::find_task_summaries`; `tasks::find_task_responsibles` with `staff::find_employee_people` |
+| `ExpensePaymentDirectory` | `payments(company_id, expenses)`: for each expense (`origin` and `origin_id`) with a live account to pay in the company, `Open`, `Partial`, or `Paid` (see The expense in `docs/choosing-and-buying.md`); the others are left out | `finance::find_payable_payments` |
 
 ## Public queries
 

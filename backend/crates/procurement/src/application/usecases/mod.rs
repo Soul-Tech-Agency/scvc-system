@@ -1,5 +1,7 @@
 pub mod company;
 #[cfg(test)]
+mod expense_payment_tests;
+#[cfg(test)]
 pub(crate) mod fixtures;
 pub mod purchase_request;
 pub mod quote;
@@ -16,6 +18,9 @@ use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseErro
 use uuid::Uuid;
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::expense_payment_directory::{
+    ExpensePayment, ExpensePaymentDirectory, ExpenseRef,
+};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::task_directory::TaskDirectory;
@@ -36,6 +41,7 @@ pub struct Ports {
     pub members: Arc<dyn MemberDirectory>,
     pub companies: Arc<dyn CompanyDirectory>,
     pub tasks: Arc<dyn TaskDirectory>,
+    pub expense_payments: Arc<dyn ExpensePaymentDirectory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +66,7 @@ pub struct Labels {
     users: HashMap<Uuid, String>,
     tasks: HashMap<Uuid, TaskLabel>,
     priced: HashSet<Uuid>,
+    expense_payments: HashMap<ExpenseRef, ExpensePayment>,
 }
 
 impl Labels {
@@ -78,6 +85,22 @@ impl Labels {
     pub fn shows_prices(&self, request: &PurchaseRequest) -> bool {
         self.priced.contains(&request.id())
     }
+
+    pub fn expense_payment(&self, request: &PurchaseRequest) -> Option<ExpensePayment> {
+        self.expense_payments
+            .get(&recorded_expense(request)?)
+            .copied()
+    }
+}
+
+fn recorded_expense(request: &PurchaseRequest) -> Option<ExpenseRef> {
+    request
+        .expense()
+        .filter(|expense| expense.recorded())
+        .map(|expense| ExpenseRef {
+            origin: expense.origin(),
+            origin_id: expense.origin_id(),
+        })
 }
 
 pub fn today() -> NaiveDate {
@@ -370,11 +393,26 @@ async fn labels_with(
     } else {
         ports.members.names(&user_ids).await?
     };
+    let expenses: HashSet<ExpenseRef> = requests
+        .iter()
+        .filter(|request| priced.contains(&request.id()))
+        .filter_map(|request| recorded_expense(request))
+        .collect();
+    let expense_payments = if expenses.is_empty() {
+        HashMap::new()
+    } else {
+        let expenses: Vec<ExpenseRef> = expenses.into_iter().collect();
+        ports
+            .expense_payments
+            .payments(actor.company_id(), &expenses)
+            .await?
+    };
     Ok(Labels {
         products,
         users,
         tasks,
         priced,
+        expense_payments,
     })
 }
 

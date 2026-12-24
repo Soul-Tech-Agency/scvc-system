@@ -1,0 +1,297 @@
+use shared_kernel::events::{EventEnvelope, PurchaseRequestExpenseChanged};
+use shared_kernel::{Caller, outbox};
+
+use super::*;
+
+const TOTAL: i64 = 100_000;
+
+struct World {
+    api: Running,
+    session: String,
+    company: String,
+    account: String,
+    category: String,
+    supplier: String,
+}
+
+fn today() -> String {
+    chrono::Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive()
+        .to_string()
+}
+
+impl World {
+    async fn start(pool: PgPool) -> Self {
+        let api = Running::start(pool).await;
+        let session = api.sign_up_and_log_in().await;
+        let company = api.company_of(&session).await;
+        let mut world = Self {
+            api,
+            session,
+            company,
+            account: String::new(),
+            category: String::new(),
+            supplier: String::new(),
+        };
+        world.account = world
+            .created(
+                "/accounts",
+                json!({ "name": "Caixa", "kind": "cash", "opening_balance": 10_000_000,
+                    "opening_on": "2026-01-01" }),
+            )
+            .await;
+        world.category = world
+            .created("/categories", json!({ "name": "Obras", "kind": "expense" }))
+            .await;
+        world.supplier = world
+            .created(
+                "/partners",
+                json!({ "name": "Loja B", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["supplier"] }),
+            )
+            .await;
+        world
+    }
+
+    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (status, _, answer) = self
+            .api
+            .call(method, path, Some(&self.session), Some(&self.company), body)
+            .await;
+        (status, answer)
+    }
+
+    async fn ok(&self, method: &str, path: &str, body: Option<Value>) -> Value {
+        let (status, answer) = self.call(method, path, body).await;
+        assert!(status.is_success(), "{method} {path} {status} {answer}");
+        answer["data"].clone()
+    }
+
+    async fn created(&self, path: &str, body: Value) -> String {
+        self.ok("POST", path, Some(body)).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn bought(&self) -> String {
+        let id = self
+            .created(
+                "/purchase-requests",
+                json!({ "item": "Cimento", "quantity": "10", "unit": "bag", "requested_by": "Ana" }),
+            )
+            .await;
+        self.ok(
+            "POST",
+            &format!("/purchase-requests/{id}/buy"),
+            Some(json!({ "store_name": "Loja B", "amount": TOTAL, "bought_by": "Ana" })),
+        )
+        .await;
+        id
+    }
+
+    async fn payable(&self) -> String {
+        self.created(
+            "/titles",
+            json!({ "kind": "payable", "description": "Cimento", "category_id": self.category,
+                "installments": [{ "due_on": today(), "amount": TOTAL }] }),
+        )
+        .await
+    }
+
+    async fn tell(&self, request: &str, origin: &str, origin_id: &str, recorded: bool) {
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &PurchaseRequestExpenseChanged {
+                company_id: self.company.parse().unwrap(),
+                purchase_request_id: request.parse().unwrap(),
+                origin: origin.to_string(),
+                origin_id: origin_id.parse().unwrap(),
+                amount: TOTAL,
+                recorded,
+            },
+        );
+        let mut conn = self.api.pool.acquire().await.unwrap();
+        outbox::enqueue_events(&mut conn, &[event]).await.unwrap();
+        drop(conn);
+        self.api.dispatcher.deliver_pending().await;
+    }
+
+    async fn pay(&self, title: &str, amount: i64) {
+        self.created(
+            "/settlements",
+            json!({ "title_id": title, "installment_number": 1, "account_id": self.account,
+                "amount": amount, "settled_on": today() }),
+        )
+        .await;
+    }
+
+    async fn forgive(&self, title: &str, amount: i64) {
+        let version = self.ok("GET", &format!("/titles/{title}"), None).await["version"].clone();
+        let mut body = json!({ "amount": amount, "settled_on": today(),
+            "reason": "Combinado com a loja.", "version": version });
+        let path = format!("/titles/{title}/not-charged");
+        let preview = self
+            .ok("POST", &format!("{path}/preview"), Some(body.clone()))
+            .await;
+        body["preview_token"] = preview["preview_token"].clone();
+        self.ok("POST", &path, Some(body)).await;
+    }
+
+    async fn expense(&self, request: &str) -> Value {
+        let read = self
+            .ok("GET", &format!("/purchase-requests/{request}"), None)
+            .await["expense"]
+            .clone();
+        let listed = self.ok("GET", "/purchase-requests", None).await;
+        let listed = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == request)
+            .unwrap();
+        assert_eq!(listed["expense"], read);
+        read
+    }
+}
+
+#[sqlx::test]
+async fn ac14c_the_expense_follows_its_account_until_it_is_fully_paid(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let title = world.payable().await;
+    world.tell(&request, "title", &title, true).await;
+
+    let open = world.expense(&request).await;
+    world.pay(&title, 40_000).await;
+    let partial = world.expense(&request).await;
+    world.pay(&title, 60_000).await;
+    let paid = world.expense(&request).await;
+
+    assert_eq!(
+        open,
+        json!({ "origin": "title", "origin_id": title, "amount": TOTAL, "recorded": true,
+            "payment": "open" })
+    );
+    assert_eq!(partial["payment"], "partial");
+    assert_eq!(paid["payment"], "paid");
+}
+
+#[sqlx::test]
+async fn ac14c_what_was_forgiven_does_not_count_as_paid(pool: PgPool) {
+    let world = World::start(pool).await;
+    let (part, whole) = (world.bought().await, world.bought().await);
+    let (part_title, whole_title) = (world.payable().await, world.payable().await);
+    world.tell(&part, "title", &part_title, true).await;
+    world.tell(&whole, "title", &whole_title, true).await;
+
+    world.pay(&part_title, 90_000).await;
+    world.forgive(&part_title, 10_000).await;
+    world.forgive(&whole_title, TOTAL).await;
+
+    assert_eq!(world.expense(&part).await["payment"], "partial");
+    assert_eq!(world.expense(&whole).await["payment"], "open");
+}
+
+#[sqlx::test]
+async fn ac14c_a_removed_account_has_no_payment_and_the_undone_expense_stays_undone(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let title = world.payable().await;
+    world.tell(&request, "title", &title, true).await;
+
+    let (status, answer) = world
+        .call("DELETE", &format!("/titles/{title}"), None)
+        .await;
+    assert!(status.is_success(), "{answer}");
+    let removed = world.expense(&request).await;
+    world.tell(&request, "title", &title, false).await;
+    let undone = world.expense(&request).await;
+
+    assert_eq!(removed["recorded"], true);
+    assert_eq!(removed["payment"], Value::Null);
+    assert_eq!(undone["recorded"], false);
+    assert_eq!(undone["payment"], Value::Null);
+}
+
+#[sqlx::test]
+async fn ac14c_a_reverted_input_purchase_answers_for_the_account_it_keeps(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let product = world
+        .created(
+            "/products",
+            json!({ "name": "Cimento", "category": "other", "unit": "unit" }),
+        )
+        .await;
+    let purchase = world
+        .ok(
+            "POST",
+            "/input-purchases",
+            Some(
+                json!({ "supplier_id": world.supplier, "purchased_on": today(),
+                "category_id": world.category,
+                "items": [{ "product_id": product, "quantity": 10, "cost": TOTAL }],
+                "installments": [{ "due_on": today(), "amount": TOTAL }] }),
+            ),
+        )
+        .await;
+    let purchase = purchase["id"].as_str().unwrap();
+    world.tell(&request, "input_purchase", purchase, true).await;
+    let open = world.expense(&request).await;
+    let title: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.titles WHERE origin = 'input_purchase' AND origin_id = $1::uuid",
+    )
+    .bind(purchase)
+    .fetch_one(&world.api.pool)
+    .await
+    .unwrap();
+    world.pay(&title.to_string(), 25_000).await;
+    let entry: Uuid = sqlx::query_scalar("SELECT id FROM inventory.movements")
+        .fetch_one(&world.api.pool)
+        .await
+        .unwrap();
+
+    world
+        .ok("POST", &format!("/movements/{entry}/reverse"), None)
+        .await;
+    let status: String = world
+        .api
+        .after_delivery("SELECT status FROM finance.input_purchases")
+        .await;
+
+    assert_eq!(open["payment"], "open");
+    assert_eq!(status, "reverted");
+    let reverted = world.expense(&request).await;
+    assert_eq!(reverted["origin"], "input_purchase");
+    assert_eq!(reverted["payment"], "partial");
+}
+
+#[sqlx::test]
+async fn ac14c_an_account_of_another_company_is_never_read(pool: PgPool) {
+    let mut world = World::start(pool).await;
+    let foreign = world.payable().await;
+    let (status, _, other) = world
+        .api
+        .call(
+            "POST",
+            "/companies",
+            Some(&world.session),
+            None,
+            Some(
+                json!({ "name": "Fazenda Boa Vista", "document": "11.444.777/0001-61",
+                "kind": "farm" }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{other}");
+    world.company = other["data"]["id"].as_str().unwrap().to_string();
+    let request = world.bought().await;
+
+    world.tell(&request, "title", &foreign, true).await;
+
+    let expense = world.expense(&request).await;
+    assert_eq!(expense["recorded"], true);
+    assert_eq!(expense["payment"], Value::Null);
+}
