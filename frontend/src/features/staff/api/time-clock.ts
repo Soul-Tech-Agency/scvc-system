@@ -108,6 +108,19 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
 }
 
 const WRITE_TIMEOUT = 15_000;
+const READ_TIMEOUT = 10_000;
+
+export function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
+    void reading
+      .catch(() => null)
+      .then((result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+  });
+}
 
 export async function withinWriteTimeout<T>(write: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();

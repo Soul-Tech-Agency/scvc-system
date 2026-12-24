@@ -7,6 +7,7 @@ import { seriousAxeViolations } from "@/test/axe";
 import { aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { notify } from "@/lib/notify";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -180,7 +181,7 @@ describe("the time clock invitation on the employee's page", () => {
 
   it("offers a link when the browser blocks the new tab", async () => {
     serveEmployee(anEmployee());
-    serveInvitation(serveAccess(NOT_INVITED));
+    const phones = serveInvitation(serveAccess(NOT_INVITED));
     openTabs(null);
     const user = userEvent.setup();
     renderPage(<EmployeePage id={anEmployee().id} />);
@@ -192,14 +193,26 @@ describe("the time clock invitation on the employee's page", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.getByText("O navegador bloqueou o WhatsApp. Toque no botão para abrir.")).toBeInTheDocument();
     await waitFor(() => expect(link).toHaveFocus());
+    const field = screen.getByLabelText("Celular do funcionário");
+    expect(field).toHaveValue("(14) 99999-9999");
+    expect(field).toBeEnabled();
+    expect(field).toHaveAttribute("readonly");
+    await user.type(field, "1{Enter}");
+    expect(field).toHaveValue("(14) 99999-9999");
+    expect(phones).toEqual([PHONE]);
   });
 
   it("stays open while the invitation is being saved, and gives up after 15 seconds closing the tab", async () => {
     vi.useRealTimers();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serveEmployee(anEmployee());
-    serveAccess(NOT_INVITED);
-    server.use(http.post("/employees/{id}/time-clock/invitation", () => new Promise<never>(() => undefined)));
+    const current = serveAccess(NOT_INVITED);
+    server.use(
+      http.post("/employees/{id}/time-clock/invitation", () => {
+        current.access = INVITED;
+        return new Promise<never>(() => undefined);
+      }),
+    );
     const tab = aTab();
     openTabs(tab);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -218,6 +231,7 @@ describe("the time clock invitation on the employee's page", () => {
     expect(tab.close).toHaveBeenCalledTimes(1);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/^Convidado em/)).toBeInTheDocument();
   });
 
   it("reads the state again when the manager comes back to the page", async () => {
@@ -349,6 +363,79 @@ describe("the time clock invitation on the employee's page", () => {
     expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
     expect(releases).toBe(2);
     expect(screen.queryByText("Este registro mudou.")).toBeNull();
+  });
+
+  it("reads the employee again when the release has no answer in 15 seconds", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let employee = anEmployee();
+    serveEmployee(() => employee);
+    serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.post("/employees/{id}/time-clock/release", () => {
+        employee = { ...employee, user_id: "u1", user_is_member: true, user_phone: PHONE };
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage(<EmployeePage id={employee.id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    await act(() => vi.advanceTimersByTimeAsync(14_000));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(1_500));
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it.each([
+    ["another account", "+5514988887777", 1],
+    ["the confirmed account", PHONE, 0],
+  ])("after a 409, says so only when the employee was linked to another account: %s", async (_case, phone, toasts) => {
+    const error = vi.spyOn(notify, "error");
+    let employee = anEmployee();
+    let reads = 0;
+    serveEmployee(() => {
+      if (employee.user_id === null) return employee;
+      reads += 1;
+      return reads < 3 ? employee : { ...employee, user_is_member: true, user_phone: phone };
+    });
+    serveAccess(REGISTERED);
+    serveName();
+    server.use(
+      http.post("/employees/{id}/time-clock/release", ({ response }) => {
+        employee = { ...employee, user_id: "u1", user_is_member: false, user_phone: null };
+        return response(409).json(CONFLICT);
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={employee.id} />);
+    await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
+    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    expect(await screen.findByText(/^Pronto para bater ponto/)).toBeInTheDocument();
+    await waitFor(() => expect(error).toHaveBeenCalledTimes(toasts));
+    if (toasts) expect(error).toHaveBeenCalledWith("Este registro mudou.");
+  });
+
+  it("moves the focus to the section when another manager releases with the invitation open", async () => {
+    let employee = anEmployee();
+    serveEmployee(() => employee);
+    const current = serveAccess(INVITED);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={employee.id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar de novo" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    employee = anEmployee({ user_id: "u1", user_is_member: true, user_phone: PHONE });
+    current.access = { state: "ready", phone: PHONE };
+    server.use(
+      http.post("/employees/{id}/time-clock/invitation", ({ response }) => response(409).json(CONFLICT)),
+    );
+    openTabs(aTab());
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Acesso ao sistema" })).toHaveFocus());
   });
 
   it("closes the confirmation when the employee is gone", async () => {

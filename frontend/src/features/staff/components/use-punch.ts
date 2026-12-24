@@ -6,7 +6,13 @@ import { minutesBetween } from "@/lib/api/server-time";
 import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
 
-import { ownTimeSheetOptions, useRegisterPunch, type OwnTimeSheetBody, type RegisteredPunch } from "../api/time-clock";
+import {
+  ownTimeSheetOptions,
+  useRegisterPunch,
+  withinReadTimeout,
+  type OwnTimeSheetBody,
+  type RegisteredPunch,
+} from "../api/time-clock";
 import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchMark, type PunchOwner } from "../lib/punch-mark";
 import { lastPunchAt, todayView } from "../lib/today";
 
@@ -16,7 +22,6 @@ const NETWORK_PUNCH =
 const UNCERTAIN = "Não deu para confirmar o ponto.";
 const CHECK_THE_LIST = "Confira a lista antes de tentar de novo.";
 const PUNCHES_CHANGED = "punches_changed";
-const READ_TIMEOUT = 10_000;
 const FIVE_MINUTES = 5;
 const SAME_TAP = 60_000;
 
@@ -49,18 +54,6 @@ function failureOf(error: unknown): Result {
   if (isApiError(error) && error.code === NETWORK_ERROR_CODE) return { kind: "failed", title: NOT_REGISTERED, text: NETWORK_PUNCH };
   if (isApiError(error) && error.code === "not_an_employee") return { kind: "failed", title: error.message, text: "" };
   return { kind: "failed", title: NOT_REGISTERED, text: errorMessage(error) };
-}
-
-function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
-    void reading
-      .catch(() => null)
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      });
-  });
 }
 
 function punchIds(sheets: OwnTimeSheetBody[]): Set<string> {

@@ -62,6 +62,7 @@ function InviteForm({
   const differs = registered !== null && typed.success && typed.data.contact !== registered;
 
   const submit = (event: FormEvent) => {
+    if (blockedHref) return event.preventDefault();
     const valid = accessSchema.safeParse(form.getValues()).success;
     const tab = valid && !invite.isPending ? window.open("about:blank", "_blank") : null;
     if (tab) tab.opener = null;
@@ -96,7 +97,7 @@ function InviteForm({
           }}
         />
       ) : null}
-      <fieldset disabled={invite.isPending || blockedHref !== null} className="flex flex-col gap-4">
+      <fieldset disabled={invite.isPending} className="flex flex-col gap-4">
         <FormField
           control={form.control}
           name="contact"
@@ -111,6 +112,7 @@ function InviteForm({
               name={field.name}
               autoComplete="off"
               autoFocus
+              readOnly={blockedHref !== null}
               className="max-md:h-11"
             />
           )}

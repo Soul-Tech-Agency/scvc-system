@@ -28,7 +28,7 @@ Shown for an employee who still works (`status` `active`) and whose person wasn'
 
 - Field "Celular do funcionário" (`PhoneInput`, autofocus), filled with the phone of the last invitation or, without one, the partner's (needs `partner:read`). Validation as in "Dar acesso".
 - A phone different from the register: `Alert` `warning`, "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." It doesn't block. Without `partner:read` the register's phone isn't known, so there is no warning.
-- "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes and the API's message shows in the dialog. If the browser blocks the tab, the button becomes a link with the same text, with the focus, and an `Alert` `warning` above it: "O navegador bloqueou o WhatsApp. Toque no botão para abrir."
+- "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes and the API's message shows in the dialog. If the browser blocks the tab, the button becomes a link with the same text, with the focus, and an `Alert` `warning` above it: "O navegador bloqueou o WhatsApp. Toque no botão para abrir." The field keeps the phone, read-only.
 - Saving stops waiting after 15 seconds, with the timeout message, and the tab closes. While it saves, the dialog doesn't close.
 - The message: "Olá, {primeiro nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise."
 
@@ -39,7 +39,7 @@ Shown for an employee who still works (`status` `active`) and whose person wasn'
 - Text: "A conta do celular {celular} está no nome de {nome na conta}. Confira se é a mesma pessoa. Ela vai ver só o que é dela." The final period of a name that ends with an initial isn't doubled.
 - Buttons: "Voltar", "É esta pessoa, liberar".
 - 409 `conflict` or `employee_account_in_use`: the API's message and only "Fechar"; the state is read again.
-- Any failed release reads the employee again. If the employee is already linked, it counts as released, not as a refusal. 404: the dialog closes.
+- Any failed release reads the employee again. If the employee is already linked, it counts as released, not as a refusal; after a 409, when the linked account's phone is known and isn't the confirmed one, the API's message shows as a toast. The release stops waiting after 15 seconds and is read the same way. 404: the dialog closes.
 - After the release the focus goes to the heading "Acesso ao sistema".
 
 ## Responsive and accessibility

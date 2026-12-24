@@ -14,6 +14,7 @@ import type { Employee } from "../api/employees";
 import {
   LINKED_ELSEWHERE,
   useReadEmployeeNow,
+  type useReadAfterRelease,
   useReleaseTimeClock,
   useShowAccountName,
   useTimeClockAccess,
@@ -54,7 +55,7 @@ export function TimeClockAccessSection({
   children,
 }: {
   employee: Employee;
-  onReleased: (access: TimeClockAccess) => void;
+  onReleased: ReturnType<typeof useReadAfterRelease>["onReleased"];
   onLinked: () => void;
   onRefresh: () => void;
   giveAccess: ReactNode;
@@ -64,9 +65,9 @@ export function TimeClockAccessSection({
   const showName = useShowAccountName(employee.id);
   const linked = useRef(false);
   const release = useReleaseTimeClock(employee.id, {
-    onReleased: (answer) => {
+    onReleased: (answer, refusal) => {
       linked.current = true;
-      onReleased(answer);
+      onReleased(answer, refusal);
     },
     onUnconfirmed: () => onReleased(LINKED_ELSEWHERE),
   });
@@ -78,12 +79,22 @@ export function TimeClockAccessSection({
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const readEmployee = useReadEmployeeNow(employee.id);
   const readState = access.refetch;
+  const dialogOpen = useRef(false);
+  const focusSection = useRef(onLinked);
+
+  useEffect(() => {
+    dialogOpen.current = inviting || account !== null;
+    focusSection.current = onLinked;
+  });
 
   const readLink = useCallback(async () => {
     setLinkProblem(null);
     onReleased(LINKED_ELSEWHERE);
     try {
-      if ((await readEmployee()).user_id) return;
+      if ((await readEmployee()).user_id) {
+        if (dialogOpen.current) focusSection.current();
+        return;
+      }
       await readState();
       setLinkProblem(errorMessage(null));
     } catch (error) {
@@ -188,7 +199,7 @@ export function TimeClockAccessSection({
             if (isApiError(error) && error.status === 404) setAccount(null);
             void access.refetch();
           }}
-          onConfirm={() => release.mutateAsync(account.reference)}
+          onConfirm={() => release.mutateAsync(account)}
           onCloseAutoFocus={(event) => {
             if (!linked.current) return;
             event.preventDefault();

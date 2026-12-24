@@ -92,6 +92,7 @@ test.describe("Inviting an employee to the time clock", () => {
     await page.getByRole("button", { name: "Abrir o WhatsApp" }).click();
     await expect(page.getByText("O navegador bloqueou o WhatsApp. Toque no botão para abrir.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Abrir o WhatsApp" })).toBeFocused();
+    await expect(page.getByLabel("Celular do funcionário")).toHaveValue("(14) 99999-9999");
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
