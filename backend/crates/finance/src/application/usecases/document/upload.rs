@@ -220,6 +220,22 @@ pub struct Unsaved {
     settled: bool,
 }
 
+async fn delete_unless_saved(
+    file_storage: &dyn FileStorage,
+    documents: &dyn DocumentRepository,
+    (company_id, version_id): (Uuid, Uuid),
+    keys: &[String],
+) {
+    match documents.version_saved(company_id, version_id).await {
+        Ok(false) => delete_all(file_storage, version_id, keys).await,
+        Ok(true) => {}
+        Err(_) => tracing::warn!(
+            %version_id,
+            "could not tell whether a document version was saved; its objects are kept"
+        ),
+    }
+}
+
 async fn delete_all(file_storage: &dyn FileStorage, version_id: Uuid, keys: &[String]) {
     for key in keys {
         if file_storage.delete(key).await.is_err() {
@@ -244,13 +260,34 @@ impl Unsaved {
         }
     }
 
-    pub fn saved(mut self) {
+    /// The version is in the database: from here on its objects are never deleted.
+    pub fn mark_saved(&mut self) {
         self.settled = true;
     }
 
+    /// Before any save, or when the repository answered that the version was not saved.
     pub async fn discard(mut self) {
+        if self.settled {
+            return;
+        }
         self.settled = true;
         delete_all(&*self.file_storage, self.version_id, &self.keys).await;
+    }
+
+    /// After a save that answered an error, which may still have reached the database: deletes
+    /// the objects only when the repository answers that the version was not saved.
+    pub async fn discard_unless_saved(mut self) {
+        if self.settled {
+            return;
+        }
+        delete_unless_saved(
+            &*self.file_storage,
+            &*self.documents,
+            (self.company_id, self.version_id),
+            &self.keys,
+        )
+        .await;
+        self.settled = true;
     }
 }
 
@@ -261,18 +298,11 @@ impl Drop for Unsaved {
         }
         let file_storage = self.file_storage.clone();
         let documents = self.documents.clone();
-        let (company_id, version_id) = (self.company_id, self.version_id);
+        let ids = (self.company_id, self.version_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                match documents.version_saved(company_id, version_id).await {
-                    Ok(false) => delete_all(&*file_storage, version_id, &keys).await,
-                    Ok(true) => {}
-                    Err(_) => tracing::warn!(
-                        %version_id,
-                        "could not tell whether a dropped document version was saved; its objects are kept"
-                    ),
-                }
+                delete_unless_saved(&*file_storage, &*documents, ids, &keys).await;
             });
         }
     }

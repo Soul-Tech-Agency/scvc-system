@@ -43,6 +43,7 @@ pub mod settlement;
 pub mod shareholder;
 pub mod sharing;
 pub mod shortfall_charge;
+pub mod staged_upload;
 pub mod title;
 pub mod transaction;
 pub mod withdrawal;

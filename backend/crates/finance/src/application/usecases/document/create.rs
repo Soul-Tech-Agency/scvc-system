@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::nfe::{ContentDigest, same_content};
-use shared_kernel::storage::ByteStream;
+use shared_kernel::storage::{ByteStream, UploadTargetKey};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -12,13 +12,14 @@ use super::upload::{Content, Unsaved, incoming, store, xml_only_as_invoice};
 use super::{
     DocumentAnswer, Documents, DuplicateAnswer, acting_user, answers, audited, document_json,
     duplicate_report, idempotency_caller, idempotency_key_reused, link_action, link_json,
-    partners_of, read_invoice_xml, request_hash, require_attach, require_manage, require_payroll,
-    seen_view, visibility,
+    partners_of, read_invoice_xml, replayed_file, request_hash, require_attach, require_manage,
+    require_payroll, seen_view, visibility,
 };
 use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, IdempotencyCaller, KeyHolder, NewDocument, Saved,
     StoredIdempotency, TargetInfo,
 };
+use crate::application::usecases::staged_upload::document_key;
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
     Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
@@ -54,6 +55,29 @@ pub struct CreatePermit {
     description: Option<String>,
     user_id: Uuid,
     caller: IdempotencyCaller,
+}
+
+impl CreatePermit {
+    pub fn upload_key(&self) -> UploadTargetKey {
+        document_key(self.form.doc_type, &self.form.links)
+    }
+
+    fn request_hash(&self, sha256: &str) -> String {
+        let form = &self.form;
+        let mut sorted_links: Vec<_> = form
+            .links
+            .iter()
+            .map(|target| json!([target.kind().as_str(), target.id()]))
+            .collect();
+        sorted_links.sort_by_key(|value| value.to_string());
+        request_hash(&json!({
+            "type": form.doc_type.as_str(),
+            "links": sorted_links,
+            "fields": form.fields,
+            "description": self.description,
+            "sha256": sha256,
+        }))
+    }
 }
 
 pub enum CreateOutcome {
@@ -240,6 +264,28 @@ impl CreateDocumentUseCase {
             return Err(idempotency_key_reused());
         }
         self.answer(actor, stored.document_id, false, false).await
+    }
+
+    /// The answer of a retry whose upload in parts is over and whose `Idempotency-Key` was already
+    /// used (ADR 0029 D5): the stored file's digest stands for the one no longer there.
+    pub async fn replay(
+        &self,
+        actor: &Actor,
+        permit: &CreatePermit,
+    ) -> Result<Option<CreateOutcome>, UseCaseError> {
+        let Some((stored, sha256)) = replayed_file(
+            &self.documents,
+            actor,
+            permit.caller,
+            permit.form.idempotency_key,
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        self.replayed(actor, stored, &permit.request_hash(&sha256))
+            .await
+            .map(Some)
     }
 
     async fn holder_name(&self, actor: &Actor, document_id: Uuid) -> Result<String, UseCaseError> {
@@ -480,7 +526,7 @@ impl CreateDocumentUseCase {
         };
 
         let upload = VersionUpload::new(company_id, media);
-        let unsaved = Unsaved::new(
+        let mut unsaved = Unsaved::new(
             self.documents.file_storage.clone(),
             self.documents.repositories.documents.clone(),
             &upload,
@@ -493,48 +539,39 @@ impl CreateDocumentUseCase {
             }
         };
         match self
-            .save(actor, &permit, &upload, stored, &mut satellite)
+            .save(
+                actor,
+                &permit,
+                stored,
+                &mut satellite,
+                (&upload, &mut unsaved),
+            )
             .await
         {
-            Ok((outcome, true)) => {
-                unsaved.saved();
-                Ok(outcome)
-            }
-            Ok((outcome, false)) => {
+            Ok(outcome) => {
                 unsaved.discard().await;
                 Ok(outcome)
             }
             Err(error) => {
-                unsaved.discard().await;
+                unsaved.discard_unless_saved().await;
                 Err(error)
             }
         }
     }
 
-    /// Everything after the file is stored; `true` when the stored objects are kept.
+    /// Everything after the file is stored. `unsaved` is marked as soon as the file's version is
+    /// saved, so nothing that fails later deletes its objects.
     async fn save(
         &self,
         actor: &Actor,
         permit: &CreatePermit,
-        upload: &VersionUpload,
         stored: super::upload::Stored,
         satellite: &mut Option<Satellite>,
-    ) -> Result<(CreateOutcome, bool), UseCaseError> {
+        (upload, unsaved): (&VersionUpload, &mut Unsaved),
+    ) -> Result<CreateOutcome, UseCaseError> {
         let company_id = actor.company_id();
         let form = &permit.form;
-        let mut sorted_links: Vec<_> = form
-            .links
-            .iter()
-            .map(|target| json!([target.kind().as_str(), target.id()]))
-            .collect();
-        sorted_links.sort_by_key(|value| value.to_string());
-        let hash = request_hash(&json!({
-            "type": form.doc_type.as_str(),
-            "links": sorted_links,
-            "fields": form.fields,
-            "description": permit.description,
-            "sha256": stored.sha256,
-        }));
+        let hash = permit.request_hash(&stored.sha256);
         if let Some(found) = self
             .documents
             .repositories
@@ -542,7 +579,7 @@ impl CreateDocumentUseCase {
             .idempotency(company_id, permit.caller, form.idempotency_key)
             .await?
         {
-            return Ok((self.replayed(actor, found, &hash).await?, false));
+            return self.replayed(actor, found, &hash).await;
         }
         if let Some(existing) = self
             .documents
@@ -556,7 +593,7 @@ impl CreateDocumentUseCase {
             )
             .await?
         {
-            return Ok((self.answer(actor, existing, false, false).await?, false));
+            return self.answer(actor, existing, false, false).await;
         }
 
         for _ in 0..2 {
@@ -565,9 +602,9 @@ impl CreateDocumentUseCase {
                     .key_path(actor, form, satellite, &stored.sha256)
                     .await?
                 {
-                    Err(outcome) => return Ok((outcome, false)),
+                    Err(outcome) => return Ok(outcome),
                     Ok(KeyPath::Link(document_id)) => {
-                        return Ok((self.link_existing(actor, permit, document_id).await?, false));
+                        return self.link_existing(actor, permit, document_id).await;
                     }
                     Ok(KeyPath::Upgrade(view)) => {
                         let document_id = view.document.id();
@@ -593,7 +630,8 @@ impl CreateDocumentUseCase {
                             },
                         )
                         .await?;
-                        return Ok((self.link_existing(actor, permit, document_id).await?, true));
+                        unsaved.mark_saved();
+                        return self.link_existing(actor, permit, document_id).await;
                     }
                     Ok(KeyPath::New) => {}
                 }
@@ -621,13 +659,10 @@ impl CreateDocumentUseCase {
                     duplicate_report(&self.documents, company_id, visibility(actor), &matches)
                         .await?;
                 if !duplicates.is_empty() || restricted_count > 0 {
-                    return Ok((
-                        CreateOutcome::PossibleDuplicate {
-                            duplicates,
-                            restricted_count,
-                        },
-                        false,
-                    ));
+                    return Ok(CreateOutcome::PossibleDuplicate {
+                        duplicates,
+                        restricted_count,
+                    });
                 }
             }
 
@@ -691,16 +726,14 @@ impl CreateDocumentUseCase {
                 .await?
             {
                 Saved::Created => {
-                    return Ok((
-                        self.answer(actor, new.document.id(), true, false).await?,
-                        true,
-                    ));
+                    unsaved.mark_saved();
+                    return self.answer(actor, new.document.id(), true, false).await;
                 }
                 Saved::Replayed(found) => {
-                    return Ok((self.replayed(actor, found, &hash).await?, false));
+                    return self.replayed(actor, found, &hash).await;
                 }
                 Saved::SameBytes(existing) => {
-                    return Ok((self.answer(actor, existing, false, false).await?, false));
+                    return self.answer(actor, existing, false, false).await;
                 }
                 Saved::KeyTaken => continue,
                 other => return Err(saved_error(&other)),
