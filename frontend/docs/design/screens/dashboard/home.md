@@ -139,6 +139,7 @@ Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do ca
 - Body: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
 - Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the empty state's heading when none is left.
+- A card this version does not know also goes in `remove_unsupported` (`card.md`).
 - 409 `conflict`: see Conflict below. 422: toast with the API's message.
 
 A member sees the ⋯ menu on every card, including cards in `no_permission`, `unavailable` or `failed`, so a card that cannot be read can always be fixed or removed.

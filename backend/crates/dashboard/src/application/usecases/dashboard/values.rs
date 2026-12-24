@@ -67,10 +67,10 @@ impl GetDashboardValuesUseCase {
             Vec::new()
         } else {
             let mut reader = open_reader(&self.sources, actor, evaluated_at).await?;
-            evaluate(&mut reader, actor, request.company_kind, cards).await
+            evaluate(&mut reader, actor, request.company_kind, &cards).await
         };
         self.timings
-            .record(cards.len(), distinct_leaves(cards), started.elapsed());
+            .record(cards.len(), distinct_leaves(&cards), started.elapsed());
         Ok(GetDashboardValuesResponse {
             data: DashboardValues {
                 version: stored.version,

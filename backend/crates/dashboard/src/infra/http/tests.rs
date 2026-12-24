@@ -959,6 +959,268 @@ async fn cards_are_reordered_by_a_save(pool: PgPool) {
     }
 }
 
+fn known() -> Value {
+    card(json!({ "metric": "finance.account_balance" }))
+}
+
+fn chart() -> Value {
+    json!({
+        "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas da Maria", "width": 2,
+        "months": 6, "format": "auto",
+        "series": [
+            { "label": "Soja", "formula": { "metric": "finance.sold", "params": { "of": "month" } } },
+            { "label": "Milho", "formula": { "const": "1" } },
+        ],
+    })
+}
+
+fn unsupported(card: &Value) -> Value {
+    json!({ "id": card["id"], "kind": "unsupported" })
+}
+
+fn ids(body: &Value) -> Vec<Value> {
+    let cards = body["data"]["cards"].as_array().unwrap();
+    cards.iter().map(|card| card["id"].clone()).collect()
+}
+
+impl Api {
+    async fn store(&self, cards: &[Value]) {
+        sqlx::query(
+            "INSERT INTO dashboard.dashboards
+               (id, company_id, user_id, version, layout_schema, layout, created_at, updated_at)
+             VALUES ($1, $2, $3, 1, 1, $4, now(), now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(self.world.company_id)
+        .bind(self.world.user_id)
+        .bind(json!({ "cards": cards }))
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn stored(&self) -> Value {
+        sqlx::query_scalar::<_, Value>("SELECT layout->'cards' FROM dashboard.dashboards")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_stored_card_out_of_this_version_does_not_stop_the_others(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut metric_unknown = card(metric("payroll.total", json!({})));
+    metric_unknown["title"] = json!("Folha");
+    let mut field_unknown = known();
+    field_unknown["note"] = json!("x");
+    let mut no_formula = known();
+    no_formula.as_object_mut().unwrap().remove("formula");
+    let (first, last) = (known(), known());
+    let cards = [
+        first.clone(),
+        chart(),
+        metric_unknown.clone(),
+        field_unknown,
+        no_formula,
+        last.clone(),
+    ];
+    api.store(&cards).await;
+
+    let (status, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(ids(&read), cards.each_ref().map(|card| card["id"].clone()));
+    assert_eq!(read["data"]["cards"][0], first);
+    assert_eq!(
+        read["data"]["cards"][1],
+        json!({
+            "id": cards[1]["id"], "kind": "unsupported", "title": "Vendas da Maria", "width": 2,
+        })
+    );
+    for index in 2..5 {
+        assert_eq!(read["data"]["cards"][index]["kind"], "unsupported");
+    }
+
+    let (status, values) = api.owner(Method::GET, "/dashboard/values", None).await;
+    assert_eq!(status, StatusCode::OK, "{values}");
+    assert_eq!(ids(&values), [first["id"].clone(), last["id"].clone()]);
+    assert_eq!(values["data"]["cards"][1]["state"], "ok");
+
+    let preview = |card: &Value| api.preview(json!({ "card_id": card["id"] }));
+    assert_eq!(preview(&first).await.0, StatusCode::OK);
+    assert_eq!(preview(&metric_unknown).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(api.stored().await, json!(cards));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unsupported_card_survives_every_save_unchanged(pool: PgPool) {
+    let api = api(&pool).await;
+    let (first, chart, last) = (known(), chart(), known());
+    api.store(&[first.clone(), chart.clone(), last.clone()])
+        .await;
+
+    let (status, saved) = api
+        .put(1, &[last.clone(), unsupported(&chart), first.clone()])
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"][1]["title"], "Vendas da Maria");
+    assert_eq!(
+        api.stored().await,
+        json!([last.clone(), chart.clone(), first.clone()])
+    );
+
+    let mut answered = saved["data"]["cards"][1].clone();
+    answered["title"] = json!("Outro");
+    let (status, _) = api.put(2, &[answered, first.clone(), last.clone()]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        api.stored().await,
+        json!([chart.clone(), first.clone(), last.clone()])
+    );
+
+    let (status, saved) = api.put(3, &[last.clone(), first.clone()]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&saved)[0], chart["id"]);
+    assert_eq!(api.stored().await, json!([chart, last, first]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unsupported_card_leaves_only_by_name_or_with_the_whole_layout(pool: PgPool) {
+    let api = api(&pool).await;
+    let (first, chart, other) = (known(), chart(), chart());
+    api.store(&[first.clone(), chart.clone(), other.clone()])
+        .await;
+    let remove = |version: i32, cards: Value, id: &Value| {
+        api.owner(
+            Method::PUT,
+            "/dashboard",
+            Some(json!({ "version": version, "cards": cards, "remove_unsupported": [id] })),
+        )
+    };
+
+    let cards = json!([first.clone(), unsupported(&other)]);
+    let (status, saved) = remove(1, cards.clone(), &chart["id"]).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(api.stored().await, json!([first, other]));
+    for id in [&chart["id"], &other["id"]] {
+        let (status, body) = remove(2, cards.clone(), id).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error(&body, "code"), "bad_request");
+    }
+    let (status, body) = remove(2, cards, &first["id"]).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
+
+    let body = json!({ "version": 2 });
+    let (status, _) = api.owner(Method::DELETE, "/dashboard", Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.stored().await, json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_readable_card_may_take_the_id_of_one_removed_in_the_same_save(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+    let mut card = known();
+    card["id"] = stored["id"].clone();
+
+    let body = json!({ "version": 1, "cards": [card], "remove_unsupported": [stored["id"]] });
+    let (status, saved) = api.owner(Method::PUT, "/dashboard", Some(body)).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"], json!([card]));
+    assert_eq!(api.stored().await, json!([card]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forged_unsupported_card_is_a_bad_request(pool: PgPool) {
+    let api = api(&pool).await;
+    let forged = unsupported(&chart());
+    assert_eq!(
+        api.put(0, std::slice::from_ref(&forged)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (number, stored) = (known(), chart());
+    api.store(&[number.clone(), stored.clone()]).await;
+    let mut in_its_place = known();
+    in_its_place["id"] = stored["id"].clone();
+
+    for sent in [forged, in_its_place, stored.clone()] {
+        let (status, body) = api.put(1, &[sent]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error(&body, "code"), "bad_request");
+    }
+    let (status, body) = api.put(1, &[unsupported(&number)]).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
+    assert!(error(&body, "message").contains("Recarregue"));
+    assert_eq!(api.put(0, &[]).await.0, StatusCode::CONFLICT);
+    assert_eq!(api.stored().await, json!([number, stored]));
+    assert!(actions(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_save_with_no_room_for_the_card_it_left_out_writes_nothing(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+    let mut cards: Vec<Value> = (0..24).map(|_| known()).collect();
+
+    let (status, body) = api.put(1, &cards).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "cards");
+    assert_eq!(api.stored().await, json!([stored]));
+    assert!(actions(&pool).await.is_empty());
+
+    cards.pop();
+    let (status, saved) = api.put(1, &cards).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&saved).len(), 24);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_error_names_the_position_sent_and_suggestions_wait_for_an_empty_layout(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+    let refused = card(
+        api.world
+            .stock(api.world.diesel, json!({ "harvest": "current" })),
+    );
+
+    let (status, body) = api.put(1, &[unsupported(&stored), refused.clone()]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "cards/1/formula");
+    let (_, body) = api.put(1, &[refused]).await;
+    assert_eq!(error(&body, "field"), "cards/0/formula");
+
+    let body = json!({ "version": 1 });
+    let (status, body) = api
+        .owner(Method::POST, "/dashboard/suggestions", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "dashboard_not_empty");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_audit_keeps_an_unsupported_card_as_stored_and_personal_whole(pool: PgPool) {
+    let api = api(&pool).await;
+    let (first, chart) = (known(), chart());
+    api.store(&[chart.clone(), first.clone()]).await;
+
+    api.put(1, &[first, unsupported(&chart)]).await;
+
+    let written = actions(&pool).await;
+    assert_eq!(
+        written[0].personal_fields,
+        ["/cards/0", "/cards/1/title", "/cards/0/title", "/cards/1"]
+    );
+    let action = serde_json::to_value(&written[0]).unwrap();
+    assert_eq!(action["before"]["cards"][0], chart);
+    assert_eq!(action["after"]["cards"][1], chart);
+}
+
 #[test]
 fn the_document_has_the_seven_operations() {
     let document = serde_json::to_value(ApiDoc::openapi()).unwrap();

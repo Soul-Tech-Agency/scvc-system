@@ -5,7 +5,7 @@ import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 
 import { dashboardKeys, type CompanyId } from "./keys";
-import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula } from "./types";
+import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
 export const BUSY_RETRY_MS = 2_000;
 export const NOT_EMPTY_CODE = "dashboard_not_empty";
@@ -158,7 +158,7 @@ export function useSaveDashboard() {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
-    mutationFn: async (body: Dashboard) => dataOf(await api.PUT("/dashboard", { body, headers: companyHeaders(companyId) })).data,
+    mutationFn: async (body: LayoutInput) => dataOf(await api.PUT("/dashboard", { body, headers: companyHeaders(companyId) })).data,
     onSuccess: cache.storeLayout,
   });
 }
