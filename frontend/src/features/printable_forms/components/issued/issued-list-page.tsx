@@ -27,6 +27,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDateTime } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 import { ISSUED_PAGE_SIZE, fetchIssuedPdf, useIssuedForms } from "../../api/issued";
 import { useTemplates } from "../../api/templates";
@@ -170,6 +171,7 @@ function IssuedList({ ownOnly }: { ownOnly: boolean }) {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters } = useListFilters(filterParsers);
   const periodErrorId = useId();
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
   const [today] = useState(() => todayInBrasilia());
@@ -350,7 +352,7 @@ function IssuedList({ ownOnly }: { ownOnly: boolean }) {
           onClear={clearAll}
         />
       </div>
-      {periodError ? (
+      {periodError && !isDesktop ? (
         <p id={periodErrorId} role="alert" className="mb-4 text-sm text-destructive">
           {periodError}
         </p>

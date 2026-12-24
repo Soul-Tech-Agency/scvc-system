@@ -545,7 +545,7 @@ paths:
           description: PDF
           headers:
             Content-Disposition: { schema: { type: string }, example: 'attachment; filename="ficha-de-aplicacao-0001.pdf"' }
-            Cache-Control: { schema: { type: string }, example: "private, max-age=86400" }
+            Cache-Control: { schema: { type: string }, example: "no-store" }
           content: { application/pdf: { schema: { type: string, format: binary } } }
         "404": { $ref: '#/components/responses/NotFound' }
   /printable-forms/issued/{id}/duplicate:

@@ -64,7 +64,7 @@ export type TemplateSummary = {
   published_version: number | null;
   has_draft: boolean;
   archived: boolean;
-  issued_count?: number;
+  issued_count?: number | null;
   required_permissions?: ("partner:read" | "contract:read")[];
 };
 

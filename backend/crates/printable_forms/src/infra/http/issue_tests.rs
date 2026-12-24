@@ -991,13 +991,7 @@ async fn ac_71_end_to_end_the_contract_is_issued_listed_read_and_downloaded(pool
         "attachment; filename=\"contrato-compra-0001.pdf\"; filename*=UTF-8''Contrato%20compra-0001.pdf"
     );
     assert_eq!(pdf.headers["content-security-policy"], "sandbox");
-    assert!(
-        pdf.headers["cache-control"]
-            .to_str()
-            .unwrap()
-            .contains("private"),
-        "a personal document is never cached by a shared cache"
-    );
+    assert_eq!(pdf.headers["cache-control"], "no-store");
     let stored = world
         .pdfs
         .inner

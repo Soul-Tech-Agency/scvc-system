@@ -25,7 +25,7 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 
 | Usecase | Route | Permission |
 |---|---|---|
-| contract picker | `GET /printable-forms/templates/{id}/contracts` | I + the record permissions |
+| contract picker | `GET /printable-forms/templates/{id}/contracts` | I + `contract:read`, plus `partner:read` when the version prints a `partner.*` key other than `partner.name` (M-25) |
 | issue preview | `POST /printable-forms/templates/{id}/issue-preview` | I + the record permissions |
 | issue | `POST /printable-forms/issued` | I + the record permissions |
 | list, get | `GET /printable-forms/issued`, `/{id}` | R (all), or I (only their own) |

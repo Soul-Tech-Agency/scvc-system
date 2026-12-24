@@ -65,6 +65,7 @@ pub fn require_manage(actor: &Actor) -> Result<(), UseCaseError> {
 pub struct TemplateDetails {
     pub state: TemplateState,
     pub show_draft: bool,
+    pub show_issued_count: bool,
 }
 
 impl TemplateDetails {

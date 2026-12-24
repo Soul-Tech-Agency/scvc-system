@@ -42,6 +42,7 @@ pub struct ListTemplatesRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedTemplate {
     pub summary: TemplateSummary,
+    pub issued_count: Option<i64>,
     pub required_permissions: Vec<&'static str>,
 }
 
@@ -71,6 +72,7 @@ impl ListTemplatesUseCase {
         check_search(request.search.as_deref())?;
         let page = PageRequest::new(request.page, request.per_page)?;
         let manages = actor.has(MANAGE);
+        let sees_count = manages || actor.has(READ);
         let filter = TemplateFilter {
             status: if manages { request.status } else { None },
             kind: request.kind,
@@ -93,6 +95,7 @@ impl ListTemplatesUseCase {
                     .published_data_source
                     .map(|source| required_for(source, summary.prints_partner_beyond_name))
                     .unwrap_or_default(),
+                issued_count: sees_count.then_some(summary.issued_count),
                 summary,
             })
             .collect();
@@ -214,6 +217,21 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(names(&listed), ["Contrato"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_managers_and_readers_get_the_company_wide_issued_count() {
+        let usecase = ListTemplatesUseCase::new(world());
+        for (actor, expected) in [
+            (manager(), Some(0)),
+            (reader(), Some(0)),
+            (issuer(), None),
+            (actor(&[ISSUE, READ]), Some(0)),
+        ] {
+            let listed = usecase.handle(&actor, request()).await.unwrap();
+            assert!(!listed.data.is_empty());
+            assert!(listed.data.iter().all(|item| item.issued_count == expected));
         }
     }
 

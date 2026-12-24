@@ -46,7 +46,7 @@ This file is the module's index: the rules every task here needs are below, and 
 printable_form_template:manage  printable_form:issue  printable_form:read
 ```
 
-A member with `printable_form:issue` but without `printable_form:read` reads only the issued documents they issued themselves (user decision 2026-12-22; `docs/issue.md`).
+A member with `printable_form:issue` but without `printable_form:read` reads only the issued documents they issued themselves, and gets `issued_count: null` on templates, because that number is company-wide (user decision 2026-12-22; `docs/issue.md`).
 
 Record permissions of other modules checked in the usecases (ADR 0035 A2.6, M-25): `partner:read`, `contract:read`.
 

@@ -73,6 +73,7 @@ impl CreateTemplateUseCase {
             data: TemplateDetails {
                 state,
                 show_draft: true,
+                show_issued_count: true,
             },
         })
     }

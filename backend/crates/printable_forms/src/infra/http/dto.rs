@@ -194,7 +194,8 @@ pub struct TemplateSummaryData {
     published_version: Option<i32>,
     has_draft: bool,
     archived: bool,
-    issued_count: i64,
+    #[schema(required = true)]
+    issued_count: Option<i64>,
 }
 
 impl TemplateSummaryData {
@@ -214,7 +215,7 @@ impl TemplateSummaryData {
             published_version: summary.published_version,
             has_draft: summary.has_draft,
             archived: summary.archived,
-            issued_count: summary.issued_count,
+            issued_count: item.issued_count,
         }
     }
 }
@@ -232,7 +233,8 @@ pub struct TemplateData {
     published_version: Option<i32>,
     has_draft: bool,
     archived: bool,
-    issued_count: i64,
+    #[schema(required = true)]
+    issued_count: Option<i64>,
     #[schema(required = true)]
     published: Option<VersionData>,
     #[schema(required = true)]
@@ -259,7 +261,7 @@ impl TemplateData {
             published_version: state.published.as_ref().map(|version| version.number),
             has_draft: state.draft.is_some(),
             archived: template.is_archived(),
-            issued_count: state.issued_count,
+            issued_count: details.show_issued_count.then_some(state.issued_count),
             published: state.published.as_ref().map(VersionData::new),
             draft: state
                 .draft

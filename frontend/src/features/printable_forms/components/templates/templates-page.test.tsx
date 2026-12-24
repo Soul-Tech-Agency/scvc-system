@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setViewportWidth } from "@/test/match-media";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
@@ -121,6 +122,22 @@ describe("TemplatesPage", () => {
     expect(within(table).queryByText("41")).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Ações do modelo Contrato de compra de grãos" }));
     expect(screen.queryByRole("menuitem", { name: "Ver formulários emitidos" })).not.toBeInTheDocument();
+  });
+
+  it("shows the issued count without the link to who manages but does not read", async () => {
+    serveTemplates([aSummary({ issued_count: 41 })]);
+    renderForms(<TemplatesPage />, { membership: member(["printable_form_template:manage"]) });
+    const table = await screen.findByRole("table", { name: "Lista de modelos de formulário" });
+    expect(within(table).getByText("41")).toBeInTheDocument();
+    expect(within(table).queryByRole("link", { name: "41" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the issued count out of the phone row of who only issues", async () => {
+    setViewportWidth(360);
+    serveTemplates([aSummary({ issued_count: null })]);
+    renderForms(<TemplatesPage />, { membership: member(["printable_form:issue"]) });
+    expect(await screen.findByText("Contrato de compra de grãos")).toBeInTheDocument();
+    expect(screen.queryByText(/emitidas?$/)).not.toBeInTheDocument();
   });
 
   it("links the issued count to the filtered list for who reads", async () => {

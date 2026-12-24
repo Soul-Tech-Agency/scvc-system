@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setViewportWidth } from "@/test/match-media";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
@@ -97,7 +98,7 @@ describe("IssuedListPage", () => {
       }),
     );
     renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=2025-01-01&ate=2026-12-31" });
-    expect((await screen.findAllByText("O período pode ter no máximo 366 dias.")).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findAllByText("O período pode ter no máximo 366 dias.")).toHaveLength(1);
     const query = recorded.queries.at(-1);
     expect(query?.get("from")).toBe("2025-01-01");
     expect(query?.get("to")).toBe("2026-12-31");
@@ -111,8 +112,22 @@ describe("IssuedListPage", () => {
       ),
     );
     renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=1999-12-31&ate=2000-01-10" });
-    expect((await screen.findAllByText("Informe uma data entre 01/01/2000 e 31/12/2100.")).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findAllByText("Informe uma data entre 01/01/2000 e 31/12/2100.")).toHaveLength(1);
     expect(screen.getByRole("button", { name: /Período/ })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("describes a refused period once, on the Filtros button, on a phone", async () => {
+    setViewportWidth(360);
+    server.use(
+      http.get(url("/printable-forms/issued"), () =>
+        HttpResponse.json(errorJson("invalid", "O período pode ter no máximo 366 dias.", { field: "to" }), { status: 422 }),
+      ),
+    );
+    renderForms(<IssuedListPage />, { membership: READER, searchParams: "periodo=personalizado&de=2025-01-01&ate=2026-12-31" });
+    expect(await screen.findAllByText("O período pode ter no máximo 366 dias.")).toHaveLength(1);
+    const filters = screen.getByRole("button", { name: /Filtros/ });
+    expect(filters).toHaveAttribute("aria-invalid", "true");
+    expect(filters).toHaveAccessibleDescription("O período pode ter no máximo 366 dias.");
   });
 
   it("shows who issued a document by name", async () => {

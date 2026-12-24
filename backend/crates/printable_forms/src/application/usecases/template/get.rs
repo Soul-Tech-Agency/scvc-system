@@ -41,6 +41,7 @@ impl GetTemplateUseCase {
             data: TemplateDetails {
                 state,
                 show_draft: manages,
+                show_issued_count: manages || actor.has(READ),
             },
         })
     }
@@ -70,6 +71,7 @@ mod tests {
             .unwrap()
             .data;
         assert!(got.show_draft);
+        assert!(got.show_issued_count);
         assert_eq!(got.required_permissions(), ["partner:read"]);
         assert_eq!(got.state.published.unwrap().number, 1);
         assert_eq!(got.state.draft.unwrap().number, 2);
@@ -86,13 +88,14 @@ mod tests {
             true,
         );
         let usecase = GetTemplateUseCase::new(repository);
-        for actor in [reader(), issuer()] {
+        for (actor, sees_count) in [(reader(), true), (issuer(), false)] {
             let got = usecase
                 .handle(&actor, GetTemplateRequest { id })
                 .await
                 .unwrap()
                 .data;
             assert!(!got.show_draft);
+            assert_eq!(got.show_issued_count, sees_count);
             assert!(got.state.template.is_archived());
             assert_eq!(got.required_permissions(), ["partner:read"]);
         }

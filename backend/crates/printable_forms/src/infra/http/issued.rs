@@ -510,7 +510,7 @@ pub async fn pdf(
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),
             (header::CONTENT_DISPOSITION, disposition),
-            (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
             (header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
         ],
         response.pdf,
