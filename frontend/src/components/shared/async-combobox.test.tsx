@@ -185,6 +185,22 @@ describe("AsyncCombobox, edge cases", () => {
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus();
   });
 
+  it("stays open when it is opened right after another one closes", async () => {
+    render(
+      <>
+        <Picker id="producer" aria-label="Produtor" />
+        <Picker id="harvest" aria-label="Safra" />
+      </>,
+    );
+    await user().click(screen.getByRole("combobox", { name: "Produtor" }));
+    fireEvent.click(screen.getByRole("option", { name: /Soja/ }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Safra" }));
+    await act(() => vi.advanceTimersByTimeAsync(50));
+
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("dialog", { name: "Escolha o produto" })).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("never shows the id when the name is not known yet", () => {
     render(<Picker />);
     function Unknown() {
