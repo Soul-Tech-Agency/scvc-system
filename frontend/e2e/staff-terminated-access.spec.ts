@@ -144,6 +144,40 @@ test.describe("Access of a terminated employee", () => {
     expect(reads).toBe(2);
   });
 
+  test("terminating from the list in Todos reads it once more and shows the access ended", async ({ page }) => {
+    let terminated = false;
+    let reads = 0;
+    const employee = anEmployee({ ...linked, status: "terminated", terminated_on: "2026-11-20" });
+    await open(
+      page,
+      anEmployee(linked),
+      {
+        "GET /employees": () => {
+          if (!terminated) return { status: 200, body: pageOf([anEmployee(linked)]) };
+          reads += 1;
+          const removed = { ...employee, user_is_member: false, user_member_since: null };
+          return { status: 200, body: pageOf([reads === 1 ? employee : removed]) };
+        },
+        "POST /employees/*/terminate": () => {
+          terminated = true;
+          return { status: 200, body: { data: employee } };
+        },
+      },
+      "/funcionarios?situacao=all",
+    );
+    await page.getByRole("button", { name: "Ações de José da Silva" }).click();
+    await page.getByRole("menuitem", { name: "Desligar" }).click();
+    const dialog = page.getByRole("dialog", { name: "Desligar José da Silva" });
+    await dialog.getByLabel("Último dia de trabalho").fill("20/11/2026");
+    await dialog.getByRole("button", { name: "Desligar" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Funcionário desligado.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Desligado em 20/11/2026")).toBeVisible();
+    await expect(page.getByText("(14) 99999-9999")).toBeVisible();
+    await expect(page.getByText("Conta fora da companhia")).toBeVisible({ timeout: 10_000 });
+    expect(reads).toBe(2);
+  });
+
   test("the row menu of the list opens the same dialog, and a conflict offers Atualizar", async ({ page }) => {
     const message = "Este registro foi alterado por outra pessoa. Atualize e tente de novo.";
     await open(

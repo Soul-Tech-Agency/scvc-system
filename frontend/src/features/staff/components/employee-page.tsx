@@ -33,7 +33,6 @@ import {
   useEmployee,
   useMembers,
   usePartnerOf,
-  useReadEmployeeOnceAfter,
   useUpdateEmployee,
   type Employee,
   type Member,
@@ -55,7 +54,8 @@ import {
   startedText,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { TERMINATION_TEXTS, isLinkedOwner, isRemovalPending, stillHasAccess, undoText } from "../lib/termination";
+import { useReadAfterTermination } from "../lib/read-after-termination";
+import { TERMINATION_TEXTS, isLinkedOwner, stillHasAccess, undoText } from "../lib/termination";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
@@ -64,8 +64,6 @@ import { KindBadge, SituationBadge } from "./staff-badges";
 import { hasFixedSalary } from "../lib/salary";
 import { useSalaryAccess } from "../lib/salary-access";
 import { TextLink } from "@/components/shared/text-link";
-
-const REMOVAL_WAIT_MS = 5_000;
 
 const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 
@@ -264,8 +262,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
   const members = useMembers({ enabled: permissions.canReadMembers && employee.user_id !== null });
   const update = useUpdateEmployee(employee.id);
   const [dialog, setDialog] = useState<Open | null>(null);
-  const [terminatedHere, setTerminatedHere] = useState(false);
-  useReadEmployeeOnceAfter(employee.id, REMOVAL_WAIT_MS, terminatedHere && isRemovalPending(employee));
+  const readAfterTermination = useReadAfterTermination([employee]);
   const member = members.data?.find((item) => item.user_id === employee.user_id) ?? null;
   const name = nameOf(employee);
   const purged = employee.partner_name === null;
@@ -420,7 +417,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         onOpenChange={closeDialog}
         onGone={onRefetch}
         onRefresh={onRefetch}
-        onTerminated={() => setTerminatedHere(true)}
+        onTerminated={readAfterTermination}
       />
       <RemoveEmployeeDialog
         target={employee}

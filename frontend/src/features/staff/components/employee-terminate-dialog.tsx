@@ -36,7 +36,7 @@ function TerminateFlow({
   onOpenChange: (open: boolean) => void;
   onGone: () => void;
   onRefresh: () => void;
-  onTerminated?: () => void;
+  onTerminated?: (employee: Employee) => void;
 }) {
   const terminate = useTerminateEmployee(employee.id);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -75,7 +75,7 @@ function TerminateFlow({
     }
     notify.success(terminatedToast(saved));
     onOpenChange(false);
-    onTerminated?.();
+    onTerminated?.(saved);
   });
 
   const admitted = formatCalendarDate(employee.admitted_on);
@@ -167,7 +167,7 @@ export function EmployeeTerminateDialog({
   onOpenChange: (open: boolean) => void;
   onGone: () => void;
   onRefresh: () => void;
-  onTerminated?: () => void;
+  onTerminated?: (employee: Employee) => void;
 }) {
   const [session, setSession] = useState({ open, count: 0 });
   if (session.open !== open) setSession({ open, count: open ? session.count + 1 : session.count });
