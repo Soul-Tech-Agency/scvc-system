@@ -297,6 +297,8 @@ Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **
 
 Voltar o código **não desfaz as mudanças do banco** (as migrações). Se a versão nova mudou o banco, a `api` antiga pode se recusar a iniciar, e o sistema fica fora do ar. Por isso, **antes** de voltar, compare as migrações dos dois commits.
 
+**A `api` e a `web` sobem e voltam juntas, no mesmo commit:** uma `web` nova com uma `api` antiga pode ter gravações recusadas.
+
 **Volte sempre junto com o Maestro, nunca só com um clique.** O workflow Deploy e o EasyPanel sobem a **ponta da branch de produção** (`build/first-round`): um clique em Deploy traz a versão nova de volta, não a antiga. Para subir um commit antigo, a branch de produção precisa mudar antes, e só o Maestro faz isso, depois da ordem do responsável pelo sistema. **Nenhum jeito de subir um commit antigo pelo EasyPanel foi testado ainda.** Depois do Deploy, e antes de liberar o sistema para as pessoas, o Maestro confere no EasyPanel que o SHA que subiu é o do commit antigo.
 
 **1. Compare.** No terminal, dentro da pasta do repositório (ou peça ao Maestro), com o commit para o qual você quer voltar e o commit no ar:
