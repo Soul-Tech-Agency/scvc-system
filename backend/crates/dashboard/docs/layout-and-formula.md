@@ -1,0 +1,77 @@
+# Layout, formula and arithmetic
+
+## Entities
+
+### Dashboard
+
+One per `(company_id, user_id)`.
+
+| Field | Type | Rules |
+|---|---|---|
+| id | `Uuid` | generated in `new` |
+| company_id, user_id | `Uuid` | unique together |
+| version | `i32` | 1 on the first save, +1 on every write, the reset included |
+| layout | `Layout` | at most 24 cards, unique card ids; the order is the order on screen |
+
+A member with no row reads version 0 and no cards. The reset keeps the row, so a tab opened before it gets 409.
+
+### Card
+
+| Field | Rules |
+|---|---|
+| id | made by the client; by the server for a suggestion |
+| kind | `number`, the only one |
+| title | 1 to 60 characters, trimmed, no control or bidi characters. Personal data |
+| width | 1 to 3 columns |
+| format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
+| formula | below |
+
+## Formula
+
+A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
+
+- `add` and `mul` take 2 to 8 args, `sub` and `div` exactly 2.
+- At most 12 leaves and a depth of 12, counting the leaf. The depth is checked while the tree is read.
+- A constant is a string with up to 13 integer digits and 6 decimals.
+- A parameter the metric does not take is refused; `product_id` and the `owner` of `inventory.stock` are required where they apply; `season` goes only with the current harvest.
+
+## Errors of a save
+
+Unknown fields, an unknown `kind` or `format`, and a body over 32 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `card/format` in a preview, or `cards` for the whole layout.
+
+These need the product, read from the company:
+
+| Refused | Field |
+|---|---|
+| a harvest, a type, or a harvest-only metric on a product that is not grain ("Este produto não tem safra.") | formula |
+| a current-harvest leaf without `season` in a formula of two or more leaves | formula |
+| `percent` on a result with a unit | format |
+| more than 48 source calls in the whole layout | `cards` |
+
+None of them is raised for a product that is not found. The product's name appears in a message only to a member with `product:read`. A metric the member cannot read is accepted.
+
+## Arithmetic
+
+`Amount` wraps `Ratio<i128>`. Any numerator or denominator above 10^36, or any overflow, is `too_large`. The divisor is tested before the division, and zero is `division_by_zero`. The answer is rounded once, half away from zero:
+
+| Unit | Decimals |
+|---|---|
+| R$, R$/sc, R$/kg, R$/t, sc, t, a product's own unit | 2 |
+| kg, count | 0 |
+| none | 4 |
+
+`integer` always has 0 decimals; `percent` is the exact value × 100 with 2 decimals.
+
+**Units of a result:** the same unit keeps it in `add` and `sub`; a unitless factor or divisor keeps the unit; a unit ÷ itself is unitless; R$ ÷ quantity is a price, and quantity × its price is R$. Any other mix is unitless with the `mixed_units` warning and the units involved. The own units of two different products are different units.
+
+## Usecases
+
+All need a person (`require_user`) and no permission.
+
+| Usecase | Rules |
+|---|---|
+| `get` | version 0 and no cards without a row |
+| `update` | replaces the layout; a stale `version` is 409 `conflict`. A row that disappears after it was read is also 409 |
+| `reset` | empties the layout; version 0 without a row answers version 0 and writes nothing |
+| `suggest` | see `catalog-and-evaluation.md` |
+| `purge` | `System` only, from the events |

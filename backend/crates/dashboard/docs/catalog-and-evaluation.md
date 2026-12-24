@@ -1,0 +1,58 @@
+# Catalog, evaluation and suggestions
+
+## Metrics
+
+Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `application/catalog.rs` (name, unit, permission).
+
+| Metric | Parameters | Permission | Kinds |
+|---|---|---|---|
+| `finance.account_balance` | `account_id` | `account:read` | both |
+| `finance.receivable_open`, `finance.payable_open` | `due_until` | `title:read` | both |
+| `finance.receivable_overdue`, `finance.payable_overdue` | none | `title:read` | both |
+| `inventory.stock` | `product_id`, `owner`, `harvest`, `season`, `unit` | `stock_balance:read` | both |
+| `inventory.negative_count` | none | `stock_balance:read` | both |
+| `finance.contracts_to_deliver` | `product_id`, `harvest`, `season` | `contract:read` | both |
+| `finance.contracts_to_receive` | the same | `contract:read` | `GrainMerchant` |
+| `finance.unsigned_contracts` | none | `contract:read` | both |
+| `finance.position_bought`, `_sold`, `_uncovered` | `product_id`, `harvest`, `season` | `finance_report:read` | `GrainMerchant` |
+| `finance.average_purchase_price`, `finance.average_sale_price` | the same | `finance_report:read` | `GrainMerchant` |
+| `finance.receiving_capacity` | `product_id` | `receiving_capacity:read` | `GrainMerchant` |
+| `finance.board_price` | `product_id` | `board_price:read` | `GrainMerchant` |
+
+- Grain is read in grams: 60 kg a sack, the default unit. A product that is not grain uses its own unit and has no harvest.
+- **Uncovered** = to deliver − (own stock + to receive), of the same product and harvest.
+- **Average price** = priced value ÷ priced quantity, exact. With nothing priced it is `division_by_zero`.
+- The catalog route offers only what the member reads and the kind has. `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`.
+
+## Harvest
+
+- `current` (the default) is the harvest of the product's crop whose period contains today in Brasília, per crop and type; an untyped harvest is a type of its own (`none`). It never falls back to another harvest.
+- A one-leaf card without `season` answers `lines`, one per harvest in progress, by start date and then name. A line with no average is left out.
+- A fixed harvest must exist in the company and be of the product's crop; otherwise the card is `unavailable`, before any figure is read.
+
+## Card states
+
+The first that applies to any leaf, in this order:
+
+| State | When |
+|---|---|
+| `no_permission` | a metric the member cannot read; no source is called for the card |
+| `unavailable` | `not_found`, `no_board_price` (with the `product_id` when the missing price is the leaf's own) or `not_served` (the kind does not have the metric) |
+| `failed` | `source_failed` or `deadline`; only the cards that use the source |
+| `no_current_harvest` | no harvest of the crop and type in progress |
+| `division_by_zero`, `too_large` | the arithmetic |
+| `ok` | `value`, or `lines` with `value` null |
+
+## Limits of an evaluation
+
+- `SourceReader` remembers every answer: leaves that one query answers share one call.
+- At most 48 calls. `needs.rs` counts the worst case at a save, a preview and in the suggestions; a current leaf without `season` counts four harvests.
+- 20 s for the whole evaluation. Each call gets the smaller of 8 s and the time left, in `SourceCall::time_limit`; the adapter applies it to the statement. Past the deadline no other call is made.
+- One `INFO` line per evaluation with the number of cards, of distinct leaves and the duration, and p50, p95 and p99 in the first evaluation after each window of 15 minutes.
+- The caps on evaluations at once, the 503 `busy` and the read-only transaction are `app`'s.
+
+## Suggestions
+
+Only for a dashboard without cards (409 `dashboard_not_empty`), in this order, each only when the member reads the metric, the kind has it, and it has a value today: accounts' balance, receivable, payable, "Caixa projetado", then per grain product by name own stock, contracts to deliver and to receive, receiving capacity and average purchase price, and last the negative balances. A farm gets no contracts.
+
+The list stops at 24 cards, or before it needs more than 48 calls, with `meta.truncated`. When nothing applies, nothing is written. A source that fails is a 500 and nothing is written.

@@ -1,0 +1,323 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::{RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use super::catalog_options::{AccountOption, CatalogOptions, ProductOption};
+use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
+use super::finance_figures::{
+    FinanceFigures, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+};
+use super::harvest_calendar::{Harvest, HarvestCalendar};
+use super::product_catalog::{Product, ProductCatalog};
+use super::stock_figures::{StockFigures, ThirdPartyGrain};
+use crate::enterprise::value_objects::formula::StockOwner;
+
+#[derive(Default)]
+pub struct Figures {
+    pub company_id: Uuid,
+    pub accounts: HashMap<Uuid, i128>,
+    pub titles: TitlesTotals,
+    pub contracts: HashMap<(Uuid, Uuid), OpenContracts>,
+    pub unsigned: i64,
+    pub positions: HashMap<(Uuid, Uuid), Position>,
+    pub capacity: ReceivingCapacity,
+    pub board_prices: HashMap<Uuid, i64>,
+    pub stock: HashMap<(Option<Uuid>, StockOwner, Uuid), i128>,
+    pub negative: i64,
+    pub products: Vec<Product>,
+    pub harvests: Vec<Harvest>,
+    pub failing: HashSet<&'static str>,
+    pub slow: HashMap<&'static str, Duration>,
+    pub calls: Vec<&'static str>,
+    pub limits: Vec<Duration>,
+    pub opened: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct FakeSources(Arc<Mutex<Figures>>);
+
+impl FakeSources {
+    pub fn change(&self, change: impl FnOnce(&mut Figures)) {
+        change(&mut self.0.lock().unwrap());
+    }
+
+    pub fn read<T>(&self, read: impl FnOnce(&Figures) -> T) -> T {
+        read(&self.0.lock().unwrap())
+    }
+
+    pub fn calls(&self) -> Vec<&'static str> {
+        self.read(|figures| figures.calls.clone())
+    }
+
+    async fn answer<T: Default>(
+        &self,
+        source: &'static str,
+        call: SourceCall,
+        answer: impl FnOnce(&Figures) -> T,
+    ) -> Result<T, UseCaseError> {
+        let slow = {
+            let mut figures = self.0.lock().unwrap();
+            figures.calls.push(source);
+            figures.limits.push(call.time_limit);
+            figures.slow.get(source).copied()
+        };
+        if let Some(slow) = slow {
+            tokio::time::sleep(slow.min(call.time_limit)).await;
+            if slow > call.time_limit {
+                return Err(RepositoryError::Conflict("contention".to_string()).into());
+            }
+        }
+        self.read(|figures| {
+            if figures.failing.contains(source) {
+                return Err(RepositoryError::Unexpected("the source failed".into()).into());
+            }
+            Ok(if call.company_id == figures.company_id {
+                answer(figures)
+            } else {
+                T::default()
+            })
+        })
+    }
+}
+
+#[async_trait]
+impl EvaluationSources for FakeSources {
+    async fn open(&self) -> Result<Box<dyn EvaluationSession>, UseCaseError> {
+        self.change(|figures| figures.opened += 1);
+        Ok(Box::new(self.clone()))
+    }
+}
+
+#[async_trait]
+impl FinanceFigures for FakeSources {
+    async fn account_balance(
+        &mut self,
+        call: SourceCall,
+        account_id: Option<Uuid>,
+    ) -> Result<Option<i128>, UseCaseError> {
+        self.answer("account_balance", call, |figures| match account_id {
+            Some(id) => figures.accounts.get(&id).copied(),
+            None => Some(figures.accounts.values().sum()),
+        })
+        .await
+    }
+
+    async fn titles_totals(
+        &mut self,
+        call: SourceCall,
+        _due_until: Option<NaiveDate>,
+        _today: NaiveDate,
+    ) -> Result<TitlesTotals, UseCaseError> {
+        self.answer("titles_totals", call, |figures| figures.titles)
+            .await
+    }
+
+    async fn open_contracts(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+        product_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, OpenContracts>, UseCaseError> {
+        self.answer("open_contracts", call, |figures| {
+            by_product(product_ids, |id| figures.contracts.get(&(harvest_id, id)))
+        })
+        .await
+    }
+
+    async fn unsigned_contracts(&mut self, call: SourceCall) -> Result<i64, UseCaseError> {
+        self.answer("unsigned_contracts", call, |figures| figures.unsigned)
+            .await
+    }
+
+    async fn positions(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+        product_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Position>, UseCaseError> {
+        self.answer("positions", call, |figures| {
+            by_product(product_ids, |id| figures.positions.get(&(harvest_id, id)))
+        })
+        .await
+    }
+
+    async fn receiving_capacity(
+        &mut self,
+        call: SourceCall,
+        _third_party_grain: &[ThirdPartyGrain],
+    ) -> Result<ReceivingCapacity, UseCaseError> {
+        self.answer("receiving_capacity", call, |figures| {
+            figures.capacity.clone()
+        })
+        .await
+    }
+
+    async fn board_prices(
+        &mut self,
+        call: SourceCall,
+        product_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+        self.answer("board_prices", call, |figures| {
+            by_product(product_ids, |id| figures.board_prices.get(&id))
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl StockFigures for FakeSources {
+    async fn stock(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Option<Uuid>,
+        owner: StockOwner,
+        product_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
+        self.answer("stock", call, |figures| {
+            by_product(product_ids, |id| {
+                figures.stock.get(&(harvest_id, owner, id))
+            })
+        })
+        .await
+    }
+
+    async fn negative_balances(&mut self, call: SourceCall) -> Result<i64, UseCaseError> {
+        self.answer("negative_balances", call, |figures| figures.negative)
+            .await
+    }
+
+    async fn third_party_grain(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<ThirdPartyGrain>, UseCaseError> {
+        self.answer("third_party_grain", call, |_| Vec::new()).await
+    }
+}
+
+#[async_trait]
+impl HarvestCalendar for FakeSources {
+    async fn harvests(
+        &mut self,
+        call: SourceCall,
+        ids: &[Uuid],
+    ) -> Result<Vec<Harvest>, UseCaseError> {
+        self.answer("harvests", call, |figures| {
+            figures
+                .harvests
+                .iter()
+                .filter(|harvest| ids.contains(&harvest.id))
+                .cloned()
+                .collect()
+        })
+        .await
+    }
+
+    async fn harvests_in_progress(
+        &mut self,
+        call: SourceCall,
+        crop: &str,
+        on: NaiveDate,
+    ) -> Result<Vec<Harvest>, UseCaseError> {
+        self.answer("harvests_in_progress", call, |figures| {
+            figures
+                .harvests
+                .iter()
+                .filter(|harvest| {
+                    harvest.crop == crop && (harvest.starts_on..=harvest.ends_on).contains(&on)
+                })
+                .cloned()
+                .collect()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl ProductCatalog for FakeSources {
+    async fn products(
+        &mut self,
+        call: SourceCall,
+        ids: &[Uuid],
+    ) -> Result<Vec<Product>, UseCaseError> {
+        self.answer("products", call, |figures| {
+            figures
+                .products
+                .iter()
+                .filter(|product| ids.contains(&product.id))
+                .cloned()
+                .collect()
+        })
+        .await
+    }
+
+    async fn grain_products(&mut self, call: SourceCall) -> Result<Vec<Product>, UseCaseError> {
+        self.answer("grain_products", call, |figures| {
+            figures
+                .products
+                .iter()
+                .filter(|product| product.crop.is_some())
+                .cloned()
+                .collect()
+        })
+        .await
+    }
+}
+
+fn by_product<'a, V: Copy + 'a>(
+    product_ids: &[Uuid],
+    find: impl Fn(Uuid) -> Option<&'a V>,
+) -> HashMap<Uuid, V> {
+    product_ids
+        .iter()
+        .filter_map(|id| find(*id).map(|value| (*id, *value)))
+        .collect()
+}
+
+#[async_trait]
+impl CatalogOptions for FakeSources {
+    async fn accounts(&self, company_id: Uuid) -> Result<Vec<AccountOption>, UseCaseError> {
+        Ok(self.read(|figures| {
+            figures
+                .accounts
+                .keys()
+                .filter(|_| company_id == figures.company_id)
+                .map(|id| AccountOption {
+                    id: *id,
+                    name: "Conta corrente".to_string(),
+                })
+                .collect()
+        }))
+    }
+
+    async fn products(&self, company_id: Uuid) -> Result<Vec<ProductOption>, UseCaseError> {
+        Ok(self.read(|figures| {
+            figures
+                .products
+                .iter()
+                .filter(|_| company_id == figures.company_id)
+                .map(|product| ProductOption {
+                    id: product.id,
+                    name: product.name.clone(),
+                    crop: product.crop.clone(),
+                    unit_label: "sc".to_string(),
+                })
+                .collect()
+        }))
+    }
+
+    async fn harvests(&self, company_id: Uuid) -> Result<Vec<Harvest>, UseCaseError> {
+        Ok(self.read(|figures| {
+            figures
+                .harvests
+                .iter()
+                .filter(|_| company_id == figures.company_id)
+                .cloned()
+                .collect()
+        }))
+    }
+}

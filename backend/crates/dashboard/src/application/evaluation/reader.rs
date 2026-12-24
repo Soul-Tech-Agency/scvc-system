@@ -1,0 +1,299 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::NaiveDate;
+use shared_kernel::UseCaseError;
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::card_value::Failure;
+use super::needs::MAX_SOURCE_CALLS;
+use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
+use crate::application::ports::finance_figures::{
+    OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+};
+use crate::application::ports::harvest_calendar::Harvest;
+use crate::application::ports::product_catalog::Product;
+use crate::application::ports::stock_figures::ThirdPartyGrain;
+use crate::enterprise::value_objects::formula::StockOwner;
+
+pub const EVALUATION_LIMIT: Duration = Duration::from_secs(20);
+pub const CALL_LIMIT: Duration = Duration::from_secs(8);
+
+type Memo<K, V> = HashMap<K, Result<V, Failure>>;
+type ByProduct<V> = Arc<HashMap<Uuid, V>>;
+
+pub struct SourceReader {
+    session: Box<dyn EvaluationSession>,
+    company_id: Uuid,
+    today: NaiveDate,
+    deadline: Instant,
+    calls: usize,
+    product_ids: Vec<Uuid>,
+    products: HashMap<Uuid, Product>,
+    products_failure: Option<Failure>,
+    harvests: HashMap<Uuid, Harvest>,
+    harvests_failure: Option<Failure>,
+    in_progress: Memo<String, Vec<Harvest>>,
+    account_balances: Memo<Option<Uuid>, Option<i128>>,
+    titles: Memo<Option<NaiveDate>, TitlesTotals>,
+    open_contracts: Memo<Uuid, ByProduct<OpenContracts>>,
+    unsigned_contracts: Memo<(), i64>,
+    positions: Memo<Uuid, ByProduct<Position>>,
+    third_party_grain: Memo<(), Arc<Vec<ThirdPartyGrain>>>,
+    receiving_capacity: Memo<(), Arc<ReceivingCapacity>>,
+    board_prices: Memo<(), ByProduct<i64>>,
+    stock: Memo<(Option<Uuid>, StockOwner), ByProduct<i128>>,
+    negative_balances: Memo<(), i64>,
+}
+
+macro_rules! read {
+    ($self:ident, $source:literal, $method:ident($($argument:expr),*)) => {
+        match $self.next_call() {
+            Ok(call) => $self
+                .session
+                .$method(call $(, $argument)*)
+                .await
+                .map_err(|error| failed($source, &error)),
+            Err(failure) => Err(failure),
+        }
+    };
+}
+
+macro_rules! remembered {
+    ($self:ident.$memo:ident[$key:expr], $read:expr) => {{
+        let key = $key;
+        if let Some(known) = $self.$memo.get(&key) {
+            return known.clone();
+        }
+        let answer = $read;
+        $self.$memo.insert(key, answer.clone());
+        answer
+    }};
+}
+
+impl SourceReader {
+    pub fn new(
+        session: Box<dyn EvaluationSession>,
+        company_id: Uuid,
+        today: NaiveDate,
+        started: Instant,
+    ) -> Self {
+        Self {
+            session,
+            company_id,
+            today,
+            deadline: started + EVALUATION_LIMIT,
+            calls: 0,
+            product_ids: Vec::new(),
+            products: HashMap::new(),
+            products_failure: None,
+            harvests: HashMap::new(),
+            harvests_failure: None,
+            in_progress: HashMap::new(),
+            account_balances: HashMap::new(),
+            titles: HashMap::new(),
+            open_contracts: HashMap::new(),
+            unsigned_contracts: HashMap::new(),
+            positions: HashMap::new(),
+            third_party_grain: HashMap::new(),
+            receiving_capacity: HashMap::new(),
+            board_prices: HashMap::new(),
+            stock: HashMap::new(),
+            negative_balances: HashMap::new(),
+        }
+    }
+
+    pub fn calls_left(&self) -> usize {
+        MAX_SOURCE_CALLS.saturating_sub(self.calls)
+    }
+
+    pub async fn load_products(&mut self, ids: Vec<Uuid>) {
+        if ids.is_empty() || !self.product_ids.is_empty() {
+            return;
+        }
+        match read!(self, "products", products(&ids)) {
+            Ok(products) => self.keep_products(products),
+            Err(failure) => self.products_failure = Some(failure),
+        }
+        self.product_ids = ids;
+    }
+
+    pub async fn load_grain_products(&mut self) -> Result<Vec<Product>, Failure> {
+        let mut products = read!(self, "grain products", grain_products())?;
+        products.sort_by(|one, other| (&one.name, one.id).cmp(&(&other.name, other.id)));
+        self.product_ids = products.iter().map(|product| product.id).collect();
+        self.keep_products(products.clone());
+        Ok(products)
+    }
+
+    fn keep_products(&mut self, products: Vec<Product>) {
+        self.products = products
+            .into_iter()
+            .map(|product| (product.id, product))
+            .collect();
+    }
+
+    pub fn products(&self) -> Result<&HashMap<Uuid, Product>, Failure> {
+        match self.products_failure {
+            Some(failure) => Err(failure),
+            None => Ok(&self.products),
+        }
+    }
+
+    pub async fn load_harvests(&mut self, ids: Vec<Uuid>) {
+        if ids.is_empty() {
+            return;
+        }
+        match read!(self, "harvests", harvests(&ids)) {
+            Ok(harvests) => {
+                self.harvests = harvests
+                    .into_iter()
+                    .map(|harvest| (harvest.id, harvest))
+                    .collect();
+            }
+            Err(failure) => self.harvests_failure = Some(failure),
+        }
+    }
+
+    pub fn harvest(&self, id: Uuid) -> Result<Option<&Harvest>, Failure> {
+        match self.harvests_failure {
+            Some(failure) => Err(failure),
+            None => Ok(self.harvests.get(&id)),
+        }
+    }
+
+    pub async fn harvests_in_progress(&mut self, crop: &str) -> Result<Vec<Harvest>, Failure> {
+        remembered!(
+            self.in_progress[crop.to_string()],
+            read!(
+                self,
+                "harvests in progress",
+                harvests_in_progress(crop, self.today)
+            )
+            .map(|mut harvests| {
+                harvests.sort_by(|one, other| {
+                    (one.starts_on, &one.name, one.id).cmp(&(
+                        other.starts_on,
+                        &other.name,
+                        other.id,
+                    ))
+                });
+                harvests
+            })
+        )
+    }
+
+    pub async fn account_balance(
+        &mut self,
+        account_id: Option<Uuid>,
+    ) -> Result<Option<i128>, Failure> {
+        remembered!(
+            self.account_balances[account_id],
+            read!(self, "account balance", account_balance(account_id))
+        )
+    }
+
+    pub async fn titles(&mut self, due_until: Option<NaiveDate>) -> Result<TitlesTotals, Failure> {
+        remembered!(
+            self.titles[due_until],
+            read!(self, "titles totals", titles_totals(due_until, self.today))
+        )
+    }
+
+    pub async fn open_contracts(
+        &mut self,
+        harvest_id: Uuid,
+    ) -> Result<ByProduct<OpenContracts>, Failure> {
+        remembered!(
+            self.open_contracts[harvest_id],
+            read!(
+                self,
+                "open contracts",
+                open_contracts(harvest_id, &self.product_ids)
+            )
+            .map(Arc::new)
+        )
+    }
+
+    pub async fn unsigned_contracts(&mut self) -> Result<i64, Failure> {
+        remembered!(
+            self.unsigned_contracts[()],
+            read!(self, "unsigned contracts", unsigned_contracts())
+        )
+    }
+
+    pub async fn positions(&mut self, harvest_id: Uuid) -> Result<ByProduct<Position>, Failure> {
+        remembered!(
+            self.positions[harvest_id],
+            read!(
+                self,
+                "harvest position",
+                positions(harvest_id, &self.product_ids)
+            )
+            .map(Arc::new)
+        )
+    }
+
+    async fn third_party_grain(&mut self) -> Result<Arc<Vec<ThirdPartyGrain>>, Failure> {
+        remembered!(
+            self.third_party_grain[()],
+            read!(self, "third-party grain", third_party_grain()).map(Arc::new)
+        )
+    }
+
+    pub async fn receiving_capacity(&mut self) -> Result<Arc<ReceivingCapacity>, Failure> {
+        let grain = self.third_party_grain().await?;
+        remembered!(
+            self.receiving_capacity[()],
+            read!(self, "receiving capacity", receiving_capacity(&grain)).map(Arc::new)
+        )
+    }
+
+    pub async fn board_prices(&mut self) -> Result<ByProduct<i64>, Failure> {
+        remembered!(
+            self.board_prices[()],
+            read!(self, "board prices", board_prices(&self.product_ids)).map(Arc::new)
+        )
+    }
+
+    pub async fn stock(
+        &mut self,
+        harvest_id: Option<Uuid>,
+        owner: StockOwner,
+    ) -> Result<ByProduct<i128>, Failure> {
+        remembered!(
+            self.stock[(harvest_id, owner)],
+            read!(self, "stock", stock(harvest_id, owner, &self.product_ids)).map(Arc::new)
+        )
+    }
+
+    pub async fn negative_balances(&mut self) -> Result<i64, Failure> {
+        remembered!(
+            self.negative_balances[()],
+            read!(self, "negative balances", negative_balances())
+        )
+    }
+
+    fn next_call(&mut self) -> Result<SourceCall, Failure> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left < Duration::from_millis(1) {
+            return Err(Failure::Deadline);
+        }
+        if self.calls_left() == 0 {
+            tracing::error!("a dashboard evaluation reached its limit of source calls");
+            return Err(Failure::Source);
+        }
+        self.calls = self.calls.saturating_add(1);
+        Ok(SourceCall {
+            company_id: self.company_id,
+            time_limit: left.min(CALL_LIMIT),
+        })
+    }
+}
+
+fn failed(source: &'static str, error: &UseCaseError) -> Failure {
+    tracing::warn!(source, error = %error, "a dashboard source failed");
+    Failure::Source
+}

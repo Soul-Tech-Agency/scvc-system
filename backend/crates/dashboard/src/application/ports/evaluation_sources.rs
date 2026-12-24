@@ -1,0 +1,31 @@
+use std::time::Duration;
+
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
+
+use super::finance_figures::FinanceFigures;
+use super::harvest_calendar::HarvestCalendar;
+use super::product_catalog::ProductCatalog;
+use super::stock_figures::StockFigures;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceCall {
+    pub company_id: Uuid,
+    pub time_limit: Duration,
+}
+
+pub trait EvaluationSession:
+    FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog
+{
+}
+
+impl<T> EvaluationSession for T where
+    T: FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog
+{
+}
+
+#[async_trait]
+pub trait EvaluationSources: Send + Sync {
+    async fn open(&self) -> Result<Box<dyn EvaluationSession>, UseCaseError>;
+}
