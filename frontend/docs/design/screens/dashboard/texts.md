@@ -58,7 +58,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `no_permission`, formula | Sem permissão para ver um dos dados deste card. | spec (AC-14) |
 | `no_permission`, second line | Peça a um dono da companhia para liberar o acesso. | approve |
 | `unavailable` | Este dado não está disponível agora. | approve |
-| `unavailable`, second line | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (the API's own texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." are in ADR 0030 D3 and D4, but the answer carries no reason: Q-H6) |
+| `unavailable`, second line | O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card. | approve (the API's own texts "Produto ou safra não encontrado." and "Falta a lousa de {produto}." are in ADR 0030 D3 and D4, and the answer's `reason` says which one applies: Q-H6) |
+| `unavailable`, `no_priced_purchase` · `no_priced_sale` | Nenhuma compra com preço nesta safra. · Nenhuma venda com preço nesta safra. | user |
 | `unavailable` button | Editar card | approve |
 | `no_current_harvest` | Nenhuma safra em andamento | user |
 | `no_current_harvest`, second line | Quando uma safra começar, o valor aparece aqui. | approve |
