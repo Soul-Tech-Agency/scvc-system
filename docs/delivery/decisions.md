@@ -1596,3 +1596,12 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - **The assistant during an update:** the three texts shown, among them "Já gravado."
   - **Money charts (S2a of #80):** the screens and texts shown. A "Médio" chart takes the whole line when the next card does not fit beside it.
   - **Accounts:** a removed account can be restored; its screen is shown to the user before it goes live.
+- **More answers (user, 2026-12-24, "aprovo os itens 3 a 9, 11 e 12, com a recomendação do 9"):**
+  - **Tasks in the assistant's preview (#147):** "Da tarefa nº 12: {título}", "Da tarefa nº 12" and "Da tarefa {id} (nome não disponível)".
+  - **Cards (#146):** a new unique key on `finance.accounts` (`id`, `company_id`, `kind`), so the database accepts a credit card only on an account of the card kind; no row changes. For a card's name: "O nome parece ter um número de cartão. Use só um apelido, como Cartão do João."
+  - **Time clock:** after a tap that was not confirmed, a new punch in the list is asked about whatever its age (AC-3 of [time-clock-invite](../product/features/time-clock-invite.md)).
+  - **Invoice numbers:** Q-31 (nfe) answered (a), with AC-40's text (see [nfe-number-voiding](../product/features/nfe-number-voiding.md)). Going back to a series used before stays allowed.
+  - **Removed accounts:** the screen "Contas removidas" and its texts as shown. The owner and whoever may already remove accounts can restore.
+  - **A record changed by someone else while its dialog is open:** "Hoje: {valor de hoje}" under the field in a sale's price and in a withdrawal's fee, and "Venda precificada para {comprador}." when the buyer changed meanwhile.
+  - **Quotes:** when the product's price or the labour had a value and is left empty, "Este campo ficou em branco e será salvo como R$ 0,00." The save goes on.
+- **Purchase requests and payroll (#147, user, 2026-12-24, "sim"):** a bill of the payroll can't be the expense of a purchase request, also when it moves to a payroll category later: "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra." Texts approved with it: "Do pedido de compra nº {número}: {item}", "Do pedido de compra nº {número}" and "Do pedido de compra {id} (nome não disponível)"; the export's column "Id do pedido de compra".
