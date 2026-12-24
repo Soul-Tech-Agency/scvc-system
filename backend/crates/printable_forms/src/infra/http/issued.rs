@@ -370,6 +370,7 @@ pub async fn contracts(
         (status = 409, description = "A newer version was published (`template_version_changed`)", body = ErrorBody),
         (status = 413, description = "Over 256 KB (`payload_too_large`)", body = ErrorBody),
         (status = 422, description = "`invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted)", body = ErrorBody),
+        (status = 429, description = "The issue budget of the member or of the company (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "The engine or the storage is busy (`render_busy`); nothing stored, no number taken", body = ErrorBody),
     )

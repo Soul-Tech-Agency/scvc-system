@@ -42705,6 +42705,16 @@
               }
             }
           },
+          "429": {
+            "description": "The issue budget of the member or of the company (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {

@@ -7,7 +7,7 @@ use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
-use shared_kernel::{Caller, CallerKind};
+use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
 use crate::middleware::rate_limit::RateLimiter;
@@ -22,6 +22,11 @@ const DUPLICATE_CHECK_LIMIT: usize = 60;
 const DUPLICATE_CHECK_WINDOW: Duration = Duration::from_secs(60);
 const PREVIEW_LIMIT: usize = 120;
 const PREVIEW_WINDOW: Duration = Duration::from_secs(10 * 60);
+const ISSUE_PATH: &str = "/printable-forms/issued";
+const ISSUE_PERMISSION: &str = "printable_form:issue";
+const ISSUE_MEMBER_LIMIT: usize = 120;
+const ISSUE_COMPANY_LIMIT: usize = 240;
+const ISSUE_WINDOW: Duration = Duration::from_secs(10 * 60);
 const UPLOAD_OPEN_LIMIT: usize = 120;
 const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
 
@@ -66,15 +71,61 @@ struct RouteLimit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoRender;
 
+struct IssueLimit {
+    members: Arc<RateLimiter<(Uuid, Uuid)>>,
+    companies: Arc<RateLimiter<Uuid>>,
+}
+
+impl IssueLimit {
+    fn new() -> Self {
+        Self {
+            members: RateLimiter::shared(ISSUE_MEMBER_LIMIT, ISSUE_WINDOW),
+            companies: RateLimiter::shared(ISSUE_COMPANY_LIMIT, ISSUE_WINDOW),
+        }
+    }
+
+    fn allow(&self, issuer: &Issuer, now: Instant) -> bool {
+        if !self.members.allow(issuer.member(), now) {
+            return false;
+        }
+        let allowed = !issuer.may_issue || self.companies.allow(issuer.company_id, now);
+        if !allowed {
+            self.members.refund(&issuer.member(), now);
+        }
+        allowed
+    }
+
+    fn refund(&self, issuer: &Issuer, at: Instant) {
+        self.members.refund(&issuer.member(), at);
+        if issuer.may_issue {
+            self.companies.refund(&issuer.company_id, at);
+        }
+    }
+}
+
+struct Issuer {
+    company_id: Uuid,
+    user_id: Uuid,
+    may_issue: bool,
+}
+
+impl Issuer {
+    fn member(&self) -> (Uuid, Uuid) {
+        (self.company_id, self.user_id)
+    }
+}
+
 #[derive(Clone)]
 pub struct UserRateLimit {
     routes: Arc<[RouteLimit]>,
+    issues: Arc<IssueLimit>,
 }
 
 impl UserRateLimit {
     pub fn new() -> Self {
         let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
         Self {
+            issues: Arc::new(IssueLimit::new()),
             routes: Arc::new([
                 RouteLimit {
                     method: Method::POST,
@@ -144,46 +195,77 @@ fn caller_id(request: &Request) -> Option<Uuid> {
     }
 }
 
+fn issuer(request: &Request) -> Option<Issuer> {
+    if request.method() != Method::POST || request.uri().path() != ISSUE_PATH {
+        return None;
+    }
+    let actor = request.extensions().get::<Actor>()?;
+    Some(Issuer {
+        company_id: actor.company_id(),
+        user_id: actor.user_id()?,
+        may_issue: actor.has(ISSUE_PERMISSION),
+    })
+}
+
+fn too_many(retry_after: u64) -> Response {
+    let mut response = error_response(
+        StatusCode::TOO_MANY_REQUESTS,
+        "too_many_requests",
+        "Muitas tentativas. Tente novamente mais tarde.",
+    );
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(retry_after));
+    response
+}
+
+async fn limit_issue(
+    issues: &IssueLimit,
+    issuer: Issuer,
+    request: Request,
+    next: Next,
+) -> Response {
+    let now = Instant::now();
+    if !issues.allow(&issuer, now) {
+        return too_many(ISSUE_WINDOW.as_secs());
+    }
+    let response = next.run(request).await;
+    if response.extensions().get::<NoRender>().is_some() {
+        issues.refund(&issuer, now);
+    }
+    response
+}
+
 pub async fn limit(
     State(user_rate_limit): State<UserRateLimit>,
     request: Request,
     next: Next,
 ) -> Response {
+    if let Some(issuer) = issuer(&request) {
+        return limit_issue(&user_rate_limit.issues, issuer, request, next).await;
+    }
+
     let route = user_rate_limit
         .routes
         .iter()
         .find(|route| route.method == request.method() && route.path.matches(request.uri().path()));
 
     let now = Instant::now();
-    let counted = match (route, caller_id(&request)) {
-        (Some(route), Some(id)) => Some((route, id, route.limiter.allow(id, now))),
-        _ => None,
+    let Some((route, id)) = route.zip(caller_id(&request)) else {
+        return next.run(request).await;
     };
 
-    if counted.is_none_or(|(_, _, allowed)| allowed) {
+    if route.limiter.allow(id, now) {
         let response = next.run(request).await;
-        if let Some((route, id, _)) = counted
-            && route.refunds_no_render
-            && response.extensions().get::<NoRender>().is_some()
-        {
+        if route.refunds_no_render && response.extensions().get::<NoRender>().is_some() {
             route.limiter.refund(&id, now);
         }
         response
     } else {
-        if matches!(route.map(|route| &route.path), Some(Path::ScalePresence)) {
+        if matches!(route.path, Path::ScalePresence) {
             tracing::info!(outcome = "limited_rate", "scale presence report");
         }
-        let mut response = error_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too_many_requests",
-            "Muitas tentativas. Tente novamente mais tarde.",
-        );
-        if let Some(route) = route {
-            response
-                .headers_mut()
-                .insert(RETRY_AFTER, HeaderValue::from(route.retry_after));
-        }
-        response
+        too_many(route.retry_after)
     }
 }
 
@@ -674,5 +756,149 @@ mod tests {
         let answers = statuses(&router, Method::POST, "/members", user, 21).await;
 
         assert_eq!(answers[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    fn issuing(company_id: Uuid, user_id: Uuid, permissions: &[&str]) -> Request<Body> {
+        let mut request = call(Method::POST, ISSUE_PATH, Some(CallerKind::User(user_id)));
+        request.extensions_mut().insert(Actor::user(
+            None,
+            user_id,
+            company_id,
+            false,
+            permissions.iter().map(ToString::to_string).collect(),
+        ));
+        request
+    }
+
+    fn issue_router(answer: fn() -> Response) -> Router {
+        Router::new()
+            .route(
+                ISSUE_PATH,
+                post(move || async move { answer() }).get(|| async { "ok" }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                UserRateLimit::new(),
+                limit,
+            ))
+    }
+
+    async fn issue(router: &Router, company_id: Uuid, user_id: Uuid) -> Response {
+        router
+            .clone()
+            .oneshot(issuing(company_id, user_id, &[ISSUE_PERMISSION]))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_member_issues_a_hundred_and_twenty_documents_and_then_gets_429() {
+        let router = issue_router(|| "ok".into_response());
+        let (company, member) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for _ in 0..120 {
+            assert_eq!(
+                issue(&router, company, member).await.status(),
+                StatusCode::OK
+            );
+        }
+        let refused = issue(&router, company, member).await;
+
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        let colleague = issue(&router, company, Uuid::now_v7()).await;
+        assert_eq!(colleague.status(), StatusCode::OK);
+        let elsewhere = issue(&router, Uuid::now_v7(), member).await;
+        assert_eq!(elsewhere.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_company_issues_two_hundred_and_forty_documents_and_then_gets_429() {
+        let router = issue_router(|| "ok".into_response());
+        let company = Uuid::now_v7();
+
+        for member in [Uuid::now_v7(), Uuid::now_v7()] {
+            for _ in 0..120 {
+                assert_eq!(
+                    issue(&router, company, member).await.status(),
+                    StatusCode::OK
+                );
+            }
+        }
+
+        let refused = issue(&router, company, Uuid::now_v7()).await;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        let other = issue(&router, Uuid::now_v7(), Uuid::now_v7()).await;
+        assert_eq!(other.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn an_issue_that_never_rendered_gives_its_request_back() {
+        let router = issue_router(|| {
+            let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
+            response.extensions_mut().insert(NoRender);
+            response
+        });
+        let (company, member) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for _ in 0..250 {
+            assert_eq!(
+                issue(&router, company, member).await.status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_the_company_limit_refuses_does_not_spend_the_members() {
+        let issues = IssueLimit {
+            members: Arc::new(RateLimiter::new(2, ISSUE_WINDOW)),
+            companies: Arc::new(RateLimiter::new(1, ISSUE_WINDOW)),
+        };
+        let company_id = Uuid::now_v7();
+        let member = || Issuer {
+            company_id,
+            user_id: Uuid::now_v7(),
+            may_issue: true,
+        };
+        let (ana, bruno) = (member(), member());
+        let now = Instant::now();
+
+        assert!(issues.allow(&ana, now));
+        for _ in 0..3 {
+            assert!(!issues.allow(&bruno, now));
+        }
+        issues.refund(&ana, now);
+
+        assert!(issues.allow(&bruno, now));
+    }
+
+    #[tokio::test]
+    async fn a_member_without_the_permission_does_not_spend_the_companys_budget() {
+        let router = issue_router(|| StatusCode::FORBIDDEN.into_response());
+        let company = Uuid::now_v7();
+
+        for member in [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()] {
+            for _ in 0..120 {
+                let response = router
+                    .clone()
+                    .oneshot(issuing(company, member, &[]))
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            }
+        }
+
+        let allowed = issue(&router, company, Uuid::now_v7()).await;
+        assert_eq!(allowed.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn listing_the_issued_documents_is_not_limited() {
+        let router = issue_router(|| "ok".into_response());
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let statuses = statuses(&router, Method::GET, ISSUE_PATH, user, 130).await;
+
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK));
     }
 }

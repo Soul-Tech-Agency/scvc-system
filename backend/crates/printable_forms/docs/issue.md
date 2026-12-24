@@ -27,7 +27,7 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 |---|---|---|
 | contract picker | `GET /printable-forms/templates/{id}/contracts` | I + `contract:read`, plus `partner:read` when the version prints a `partner.*` key other than `partner.name` (M-25) |
 | issue preview | `POST /printable-forms/templates/{id}/issue-preview` | I + the record permissions |
-| issue | `POST /printable-forms/issued` | I + the record permissions |
+| issue | `POST /printable-forms/issued` | I + the record permissions; 120 per 10 minutes per member and 240 per company, else 429 `too_many_requests` (`app/docs/middleware.md`) |
 | list, get | `GET /printable-forms/issued`, `/{id}` | R (all), or I (only their own) |
 | PDF | `GET /printable-forms/issued/{id}/pdf` | R (all), or I (only their own); the stored bytes, never re-rendered |
 
