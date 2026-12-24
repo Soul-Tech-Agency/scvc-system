@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use shared_kernel::events::{CompanyPurged, EventEnvelope, UserPurged};
 use shared_kernel::{Caller, CallerKind};
 use tower::ServiceExt;
+use utoipa::PartialSchema;
 
 use super::*;
 use crate::application::ports::product_catalog::ProductMeasure;
@@ -905,9 +906,11 @@ fn the_document_has_the_seven_operations() {
         ]
     );
     let schemas = document["components"]["schemas"].as_object().unwrap();
+    let mut errors = vec![(ErrorBody::name().into_owned(), ErrorBody::schema())];
+    ErrorBody::schemas(&mut errors);
     for name in schemas.keys() {
         assert!(
-            name.starts_with("Dashboard") || name.starts_with("Error") || name == "PeriodScope",
+            name.starts_with("Dashboard") || errors.iter().any(|(error, _)| error == name),
             "{name}"
         );
     }
