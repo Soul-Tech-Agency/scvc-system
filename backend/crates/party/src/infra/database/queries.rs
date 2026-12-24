@@ -10,7 +10,7 @@ use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
-use crate::application::queries::member::{MemberContact, MembershipSummary};
+use crate::application::queries::member::{MemberContact, MemberName, MembershipSummary};
 use crate::application::queries::partner::{
     EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
 };
@@ -379,6 +379,26 @@ pub async fn find_assistant_companies(
         .collect()
 }
 
+pub async fn find_current_member_names(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<MemberName>, RepositoryError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT u.id, u.name
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         WHERE m.company_id = $1 AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+         ORDER BY m.created_at, m.id",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(user_id, name)| MemberName { user_id, name })
+        .collect())
+}
+
 pub async fn find_member_contacts(
     pool: &PgPool,
     company_id: Uuid,
@@ -625,7 +645,8 @@ mod tests {
     use crate::application::repositories::traits::partner_repository::PartnerRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, company_owned_by, partner, permissions, unconfirmed_user,
+        ana, anonymous, bruno, company_owned_by, confirmed_user, jose, partner, permissions,
+        unconfirmed_user,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
@@ -817,6 +838,67 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_current_member_names_answers_for_a_removed_company_and_skips_who_left(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, jose) = (bruno(), ana(), jose());
+        let gone = confirmed_user(
+            "Dora",
+            "dora@example.com",
+            "+5514955555555",
+            "11222333000181",
+        );
+        let users = PgUserRepository::new(pool.clone());
+        for user in [&owner, &ana, &jose, &gone] {
+            users.register(user, &action(user.id()), &[]).await.unwrap();
+        }
+        let companies = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        let mut add = |user_id: Uuid| {
+            company
+                .add_member(user_id, Role::Restricted, BTreeSet::new())
+                .unwrap()
+                .id()
+        };
+        add(ana.id());
+        let left = add(jose.id());
+        add(gone.id());
+        company.remove_member(left).unwrap();
+        company.remove();
+        companies
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(gone.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let members = find_current_member_names(&pool, company.id())
+            .await
+            .unwrap();
+        let elsewhere = find_current_member_names(&pool, Uuid::now_v7())
+            .await
+            .unwrap();
+
+        let mut names: Vec<(Uuid, String)> = members
+            .into_iter()
+            .map(|member| (member.user_id, member.name))
+            .collect();
+        names.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(
+            names,
+            [
+                (ana.id(), "Ana".to_string()),
+                (owner.id(), "Bruno".to_string())
+            ]
+        );
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]
