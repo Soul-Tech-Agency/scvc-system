@@ -303,6 +303,41 @@ async fn two_titles_at_the_same_time_leave_exactly_one_expense(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_register_crossing_the_removal_of_the_earlier_expense_is_told_after_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let removed = pg.title().await.unwrap();
+    let holder = pg.hold().await;
+    let register = pg.clone();
+    let registered = tokio::spawn(async move { register.title().await });
+    pg.wait_for_waiters(1).await;
+
+    RemoveTitleUseCase::new(pg.repositories.clone())
+        .handle(&pg.owner, RemoveTitleRequest { id: removed })
+        .await
+        .unwrap();
+    holder.rollback().await.unwrap();
+    let registered = registered.await.unwrap().unwrap();
+
+    let told: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT payload->'payload'->>'origin_id', (payload->'payload'->>'recorded')::boolean
+         FROM outbox.events
+         WHERE event_type = 'PurchaseRequestExpenseChanged'
+         ORDER BY (payload->>'occurred_at')::timestamptz",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        told,
+        [
+            (removed.to_string(), true),
+            (removed.to_string(), false),
+            (registered.to_string(), true),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_lock_held_past_the_timeout_answers_the_generic_conflict_and_saves_nothing(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let _holder = pg.hold().await;

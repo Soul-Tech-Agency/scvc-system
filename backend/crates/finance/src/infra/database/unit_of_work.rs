@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseRequestExpenseChanged};
 use shared_kernel::period_lock::share_periods;
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
@@ -2609,7 +2609,7 @@ fn touched_in_order(contracts: &[Contract]) -> Result<Vec<&Contract>, Repository
 }
 
 impl PgUnitOfWork {
-    async fn apply(&self, changes: Changes) -> Result<bool, RepositoryError> {
+    async fn apply(&self, mut changes: Changes) -> Result<bool, RepositoryError> {
         changes.check_salary_month_disjoint()?;
         let mut tx = self.pool.begin().await?;
         lock_periods(&mut tx, &changes).await?;
@@ -2618,7 +2618,7 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
-        lock_purchase_requests(&mut tx, &changes).await?;
+        lock_purchase_requests(&mut tx, &mut changes).await?;
         lock_names(&mut tx, &changes).await?;
         lock_payment_cards(&mut tx, &changes.card_marks).await?;
         for change in &changes.cards {
@@ -2844,9 +2844,13 @@ pub(crate) fn purchase_request_key(company_id: Uuid, purchase_request_id: Uuid) 
 /// the lock, so it sees what the previous holder committed.
 async fn lock_purchase_requests(
     conn: &mut PgConnection,
-    changes: &Changes,
+    changes: &mut Changes,
 ) -> Result<(), RepositoryError> {
-    for (company_id, request_id) in changes.named_purchase_requests() {
+    let requests = changes.named_purchase_requests();
+    if requests.is_empty() {
+        return Ok(());
+    }
+    for (company_id, request_id) in requests {
         sqlx::query("SET LOCAL lock_timeout = '10s'")
             .execute(&mut *conn)
             .await?;
@@ -2872,6 +2876,12 @@ async fn lock_purchase_requests(
             return Err(RepositoryError::Conflict(
                 PURCHASE_REQUEST_HAS_EXPENSE.to_string(),
             ));
+        }
+    }
+    let checked_at = Utc::now();
+    for event in &mut changes.events {
+        if event.event_type == PurchaseRequestExpenseChanged::TYPE {
+            event.occurred_at = checked_at;
         }
     }
     Ok(())

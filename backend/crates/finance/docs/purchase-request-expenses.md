@@ -13,6 +13,8 @@ A purchase request lives in `procurement` (`crates/procurement/CLAUDE.md`): some
 
 ## The event
 
+A register stamps the event's `occurred_at` after the lock and the check, so a register that crosses the removal of the request's earlier expense is told after it.
+
 `PurchaseRequestExpenseChanged` is published in the transaction of the change, with `origin` `input_purchase` or `title` and the record's id:
 
 | When | `recorded` | `amount` |
@@ -23,7 +25,7 @@ A purchase request lives in `procurement` (`crates/procurement/CLAUDE.md`): some
 | that payable's `update` changes its total | `true` | the new total |
 | that payable is removed, or purged while not removed | `false` | its total |
 
-An input purchase reverted (its payable already had a settlement) publishes nothing: it stays the request's expense, as its payable stays.
+An input purchase reverted (its payable already had a settlement) publishes nothing: it stays the request's expense, as its payable stays, so it still holds the request and no other expense may name it.
 
 The request is checked before the transaction, so an `undo_buy` in `procurement` may commit between the check and the register: the expense stays recorded on a request no longer bought, as `crates/procurement/docs/choosing-and-buying.md` keeps it whatever the status.
 

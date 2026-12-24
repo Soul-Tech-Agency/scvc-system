@@ -9053,3 +9053,57 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
         (StatusCode::BAD_REQUEST, "bad_request")
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_category(pool: PgPool) {
+    use crate::application::ports::purchase_request_directory::PurchaseRequestInfo;
+
+    let api = api(&pool).await;
+    let request = Uuid::now_v7();
+    api.purchase_requests.set(
+        api.company_id,
+        PurchaseRequestInfo {
+            id: request,
+            number: "012/2026".to_string(),
+            status: "bought".to_string(),
+            item: "Cimento".to_string(),
+        },
+    );
+    let energy = api.category("Energia").await;
+    let salaries = api.category("Salários").await;
+    api.ok(
+        Method::PATCH,
+        &format!("/categories/{salaries}"),
+        Some(json!({ "is_payroll": true })),
+    )
+    .await;
+    let payable = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Cimento",
+                "category_id": energy, "purchase_request_id": request,
+                "installments": [{ "due_on": "2026-04-10", "amount": 50_000 }]
+            }),
+        )
+        .await;
+    let path = format!("/titles/{}", id(&payable));
+
+    let (status, answer) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "category_id": salaries })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(answer["error"]["code"], "invalid", "{answer}");
+    assert_eq!(answer["error"]["field"], "category_id", "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra."
+    );
+    let kept = api.ok(Method::GET, &path, None).await;
+    assert_eq!(kept["data"]["category_id"], json!(energy));
+}
