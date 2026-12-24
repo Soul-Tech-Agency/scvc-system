@@ -1972,6 +1972,7 @@ async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
         [
             "dashboard._sqlx_migrations 20261224030000 true",
             "printable_forms._sqlx_migrations 20261221120000 true",
+            "printable_forms._sqlx_migrations 20261224180000 true",
         ],
         "only the migrations of dashboard and printable_forms are added at start"
     );
