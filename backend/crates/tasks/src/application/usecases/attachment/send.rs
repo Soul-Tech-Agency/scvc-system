@@ -82,6 +82,17 @@ impl Unsaved {
         self.saved = true;
         delete_all(&*self.file_storage, self.attachment_id, &self.keys).await;
     }
+
+    async fn discard_unless_saved(mut self) {
+        delete_unless_saved(
+            &*self.file_storage,
+            &*self.attachments,
+            (self.company_id, self.observation_id, self.attachment_id),
+            &self.keys,
+        )
+        .await;
+        self.saved = true;
+    }
 }
 
 impl Drop for Unsaved {
@@ -91,24 +102,32 @@ impl Drop for Unsaved {
         }
         let file_storage = self.file_storage.clone();
         let attachments = self.attachments.clone();
-        let (company_id, observation_id, attachment_id) =
-            (self.company_id, self.observation_id, self.attachment_id);
+        let ids = (self.company_id, self.observation_id, self.attachment_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                match attachments
-                    .is_saved(company_id, observation_id, attachment_id)
-                    .await
-                {
-                    Ok(false) => delete_all(&*file_storage, attachment_id, &keys).await,
-                    Ok(true) => {}
-                    Err(_) => tracing::warn!(
-                        %attachment_id,
-                        "could not tell whether a dropped attachment was saved; its objects are kept"
-                    ),
-                }
+                delete_unless_saved(&*file_storage, &*attachments, ids, &keys).await;
             });
         }
+    }
+}
+
+async fn delete_unless_saved(
+    file_storage: &dyn FileStorage,
+    attachments: &dyn AttachmentRepository,
+    (company_id, observation_id, attachment_id): (Uuid, Uuid, Uuid),
+    keys: &[String],
+) {
+    match attachments
+        .is_saved(company_id, observation_id, attachment_id)
+        .await
+    {
+        Ok(false) => delete_all(file_storage, attachment_id, keys).await,
+        Ok(true) => {}
+        Err(_) => tracing::warn!(
+            %attachment_id,
+            "could not tell whether an attachment was saved; its objects are kept"
+        ),
     }
 }
 
@@ -266,7 +285,7 @@ impl SendAttachmentUseCase {
                 return Err(attachment.kind().limit_reached().into());
             }
             Err(error) => {
-                unsaved.discard().await;
+                unsaved.discard_unless_saved().await;
                 return Err(error.into());
             }
         }
@@ -710,6 +729,9 @@ mod tests {
         StallsBeforeCommit,
         StallsAfterCommit,
         StallsAndCannotTell,
+        FailsBeforeCommit,
+        FailsAfterCommit,
+        FailsAndCannotTell,
     }
 
     struct FilledMeanwhile(
@@ -717,6 +739,10 @@ mod tests {
         Insert,
         Arc<tokio::sync::Notify>,
     );
+
+    fn lost_answer() -> shared_kernel::RepositoryError {
+        shared_kernel::RepositoryError::Unexpected("connection lost".into())
+    }
 
     fn filled_meanwhile(world: &World, insert: Insert) -> Arc<FilledMeanwhile> {
         Arc::new(FilledMeanwhile(
@@ -751,7 +777,10 @@ mod tests {
             observation_id: Uuid,
             id: Uuid,
         ) -> Result<bool, shared_kernel::RepositoryError> {
-            if matches!(self.1, Insert::StallsAndCannotTell) {
+            if matches!(
+                self.1,
+                Insert::StallsAndCannotTell | Insert::FailsAndCannotTell
+            ) {
                 return Err(shared_kernel::RepositoryError::Conflict(
                     "locked".to_string(),
                 ));
@@ -774,6 +803,11 @@ mod tests {
                     self.0.add(attachment, action).await?;
                     self.2.notify_one();
                     std::future::pending().await
+                }
+                Insert::FailsBeforeCommit => Err(lost_answer()),
+                Insert::FailsAfterCommit | Insert::FailsAndCannotTell => {
+                    self.0.add(attachment, action).await?;
+                    Err(lost_answer())
                 }
             }
         }
@@ -811,6 +845,73 @@ mod tests {
         assert_eq!(limit(result), "Esta observação já tem 10 fotos.");
         assert!(world.storage.keys().is_empty());
         assert_eq!(world.storage.deleted().len(), 2);
+    }
+
+    async fn save_answers_an_error(world: &World, insert: Insert) {
+        let observation = inspection(world);
+        let mut lookups = world.lookups();
+        lookups.attachments = filled_meanwhile(world, insert);
+        let usecase =
+            SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
+        let owner = world.owner();
+        let permit = usecase.authorize(&owner, observation.id()).await.unwrap();
+
+        let result = usecase
+            .handle(
+                &owner,
+                SendAttachmentRequest {
+                    permit,
+                    body: chunks(&photo(8, 8, ImageFormat::Png), 7),
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result.err(),
+            Some(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Unexpected(_)
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_save_committed_that_answers_an_error_keeps_the_objects() {
+        let world = World::new();
+
+        save_answers_an_error(&world, Insert::FailsAfterCommit).await;
+
+        let saved = world.store.attachments();
+        assert_eq!(saved.len(), 1);
+        assert!(world.storage.object(&saved[0].key()).is_some());
+        assert!(
+            world
+                .storage
+                .object(&saved[0].preview_key().unwrap())
+                .is_some()
+        );
+        assert!(world.storage.deleted().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_save_not_made_that_answers_an_error_deletes_the_objects() {
+        let world = World::new();
+
+        save_answers_an_error(&world, Insert::FailsBeforeCommit).await;
+
+        assert!(world.store.attachments().is_empty());
+        assert!(world.storage.keys().is_empty());
+        assert_eq!(world.storage.deleted().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_save_that_answers_an_error_keeps_the_objects_when_it_cannot_tell_whether_it_was_made()
+     {
+        let world = World::new();
+
+        save_answers_an_error(&world, Insert::FailsAndCannotTell).await;
+
+        assert_eq!(world.storage.keys().len(), 2);
+        assert!(world.storage.deleted().is_empty());
     }
 
     async fn cut(
