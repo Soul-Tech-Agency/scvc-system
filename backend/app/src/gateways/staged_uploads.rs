@@ -363,8 +363,12 @@ impl PgStagedUploads {
             Ok(Recorded::Ended) => StagedRefusal::expired(),
             Err(error) => error,
         };
-        if matches!(self.exists(id).await, Ok(false)) {
-            self.discard(&key).await;
+        match self.exists(id).await {
+            Ok(true) => {}
+            Ok(false) => self.discard(&key).await,
+            Err(error) => {
+                tracing::warn!(error = %error, "could not tell whether a part's upload still exists; its object is kept");
+            }
         }
         Err(refusal)
     }

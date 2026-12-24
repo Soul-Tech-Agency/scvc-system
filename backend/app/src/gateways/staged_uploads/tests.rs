@@ -195,6 +195,12 @@ impl Staging {
         .await;
     }
 
+    async fn sweep(&self) -> Result<crate::jobs::upload_sessions::Swept, UseCaseError> {
+        let mut cursor = (DateTime::UNIX_EPOCH, Uuid::nil());
+        let storage = self.storage.as_ref();
+        crate::jobs::upload_sessions::sweep(&self.pool, storage, 200, &mut cursor).await
+    }
+
     async fn sessions(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM upload.sessions")
             .fetch_one(&self.pool)
@@ -730,9 +736,7 @@ async fn a_part_of_an_upload_that_ended_meanwhile_is_left_to_the_sweep(pool: PgP
     .execute(&staging.pool)
     .await
     .unwrap();
-    crate::jobs::upload_sessions::sweep(&staging.pool, staging.storage.as_ref(), 200)
-        .await
-        .unwrap();
+    staging.sweep().await.unwrap();
     assert!(staging.storage.keys().is_empty());
 }
 
@@ -773,6 +777,27 @@ async fn a_failed_commit_leaves_the_object_and_the_same_part_is_sent_again(pool:
         .store_part(staging.owner, id, fake_part(1, b"one"))
         .await;
     assert!(again.is_ok());
+}
+
+#[sqlx::test]
+async fn a_part_whose_upload_could_not_be_checked_is_kept_with_a_warning(pool: PgPool) {
+    let staging = staging(pool).await;
+    let id = session_of(staging.open(&declared(100, [1; 32])).await).id;
+    staging.pool.close().await;
+    let log = Log::default();
+    let logging = log.start();
+
+    let failed = staging
+        .uploads
+        .store_part(staging.owner, id, fake_part(1, b"one"))
+        .await;
+
+    drop(logging);
+    assert!(matches!(failed, Err(UseCaseError::Repository(_))));
+    assert!(staging.storage.object(&staging.key(id, 1)).is_some());
+    let text = log.text();
+    assert!(text.contains("could not tell whether a part's upload still exists"));
+    assert!(!text.contains(&id.to_string()));
 }
 
 #[sqlx::test]
@@ -1005,7 +1030,7 @@ async fn a_claim_and_the_sweep_at_once_leave_one_winner(pool: PgPool) {
 
         let (claim, swept) = tokio::join!(staging.claim(id), async {
             tokio::time::sleep(std::time::Duration::from_millis(3)).await;
-            crate::jobs::upload_sessions::sweep(&staging.pool, staging.storage.as_ref(), 200).await
+            staging.sweep().await
         });
 
         swept.unwrap();
@@ -1285,9 +1310,7 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
             id,
         )
         .await;
-    crate::jobs::upload_sessions::sweep(&staging.pool, staging.storage.as_ref(), 200)
-        .await
-        .unwrap();
+    staging.sweep().await.unwrap();
 
     let log = log.text();
     assert!(log.contains("the log is on"));

@@ -2457,138 +2457,189 @@ async fn qa_pa1_payroll_uploads_take_the_held_body_slots_and_answer_busy(pool: P
     assert!(!status.is_server_error(), "{status} {body}");
 }
 
+struct StagedRun {
+    token: String,
+    company: String,
+    run: String,
+}
+
+impl StagedRun {
+    async fn start(api: &Running) -> Self {
+        let token = api.sign_up_and_log_in().await;
+        let company = second_company(api, &token).await;
+        let ana = employee(
+            api,
+            &token,
+            &company,
+            "Ana Lima",
+            "123.456.789-09",
+            "Tratorista",
+        )
+        .await;
+        let rubric = earning_rubric(api, &token, &company).await;
+        let run = ok(
+            api,
+            &token,
+            &company,
+            "POST",
+            "/payroll/runs",
+            Some(json!({
+            "competence": "2026-10-01", "run_type": "monthly",
+            "reported": { "earnings": 300_000, "deductions": 0, "net": 300_000 },
+            "employees": [line(&ana.employee, json!("Tratorista"), &rubric, 300_000)] })),
+        )
+        .await;
+        let run = run["data"]["id"].as_str().unwrap().to_string();
+        Self {
+            token,
+            company,
+            run,
+        }
+    }
+
+    fn request(&self, method: &str, path: &str) -> axum::http::request::Builder {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", "https://app.example.com")
+            .header("cookie", format!("session={}", self.token))
+            .header("x-company-id", &self.company)
+    }
+
+    async fn open(&self, api: &Running, bytes: &[u8]) -> String {
+        let (status, _, opened) = api
+            .call(
+                "POST",
+                "/uploads",
+                Some(&self.token),
+                Some(&self.company),
+                Some(json!({
+                    "purpose": "payroll_run_document",
+                    "target": { "run_id": self.run },
+                    "size_bytes": bytes.len(),
+                    "sha256": sha256_hex(bytes),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        opened["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn sent(&self, api: &Running, bytes: &'static [u8]) -> String {
+        let id = self.open(api, bytes).await;
+        let part = self
+            .request("PUT", &format!("/uploads/{id}/parts/1"))
+            .header("content-type", "application/octet-stream")
+            .header("content-length", bytes.len())
+            .header("part-sha256", sha256_hex(bytes))
+            .body(Body::from(bytes))
+            .unwrap();
+        let sent = api.router.clone().oneshot(part).await.unwrap();
+        assert_eq!(sent.status(), StatusCode::OK);
+        id
+    }
+
+    fn attach(
+        &self,
+        api: &Running,
+        id: &str,
+    ) -> impl Future<Output = (StatusCode, Value)> + Send + 'static {
+        let form = [
+            ("document_date", "2026-11-05"),
+            ("upload_id", id),
+            ("file_name", "folha-10.pdf"),
+        ]
+        .map(|(name, value)| {
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+        })
+        .concat();
+        let attach = self
+            .request("POST", &format!("/payroll/runs/{}/documents", self.run))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(format!("{form}--{BOUNDARY}--\r\n")))
+            .unwrap();
+        let answer = api.router.clone().oneshot(attach);
+        async move {
+            let answer = answer.await.unwrap();
+            let status = answer.status();
+            let bytes = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap())
+        }
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+async fn upload_state(api: &Running, id: &str) -> String {
+    sqlx::query_scalar("SELECT state FROM upload.sessions WHERE id = $1::uuid")
+        .bind(id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
+}
+
 /// ADR 0029 over the whole app: the accountant's PDF opened, sent in one part and attached by
-/// `upload_id`; a key never opens an upload; the member's removal cancels what is still open.
+/// `upload_id`; the same upload again is over, and the same bytes in a new upload find the same
+/// document; the member's removal cancels what is still open.
 #[sqlx::test]
 async fn a_run_document_sent_in_parts_is_attached_through_the_real_router(pool: PgPool) {
     let api = Running::start(pool).await;
-    let token = api.sign_up_and_log_in().await;
-    let company = second_company(&api, &token).await;
-    let ana = employee(
-        &api,
-        &token,
-        &company,
-        "Ana Lima",
-        "123.456.789-09",
-        "Tratorista",
-    )
-    .await;
-    let rubric = earning_rubric(&api, &token, &company).await;
-    let run = ok(
-        &api,
-        &token,
-        &company,
-        "POST",
-        "/payroll/runs",
-        Some(json!({
-        "competence": "2026-10-01", "run_type": "monthly",
-        "reported": { "earnings": 300_000, "deductions": 0, "net": 300_000 },
-        "employees": [line(&ana.employee, json!("Tratorista"), &rubric, 300_000)] })),
-    )
-    .await;
-    let run = run["data"]["id"].as_str().unwrap().to_string();
-    let hex = |bytes: &[u8]| {
-        use sha2::{Digest, Sha256};
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
-    let input = |bytes: &[u8]| {
-        json!({
-            "purpose": "payroll_run_document",
-            "target": { "run_id": run },
-            "size_bytes": bytes.len(),
-            "sha256": hex(bytes),
-        })
-    };
-    let open = |bytes: &[u8]| {
-        api.call(
-            "POST",
-            "/uploads",
-            Some(&token),
-            Some(&company),
-            Some(input(bytes)),
-        )
-    };
+    let staged = StagedRun::start(&api).await;
 
-    let (status, _, opened) = open(PDF).await;
-    assert_eq!(status, StatusCode::CREATED, "{opened}");
-    let id = opened["data"]["id"].as_str().unwrap().to_string();
-    let part = Request::builder()
-        .method("PUT")
-        .uri(format!("/uploads/{id}/parts/1"))
-        .header("origin", "https://app.example.com")
-        .header("cookie", format!("session={token}"))
-        .header("x-company-id", &company)
-        .header("content-type", "application/octet-stream")
-        .header("content-length", PDF.len())
-        .header("part-sha256", hex(PDF))
-        .body(Body::from(PDF))
-        .unwrap();
-    let sent = api.router.clone().oneshot(part).await.unwrap();
-    assert_eq!(sent.status(), StatusCode::OK);
+    let id = staged.sent(&api, PDF).await;
+    let (status, attached) = staged.attach(&api, &id).await;
+    assert_eq!(status, StatusCode::CREATED, "{attached}");
+    assert_eq!(upload_state(&api, &id).await, "settled");
 
-    let form = [
-        ("document_date", "2026-11-05"),
-        ("upload_id", id.as_str()),
-        ("file_name", "folha-10.pdf"),
-    ]
-    .map(|(name, value)| {
-        format!(
-            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
-        )
-    })
-    .concat();
-    let attach = Request::builder()
-        .method("POST")
-        .uri(format!("/payroll/runs/{run}/documents"))
-        .header("origin", "https://app.example.com")
-        .header("cookie", format!("session={token}"))
-        .header("x-company-id", &company)
-        .header(
-            "content-type",
-            format!("multipart/form-data; boundary={BOUNDARY}"),
-        )
-        .body(Body::from(format!("{form}--{BOUNDARY}--\r\n")))
-        .unwrap();
-    let attached = api.router.clone().oneshot(attach).await.unwrap();
-    assert_eq!(attached.status(), StatusCode::CREATED);
-    let state = async |id: &str| -> String {
-        sqlx::query_scalar("SELECT state FROM upload.sessions WHERE id = $1::uuid")
-            .bind(id)
-            .fetch_one(&api.pool)
-            .await
-            .unwrap()
-    };
-    assert_eq!(state(&id).await, "settled");
-    let key: String =
+    let (status, over) = staged.attach(&api, &id).await;
+    assert_eq!(status, StatusCode::GONE, "{over}");
+    assert_eq!(over["error"]["code"], "upload_expired");
+
+    let same_bytes = staged.sent(&api, PDF).await;
+    assert_ne!(same_bytes, id);
+    let (status, found) = staged.attach(&api, &same_bytes).await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found["data"]["id"], attached["data"]["id"]);
+    assert_eq!(upload_state(&api, &same_bytes).await, "settled");
+
+    let keys: Vec<String> =
         sqlx::query_scalar("SELECT storage_key FROM payroll.documents WHERE company_id = $1::uuid")
-            .bind(&company)
-            .fetch_one(&api.pool)
+            .bind(&staged.company)
+            .fetch_all(&api.pool)
             .await
             .unwrap();
-    assert!(api.file_storage.get(&key).await.unwrap().is_some());
+    assert_eq!(keys.len(), 1);
+    assert!(api.file_storage.get(&keys[0]).await.unwrap().is_some());
 
-    let (status, _, left) = open(b"%PDF-1.7 another").await;
-    assert_eq!(status, StatusCode::CREATED, "{left}");
-    let left = left["data"]["id"].as_str().unwrap().to_string();
-    let (status, _, elsewhere) = api
+    let left = staged.open(&api, b"%PDF-1.7 another").await;
+    let elsewhere = api.company_of(&staged.token).await;
+    let (status, _, hidden) = api
         .call(
             "GET",
             &format!("/uploads/{left}"),
-            Some(&token),
-            Some(&api.company_of(&token).await),
+            Some(&staged.token),
+            Some(&elsewhere),
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{elsewhere}");
+    assert_eq!(status, StatusCode::NOT_FOUND, "{hidden}");
     let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM upload.sessions LIMIT 1")
         .fetch_one(&api.pool)
         .await
         .unwrap();
     let removed = shared_kernel::events::MemberRemoved {
-        company_id: company.parse().unwrap(),
+        company_id: staged.company.parse().unwrap(),
         user_id,
         removed_at: Utc::now(),
     };
@@ -2604,6 +2655,77 @@ async fn a_run_document_sent_in_parts_is_attached_through_the_real_router(pool: 
     .unwrap();
     transaction.commit().await.unwrap();
     api.dispatcher.deliver_pending().await;
-    assert_eq!(state(&left).await, "canceled");
-    assert_eq!(state(&id).await, "settled");
+    assert_eq!(upload_state(&api, &left).await, "canceled");
+    assert_eq!(upload_state(&api, &id).await, "settled");
+}
+
+/// A storage whose reads of staged parts wait for `reads`.
+struct SlowParts {
+    files: shared_kernel::storage::InMemoryFileStorage,
+    reading: tokio::sync::Semaphore,
+    reads: tokio::sync::Semaphore,
+}
+
+#[async_trait::async_trait]
+impl shared_kernel::storage::FileStorage for SlowParts {
+    async fn put(
+        &self,
+        key: &str,
+        body: shared_kernel::storage::ByteStream,
+    ) -> Result<(), shared_kernel::UseCaseError> {
+        self.files.put(key, body).await
+    }
+
+    async fn get(
+        &self,
+        key: &str,
+    ) -> Result<Option<shared_kernel::storage::StoredFile>, shared_kernel::UseCaseError> {
+        if key.starts_with("upload/") {
+            self.reading.add_permits(1);
+            self.reads.acquire().await.unwrap().forget();
+        }
+        self.files.get(key).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), shared_kernel::UseCaseError> {
+        self.files.delete(key).await
+    }
+
+    async fn delete_prefix(&self, prefix: &str) -> Result<u64, shared_kernel::UseCaseError> {
+        self.files.delete_prefix(prefix).await
+    }
+}
+
+/// A request cut while the file is copied gives the upload back at once, not after the
+/// 15-minute lease, and the retry attaches it.
+#[sqlx::test]
+async fn a_run_document_cut_during_the_copy_gives_the_upload_back_at_once(pool: PgPool) {
+    let storage = Arc::new(SlowParts {
+        files: Default::default(),
+        reading: tokio::sync::Semaphore::new(0),
+        reads: tokio::sync::Semaphore::new(0),
+    });
+    let gateways = Gateways {
+        file_storage: storage.clone(),
+        ..gateways()
+    };
+    let api = Running::start_with_gateways(pool, config(Environment::Production), gateways).await;
+    let staged = StagedRun::start(&api).await;
+    let id = staged.sent(&api, PDF).await;
+
+    let request = tokio::spawn(staged.attach(&api, &id));
+    storage.reading.acquire().await.unwrap().forget();
+    assert_eq!(upload_state(&api, &id).await, "claimed");
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+
+    let started = std::time::Instant::now();
+    while upload_state(&api, &id).await != "complete" {
+        assert!(started.elapsed().as_secs() < 5, "the upload is still held");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    storage.reads.add_permits(1);
+    let (status, attached) = staged.attach(&api, &id).await;
+    assert_eq!(status, StatusCode::CREATED, "{attached}");
+    assert_eq!(upload_state(&api, &id).await, "settled");
 }

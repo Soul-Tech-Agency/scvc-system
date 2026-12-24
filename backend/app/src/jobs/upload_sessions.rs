@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -15,16 +15,28 @@ const EVERY: Duration = Duration::from_secs(5 * 60);
 const BATCH: i64 = 200;
 const FAILURES_IN_A_ROW: usize = 5;
 
+/// The ended upload the cleanup tried last, by the order it takes them.
+type Cursor = (DateTime<Utc>, Uuid);
+
+const FROM_THE_START: Cursor = (DateTime::UNIX_EPOCH, Uuid::nil());
+
+/// The cleanup's cursor lives as long as the job: a restart begins again from the oldest.
 pub fn job(file_storage: Arc<dyn FileStorage>) -> Job {
+    let cursor = Arc::new(Mutex::new(FROM_THE_START));
     Job::new(
         "upload_sessions",
         AFTER_STARTUP,
         EVERY,
         move |pool, _request_id| {
             let file_storage = file_storage.clone();
+            let cursor = cursor.clone();
             Box::pin(async move {
-                let swept = sweep(&pool, file_storage.as_ref(), BATCH).await;
-                report(&pool, &METER).await?;
+                let mut after = *cursor.lock().unwrap_or_else(PoisonError::into_inner);
+                let swept = sweep(&pool, file_storage.as_ref(), BATCH, &mut after).await;
+                *cursor.lock().unwrap_or_else(PoisonError::into_inner) = after;
+                if let Err(error) = report(&pool, &METER).await {
+                    tracing::error!(error = %error, "the upload part pool line was not written");
+                }
                 let swept = swept?;
                 Ok(swept.leases + swept.expired + swept.cleaned + swept.forgotten)
             })
@@ -46,11 +58,12 @@ pub async fn sweep(
     pool: &PgPool,
     file_storage: &dyn FileStorage,
     batch: i64,
+    after: &mut Cursor,
 ) -> Result<Swept, UseCaseError> {
     Ok(Swept {
         leases: in_batches(pool, END_LEASES, batch).await?,
         expired: in_batches(pool, EXPIRE, batch).await?,
-        cleaned: clean(pool, file_storage, batch).await?,
+        cleaned: clean(pool, file_storage, batch, after).await?,
         forgotten: in_batches(pool, FORGET, batch).await?,
     })
 }
@@ -153,14 +166,16 @@ async fn in_batches(
     }
 }
 
-/// Deletes the parts of the ended uploads. Failures in a row mean the storage is down: the run
-/// stops there and the next one continues.
+/// Deletes the parts of the ended uploads that come after the cursor. Failures in a row mean the
+/// storage is down: the run stops there, and the next one begins after the last one tried, so
+/// those that always fail don't hold the others. A run that reaches the end sends the cursor back
+/// to the start.
 async fn clean(
     pool: &PgPool,
     file_storage: &dyn FileStorage,
     batch: i64,
+    after: &mut Cursor,
 ) -> Result<usize, UseCaseError> {
-    let mut after = (DateTime::<Utc>::UNIX_EPOCH, Uuid::nil());
     let mut cleaned = 0;
     let mut kept = 0;
     let mut in_a_row = 0;
@@ -172,11 +187,12 @@ async fn clean(
             .fetch_all(pool)
             .await
             .map_err(database)?;
-        let Some((last, _, _, last_ended_at)) = ended.last() else {
+        if ended.is_empty() {
+            *after = FROM_THE_START;
             break;
-        };
-        after = (*last_ended_at, *last);
-        for (id, company_id, parts_total, _) in ended {
+        }
+        for (id, company_id, parts_total, ended_at) in ended {
+            *after = (ended_at, id);
             if let Err(error) = delete_parts(file_storage, company_id, id, parts_total).await {
                 tracing::warn!(error = %error, "the parts of an ended upload were not deleted");
                 kept += 1;

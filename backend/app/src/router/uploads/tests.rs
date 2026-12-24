@@ -465,7 +465,7 @@ async fn an_open_takes_a_body_of_at_most_sixteen_kilobytes(pool: PgPool) {
     input["target"]["padding"] = json!("x".repeat(16 * 1024));
     let refused = api.open(&input).await;
 
-    assert!(refused.status.is_client_error(), "{}", refused.status);
+    assert_eq!(refused.code(), (400, "bad_request"));
     assert_eq!(api.precheck.calls.lock().unwrap().len(), calls);
 }
 

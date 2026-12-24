@@ -5,6 +5,14 @@ use shared_kernel::storage::InMemoryFileStorage;
 use super::*;
 use crate::jobs::{Outcome, run_once};
 
+async fn sweep(
+    pool: &PgPool,
+    storage: &InMemoryFileStorage,
+    batch: i64,
+) -> Result<Swept, UseCaseError> {
+    super::sweep(pool, storage, batch, &mut { FROM_THE_START }).await
+}
+
 struct Row {
     state: &'static str,
     expires: &'static str,
@@ -191,29 +199,80 @@ async fn a_storage_error_keeps_one_upload_for_the_next_run_and_cleans_the_others
 }
 
 #[sqlx::test]
-async fn a_storage_that_is_down_stops_the_cleanup_and_the_next_run_continues(pool: PgPool) {
+async fn the_uploads_that_always_fail_never_hold_the_cleanup_of_the_others(pool: PgPool) {
     sqlx::migrate!().run(&pool).await.unwrap();
-    let storage = InMemoryFileStorage::default();
+    let storage = Arc::new(InMemoryFileStorage::default());
+    let job = job(storage.clone());
     let company_id = Uuid::now_v7();
     let mut ids = Vec::new();
     for _ in 0..FAILURES_IN_A_ROW + 2 {
         ids.push(insert(&pool, company_id, &ENDED).await);
     }
-    let last = part_key(company_id, ids[FAILURES_IN_A_ROW + 1], 1);
-    storage.insert(&last, b"kept");
-    for id in &ids[..FAILURES_IN_A_ROW] {
-        storage.fail_deletes_of(&part_key(company_id, *id, 1), true);
+    let (stuck, good) = ids.split_at(FAILURES_IN_A_ROW);
+    for id in stuck {
+        storage.fail_deletes_of(&part_key(company_id, *id, 2), true);
+    }
+    let first_parts = || {
+        for id in stuck {
+            storage.insert(&part_key(company_id, *id, 1), b"tried");
+        }
+    };
+
+    first_parts();
+    assert_eq!(run_once(&pool, &job).await, Outcome::Ran(0));
+    assert!(storage.keys().is_empty());
+
+    first_parts();
+    assert_eq!(run_once(&pool, &job).await, Outcome::Ran(2));
+    assert_eq!(storage.keys().len(), FAILURES_IN_A_ROW);
+    for id in good {
+        assert_eq!(state(&pool, *id).await, is("canceled", true, true));
     }
 
-    assert_eq!(sweep(&pool, &storage, 200).await.unwrap().cleaned, 0);
-    assert!(storage.object(&last).is_some());
-
-    for id in &ids[..FAILURES_IN_A_ROW] {
-        storage.fail_deletes_of(&part_key(company_id, *id, 1), false);
+    assert_eq!(run_once(&pool, &job).await, Outcome::Ran(0));
+    assert!(storage.keys().is_empty());
+    for id in stuck {
+        assert_eq!(state(&pool, *id).await, is("canceled", true, false));
     }
-    let swept = sweep(&pool, &storage, 200).await.unwrap();
-    assert_eq!(swept.cleaned, FAILURES_IN_A_ROW + 2);
-    assert_eq!(storage.object(&last), None);
+}
+
+#[sqlx::test]
+async fn a_failed_pool_line_and_a_failed_sweep_never_hide_each_other(pool: PgPool) {
+    sqlx::migrate!().run(&pool).await.unwrap();
+    let job = job(Arc::new(InMemoryFileStorage::default()));
+    insert(&pool, Uuid::now_v7(), &ENDED).await;
+    let break_with = async |change: &'static str| {
+        sqlx::raw_sql(change).execute(&pool).await.unwrap();
+        let log = Log::default();
+        let writer = log.clone();
+        let logging = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        let outcome = run_once(&pool, &job).await;
+        drop(logging);
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        (outcome, text)
+    };
+
+    let (swept, text) =
+        break_with("ALTER TABLE upload.sessions RENAME COLUMN size_bytes TO size").await;
+    assert_eq!(swept, Outcome::Ran(1));
+    assert!(
+        text.contains("the upload part pool line was not written"),
+        "{text}"
+    );
+
+    let (failed, text) = break_with(
+        "ALTER TABLE upload.sessions RENAME COLUMN size TO size_bytes;
+         ALTER TABLE upload.sessions RENAME COLUMN leased_until TO leased",
+    )
+    .await;
+    assert_eq!(failed, Outcome::Failed);
+    assert!(text.contains("upload part pool peak_in_flight="), "{text}");
+    assert!(text.contains("job failed"), "{text}");
 }
 
 #[derive(Clone, Default)]
