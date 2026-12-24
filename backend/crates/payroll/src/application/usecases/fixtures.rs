@@ -68,6 +68,13 @@ impl World {
     }
 }
 
+/// Drops the request while it waits, as a client that goes away, and lets its cleanup run.
+pub async fn interrupted(request: impl Future) {
+    let wait = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(wait, request).await.is_err());
+    tokio::time::sleep(wait).await;
+}
+
 pub fn forbidden(result: Result<impl std::fmt::Debug, UseCaseError>) -> &'static str {
     match result {
         Err(UseCaseError::Forbidden(permission)) => permission,
@@ -101,13 +108,13 @@ pub mod october {
     use chrono::Utc;
     use uuid::Uuid;
 
-    use super::World;
-    use crate::application::usecases::run::record::RecordRunRequest;
+    use super::{World, folha};
+    use crate::application::usecases::run::record::{RecordRunRequest, RecordRunUseCase};
     use crate::application::usecases::run::{
         ReportedTotalsInput, RubricLineInput, RunEmployeeInput,
     };
     use crate::enterprise::entities::rubric::{Rubric, farm_october_2026};
-    use crate::farm_2026_10::{REPORTED_DEDUCTIONS, REPORTED_EARNINGS, employees};
+    use crate::farm_2026_10::{REPORTED_DEDUCTIONS, REPORTED_EARNINGS, REPORTED_NET, employees};
 
     pub struct October {
         pub rubrics: Vec<Rubric>,
@@ -167,6 +174,24 @@ pub mod october {
             inputs,
             partners,
         }
+    }
+
+    pub async fn october_run(world: &mut World) -> Uuid {
+        let october = seed(world);
+        RecordRunUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.directories(),
+        )
+        .handle(
+            &folha(world.company_id),
+            record_request(&october, REPORTED_NET),
+        )
+        .await
+        .unwrap()
+        .data
+        .run
+        .id()
     }
 
     pub fn record_request(october: &October, net: i64) -> RecordRunRequest {

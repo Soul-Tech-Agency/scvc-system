@@ -99,9 +99,19 @@ export function useTerminateEmployee(id: string) {
 }
 
 export function useRemoveEmployee() {
-  return useStaffMutation(
-    async (id: string) => dataOf(await api.DELETE("/employees/{id}", { params: { path: { id } } })).data,
-  );
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      dataOf(await api.DELETE("/employees/{id}", { params: { path: { id } } })).data,
+    onSuccess: async (_data, id) => {
+      await queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "none" });
+      await queryClient.refetchQueries({
+        queryKey: staffKeys.all,
+        type: "active",
+        predicate: (query) => !query.queryKey.includes(id),
+      });
+    },
+  });
 }
 
 export function usePartnerOf(partnerId: string, { enabled = true } = {}) {

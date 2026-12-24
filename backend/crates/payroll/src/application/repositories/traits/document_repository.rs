@@ -23,6 +23,15 @@ pub trait DocumentRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// Whether the document's row is there, read under the run's lock: an attach whose commit is
+    /// still in progress is waited for, up to a limit that answers an error.
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        run_id: Uuid,
+        document_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
     async fn detach(
         &self,
         link: &RunDocument,

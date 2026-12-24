@@ -12,10 +12,8 @@ Production: `build/first-round` = main 786f489ec (PR #49, #129 deploy 2 + Sicred
 
 | Slice | Status | Branch / head | Next step on resume |
 |---|---|---|---|
-| #87 1-I backend (printable forms: issuer own-only, issued_by_name, file_size, from/to) | backend-qa, Code Reviewer, QA [Security] APPROVED b57d52a70 (QA tests agent/forms-int-qa 41198070e); merged with main 566c6b524, advisories accepted by the user 2026-12-24 (deny.toml/audit.toml, plus chrono/chrono-tz sync), openapi regenerated | agent/forms-int 30f0960d3 | finish the backend full validation (workspace tests, migration gate vs 786f489ec, audit/license) after merging main again (PR #51 docs only) |
-| #87 1-F frontend (screens) | Code Reviewer and QA [Security] APPROVED d9f2d5f27; frontend-qa green so far on d9f2d5f27 (lint, typecheck, build, forms e2e 67 passed, forms-qa3 11 tests); I-3 + CR lows/nits fixed | agent/fe-forms e96092f75; QA agent/fe-forms-qa2 253ec7593 | frontend-qa checks the delta d9f2d5f27..e96092f75 and gives the verdict; then frontend merges agent/forms-int and regenerates schema.ts |
-| #87 release | waiting on the two rows above | — | full §10 verification with e2e on one merged revision; user approves the AC-71 golden PDF/PNG; PR, merge, `build/first-round`, user redeploy; delivery log |
-| #80 custom dashboard S1 | ADR 0030 Delta 4 merged (PR #51): drift check done, formula depth resolved (12 leaves, depth 12), no user decision | main | after #87 merges (user: "depois disso"): wave 1 = S1-D dashboard crate, S1-Q finance, S1-Q inventory, S1-FE module (4 writers); wave 2 S1-K + S1-P after forms-int merges; wave 3 S1-A; wave 4 FE integration (plan in ADR 0030 D12) |
+| #87 slice 1 release | merged: PR #53, main 203508eae (tested revision ed786b14c) | — | user: `build/first-round` and redeploy; the §10 matrix before production is green on 203508eae; log `log/2026-12-24-printable-forms-slice-1.md` |
+| #80 custom dashboard S1 | wave 1 approved in every gate: S1-D d3006aa8f, S1-Q inventory edb260780, S1-Q finance ca1826241 | agent/dash-core, agent/dash-q-inventory, agent/dash-q-finance | the three plus main are on agent/dash-core b2740df5e (14,344 backend tests passed); PR after the deploy decision on #87; then S1-K, S1-P, S1-A; S1-FE waits for the user's go |
 | Docs follow-ups | open | — | 0045 fragment `removed` "always false"; errors-and-http.md `ErrorDetail.differences` widened from u16; printable_forms index.md:215 "ticks Ver" leftover; data_export LEIA-ME `formularios`; issue.md picker needs `partner:read`; #87 binary size delta |
 
 For the user on resume: approve the AC-71 golden PDF/PNG of #87; the #87 review lists (24 h PDF cache) and the earlier #129 rulings listed in decisions.md under "for the user's review".
@@ -31,7 +29,7 @@ For the user on resume: approve the AC-71 golden PDF/PNG of #87; the #87 review 
 | Switch `main` to `build/first-round` (G3) | Maestro | done 2026-11-26: origin/main = ed520ad6 (force-with-lease; backup/main-antes-troca, archive branch and tag hold 0240a25f) | origin/main ed520ad6 | — | user: default branch and force-push protection on GitHub |
 
 | Module rules 2026-11-27 | Product Owner | written (agent/po-rules 0b9f8743): auth SEC-04/R-01, platform admin, name review, inventory ids, notification, fiscal; specs #98 fee table, #99 FIFO by safra; backlog #89-#105; pre-first-client proposal | agent/po-rules 0b9f8743 | 13 new questions (fee table, FIFO, alerts, texts) and the pre-first-client list wait on the user | user answers |
-| #89 SEC-04 constant-time login | — | QA verified at a630b6c3; parked for Phase 2 (user DEV-1, with #88) | agent/b89 a630b6c3 | two questions to the user (below) | Phase 2 |
+| #89 SEC-04 constant-time login | — | slice 1 merged (PR #56, d7f2ed98a, 2026-12-24); not deployed | main | | Phase 2 |
 | Phase 1 e2e follow-up (1.F-13) | frontend-dev (session scvc-system-20, agent/e2e13), user OK 2026-12-02 09:45 | found 2026-11-30: e2e failing on main too (shared-accounts-delta contrast, finance-commerce-*, finance-brokerage, contract-buyers-qa:99 Escape race, popover-closing race in brokerage world :291 and qa-h4; lists.spec:607 tablet 44 px check fails at 43.99997 by sub-pixel) | — | WIP slot | test-only fix branch after fdue |
 | System dossier | Maestro | delivered (agent/dossier 21bf45bb, docs/review/system-dossier) | agent/dossier | — | — |
 
@@ -99,7 +97,7 @@ Times in America/Sao_Paulo; "—" not reached. Steps: request · spec · impleme
 | Chunked upload (0029), custom dashboard (0030) | Full | migrations, external input | — | ADRs approved, texts pending | — | — | — | — | — | — |
 | #87 printable forms | Full | migration (DBA slice 1) | — | spec v5, ADR 0035 | — | — | — | — | — | — |
 | 1.F-13 e2e races | Fast | tests only | 11-30 | — | 12-02 09:45 → d2028a4e (agent/e2e13); product defect found: mobile quality-items sheet steals focus after "Adicionar N itens" (finance, not fixed); `heavy` not installed | review 12-02 (frontend-qa) | — | — | — | — | — |
-| #89 SEC-04 (parked) | Full | authentication | — | — | done | QA verified | — | — | — | — |
+| #89 SEC-04 | Full | authentication | — | — | done | QA verified | — | — | — | — |
 | Module rules (PO, waiting answers) | Fast | docs only | 11-27 | — | — | — | — | — | — | — |
 
 ## Open with the user

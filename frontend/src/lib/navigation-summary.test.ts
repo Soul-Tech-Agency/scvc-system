@@ -2,29 +2,35 @@ import { describe, expect, it } from "vitest";
 
 import type { Membership } from "@/lib/permissions";
 
-import { NAV_ITEMS, homeHref, visibleNavigation } from "./navigation";
+import { NAV_ITEMS, activeNavHref, homeHref, visibleNavigation } from "./navigation";
 
 const owner: Membership = { role: "owner", permissions: [] };
 const restricted = (...permissions: string[]): Membership => ({ role: "restricted", permissions });
 
-function labelsOf(kind: "farm" | "grain_merchant", membership: Membership): string[] {
-  return visibleNavigation(kind, membership, NAV_ITEMS).flatMap((section) => section.items.map((item) => item.label));
-}
-
 describe("the Resumo entry of the sidebar", () => {
-  it("is the first entry for who can read contracts, in both company kinds", () => {
-    expect(labelsOf("farm", restricted("contract:read"))[0]).toBe("Resumo");
-    expect(labelsOf("grain_merchant", owner)[0]).toBe("Resumo");
-    expect(visibleNavigation("farm", owner, NAV_ITEMS)[0].items[0].href).toBe("/");
+  it("is the first entry for every member of both company kinds, and opens the panel", () => {
+    for (const kind of ["farm", "grain_merchant"] as const) {
+      for (const membership of [owner, restricted("contract:read"), restricted("partner:read"), restricted()]) {
+        const [first] = visibleNavigation(kind, membership, NAV_ITEMS, { isEmployee: true });
+        expect(first.label).toBe("Geral");
+        expect(first.items.map((item) => [item.label, item.href])).toEqual([["Resumo", "/painel"]]);
+      }
+    }
   });
 
-  it("is hidden for who cannot read contracts", () => {
-    expect(labelsOf("farm", restricted("partner:read"))).not.toContain("Resumo");
-    expect(labelsOf("grain_merchant", restricted())).not.toContain("Resumo");
+  it("is current on the home, on the panel and on its editor, and nowhere else", () => {
+    expect(activeNavHref("/", NAV_ITEMS)).toBe("/painel");
+    expect(activeNavHref("/painel", NAV_ITEMS)).toBe("/painel");
+    expect(activeNavHref("/painel/novo", NAV_ITEMS)).toBe("/painel");
+    expect(activeNavHref("/parceiros", NAV_ITEMS)).toBe("/parceiros");
+    expect(activeNavHref("/perfil", NAV_ITEMS)).toBeNull();
   });
 
   it("never becomes the target of the redirect from /", () => {
-    expect(homeHref("farm", restricted("contract:read"), NAV_ITEMS)).not.toBe("/");
-    expect(homeHref("grain_merchant", owner, NAV_ITEMS)).not.toBe("/");
+    for (const membership of [owner, restricted("contract:read"), restricted()]) {
+      expect(homeHref("farm", membership, NAV_ITEMS)).not.toBe("/painel");
+      expect(homeHref("grain_merchant", membership, NAV_ITEMS)).not.toBe("/painel");
+    }
+    expect(homeHref("farm", restricted(), NAV_ITEMS, { isEmployee: true })).toBe("/inicio");
   });
 });

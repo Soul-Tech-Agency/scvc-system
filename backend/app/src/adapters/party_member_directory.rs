@@ -89,7 +89,15 @@ impl printable_forms::MemberNames for PartyMemberDirectory {
         company_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-        self.names_of_members(company_id, user_ids).await
+        if user_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_current_member_names(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .filter(|member| user_ids.contains(&member.user_id))
+            .map(|member| (member.user_id, member.name))
+            .collect())
     }
 }
 

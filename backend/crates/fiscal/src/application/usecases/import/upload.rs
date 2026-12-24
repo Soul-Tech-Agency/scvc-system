@@ -13,7 +13,10 @@ use uuid::Uuid;
 
 use super::analysis::analyse_xml;
 use super::view::{enrich, row_json};
-use super::{FILE_ENTITY, ImportDeps, closed, company_documents, in_progress, limit, own_batch};
+use super::{
+    FILE_ENTITY, ImportDeps, closed, company_documents, delete_unrecorded, in_progress, limit,
+    own_batch,
+};
 use crate::application::repositories::traits::import_repository::{
     BatchChanges, IdempotencyEntry, idempotency_reused,
 };
@@ -355,7 +358,14 @@ impl UploadImportFileUseCase {
         let changes = match changed {
             Ok(changes) => changes,
             Err(error) => {
-                self.forget(&key, file_id).await;
+                delete_unrecorded(
+                    &self.deps,
+                    actor.company_id(),
+                    batch.id,
+                    file_id,
+                    std::slice::from_ref(&key),
+                )
+                .await;
                 return Err(error);
             }
         };

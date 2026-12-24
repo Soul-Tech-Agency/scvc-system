@@ -198,7 +198,7 @@ test.describe("Menu and home by kind of company and permission", () => {
 
     await openMenu(page);
     const groups = await groupsOf(page);
-    expect(names(groups)).toEqual(["Balança", "Comercial", "Financeiro", "Tarefas", "Companhia"]);
+    expect(names(groups)).toEqual(["Geral", "Balança", "Comercial", "Financeiro", "Tarefas", "Companhia"]);
     expect(texts(groups, "Balança")).toEqual(["Balanças"]);
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
   });
@@ -216,13 +216,19 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Fiscal")).not.toContain("Perfil fiscal");
   });
 
-  test("starts at Minhas tarefas when nothing else is allowed", async ({ page }) => {
+  test("starts at Minhas tarefas when nothing else is allowed, with the panel one click away", async ({ page }) => {
     const company = restricted("k6", "grain_merchant", []);
     await enter(page, company, "/");
     await expect(page).toHaveURL(/\/tarefas\/minhas$/);
 
     await openMenu(page);
-    expect(names(await groupsOf(page))).toEqual(["Tarefas", "Companhia"]);
+    expect(names(await groupsOf(page))).toEqual(["Geral", "Tarefas", "Companhia"]);
+
+    await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Resumo" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Meu painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Avisos" })).toHaveCount(0);
   });
 
   test("marks the module of the open page in the menu and leaves the other modules unmarked", async ({

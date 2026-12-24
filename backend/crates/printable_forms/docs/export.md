@@ -15,7 +15,7 @@
 | `id`, `modelo_id` | the issued form and its template |
 | `modelo` | the template name stored at issue |
 | `versao`, `numero` | the version and the number |
-| `emitido_em`, `emitido_por_id`, `emitido_por` | issued at (Brasília, with seconds), the issuer's id and name (through `MemberNames`, empty when unknown) |
+| `emitido_em`, `emitido_por_id`, `emitido_por` | issued at (Brasília, with seconds), the issuer's id and name (through `MemberNames`, empty for who is no longer a member) |
 | `duplicado_de_id`, `duplicado_de_numero` | empty until slice 2 |
 | `arquivo` | the PDF's path inside the export |
 | `valores` | `field_values` as JSON (the snapshot as printed) |

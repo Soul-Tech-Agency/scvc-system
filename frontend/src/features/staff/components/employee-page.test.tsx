@@ -7,7 +7,7 @@ import { aMember, errorBody, aPartnerDetail } from "@/test/factories";
 import { notify } from "@/lib/notify";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { PARTNER_ID, anEmployee } from "../test/factories";
@@ -361,6 +361,33 @@ describe("EmployeePage", () => {
     expect(
       await within(dialog).findByText("O desligamento não pode ser antes da admissão nem da última marcação de ponto."),
     ).toBeInTheDocument();
+  });
+
+  it("leaves for the list after a removal without reading the removed employee again", async () => {
+    let removed = false;
+    let readsAfterRemoval = 0;
+    server.use(
+      http.get("/employees/{id}", ({ response }) => {
+        if (removed) readsAfterRemoval += 1;
+        return removed
+          ? response(404).json(errorBody("not_found", "Registro não encontrado."))
+          : response(200).json({ data: anEmployee() });
+      }),
+      http.delete("/employees/{id}", ({ response }) => {
+        removed = true;
+        return response(200).json({ data: { ...anEmployee(), deleted_at: "2026-10-16T12:00:00Z" } });
+      }),
+    );
+    servePartner();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remover funcionário" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios"));
+    expect(readsAfterRemoval).toBe(0);
+    expect(screen.getByRole("heading", { level: 1, name: "José da Silva" })).toBeInTheDocument();
   });
 
   it("gives access: adds the member without permissions and links the account", async () => {

@@ -1,0 +1,761 @@
+#![allow(clippy::panic)]
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::time::Instant;
+
+use super::*;
+use crate::application::evaluation::reader::CALL_LIMIT;
+use crate::application::ports::evaluation_sources::EvaluationSources;
+use crate::application::ports::finance_figures::{OpenContracts, Position};
+use crate::application::usecases::fixtures::{
+    SACK, World, card, formatted, harvest, layout, metric, op, today,
+};
+
+const MERCHANT: CompanyKind = CompanyKind::GrainMerchant;
+
+async fn values_as(
+    world: &World,
+    actor: &Actor,
+    kind: CompanyKind,
+    cards: &[Value],
+) -> Vec<CardValue> {
+    let session = world.sources.open(shared_kernel::now()).await.unwrap();
+    let mut reader = SourceReader::new(session, actor.company_id(), today(), Instant::now());
+    evaluate(&mut reader, actor, kind, layout(cards).cards()).await
+}
+
+async fn state(world: &World, card: Value) -> CardState {
+    values_as(world, &world.owner(), MERCHANT, &[card])
+        .await
+        .remove(0)
+        .state
+}
+
+async fn value(world: &World, formula: Value) -> String {
+    match state(world, card(formula.clone())).await {
+        CardState::Ok {
+            shown: Shown::Value(value),
+            ..
+        } => value,
+        other => panic!("{formula}: {other:?}"),
+    }
+}
+
+fn cash() -> Value {
+    metric("finance.account_balance", json!({}))
+}
+
+#[tokio::test]
+async fn each_metric_reads_its_figure_in_its_unit() {
+    let world = World::new();
+    let soy = json!({ "product_id": world.soy, "harvest": world.soy_harvest });
+    let by_product = json!({ "product_id": world.soy });
+    for (formula, expected) in [
+        (cash(), "1000.00"),
+        (
+            metric(
+                "finance.account_balance",
+                json!({ "account_id": world.account }),
+            ),
+            "1000.00",
+        ),
+        (metric("finance.receivable_open", json!({})), "500.00"),
+        (metric("finance.payable_open", json!({})), "300.55"),
+        (metric("finance.receivable_overdue", json!({})), "120.00"),
+        (metric("finance.payable_overdue", json!({})), "77.00"),
+        (metric("inventory.negative_count", json!({})), "3"),
+        (metric("finance.unsigned_contracts", json!({})), "2"),
+        (
+            metric("finance.contracts_to_deliver", soy.clone()),
+            "150.00",
+        ),
+        (metric("finance.contracts_to_receive", soy.clone()), "10.00"),
+        (metric("finance.position_bought", soy.clone()), "200.00"),
+        (metric("finance.position_sold", soy.clone()), "150.00"),
+        (metric("finance.position_uncovered", soy.clone()), "40.00"),
+        (metric("finance.average_purchase_price", soy), "123.45"),
+        (metric("finance.receiving_capacity", json!({})), "9876.54"),
+        (
+            metric("finance.receiving_capacity", by_product.clone()),
+            "75.00",
+        ),
+        (metric("finance.board_price", by_product), "130.50"),
+        (
+            world.stock(world.soy, json!({ "harvest": world.old_soy_harvest })),
+            "7.00",
+        ),
+        (
+            world.stock(
+                world.soy,
+                json!({ "harvest": world.soy_harvest, "unit": "t" }),
+            ),
+            "6.00",
+        ),
+        (
+            world.stock(
+                world.soy,
+                json!({ "harvest": world.soy_harvest, "unit": "kg" }),
+            ),
+            "6000",
+        ),
+        (world.stock(world.diesel, json!({})), "1.50"),
+        (world.stock(world.fertilizer, json!({})), "2500.00"),
+        (world.stock(world.tarp, json!({})), "12.00"),
+    ] {
+        assert_eq!(value(&world, formula.clone()).await, expected, "{formula}");
+    }
+}
+
+#[tokio::test]
+async fn the_due_date_and_today_reach_the_titles() {
+    let world = World::new();
+    for (days, receivable, payable) in [(0, "200.00", "77.00"), (1, "200.00", "300.55")] {
+        let until = json!({ "due_until": today() + chrono::Days::new(days) });
+        for (id, expected) in [
+            ("finance.receivable_open", receivable),
+            ("finance.payable_open", payable),
+        ] {
+            assert_eq!(value(&world, metric(id, until.clone())).await, expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_stock_is_the_chosen_owners() {
+    let world = World::new();
+    for (owner, expected) in [("company", "100.00"), ("third_parties", "40.00")] {
+        let formula = world.stock(
+            world.soy,
+            json!({ "harvest": world.soy_harvest, "owner": owner }),
+        );
+        assert_eq!(value(&world, formula).await, expected, "{owner}");
+    }
+}
+
+#[tokio::test]
+async fn a_formula_is_exact_and_rounded_once() {
+    let world = World::new();
+    let projected = op(
+        "sub",
+        &[
+            op(
+                "add",
+                &[cash(), metric("finance.receivable_open", json!({}))],
+            ),
+            metric("finance.payable_open", json!({})),
+        ],
+    );
+    let third = op("div", &[cash(), json!({ "const": "3" })]);
+
+    assert_eq!(value(&world, projected).await, "1199.45");
+    assert_eq!(value(&world, third.clone()).await, "333.33");
+    assert_eq!(
+        value(&world, op("mul", &[third, json!({ "const": "3" })])).await,
+        "1000.00"
+    );
+}
+
+#[tokio::test]
+async fn a_division_by_zero_and_a_number_too_large_are_states() {
+    let world = World::new();
+    let huge = json!({ "const": "9999999999999" });
+    let zero = json!({ "const": "0" });
+
+    assert_eq!(
+        state(&world, card(op("div", &[cash(), zero]))).await,
+        CardState::DivisionByZero
+    );
+    assert_eq!(
+        state(&world, card(op("mul", &[huge.clone(), huge.clone(), huge]))).await,
+        CardState::TooLarge
+    );
+}
+
+#[tokio::test]
+async fn different_units_are_warned_about_and_still_answered() {
+    let world = World::new();
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+
+    let CardState::Ok {
+        shown, mixed_units, ..
+    } = state(&world, card(op("add", &[cash(), soy]))).await
+    else {
+        panic!("not ok");
+    };
+
+    assert!(matches!(shown, Shown::Value(value) if value.starts_with("1100")));
+    assert_eq!(mixed_units, [Unit::Brl, Unit::Sack]);
+}
+
+#[tokio::test]
+async fn a_one_leaf_card_has_a_line_per_harvest_in_progress() {
+    let world = World::new();
+    for (format, expected) in [("auto", ["20.00", "5.00"]), ("integer", ["20", "5"])] {
+        let value = values_as(
+            &world,
+            &world.owner(),
+            MERCHANT,
+            &[formatted(
+                format,
+                world.stock(world.corn, json!({ "harvest": "current" })),
+            )],
+        )
+        .await
+        .remove(0);
+
+        let CardState::Ok {
+            shown: Shown::Lines(lines),
+            unit,
+            ..
+        } = value.state
+        else {
+            panic!("{:?}", value.state);
+        };
+        assert_eq!(unit, Unit::Sack);
+        let names: Vec<&str> = lines.iter().map(|line| &*line.harvest.name).collect();
+        assert_eq!(names, ["Milho verão", "Milho sem tipo"]);
+        let shown: Vec<&str> = lines.iter().map(|line| &*line.value).collect();
+        assert_eq!(shown, expected);
+        assert_eq!(value.harvests.len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_type_picks_the_harvest_and_none_is_the_untyped_one() {
+    let world = World::new();
+    for (season, expected) in [("first", "20.00"), ("none", "5.00")] {
+        let formula = world.stock(
+            world.corn,
+            json!({ "harvest": "current", "season": season }),
+        );
+        assert_eq!(value(&world, formula).await, expected);
+    }
+    assert_eq!(
+        state(
+            &world,
+            card(world.stock(world.corn, json!({ "season": "second" })))
+        )
+        .await,
+        CardState::NoCurrentHarvest
+    );
+}
+
+#[tokio::test]
+async fn a_formula_lists_every_current_harvest_it_used() {
+    let world = World::new();
+    let formula = op(
+        "add",
+        &[
+            world.stock(world.soy, json!({ "season": "first" })),
+            world.stock(world.corn, json!({ "season": "none" })),
+            world.stock(world.soy, json!({ "harvest": world.old_soy_harvest })),
+        ],
+    );
+
+    let answer = values_as(&world, &world.owner(), MERCHANT, &[card(formula)])
+        .await
+        .remove(0);
+
+    let names: Vec<&str> = answer.harvests.iter().map(|used| &*used.name).collect();
+    assert_eq!(names, ["Soja atual", "Milho sem tipo"]);
+    assert!(matches!(
+        answer.state,
+        CardState::Ok { shown: Shown::Value(value), .. } if value == "112.00"
+    ));
+}
+
+#[tokio::test]
+async fn no_harvest_in_progress_makes_the_whole_card_so() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.harvests.retain(|harvest| harvest.crop == "corn"));
+
+    let line = world.stock(world.soy, json!({}));
+    let formula = op(
+        "add",
+        &[cash(), world.stock(world.soy, json!({ "season": "first" }))],
+    );
+
+    assert_eq!(state(&world, card(line)).await, CardState::NoCurrentHarvest);
+    assert_eq!(
+        state(&world, card(formula)).await,
+        CardState::NoCurrentHarvest
+    );
+}
+
+#[tokio::test]
+async fn an_id_that_is_not_in_the_company_is_unavailable_and_never_zero() {
+    let world = World::new();
+    let foreign = harvest("Outra", "soybean", None, 1, 1);
+    let not_found = CardState::Unavailable(Unavailable::NotFound);
+    for formula in [
+        metric(
+            "finance.account_balance",
+            json!({ "account_id": Uuid::now_v7() }),
+        ),
+        world.stock(Uuid::now_v7(), json!({})),
+        world.stock(world.soy, json!({ "harvest": foreign.id })),
+        world.stock(world.soy, json!({ "harvest": world.corn_first })),
+    ] {
+        assert_eq!(
+            state(&world, card(formula.clone())).await,
+            not_found,
+            "{formula}"
+        );
+    }
+    let stock_calls = world.sources.calls();
+    assert!(!stock_calls.contains(&"stock"), "{stock_calls:?}");
+}
+
+#[tokio::test]
+async fn another_company_reads_nothing_of_this_one() {
+    let world = World::new();
+    let stranger = Actor::user(
+        None,
+        world.user_id,
+        Uuid::now_v7(),
+        true,
+        Default::default(),
+    );
+
+    let answers = values_as(
+        &world,
+        &stranger,
+        MERCHANT,
+        &[
+            card(world.stock(world.soy, json!({}))),
+            card(metric(
+                "finance.board_price",
+                json!({ "product_id": world.soy }),
+            )),
+        ],
+    )
+    .await;
+
+    for answer in answers {
+        assert_eq!(answer.state, CardState::Unavailable(Unavailable::NotFound));
+    }
+}
+
+#[tokio::test]
+async fn a_missing_board_price_names_the_product_that_has_none() {
+    let world = World::new();
+    let no_price = |id| CardState::Unavailable(Unavailable::NoBoardPrice(id));
+    let capacity = |params| card(metric("finance.receiving_capacity", params));
+    let corn = json!({ "product_id": world.corn });
+
+    assert_eq!(
+        state(&world, card(metric("finance.board_price", corn.clone()))).await,
+        no_price(Some(world.corn))
+    );
+    assert_eq!(
+        state(&world, capacity(corn)).await,
+        no_price(Some(world.corn))
+    );
+    world.sources.change(|figures| {
+        figures.capacity.total = None;
+        figures.capacity.per_product.clear();
+    });
+    for params in [json!({}), json!({ "product_id": world.soy })] {
+        assert_eq!(
+            state(&world, capacity(params)).await,
+            no_price(Some(world.corn))
+        );
+    }
+
+    let first = Uuid::from_u128(1);
+    for missing in [[world.corn, first], [first, world.corn]] {
+        world
+            .sources
+            .change(|figures| figures.capacity.missing_board_prices = missing.to_vec());
+        assert_eq!(
+            state(&world, capacity(json!({}))).await,
+            no_price(Some(first))
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_metric_the_kind_does_not_have_is_not_served() {
+    let world = World::new();
+    let position = metric(
+        "finance.position_bought",
+        json!({ "product_id": world.soy, "harvest": world.soy_harvest }),
+    );
+
+    let answer = values_as(&world, &world.owner(), CompanyKind::Farm, &[card(position)])
+        .await
+        .remove(0);
+
+    assert_eq!(answer.state, CardState::Unavailable(Unavailable::NotServed));
+    assert!(world.sources.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_leaf_without_permission_hides_the_card_and_calls_no_source() {
+    let world = World::new();
+    let actor = world.member(&["title:read"]);
+    let mixed = op(
+        "add",
+        &[
+            metric("finance.receivable_open", json!({})),
+            world.stock(Uuid::now_v7(), json!({})),
+        ],
+    );
+
+    let answers = values_as(&world, &actor, MERCHANT, &[card(cash()), card(mixed)]).await;
+
+    for answer in answers {
+        assert_eq!(answer.state, CardState::NoPermission);
+        assert!(answer.harvests.is_empty());
+    }
+    assert!(world.sources.calls().is_empty());
+}
+
+#[tokio::test]
+async fn the_first_state_in_the_order_wins() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.failing.insert("account_balance");
+    });
+    let no_harvest = world.stock(world.corn, json!({ "season": "third" }));
+    let removed = world.stock(Uuid::now_v7(), json!({}));
+    let zero = op("div", &[json!({ "const": "1" }), json!({ "const": "0" })]);
+
+    assert_eq!(
+        state(
+            &world,
+            card(op("add", &[no_harvest.clone(), cash(), removed]))
+        )
+        .await,
+        CardState::Unavailable(Unavailable::NotFound)
+    );
+    assert_eq!(
+        state(&world, card(op("add", &[no_harvest.clone(), cash()]))).await,
+        CardState::Failed(Failure::Source)
+    );
+    assert_eq!(
+        state(&world, card(op("add", &[zero, no_harvest]))).await,
+        CardState::NoCurrentHarvest
+    );
+}
+
+#[tokio::test]
+async fn a_failing_source_fails_only_its_cards() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.failing.insert("titles_totals");
+    });
+
+    let answers = values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[
+            card(metric("finance.receivable_open", json!({}))),
+            card(cash()),
+        ],
+    )
+    .await;
+
+    assert_eq!(answers[0].state, CardState::Failed(Failure::Source));
+    assert!(matches!(answers[1].state, CardState::Ok { .. }));
+}
+
+#[tokio::test]
+async fn leaves_one_query_answers_share_one_call() {
+    let world = World::new();
+    let by_harvest = |id: &str| {
+        card(metric(
+            id,
+            json!({ "product_id": world.soy, "harvest": world.soy_harvest }),
+        ))
+    };
+
+    values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[
+            card(cash()),
+            card(op("add", &[cash(), cash()])),
+            card(metric("finance.receivable_open", json!({}))),
+            card(metric("finance.payable_overdue", json!({}))),
+            by_harvest("finance.position_bought"),
+            by_harvest("finance.position_sold"),
+            by_harvest("finance.average_purchase_price"),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        world.sources.calls(),
+        [
+            "products",
+            "harvests",
+            "account_balance",
+            "titles_totals",
+            "positions"
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_cards_past_the_deadline_fail_and_the_others_answer() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.slow.extend([
+            ("titles_totals", Duration::from_secs(60)),
+            ("unsigned_contracts", Duration::from_secs(7)),
+            ("negative_balances", Duration::from_secs(60)),
+        ]);
+    });
+
+    let answers = values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[
+            card(cash()),
+            card(metric("finance.receivable_open", json!({}))),
+            card(metric("finance.unsigned_contracts", json!({}))),
+            card(metric("inventory.negative_count", json!({}))),
+            card(metric("finance.receiving_capacity", json!({}))),
+        ],
+    )
+    .await;
+
+    assert!(matches!(answers[0].state, CardState::Ok { .. }));
+    assert_eq!(answers[1].state, CardState::Failed(Failure::Source));
+    assert!(matches!(answers[2].state, CardState::Ok { .. }));
+    assert_eq!(answers[3].state, CardState::Failed(Failure::Source));
+    assert_eq!(answers[4].state, CardState::Failed(Failure::Deadline));
+    assert_eq!(
+        world.sources.read(|figures| figures.limits.clone()),
+        [CALL_LIMIT, CALL_LIMIT, CALL_LIMIT, Duration::from_secs(5)]
+    );
+}
+
+#[tokio::test]
+async fn an_average_with_nothing_priced_says_which_side_has_no_price() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.positions.values_mut().for_each(without_price));
+    for (id, reason) in [
+        (
+            "finance.average_purchase_price",
+            Unavailable::NoPricedPurchase,
+        ),
+        ("finance.average_sale_price", Unavailable::NoPricedSale),
+    ] {
+        for (product, harvest) in [
+            (world.soy, json!(world.soy_harvest)),
+            (world.soy, json!("current")),
+            (world.corn, json!("current")),
+        ] {
+            let average = metric(id, json!({ "product_id": product, "harvest": harvest }));
+            assert_eq!(
+                state(&world, card(average)).await,
+                CardState::Unavailable(reason),
+                "{id}"
+            );
+        }
+        let typed = metric(id, json!({ "product_id": world.soy, "season": "first" }));
+        assert_eq!(
+            state(&world, card(op("add", &[cash(), typed]))).await,
+            CardState::Unavailable(reason)
+        );
+    }
+}
+
+fn without_price(position: &mut Position) {
+    for side in [&mut position.bought, &mut position.sold] {
+        side.priced_quantity = 0;
+        side.priced_value = 0;
+    }
+}
+
+#[tokio::test]
+async fn an_average_lists_only_the_harvests_with_a_price() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        let priced = figures.positions[&(world.soy_harvest, world.soy)];
+        let mut unpriced = priced;
+        without_price(&mut unpriced);
+        figures
+            .positions
+            .insert((world.corn_first, world.corn), unpriced);
+        figures
+            .positions
+            .insert((world.corn_untyped, world.corn), priced);
+    });
+    let average = metric(
+        "finance.average_purchase_price",
+        json!({ "product_id": world.corn, "harvest": "current" }),
+    );
+
+    let CardState::Ok {
+        shown: Shown::Lines(lines),
+        ..
+    } = state(&world, card(average)).await
+    else {
+        panic!("not lines");
+    };
+
+    let shown: Vec<(&str, &str)> = lines
+        .iter()
+        .map(|line| (&*line.harvest.name, &*line.value))
+        .collect();
+    assert_eq!(shown, [("Milho sem tipo", "123.45")]);
+}
+
+#[tokio::test]
+async fn the_third_parties_stock_fails_without_the_shareholders() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.failing.insert("shareholder_ids");
+    });
+    let stock = |owner: &str| {
+        card(world.stock(
+            world.soy,
+            json!({ "harvest": world.soy_harvest, "owner": owner }),
+        ))
+    };
+    let diesel = card(world.stock(world.diesel, json!({ "owner": "third_parties" })));
+
+    let answers = values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[stock("third_parties"), diesel, stock("company")],
+    )
+    .await;
+
+    assert_eq!(answers[0].state, CardState::Failed(Failure::Source));
+    assert_eq!(answers[1].state, CardState::Failed(Failure::Source));
+    assert!(matches!(answers[2].state, CardState::Ok { .. }));
+    assert_eq!(
+        world.sources.calls(),
+        ["products", "harvests", "shareholder_ids", "stock"]
+    );
+}
+
+#[tokio::test]
+async fn the_shareholders_are_read_once_and_only_for_the_third_parties() {
+    let world = World::new();
+    let stock = |harvest: Uuid, owner: &str| {
+        card(world.stock(world.soy, json!({ "harvest": harvest, "owner": owner })))
+    };
+
+    values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[stock(world.soy_harvest, "company")],
+    )
+    .await;
+    assert!(!world.sources.calls().contains(&"shareholder_ids"));
+
+    values_as(
+        &world,
+        &world.owner(),
+        MERCHANT,
+        &[
+            stock(world.soy_harvest, "third_parties"),
+            stock(world.old_soy_harvest, "third_parties"),
+        ],
+    )
+    .await;
+    let calls = world.sources.calls();
+    assert_eq!(count(&calls, "shareholder_ids"), 1);
+    assert_eq!(count(&calls, "stock"), 3);
+}
+
+fn count(calls: &[&str], source: &str) -> usize {
+    calls.iter().filter(|call| **call == source).count()
+}
+
+#[tokio::test]
+async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        for (harvest, product, sacks) in [
+            (world.old_soy_harvest, world.soy, 9),
+            (world.corn_first, world.corn, 8),
+            (world.corn_untyped, world.corn, 6),
+        ] {
+            let traded = Traded {
+                quantity: sacks * SACK,
+                ..Traded::default()
+            };
+            figures.contracts.insert(
+                (harvest, product),
+                OpenContracts {
+                    to_deliver: sacks * SACK,
+                    to_receive: 0,
+                },
+            );
+            figures.positions.insert(
+                (harvest, product),
+                Position {
+                    bought: traded,
+                    sold: traded,
+                },
+            );
+        }
+    });
+    let ids = ["finance.contracts_to_deliver", "finance.position_sold"];
+    let cards: Vec<Value> = ids
+        .iter()
+        .flat_map(|id| {
+            [
+                json!({ "product_id": world.soy, "harvest": world.old_soy_harvest }),
+                json!({ "product_id": world.soy, "harvest": "current" }),
+                json!({ "product_id": world.corn, "harvest": "current" }),
+            ]
+            .map(|params| card(metric(id, params)))
+        })
+        .collect();
+
+    let answers = values_as(&world, &world.owner(), MERCHANT, &cards).await;
+
+    let shown: Vec<Vec<String>> = answers
+        .into_iter()
+        .map(|answer| match answer.state {
+            CardState::Ok {
+                shown: Shown::Value(value),
+                ..
+            } => vec![value],
+            CardState::Ok {
+                shown: Shown::Lines(lines),
+                ..
+            } => lines.into_iter().map(|line| line.value).collect(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let expected = [vec!["9.00"], vec!["150.00"], vec!["8.00", "6.00"]];
+    assert_eq!(shown, [expected.clone(), expected].concat());
+    let calls = world.sources.calls();
+    assert_eq!(count(&calls, "open_contracts"), 1);
+    assert_eq!(count(&calls, "positions"), 1);
+}
+
+#[tokio::test]
+async fn a_percent_multiplies_a_ratio_by_100() {
+    let world = World::new();
+    let ratio = op("div", &[metric("finance.payable_open", json!({})), cash()]);
+
+    assert!(matches!(
+        state(&world, formatted("percent", ratio)).await,
+        CardState::Ok { shown: Shown::Value(value), .. } if value.starts_with("30.")
+    ));
+}
+
+#[test]
+fn the_sack_is_60_kilograms() {
+    assert_eq!(GRAMS_PER_SACK, SACK);
+}

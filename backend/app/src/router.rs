@@ -14,7 +14,8 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
+    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
     FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
@@ -278,6 +279,7 @@ pub(crate) fn permission_catalog(cameras_enabled: bool) -> Arc<[&'static str]> {
         .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .chain(printable_forms::PERMISSIONS)
+        .chain(dashboard::PERMISSIONS)
         .chain(cameras)
         .copied()
         .collect()
@@ -507,6 +509,14 @@ fn api_routes(
             )),
             printable_forms::COMPANY_KINDS,
         ))
+        .merge(company_kind::serving(
+            dashboard::router(
+                pool.clone(),
+                Arc::new(DashboardEvaluationSources::new(pool.clone())),
+                Arc::new(DashboardCatalogOptions::new(pool.clone())),
+            ),
+            dashboard::COMPANY_KINDS,
+        ))
         .merge(data_export::router(
             pool.clone(),
             gateways.file_storage.clone(),
@@ -645,6 +655,7 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 #[cfg(test)]
 mod tests {
     mod cameras_wiring;
+    mod dashboard_wiring;
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
@@ -1265,6 +1276,7 @@ mod tests {
                 + data_export::PERMISSIONS.len()
                 + monitoring::PERMISSIONS.len()
                 + printable_forms::PERMISSIONS.len()
+                + dashboard::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
         assert!(catalog.contains(&"integration_key:create"));
@@ -1391,6 +1403,7 @@ mod tests {
             data_export::migrate(&pool).await.unwrap();
             monitoring::migrate(&pool).await.unwrap();
             printable_forms::migrate(&pool).await.unwrap();
+            dashboard::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
@@ -3506,7 +3519,8 @@ mod tests {
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
-                                    'procurement', 'drying', 'payroll', 'printable_forms')
+                                    'procurement', 'drying', 'payroll', 'printable_forms',
+                                    'dashboard')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -4920,6 +4934,65 @@ mod tests {
         let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
         assert_eq!(me["data"]["phone"], "+5514977776666");
         assert_eq!(me["data"]["email"], "dora@example.com");
+    }
+
+    #[sqlx::test]
+    async fn every_refused_login_has_the_same_status_body_and_headers(pool: PgPool) {
+        let api = Running::start(pool).await;
+        api.sign_up_and_log_in().await;
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "dora@example.com" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let sent = api.sent_code().await;
+        let wrong_code = if sent == "000000" { "111111" } else { "000000" };
+        let refused = async |contact: &str, code: &str| {
+            let (status, mut headers, body) = api
+                .call(
+                    "POST",
+                    "/auth/sessions",
+                    None,
+                    None,
+                    Some(json!({ "contact": contact, "code": code })),
+                )
+                .await;
+            assert!(headers.remove("x-request-id").is_some());
+            (status, headers, body)
+        };
+
+        let unknown = refused("ninguem@example.com", wrong_code).await;
+        let unproven = refused("(14) 95555-5555", wrong_code).await;
+        let wrong = refused("dora@example.com", wrong_code).await;
+        let tries: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_code_attempts")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at) \
+             SELECT gen_random_uuid(), user_id, login_code_id, attempted_at \
+             FROM (SELECT * FROM auth.login_code_attempts LIMIT 1) tried, generate_series(1, 20)",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let capped = refused("dora@example.com", &sent).await;
+
+        assert_eq!(unknown.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unknown.2["error"]["code"], "invalid_code");
+        assert!(tries > 0);
+        assert_eq!(unknown, unproven);
+        assert_eq!(unknown, wrong);
+        assert_eq!(unknown, capped);
     }
 
     #[sqlx::test]

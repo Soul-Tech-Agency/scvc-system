@@ -252,6 +252,7 @@ describe("Desvincular with the waiver", () => {
     await user.click(within(dialog).getByRole("button", { name: "Desvincular" }));
     await waitFor(() => expect(success).toHaveBeenCalled());
     expect(String(success.mock.calls[0]?.[0]).replace(/\s/g, " ")).toBe("Ticket desvinculado. Cobrança pendente de 30,00 sc criada.");
+    await waitFor(() => expect(document.getElementById("cobrancas")).toHaveFocus());
   });
 
   it("speaks of the new part when the balance was already negative", async () => {
@@ -267,6 +268,8 @@ describe("Desvincular with the waiver", () => {
         "O saldo de isenção ficará negativo em 80,00 sc. Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, 50,00 sc, para o financeiro aprovar ou dispensar.",
       ),
     ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 
   it("states the balance that stays when it covers the ticket", async () => {
@@ -283,6 +286,8 @@ describe("Desvincular with the waiver", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     expect(within(dialog).getByText("O saldo de isenção fica em 150,00 sc.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Desvincular" })).toHaveAttribute("data-variant", "default");
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(document.getElementById("tickets")).toHaveFocus());
   });
 });
 

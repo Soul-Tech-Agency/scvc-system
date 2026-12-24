@@ -26,6 +26,12 @@ pub use infra::database::queries::{
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};
 
+pub use infra::database::dashboard_queries::{
+    CurrentHarvestSeason, StockOwner, ThirdPartyGrainSummary, count_negative_partner_balances,
+    find_company_products, find_current_harvests, find_grain_products, find_harvests_by_crop,
+    find_third_party_grain, sum_stock_by_product,
+};
+
 pub const PERMISSIONS: &[&str] = &[
     "product:create",
     "product:read",
