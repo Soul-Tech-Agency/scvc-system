@@ -63,3 +63,5 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 ## Note for the Architect
 
 ADR 0014 Decision 3 and platform-admin AC-3 count wrong TOTP codes toward the per-user cap of 20 wrong tries, which slice 2 removes: revise them with slice 2.
+
+**For slice 2 (review of 2026-12-24):** a delay of 30 s equals the API request timeout of 30 s, so AC-4 needs a longer timeout on this route (or a lower maximum, a user decision), and a cap on the requests waiting at the same time.
