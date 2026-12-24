@@ -1486,3 +1486,9 @@ Approved with notes: NC-17 approved as TEMPORARY — open an item for the API to
 - **#87 AC-71 golden PDF/PNG (user, 2026-12-23):** approved as rendered (`tests/golden/documents/ac_71_0001`). Known finish detail, fixed later: a line may break between "R$" and the amount, and between "CEP" and the number.
 - **RUSTSEC-2023-0071, `rsa` 0.9 (user, 2026-12-23):** stays as it is in #87 (it is already in production); right after #87, a task of its own checks the upgrade to 0.10.0, which the advisory now lists as fixed.
 - **#87 full verification in the cloud (user, 2026-12-23):** `agent/forms-int` may be pushed before the local tests, after a content check, and the heavy verification runs on cloud servers instead of the user's Mac. `main` and production do not change until everything is approved.
+
+## 2026-12-23: #80 start, third parties' stock, order after #80 (user)
+
+- **#80 starts before #87 merges (user), changing "depois disso":** S1-D, S1-Q finance and S1-Q inventory run now in the cloud, each on its own branch from main a23b79bc7 (`agent/dash-core`, `agent/dash-q-finance`, `agent/dash-q-inventory`). S1-FE waits for #87 to finish. No PR or merge of #80 before #87.
+- **#80 `inventory.stock` with `owner: third_parties` (user):** sums only the balances above zero. Rejected: subtracting the negative ones. "Saldos negativos" keeps counting who owes.
+- **Order after #80 (user, as recommended):** #87 merge and the `rsa` 0.10 study, #80 S1 complete, then #88 (a terminated employee's access), #81 (chunked upload), the next slices of #87, #86 (NFS-e). Recordings of #85 stay at the end of the queue.
