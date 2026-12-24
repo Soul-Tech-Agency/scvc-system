@@ -1,7 +1,5 @@
 [advisories]
 ignore = [
-    # rsa 0.9 (through fiscal-crypto), Marvin timing attack with no fixed release; the key only signs XML inside the process, accepted in crates/fiscal/docs/profile-and-certificate.md
-    "RUSTSEC-2023-0071",
     # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix
     "RUSTSEC-2026-0194",
     # quick-xml: Typst PDF engine; only system-controlled templates and fonts; accepted by user 2026-12-24; review on upstream fix

@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use rand_core::{CryptoRng, RngCore};
 use roxmltree::Document as Xml;
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::rand_core::{TryCryptoRng, TryRng};
+use rsa::{PrivateKey, PublicKey};
 use sha2_v0_10::Digest as _;
 use x509_cert::Certificate;
 use x509_cert::certificate::{TbsCertificate, Version};
@@ -60,20 +60,22 @@ impl TestRng {
     }
 }
 
-impl RngCore for TestRng {
-    fn next_u32(&mut self) -> u32 {
+impl TryRng for TestRng {
+    type Error = std::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
         let mut bytes = [0; 4];
-        self.fill_bytes(&mut bytes);
-        u32::from_le_bytes(bytes)
+        self.try_fill_bytes(&mut bytes)?;
+        Ok(u32::from_le_bytes(bytes))
     }
 
-    fn next_u64(&mut self) -> u64 {
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
         let mut bytes = [0; 8];
-        self.fill_bytes(&mut bytes);
-        u64::from_le_bytes(bytes)
+        self.try_fill_bytes(&mut bytes)?;
+        Ok(u64::from_le_bytes(bytes))
     }
 
-    fn fill_bytes(&mut self, destination: &mut [u8]) {
+    fn try_fill_bytes(&mut self, destination: &mut [u8]) -> Result<(), Self::Error> {
         for byte in destination {
             if self.buffer.is_empty() {
                 let mut hasher = sha2_v0_10::Sha256::new();
@@ -84,26 +86,22 @@ impl RngCore for TestRng {
             }
             *byte = self.buffer.pop().unwrap_or_default();
         }
-    }
-
-    fn try_fill_bytes(&mut self, destination: &mut [u8]) -> Result<(), rand_core::Error> {
-        self.fill_bytes(destination);
         Ok(())
     }
 }
 
-impl CryptoRng for TestRng {}
+impl TryCryptoRng for TestRng {}
 
 struct Keys {
-    root: RsaPrivateKey,
-    ca: RsaPrivateKey,
-    leaf: RsaPrivateKey,
-    other: RsaPrivateKey,
-    weak: RsaPrivateKey,
+    root: PrivateKey,
+    ca: PrivateKey,
+    leaf: PrivateKey,
+    other: PrivateKey,
+    weak: PrivateKey,
 }
 
-fn key(label: &str, bits: usize) -> RsaPrivateKey {
-    RsaPrivateKey::new(&mut TestRng::new(label), bits).unwrap()
+fn key(label: &str, bits: usize) -> PrivateKey {
+    PrivateKey::new(&mut TestRng::new(label), bits).unwrap()
 }
 
 fn keys() -> &'static Keys {
@@ -192,8 +190,8 @@ struct Spec {
     serial: u32,
     subject: String,
     issuer: String,
-    public: RsaPublicKey,
-    signer: RsaPrivateKey,
+    public: PublicKey,
+    signer: PrivateKey,
     from: &'static str,
     until: &'static str,
     ca: Option<Option<u8>>,
@@ -461,7 +459,7 @@ fn find<'a, 'input>(xml: &'a Xml<'input>, name: &str) -> roxmltree::Node<'a, 'in
 
 fn sign_with(
     unsigned: &str,
-    key: &RsaPrivateKey,
+    key: &PrivateKey,
     certificate: &Certificate,
     template: &Template,
 ) -> Signed {
@@ -536,7 +534,7 @@ fn invalid(problem: SignatureProblem) -> SignatureVerdict {
     SignatureVerdict::Invalid(problem)
 }
 
-fn note_with_certificate(spec: &Spec, signer: &RsaPrivateKey) -> String {
+fn note_with_certificate(spec: &Spec, signer: &PrivateKey) -> String {
     let key = the_key();
     with_protocol(
         &sign_with(
@@ -931,7 +929,7 @@ fn leaf_under(ca: &Spec) -> Spec {
     }
 }
 
-fn ca_signer(ca: &Spec) -> RsaPrivateKey {
+fn ca_signer(ca: &Spec) -> PrivateKey {
     if ca.public == keys().ca.to_public_key() {
         keys().ca.clone()
     } else {
@@ -2386,7 +2384,7 @@ struct LegacyTree {
 fn legacy_tree(
     root_until: &'static str,
     algorithm: ObjectIdentifier,
-    ca_key: &RsaPrivateKey,
+    ca_key: &PrivateKey,
     under_v2: bool,
 ) -> LegacyTree {
     let root = issue(&Spec {

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["app", "mcp", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/monitoring", "crates/notification", "crates/party", "crates/payroll", "crates/printable_forms", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
+exclude = ["third_party/fiscal-crypto"]
 
 [workspace.package]
 edition = "2024"
@@ -55,11 +56,10 @@ krilla = { version = "0.8", default-features = false, features = ["simple-text"]
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
-rand_core = "0.6"
 rayon = "1"
 rc2 = "0.9"
 rmcp = { version = "3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
-rsa = "0.9"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 roxmltree = "0.21"
 rust_decimal = "1"
@@ -103,8 +103,14 @@ expect_used = "deny"
 
 # RSA key generation and verification in debug builds (the NF-e signature tests generate a test
 # PKI at run time) are about 50 times slower unoptimized.
-[profile.dev.package.num-bigint-dig]
+[profile.dev.package.crypto-bigint]
 opt-level = 3
 
 [profile.dev.package.rsa]
 opt-level = 3
+
+[profile.dev.package.crypto-primes]
+opt-level = 3
+
+[patch.crates-io]
+fiscal-crypto = { path = "third_party/fiscal-crypto" }

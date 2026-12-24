@@ -35,7 +35,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use roxmltree::Node;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1v15::Pkcs1v15Sign;
 use rsa::pkcs8::DecodePublicKey;
 use rsa::traits::PublicKeyParts;
@@ -61,7 +61,7 @@ pub(crate) const SHA256: &str = "http://www.w3.org/2001/04/xmlenc#sha256";
 
 /// Largest base64 text accepted for `DigestValue`, `SignatureValue` and `X509Certificate`.
 pub(crate) const MAX_BASE64: usize = 16 * 1024;
-const MIN_MODULUS_BITS: usize = 2048;
+const MIN_MODULUS_BITS: u32 = 2048;
 /// CA certificates allowed between the leaf and the root, the root included.
 const MAX_PATH: usize = 6;
 /// Bound on certificate signature checks while building one path.
@@ -330,13 +330,13 @@ fn canonical(apex: Node<'_, '_>, excluded: Option<Node<'_, '_>>) -> Step<Vec<u8>
         .map_err(|_| SignatureProblem::Malformed)
 }
 
-fn rsa_key(certificate: &Certificate) -> Option<RsaPublicKey> {
+fn rsa_key(certificate: &Certificate) -> Option<PublicKey> {
     let spki = &certificate.tbs_certificate.subject_public_key_info;
     if spki.algorithm.oid != RSA_ENCRYPTION {
         return None;
     }
-    let key = RsaPublicKey::from_public_key_der(&spki.to_der().ok()?).ok()?;
-    (key.n().bits() >= MIN_MODULUS_BITS).then_some(key)
+    let key = PublicKey::from_public_key_der(&spki.to_der().ok()?).ok()?;
+    (key.n().bit_width() >= MIN_MODULUS_BITS).then_some(key)
 }
 
 /// Parses a certificate and refuses any encoding that does not round-trip as DER, so that the
