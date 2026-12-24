@@ -58,6 +58,7 @@ pub struct Batch {
     due: usize,
     purchased: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
     pub task_lines: HashMap<String, String>,
+    pub purchase_request_lines: HashMap<String, String>,
 }
 
 impl Batch {

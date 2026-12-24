@@ -16,6 +16,8 @@ const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
 const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
 const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
 const OTHER_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
+const BOUGHT_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a4";
+const FORBIDDEN_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a5";
 const TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b2";
 const UNTITLED_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b3";
 const EMPLOYEE_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b4";
@@ -27,6 +29,7 @@ async fn full() -> (super::Server, Shared) {
     let shared = Arc::clone(&ledger);
     let steps = Arc::clone(&ledger);
     let tasks = Arc::clone(&ledger);
+    let requests = Arc::clone(&ledger);
     let server = server_with(move |resource| {
         write_api(resource, shared)
             .route(
@@ -59,11 +62,20 @@ async fn full() -> (super::Server, Shared) {
             )
             .route(
                 "/purchase-requests/{id}",
-                get(|Path(id): Path<String>| async move {
+                get(move |Path(id): Path<String>| async move {
+                    requests.lock().unwrap().request_reads += 1;
+                    if id == FORBIDDEN_REQUEST {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    let (number, item) = match id.as_str() {
+                        BOUGHT_REQUEST => (json!("012/2026"), "Cimen\u{202e}to"),
+                        _ => (json!(7), " "),
+                    };
                     Json(json!({ "data": {
-                    "id": id, "number": 7, "version": 4,
-                    "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
-                } }))
+                        "id": id, "number": number, "item": item, "version": 4,
+                        "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
+                    } }))
+                    .into_response()
                 }),
             )
             .route(
@@ -1262,6 +1274,69 @@ async fn items_on_two_purchase_requests_go_in_one_batch() {
     assert!(!error, "{answer}");
     assert_eq!(answer["apply"]["items"].as_array().unwrap().len(), 2);
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+fn expense_of(operation: &str, request: Option<Value>) -> Value {
+    let mut body = match operation {
+        "finance_title_register" => json!({
+            "kind": "payable", "description": "Cimento", "category_id": ACCOUNT,
+            "installments": [{ "due_on": "2026-12-28", "amount": 50_000 }],
+        }),
+        _ => json!({
+            "supplier_id": INCOMPLETE_PARTNER, "purchased_on": "2026-12-20",
+            "category_id": ACCOUNT,
+            "items": [{ "product_id": OTHER_ACCOUNT, "quantity": 10, "cost": 50_000 }],
+            "installments": [{ "due_on": "2026-12-28", "amount": 50_000 }],
+        }),
+    };
+    if let Some(request) = request {
+        body["purchase_request_id"] = request;
+    }
+    json!({ "operation_id": operation, "body": body })
+}
+
+#[tokio::test]
+async fn an_expense_shows_the_number_and_the_item_of_its_purchase_request_read_once() {
+    let (server, ledger) = full().await;
+    let items = json!([
+        expense_of("finance_title_register", Some(json!(BOUGHT_REQUEST))),
+        expense_of(
+            "finance_input_purchase_register",
+            Some(json!(BOUGHT_REQUEST))
+        ),
+        expense_of("finance_title_register", Some(json!(FORBIDDEN_REQUEST))),
+        expense_of("finance_title_register", None),
+        expense_of("finance_input_purchase_register", Some(Value::Null)),
+    ]);
+
+    let (error, answer) = preview(&server, FULL, items).await;
+
+    assert!(!error, "{answer}");
+    let lines = |index: usize| {
+        answer["items"][index]["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|line| line.as_str().unwrap().contains("pedido de compra"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let named = json!("Do pedido de compra nº 012/2026: Cimento");
+    assert_eq!(lines(0), std::slice::from_ref(&named));
+    assert_eq!(lines(1), std::slice::from_ref(&named));
+    assert_eq!(
+        lines(2),
+        [json!(format!(
+            "Do pedido de compra {FORBIDDEN_REQUEST} (nome não disponível)"
+        ))]
+    );
+    assert!(lines(3).is_empty());
+    assert!(lines(4).is_empty());
+    assert_eq!(
+        answer["apply"]["items"][0]["body"]["purchase_request_id"],
+        BOUGHT_REQUEST
+    );
+    assert_eq!(ledger.lock().unwrap().request_reads, 2);
 }
 
 async fn new_request_lines(task: Option<Value>) -> Value {
