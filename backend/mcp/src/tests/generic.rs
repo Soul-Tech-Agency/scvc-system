@@ -1339,6 +1339,37 @@ async fn an_expense_shows_the_number_and_the_item_of_its_purchase_request_read_o
     assert_eq!(ledger.lock().unwrap().request_reads, 2);
 }
 
+#[tokio::test]
+async fn a_new_title_shows_the_purchase_request_it_names() {
+    let (server, _) = full().await;
+    let title = |request: &str| {
+        json!({ "action": "create", "body": {
+            "kind": "payable", "description": "Cimento", "category_id": ACCOUNT,
+            "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+            "purchase_request_id": request,
+        } })
+    };
+
+    let (is_error, shown) = super::writes::preview(
+        &server,
+        "finance_preview_titles",
+        json!([title(BOUGHT_REQUEST), title(FORBIDDEN_REQUEST)]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    for (index, line) in [
+        "Do pedido de compra nº 012/2026: Cimento".to_owned(),
+        format!("Do pedido de compra {FORBIDDEN_REQUEST} (nome não disponível)"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lines = shown["items"][index]["lines"].as_array().unwrap();
+        assert!(lines.contains(&json!(line)), "{lines:?}");
+    }
+}
+
 async fn new_request_lines(task: Option<Value>) -> Value {
     let (server, ledger) = full().await;
     let mut body = json!({

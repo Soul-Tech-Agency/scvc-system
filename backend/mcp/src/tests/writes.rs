@@ -229,7 +229,7 @@ fn partner(name: &str, document: &str) -> Value {
     } })
 }
 
-async fn preview(server: &super::Server, tool: &str, items: Value) -> (bool, Value) {
+pub(super) async fn preview(server: &super::Server, tool: &str, items: Value) -> (bool, Value) {
     let (is_error, text) = server
         .call_as(WRITER, tool, json!({ "items": items }))
         .await;
@@ -561,31 +561,6 @@ async fn an_edit_shows_before_and_after_and_binds_the_version_it_read() {
             "path": format!("/titles/{MANUAL}"),
             "body": { "description": "Energia de março", "version": 3 },
         })
-    );
-}
-
-#[tokio::test]
-async fn a_new_title_shows_the_purchase_request_it_names() {
-    let (server, _) = writer().await;
-    let request = "0190a8a8-7b1c-7c3e-8f00-0000000000a9";
-
-    let (is_error, shown) = preview(
-        &server,
-        "finance_preview_titles",
-        json!([{ "action": "create", "body": {
-            "kind": "payable", "description": "Cimento", "category_id": PARTNER,
-            "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
-            "purchase_request_id": request,
-        } }]),
-    )
-    .await;
-
-    assert!(!is_error, "{shown}");
-    assert_eq!(
-        shown["items"][0]["lines"][0],
-        json!(format!(
-            "Do pedido de compra {request} (nome não disponível)"
-        ))
     );
 }
 
