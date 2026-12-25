@@ -252,16 +252,21 @@ test("pays a conta with a credit card in installments", async ({ page }) => {
 
 test("lists the bills beside the accounts in Contas a pagar", async ({ page }) => {
   const calls = await open(page, "/financeiro/contas-a-pagar", {
-    "GET /payables": () => ({
-      status: 200,
-      body: {
-        data: [
-          { type: "card_bill", bill: aCardBill({ state: "partially_paid", paid: 40_000, open_amount: 60_000 }), title: null },
-          { type: "title", bill: null, title },
-        ],
-        meta: { page: 1, per_page: 20, total: 2, totals: { open_amount: 244_000, overdue_amount: 0 } },
-      },
-    }),
+    "GET /payables": (request) => {
+      const overdue = new URL(request.url()).searchParams.get("status") === "overdue";
+      const data = [
+        { type: "card_bill", bill: aCardBill({ state: "partially_paid", paid: 40_000, open_amount: 60_000 }), title: null },
+        { type: "title", bill: null, title },
+      ];
+      const totals = { open_amount: overdue ? 0 : 244_000, overdue_amount: 0 };
+      return {
+        status: 200,
+        body: {
+          data: overdue ? [] : data,
+          meta: { page: 1, per_page: 20, total: overdue ? 0 : data.length, totals },
+        },
+      };
+    },
   });
 
   await expect(page.getByRole("link", { name: BILL }).filter({ visible: true })).toHaveAttribute("href", BILL_PATH);

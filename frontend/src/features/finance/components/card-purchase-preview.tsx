@@ -63,7 +63,7 @@ export function CardPurchasePreview({
               className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {bills.map((bill) => (
-                <li key={bill.installment}>
+                <li key={bill.installment} className="flex flex-col gap-1">
                   {purchaseBillText(bill.installment, bills.length, bill.due_on, bill.amount)}
                   {warnsPaid(bill) ? <Warning text={reopensBillText(bill.open_amount)} /> : null}
                 </li>
