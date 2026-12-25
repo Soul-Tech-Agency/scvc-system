@@ -773,6 +773,20 @@ test.describe("the notices above the grid", () => {
           }).length;
         });
       await expect.poll(cut).toBe(0);
+      const brokenWords = await notice.evaluate((alert) =>
+        [...alert.querySelectorAll("p, button")].flatMap((item) => {
+          const text = item.firstChild as Text;
+          return [...text.data.matchAll(/\S+/g)]
+            .filter((word) => {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+            })
+            .map((word) => word[0]);
+        }),
+      );
+      expect(brokenWords).toEqual([]);
       await notice.screenshot({ path: info.outputPath(`${width}-notice-200.png`) });
     });
   }
