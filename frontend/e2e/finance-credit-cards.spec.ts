@@ -1,0 +1,272 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
+import {
+  CARD_BILL_ID,
+  CARD_ID,
+  CREDIT_CARD_ID,
+  TITLE_ID,
+  aCard,
+  aCardBill,
+  aCardBillLine,
+  aCardBillPayment,
+  aCategory,
+  aCreditCard,
+  aSettlement,
+  aTitle,
+  accountPageOf,
+  anAccount,
+  anInstallment,
+} from "@/features/finance/test/factories";
+import { pageOf } from "@/test/factories";
+import { documentsOf } from "@/test/finance-documents/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+
+test.skip(!CREDIT_CARDS_OFFERED, "Credit cards are not offered: run it with playwright.credit-cards.config.ts.");
+
+const BILL = "Fatura Cartão Exemplo, vence 05/11/2026";
+const BILL_PATH = `/financeiro/contas-a-pagar/faturas/${CARD_BILL_ID}`;
+const BILLS_PATH = `/financeiro/contas/cartoes/${CREDIT_CARD_ID}/faturas`;
+const UNDO = "Estornar o pagamento de 04/11/2026";
+
+const card = aCreditCard();
+const bank = anAccount();
+const cardAccount = aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: true, balance: -150_000 });
+const title = aTitle({ installments: [anInstallment()] });
+
+function handlers(extra: Handlers = {}): Handlers {
+  return {
+    ...signedIn(),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([bank, cardAccount]) }),
+    "GET /accounts/*": () => ({ status: 200, body: { data: bank } }),
+    "GET /cards": () => ({ status: 200, body: pageOf([card]) }),
+    "GET /cards/*": () => ({ status: 200, body: { data: card } }),
+    "GET /cards/*/bills": () => ({ status: 200, body: pageOf([aCardBill()]) }),
+    "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
+    "GET /documents": () => ({ status: 200, body: pageOf([]) }),
+    "GET /offered-accounts": () => ({ status: 200, body: pageOf([]) }),
+    "GET /partners": () => ({ status: 200, body: pageOf([]) }),
+    "GET /titles/*": () => ({ status: 200, body: { data: title } }),
+    "GET /titles/*/documents": () => ({ status: 200, body: { data: documentsOf({ own: [], settlements: [] }) } }),
+    ...extra,
+  };
+}
+
+async function open(page: Page, path: string, extra: Handlers = {}) {
+  await storeActiveCompany(page, owner.id);
+  const calls = await mockApi(page, handlers(extra));
+  await page.goto(path);
+  await waitForHydration(page);
+  return calls;
+}
+
+async function expectSound(page: Page) {
+  await page.mouse.move(0, 0);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await wcagViolations(page), colorScheme).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: null });
+}
+
+test("registers a credit card after showing what can't be corrected, and lists it", async ({ page }) => {
+  const sent: { body: unknown; key: string | undefined; company: string | undefined }[] = [];
+  await open(page, "/financeiro/contas/cartoes/novo", {
+    "POST /cards": (request) => {
+      const headers = request.headers();
+      sent.push({ body: request.postDataJSON(), key: headers["idempotency-key"], company: headers["x-company-id"] });
+      return { status: 201, body: { data: card } };
+    },
+  });
+
+  await page.getByRole("radio", { name: "Cartão de crédito" }).click();
+  await page.getByRole("textbox", { name: "Nome" }).fill("Cartão Exemplo");
+  await page.getByRole("textbox", { name: "Bandeira" }).fill("Bandeira Exemplo");
+  await page.getByRole("textbox", { name: "4 últimos dígitos" }).fill("0000");
+  await page.getByRole("combobox", { name: "Conta que paga a fatura" }).click();
+  await expect(page.getByRole("option", { name: /Conta do cartão/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Sicredi Principal/ }).click();
+  await page.getByRole("textbox", { name: "Dia de fechamento" }).fill("25");
+  await page.getByRole("textbox", { name: "Dia de vencimento" }).fill("5");
+  await page.getByRole("textbox", { name: "Controlar a partir de" }).fill("01/01/2026");
+  await page.getByRole("button", { name: "Adicionar fatura" }).click();
+  const opening = page.getByRole("group", { name: "Fatura 1" });
+  await opening.getByRole("textbox", { name: "Mês em que a fatura fecha" }).fill("01/2026");
+  await opening.getByRole("textbox", { name: "Já devido nesta fatura" }).fill("100,00");
+  await expectSound(page);
+
+  await page.getByRole("button", { name: "Cadastrar cartão" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Cadastrar Cartão Exemplo?" });
+  await expect(dialog.getByText("Controlado a partir de 01/01/2026.")).toBeVisible();
+  await expect(dialog.getByText(/^Total já devido: R\$\s100,00$/)).toBeVisible();
+  expect(sent).toEqual([]);
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Cadastrar cartão" }).click();
+
+  await expect(page).toHaveURL(/\/financeiro\/contas$/);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].key).toBeTruthy();
+  expect(sent[0].company).toBe(owner.id);
+  expect(sent[0].body).toMatchObject({
+    kind: "credit",
+    credit: { closing_day: 25, due_day: 5, controlled_from: "2026-01-01", opening: [{ month: "2026-01", amount: 10_000 }] },
+  });
+  await expect(page.getByText("Cartão Exemplo").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(/Total devido nos cartões R\$\s1\.500,00/).filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+});
+
+test("opens a bill from the card's bills", async ({ page }) => {
+  await open(page, BILLS_PATH, {
+    "GET /card-bills/*": () => ({
+      status: 200,
+      body: {
+        data: {
+          bill: aCardBill(),
+          lines: [aCardBillLine({ installments: 3 }), aCardBillLine({ entry_id: "reversed", reversed: true })],
+          lines_restricted: false,
+          payments: [],
+        },
+      },
+    }),
+  });
+
+  await expect(page.getByRole("heading", { level: 1, name: "Faturas Cartão Exemplo" })).toBeVisible();
+  await expectSound(page);
+  await page.getByRole("link", { name: /05\/11\/2026/ }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${BILL_PATH}$`));
+  await expect(page.getByRole("heading", { level: 1, name: BILL })).toBeVisible();
+  await expect(page.getByText("1 de 3").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Estornada", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+});
+
+test("pays a bill and undoes the payment", async ({ page }) => {
+  let payments: ReturnType<typeof aCardBillPayment>[] = [];
+  let undone = "";
+  const sent: { body: unknown; key: string | undefined; company: string | undefined }[] = [];
+  const paid = () => payments.some((payment) => !payment.reversed);
+  await open(page, BILL_PATH, {
+    "GET /card-bills/*": () => ({
+      status: 200,
+      body: {
+        data: {
+          bill: aCardBill(paid() ? { state: "paid", paid: 100_000, open_amount: 0 } : { state: "closed" }),
+          lines: [aCardBillLine()],
+          lines_restricted: false,
+          payments,
+        },
+      },
+    }),
+    "POST /card-bills/*/payments": (request) => {
+      const headers = request.headers();
+      sent.push({ body: request.postDataJSON(), key: headers["idempotency-key"], company: headers["x-company-id"] });
+      payments = [aCardBillPayment({ amount: 100_000 })];
+      return { status: 201, body: { data: payments[0] } };
+    },
+    "DELETE /card-bill-payments/*": (_request, [id]) => {
+      undone = id;
+      payments = [aCardBillPayment({ amount: 100_000, reversed: true })];
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: "Pagar fatura" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pagar fatura" });
+  await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toContainText("Sicredi Principal");
+  await expect(dialog.getByRole("textbox", { name: "Valor do pagamento" })).toHaveValue("1.000,00");
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Pagar fatura" }).click();
+  await expect(page.getByText("Pagamento da fatura registrado.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].key).toBeTruthy();
+  expect(sent[0].company).toBe(owner.id);
+  expect(sent[0].body).toMatchObject({ account_id: bank.id, amount: 100_000, expected_open_amount: 100_000 });
+  await expect(page.getByRole("button", { name: "Pagar fatura" })).toHaveCount(0);
+  await expect(page.getByText("Nenhum documento neste pagamento.")).toBeVisible();
+  await expectSound(page);
+
+  await page.getByRole("button", { name: UNDO }).filter({ visible: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: `${UNDO}?` });
+  await expect(confirm).toBeVisible();
+  await expectSound(page);
+  await confirm.getByRole("button", { name: "Estornar" }).click();
+  await expect(page.getByText("Pagamento estornado.")).toBeVisible();
+  expect(undone).toBe(payments[0].id);
+  await expect(page.getByRole("button", { name: "Pagar fatura" })).toBeVisible();
+});
+
+test("pays a conta with a credit card in installments", async ({ page }) => {
+  let body: unknown = null;
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /cards/*/purchase-bills": (request) => {
+      const query = new URL(request.url()).searchParams;
+      const count = Number(query.get("installments"));
+      const amount = Number(query.get("amount"));
+      return {
+        status: 200,
+        body: {
+          data: {
+            refused: false,
+            bills: Array.from({ length: count }, (_, index) => ({
+              installment: index + 1,
+              month: `2026-0${index + 1}`,
+              closes_on: `2026-0${index + 1}-25`,
+              due_on: `2026-0${index + 2}-05`,
+              amount: amount / count,
+              paid: index === 0,
+              open_amount: amount / count,
+              closed: false,
+            })),
+          },
+        },
+      };
+    },
+    "POST /settlements": (request) => {
+      body = request.postDataJSON();
+      return {
+        status: 201,
+        body: { data: aSettlement({ card: { id: CREDIT_CARD_ID, kind: "credit", name: "Cartão Exemplo" } }) },
+      };
+    },
+  });
+
+  await page.getByRole("button", { name: "Dar baixa" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await dialog.getByRole("textbox", { name: "Parcelas no cartão" }).fill("2");
+  await expect(dialog.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(2);
+  await expect(dialog.getByText(/^1 de 2 · fatura que vence em 05\/02\/2026/)).toBeVisible();
+  await expect(dialog.getByText(/^Esta fatura já foi paga\. A compra vai deixar R\$/)).toBeVisible();
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID, installments: 2 });
+});
+
+test("lists the bills beside the accounts in Contas a pagar", async ({ page }) => {
+  const calls = await open(page, "/financeiro/contas-a-pagar", {
+    "GET /payables": () => ({
+      status: 200,
+      body: {
+        data: [
+          { type: "card_bill", bill: aCardBill({ state: "partially_paid", paid: 40_000, open_amount: 60_000 }), title: null },
+          { type: "title", bill: null, title },
+        ],
+        meta: { page: 1, per_page: 20, total: 2, totals: { open_amount: 244_000, overdue_amount: 0 } },
+      },
+    }),
+  });
+
+  await expect(page.getByRole("link", { name: BILL }).filter({ visible: true })).toHaveAttribute("href", BILL_PATH);
+  await expect(page.getByText("Parcialmente paga").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: title.description }).filter({ visible: true })).toBeVisible();
+  expect(calls).not.toContain("GET /titles");
+  await expectSound(page);
+});

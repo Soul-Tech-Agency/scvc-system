@@ -72,6 +72,8 @@ Vitest in CI:
 - **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
 - **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
 
+The credit card specs (`finance-credit-cards.spec.ts`, and the credit card test of `real-backend-cards.spec.ts`) skip themselves while `CREDIT_CARDS_OFFERED` is false. `pnpm exec playwright test --config playwright.credit-cards.config.ts` builds the app with it on (`E2E_CREDIT_CARDS=on`, read by `next.config.ts`; never set in a deploy) and runs them at 360 px and on a computer. No workflow runs that config yet.
+
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
 
 ## Per-commit test selection
