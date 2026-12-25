@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   CASH_ID,
   aCashBox,
@@ -58,7 +59,7 @@ const transactions = [
 function finance(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": (_request, [id]) => ({
       status: 200,
       body: { data: accounts.find((account) => account.id === id) ?? anAccount() },

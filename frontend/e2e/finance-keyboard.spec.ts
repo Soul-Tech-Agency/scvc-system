@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   EXPENSE_ID,
   PARTNER_ID,
@@ -31,7 +32,7 @@ const energy = aTitle({
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount(), aCashBox()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount(), aCashBox()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": (request) => {
       const kind = new URL(request.url()).searchParams.get("kind");
@@ -79,7 +80,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     let body: unknown = null;
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
-      "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+      "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
       "POST /settlements": (request) => {
         body = request.postDataJSON();
         return { status: 201, body: { data: aSettlement() } };
@@ -151,7 +152,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     let body: unknown = null;
     await open(page, "/financeiro/lancamentos/novo", {
-      "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+      "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
       "POST /transactions": (request) => {
         body = request.postDataJSON();
         return { status: 201, body: { data: aTransaction() } };

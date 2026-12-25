@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   DEBIT_CARD_ID,
   TITLE_ID,
   aCashBox,
@@ -33,7 +34,7 @@ const paid = aTitle({
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount(), aCashBox()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount(), aCashBox()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /cards": () => ({ status: 200, body: pageOf([card]) }),
     "GET /cards/*": () => ({ status: 200, body: { data: card } }),

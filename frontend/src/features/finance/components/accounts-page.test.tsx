@@ -67,11 +67,18 @@ describe("AccountsPage", () => {
     expect(within(row).getByText("−R$ 3.500,00")).toHaveClass("text-destructive");
   });
 
-  it("leaves the total out when the accounts do not fit one page", async () => {
+  it("shows the company's total when the accounts do not fit one page", async () => {
     serveAccounts([anAccount()], 120);
     renderPage(<AccountsPage />);
-    expect(await screen.findByText("120 contas")).toBeInTheDocument();
-    expect(screen.queryByText(/Saldo total/)).not.toBeInTheDocument();
+    expect(await screen.findByText("120 contas · Saldo total R$ 120.000,00")).toBeInTheDocument();
+  });
+
+  it("keeps what is owed on the cards apart from the total", async () => {
+    serveAccounts([anAccount(), aCard({ has_bills: true })]);
+    renderPage(<AccountsPage />);
+    expect(
+      await screen.findByText("2 contas · Saldo total R$ 120.000,00 · Total devido nos cartões R$ 3.500,00"),
+    ).toBeInTheDocument();
   });
 
   it("shows four skeleton rows while the first page loads", async () => {

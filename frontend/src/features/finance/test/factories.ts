@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/schema";
+import { pageOf } from "@/test/factories";
 
 import type { AccountDetailData, VersionedTransaction } from "../api/correction-contract";
 
@@ -851,4 +852,17 @@ export function aPlanting(overrides: Partial<PlantingData> = {}): PlantingData {
     deleted_at: null,
     ...overrides,
   };
+}
+
+export function accountTotals(rows: AccountData[]) {
+  const sum = (accounts: AccountData[]) => accounts.reduce((value, account) => value + account.balance, 0);
+  return {
+    balance: sum(rows.filter((row) => !row.has_bills)),
+    cards_owed: Math.abs(sum(rows.filter((row) => row.has_bills && row.balance < 0))),
+  };
+}
+
+export function accountPageOf(rows: AccountData[]) {
+  const page = pageOf(rows);
+  return { ...page, meta: { ...page.meta, totals: accountTotals(rows) } };
 }

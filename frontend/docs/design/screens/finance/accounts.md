@@ -28,7 +28,7 @@ An account is a place for money, not a person: a bank account has its bank, agê
 +------------------------------------------------------------------------------+
 ```
 
-The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is the sum of the balances on the screen, cards included (a card's open fatura lowers it, as it lowers "Caixa" in the receiving capacity, user decision U-2), shown only when every account fits in the page (it is a sum of what is listed: the account list has no `meta.totals`, Q35).
+The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is `meta.totals.balance`: every account of the company, without the credit cards that have bills, whose debt is in Contas a pagar (a card account without bills still lowers it). When something is owed on those cards, " · Total devido nos cartões {valor}" (`meta.totals.cards_owed`) comes after it.
 
 Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, the balance at the right, the actions button at the top right.
 

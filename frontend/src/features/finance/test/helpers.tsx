@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
 import type { TitleRow } from "../api/titles";
-import { ACCOUNT_TOTALS, anAccountDetail } from "./factories";
+import { accountTotals, anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
 type CardData = components["schemas"]["CardData"];
@@ -57,7 +57,7 @@ export function serveAccounts(rows: AccountData[], total?: number): Served {
       record.queries.push(query);
       return response(200).json({
         data: rows,
-        meta: { ...meta(query, total ?? rows.length), totals: ACCOUNT_TOTALS },
+        meta: { ...meta(query, total ?? rows.length), totals: accountTotals(rows) },
       });
     }),
     http.get("/accounts/{id}", ({ params, response }) => {

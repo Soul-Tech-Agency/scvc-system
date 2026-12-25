@@ -19,7 +19,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
-import { ACCOUNT_PAGE_SIZE, useAccounts, type Account } from "../api/accounts";
+import { ACCOUNT_PAGE_SIZE, useAccounts, type Account, type AccountPage } from "../api/accounts";
 import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
@@ -43,11 +43,9 @@ export const ACCOUNTS_TEXTS = {
   zeroBalanceFirst: "Zere o saldo antes.",
 };
 
-export function accountsCountText(total: number, accounts: readonly Account[] | undefined): string {
-  const count = accountCountText(total);
-  if (!accounts || accounts.length < total) return count;
-  const sum = accounts.reduce((value, account) => value + account.balance, 0);
-  return `${count} · Saldo total ${formatMoney(sum)}`;
+export function accountsCountText({ total, totals }: AccountPage["meta"]): string {
+  const cards = totals.cards_owed > 0 ? ` · Total devido nos cartões ${formatMoney(totals.cards_owed)}` : "";
+  return `${accountCountText(total)} · Saldo total ${formatMoney(totals.balance)}${cards}`;
 }
 
 function useAccountActions(accountCount: number) {
@@ -166,7 +164,7 @@ function AccountsList() {
         title={ACCOUNTS_TEXTS.title}
         count={
           <ListCount
-            text={total === undefined ? null : accountsCountText(total, accounts.data?.data)}
+            text={accounts.data ? accountsCountText(accounts.data.meta) : null}
           />
         }
         actions={

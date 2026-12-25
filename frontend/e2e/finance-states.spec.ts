@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   CASH_ID,
   EXPENSE_ID,
@@ -53,7 +54,7 @@ const transfer = aTransaction({
 function finance(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": (_request, [id]) => ({
       status: 200,
       body: { data: accounts.find((account) => account.id === id) ?? anAccount() },
@@ -126,7 +127,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
       page,
       "/financeiro/contas",
       finance({
-        "GET /accounts": () => ({ status: 200, body: pageOf(removed ? [anAccount()] : accounts) }),
+        "GET /accounts": () => ({ status: 200, body: accountPageOf(removed ? [anAccount()] : accounts) }),
         "DELETE /accounts/*": () => {
           removed = true;
           return { status: 200, body: { data: aCashBox() } };
@@ -179,7 +180,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
   });
 
   test("shows the empty state with the way to register the first account", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/financeiro/contas", finance({ "GET /accounts": () => ({ status: 200, body: pageOf([]) }) }));
+    await open(page, "/financeiro/contas", finance({ "GET /accounts": () => ({ status: 200, body: accountPageOf([]) }) }));
 
     await expect(page.getByRole("heading", { name: "Nenhuma conta cadastrada" })).toBeVisible();
     await expect(
