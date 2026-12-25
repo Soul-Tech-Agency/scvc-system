@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   FREIGHT_ID,
   INPUT_PURCHASE_ID,
@@ -24,7 +25,7 @@ const energy = aTitle();
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory() } }),

@@ -26,7 +26,7 @@ import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
-import { useAccount, useAccounts } from "../api/accounts";
+import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
 import { useTransactions, type Transaction } from "../api/transactions";
 import { withCard } from "../lib/card-texts";
@@ -546,7 +546,7 @@ function TransactionsList() {
         count={<ListCount text={total === undefined ? null : transactionCountText(total)} />}
         description={filters.conta ? <AccountLine accountId={filters.conta} /> : undefined}
         actions={
-          canCreate && (accountCount ?? 0) >= 2 ? (
+          canCreate && (payableFrom(accounts.data).count ?? 0) >= 2 ? (
             <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
               <Link href={`${FINANCE_PATHS.newTransaction}?tipo=transferencia`}>Transferir</Link>
             </Button>

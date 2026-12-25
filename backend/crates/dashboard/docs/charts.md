@@ -59,6 +59,7 @@ Every chart serves both company kinds, except: the two trades and average prices
 - "Today" is the evaluation's, in Brasília. What happened: the current month, `in_progress`, and the ones before it. What falls due: the current month and the next five, then `later`, never `in_progress`.
 - A period is whole calendar months; `this_year` is January to December.
 - `expected_cash` starts from the balance of the accounts, puts what is overdue in the current month and adds up month by month. Its last column equals the "Caixa projetado" of the numbers.
+- **Credit cards with bills** (ADR 0053 D6 and D11) follow the numbers: their account is in no balance chart and `unavailable` when named, and what a bill has open is payable, on the bill's due date, in `open_by_due_month` and `expected_cash`. `payable_by_category` and the open amounts by partner stay of the titles only, because a bill has no category and no partner.
 
 ## Payroll
 

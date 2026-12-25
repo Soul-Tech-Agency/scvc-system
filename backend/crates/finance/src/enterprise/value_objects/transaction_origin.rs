@@ -8,6 +8,8 @@ pub enum TransactionOrigin {
     Transfer(Uuid),
     /// ADR 0025: the `Out` in the account's company of a payment made by another company.
     Intercompany(Uuid),
+    /// ADR 0053 D4: a side of the payment of a credit card's bill.
+    CardBill(Uuid),
 }
 
 impl TransactionOrigin {
@@ -21,6 +23,7 @@ impl TransactionOrigin {
             ("settlement", Some(id), None) => Ok(TransactionOrigin::Settlement(id)),
             ("transfer", Some(id), None) => Ok(TransactionOrigin::Transfer(id)),
             ("intercompany", Some(id), None) => Ok(TransactionOrigin::Intercompany(id)),
+            ("card_bill", Some(id), None) => Ok(TransactionOrigin::CardBill(id)),
             _ => Err(DomainError::Invalid {
                 field: "origin",
                 message: "Origem do lançamento inválida.".to_string(),
@@ -34,6 +37,7 @@ impl TransactionOrigin {
             TransactionOrigin::Settlement(_) => "settlement",
             TransactionOrigin::Transfer(_) => "transfer",
             TransactionOrigin::Intercompany(_) => "intercompany",
+            TransactionOrigin::CardBill(_) => "card_bill",
         }
     }
 
@@ -42,7 +46,8 @@ impl TransactionOrigin {
             TransactionOrigin::Manual(_) => None,
             TransactionOrigin::Settlement(id)
             | TransactionOrigin::Transfer(id)
-            | TransactionOrigin::Intercompany(id) => Some(*id),
+            | TransactionOrigin::Intercompany(id)
+            | TransactionOrigin::CardBill(id) => Some(*id),
         }
     }
 
@@ -66,6 +71,7 @@ mod tests {
             TransactionOrigin::Settlement(id),
             TransactionOrigin::Transfer(id),
             TransactionOrigin::Intercompany(id),
+            TransactionOrigin::CardBill(id),
         ] {
             assert_eq!(
                 TransactionOrigin::new(origin.as_str(), origin.origin_id(), origin.category_id())

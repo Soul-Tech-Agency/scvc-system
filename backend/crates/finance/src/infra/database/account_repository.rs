@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView, RemovedAccountView,
+    AccountCloseView, AccountRepository, AccountTotals, AccountView, RemovedAccountView,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -24,6 +24,7 @@ macro_rules! select_accounts {
                    WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))::bigint AS balance,
                 EXISTS (SELECT 1 FROM finance.transactions t WHERE t.account_id = a.id)
                   AS has_transactions,
+                EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id) AS has_bills,
                 s.statement_mode, s.first_close_month,
                 COALESCE(s.version, 0) AS close_settings_version,
                 (SELECT max(c.month) FROM finance.account_period_closes c
@@ -53,6 +54,7 @@ struct AccountRow {
     number: Option<String>,
     balance: i64,
     has_transactions: bool,
+    has_bills: bool,
     statement_mode: Option<String>,
     first_close_month: Option<NaiveDate>,
     close_settings_version: i64,
@@ -99,6 +101,7 @@ impl AccountRow {
             account,
             balance: self.balance,
             has_transactions: self.has_transactions,
+            has_bills: self.has_bills,
             close: AccountCloseView {
                 setting,
                 statement_mode: StatementMode::of(kind, setting),
@@ -199,6 +202,29 @@ impl AccountRepository for PgAccountRepository {
         Ok(Page { items, total })
     }
 
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError> {
+        let (balance, cards_owed) = sqlx::query_as(
+            "SELECT COALESCE(SUM(balance) FILTER (WHERE NOT has_bills), 0)::bigint,
+                    COALESCE(SUM(GREATEST(-balance, 0)) FILTER (WHERE has_bills), 0)::bigint
+             FROM (
+               SELECT k.card_id IS NOT NULL AS has_bills, a.opening_balance + COALESCE((
+                        SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                        FROM finance.transactions t
+                        WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0) AS balance
+               FROM finance.accounts a
+               LEFT JOIN finance.credit_cards k ON k.account_id = a.id
+               WHERE a.company_id = $1 AND a.deleted_at IS NULL
+             ) balances",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(AccountTotals {
+            balance,
+            cards_owed,
+        })
+    }
+
     async fn view_removed(
         &self,
         company_id: Uuid,
@@ -207,7 +233,8 @@ impl AccountRepository for PgAccountRepository {
         self.fetch(
             concat!(
                 select_accounts!(),
-                " WHERE a.company_id = $1 AND a.id = $2 AND a.deleted_at IS NOT NULL"
+                " WHERE a.company_id = $1 AND a.id = $2 AND a.deleted_at IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)"
             ),
             company_id,
             id,
@@ -227,7 +254,8 @@ impl AccountRepository for PgAccountRepository {
                  AND o.withdrawn_at IS NULL) AS shared
              FROM (",
             select_accounts!(),
-            " WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL) r
+            " WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)) r
               ORDER BY r.deleted_at DESC, r.id LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
@@ -244,8 +272,9 @@ impl AccountRepository for PgAccountRepository {
         })
         .collect::<Result<_, RepositoryError>>()?;
         let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM finance.accounts
-             WHERE company_id = $1 AND deleted_at IS NOT NULL",
+            "SELECT count(*) FROM finance.accounts a
+             WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)

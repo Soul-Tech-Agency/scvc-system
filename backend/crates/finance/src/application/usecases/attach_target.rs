@@ -266,7 +266,7 @@ impl ListAttachTargetsUseCase {
         let infos = documents.targets(company_id, &links).await?;
         let labels = documents.target_labels(company_id, &links).await?;
         let payroll_ok = sees_payroll(actor);
-        let title_ids: Vec<Uuid> = infos.iter().map(|info| info.title_id).collect();
+        let title_ids: Vec<Uuid> = infos.iter().filter_map(|info| info.title_id).collect();
         let restricted: HashMap<Uuid, bool> = if !payroll_ok {
             documents
                 .title_documents(company_id, &title_ids)
@@ -285,7 +285,10 @@ impl ListAttachTargetsUseCase {
                 let label = labels.iter().find(|label| label.target == *link);
                 match (info, label) {
                     (Some(info), Some(label)) if !(info.payroll && !payroll_ok) => {
-                        let hidden = restricted.get(&info.title_id).copied().unwrap_or(false);
+                        let hidden = info
+                            .title_id
+                            .and_then(|title_id| restricted.get(&title_id).copied())
+                            .unwrap_or(false);
                         entry_of(kind, info, label, hidden)
                     }
                     _ => (AttachTarget::not_found(id), None),
@@ -443,12 +446,12 @@ fn entry_of(
     } else {
         (TargetState::Ok, None)
     };
-    let data = match (&label.settlement, kind) {
-        (Some(settlement), AttachKind::Settlement) => TargetLabelData::Settlement {
+    let data = match (&label.settlement, info.title_id, kind) {
+        (Some(settlement), Some(title_id), AttachKind::Settlement) => TargetLabelData::Settlement {
             net: settlement.net,
             settled_on: settlement.settled_on,
             installment_number: settlement.installment_number,
-            title_id: info.title_id,
+            title_id,
             title_kind: label.title_kind.clone(),
             title_description: label.title_description.clone(),
             partner_name: None,

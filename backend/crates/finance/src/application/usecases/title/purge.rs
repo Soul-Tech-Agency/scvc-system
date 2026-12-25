@@ -53,6 +53,13 @@ pub fn title_has_offset_history() -> UseCaseError {
     rule("title_has_offset_history", OFFSET_HISTORY_MESSAGE)
 }
 
+pub fn title_has_card_history() -> UseCaseError {
+    rule(
+        "title_has_card_history",
+        "Esta conta de folha foi paga com cartão de crédito e não pode ser excluída definitivamente.",
+    )
+}
+
 pub struct PurgeTitleRequest {
     pub id: Uuid,
 }

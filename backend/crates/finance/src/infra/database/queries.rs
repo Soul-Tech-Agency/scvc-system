@@ -561,8 +561,9 @@ pub async fn find_settlement_title_id(
 }
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category), the input purchases that generated them and their settlements, removed ones
-/// included, for the assistant (#111, AC-8c).
+/// category), the input purchases that generated them, their settlements, the entries of a credit
+/// card that paid them and the links of the restricted documents to the bills' payments, removed
+/// ones included, for the assistant (#111, AC-8c; ADR 0053).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
@@ -576,7 +577,18 @@ pub async fn find_payroll_record_ids(
          UNION ALL
          SELECT s.id FROM finance.settlements s
          JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
-         WHERE s.company_id = $1",
+         WHERE s.company_id = $1
+         UNION ALL
+         SELECT e.id FROM finance.card_entries e
+         JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
+         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = e.company_id
+         JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+         WHERE e.company_id = $1
+         UNION ALL
+         SELECT l.id FROM finance.document_links l
+         JOIN finance.restricted_documents r
+           ON r.document_id = l.document_id AND r.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.card_bill_payment_id IS NOT NULL",
     )
     .bind(company_id)
     .fetch_all(pool)

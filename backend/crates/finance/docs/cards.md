@@ -1,6 +1,6 @@
 # Cards
 
-A company's own cards (ADR 0053, #146). This release registers debit cards only; credit cards, bills, and paying with another company's card come later. An account of kind `card` (`docs/accounts-and-transactions.md`) is a separate thing and is not listed here.
+A company's own cards (ADR 0053, #146). Only debit cards can be registered; a credit card and its bills are in `docs/card-bills.md` and are not offered yet, and paying with another company's card comes later. An account of kind `card` (`docs/accounts-and-transactions.md`) is a separate thing and is not listed here.
 
 ## Entity
 

@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::credit_card_repository::company_bills;
 use super::dashboard_queries::{HarvestTradeTotals, TradedTotals};
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
@@ -132,8 +133,18 @@ pub(super) const ACCOUNT_BALANCES: &str = concat!(
      ORDER BY a.name, a.id"
 );
 
+/// The payable side has the credit cards' bills too, as `find_title_totals` (ADR 0053 D6).
 pub(super) const OPEN_BY_DUE: &str = concat!(
-    "SELECT t.kind,
+    "WITH open_installments AS (
+       SELECT t.kind, i.due_on, ",
+    open_amount!(),
+    " AS amount
+       FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
+    is_open!(),
+    ")",
+    company_bills!(),
+    " SELECT i.kind,
             CASE WHEN ",
     is_past_due!("$2"),
     " THEN 'overdue' WHEN i.due_on >= $3 THEN 'later' ELSE 'month' END,
@@ -141,13 +152,12 @@ pub(super) const OPEN_BY_DUE: &str = concat!(
                  THEN date_trunc('month', i.due_on)::date END,
             CASE WHEN i.due_on >= $2 THEN 0 WHEN $2 - i.due_on <= 30 THEN 30
                  WHEN $2 - i.due_on <= 60 THEN 60 WHEN $2 - i.due_on <= 90 THEN 90 ELSE 91 END,
-            SUM(",
-    open_amount!(),
-    ")::bigint
-     FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
-     WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
-    is_open!(),
-    "
+            SUM(i.amount)::bigint
+     FROM (
+       SELECT kind, due_on, amount FROM open_installments
+       UNION ALL
+       SELECT 'payable', due_on, open_amount FROM bills WHERE open_amount > 0
+     ) i
      GROUP BY 1, 2, 3, 4"
 );
 

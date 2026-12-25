@@ -114,6 +114,21 @@ pub struct DocumentLinkData {
     linked_at: DateTime<Utc>,
 }
 
+/// A link to the payment of a credit card's bill
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DocumentCardBillPaymentData {
+    /// The link's id
+    id: Uuid,
+    card_bill_payment_id: Uuid,
+    /// The payment was undone: the receipt stays
+    reversed: bool,
+    /// Names the payment
+    #[schema(example = "Pagamento da fatura Cartão Exemplo, vencimento 05/02/2026")]
+    label: String,
+    linked_by: DocumentMemberData,
+    linked_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DivergenceSettlementData {
     id: Uuid,
@@ -175,6 +190,8 @@ pub struct DocumentData {
     fields_source: Option<String>,
     locked_fields: Vec<String>,
     links: Vec<DocumentLinkData>,
+    /// The payments of credit cards' bills it is linked to, apart from `links`
+    card_bill_payments: Vec<DocumentCardBillPaymentData>,
     links_count: usize,
     warnings: DocumentWarningsData,
     #[schema(required = true)]
@@ -283,16 +300,31 @@ impl DocumentData {
         let current = &view.current;
         let links: Vec<DocumentLinkData> = answer
             .seen_links()
-            .map(|link| DocumentLinkData {
-                id: link.link.id,
-                target: link.link.target.kind().as_str().to_string(),
-                title_id: link.title_id,
-                settlement_id: link.link.target.settlement_id(),
-                settlement_reversed: link.settlement_reversed,
-                label: link.title_description.clone(),
-                title_kind: link.title_kind.clone(),
-                linked_by: member(link.link.linked_by, answer),
-                linked_at: link.link.linked_at,
+            .filter_map(|link| {
+                Some(DocumentLinkData {
+                    id: link.link.id,
+                    target: link.link.target.kind().as_str().to_string(),
+                    title_id: link.title_id?,
+                    settlement_id: link.link.target.settlement_id(),
+                    settlement_reversed: link.settlement_reversed,
+                    label: link.title_description.clone(),
+                    title_kind: link.title_kind.clone(),
+                    linked_by: member(link.link.linked_by, answer),
+                    linked_at: link.link.linked_at,
+                })
+            })
+            .collect();
+        let card_bill_payments = answer
+            .seen_links()
+            .filter_map(|link| {
+                Some(DocumentCardBillPaymentData {
+                    id: link.link.id,
+                    card_bill_payment_id: link.link.target.card_bill_payment_id()?,
+                    reversed: link.settlement_reversed,
+                    label: link.title_description.clone(),
+                    linked_by: member(link.link.linked_by, answer),
+                    linked_at: link.link.linked_at,
+                })
             })
             .collect();
         Self {
@@ -335,6 +367,7 @@ impl DocumentData {
                 .unwrap_or_default(),
             links_count: links.len(),
             links,
+            card_bill_payments,
             warnings: DocumentWarningsData {
                 divergence: answer.divergence().map(|(amount, linked)| DivergenceData {
                     amount,
@@ -481,7 +514,7 @@ pub struct CreateDocumentForm {
     /// `nota_fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo`, `outro`
     #[schema(example = "comprovante")]
     r#type: String,
-    /// JSON `[ { "target": "title" | "settlement", "id" } ]`, 1 to 50
+    /// JSON `[ { "target": "title" | "settlement" | "card_bill_payment", "id" } ]`, 1 to 50
     #[schema(
         example = "[{\"target\":\"settlement\",\"id\":\"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5\"}]"
     )]
@@ -1272,6 +1305,8 @@ pub struct DocumentListQuery {
     /// Documents of this account, its own and its settlements'
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    /// Documents of this payment of a credit card's bill
+    card_bill_payment_id: Option<Uuid>,
     /// Searches the original file name, case- and accent-insensitive
     q: Option<String>,
     /// `true`: only documents with a possible duplicate
@@ -1310,6 +1345,7 @@ pub async fn list(
                 to: query.to,
                 title_id: query.title_id,
                 settlement_id: query.settlement_id,
+                card_bill_payment_id: query.card_bill_payment_id,
                 q: query.q,
                 duplicate: query.duplicate,
             },

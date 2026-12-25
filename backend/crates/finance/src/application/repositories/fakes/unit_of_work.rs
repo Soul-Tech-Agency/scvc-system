@@ -690,7 +690,7 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
     }
     touches.sort_by_key(|touch| (touch.month, touch.account_id));
     for touch in &touches {
-        if let Some(account_id) = touch.account_id
+        if let Some(account_id) = touch.closable_account()
             && state.period_closes.iter().any(|close| {
                 close.company_id == touch.company_id
                     && close.account_id == account_id
@@ -794,7 +794,7 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
             .map(|account| account.name().to_string()),
         ClosedPeriod::Month { .. } => None,
     };
-    Err(refusal_of(closed, name.as_deref()))
+    Err(refusal_of(closed, name.as_deref(), false))
 }
 
 fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
@@ -1247,6 +1247,7 @@ impl UnitOfWork for FakeFinance {
             purged_accounts,
             cards,
             card_marks,
+            credit: _,
             transactions,
             categories,
             titles,

@@ -56,6 +56,7 @@ impl Case {
                 &self.docs.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     retry: None,
                     title_id: title.id(),
                     version: None,

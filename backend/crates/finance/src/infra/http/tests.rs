@@ -2091,6 +2091,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
                     || path == "/cards/{id}"
+                    || path == "/card-bill-payments/{id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2164,6 +2165,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
+                    "/cards",
+                    "/card-bills/{id}/payments",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2190,7 +2193,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 173);
+    assert_eq!(total, 180);
 }
 
 impl Api {
@@ -8955,6 +8958,9 @@ async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPo
         "the PATCH answer must agree with the GET after a kind change"
     );
 }
+
+#[path = "card_bill_tests.rs"]
+mod card_bill_tests;
 
 #[sqlx::test(migrations = false)]
 async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_never_takes_it(

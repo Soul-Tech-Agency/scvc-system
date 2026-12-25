@@ -150,6 +150,7 @@ impl Pg {
                 &self.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     retry: None,
                     title_id: title.id(),
                     version: None,
@@ -409,6 +410,7 @@ async fn a_correction_racing_another_settlement_of_the_title_gets_a_conflict_or_
                 &owner,
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     retry: None,
                     title_id: title.id(),
                     version: None,
