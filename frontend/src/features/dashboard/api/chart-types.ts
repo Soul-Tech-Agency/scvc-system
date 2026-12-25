@@ -41,5 +41,5 @@ export type ChartValue = Schemas["DashboardChartValueData"];
 export type ChartAnswer = Schemas["DashboardChartValueBody"];
 export type NumberHistory = Omit<ChartValue, "chart"> & { chart: ColumnsChart | null };
 export type CategoryKind = Schemas["DashboardCategoryKindData"];
-export type FigureStyle = { unit: FigureUnit | null; format: CardFormat };
+export type FigureStyle = { unit: FigureUnit | null; format: CardFormat; productUnit?: string | null };
 export type ChartNames = { account?: string | null; categoryKind?: CategoryKind; figure?: FigureStyle };

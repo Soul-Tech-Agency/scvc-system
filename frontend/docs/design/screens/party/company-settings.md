@@ -43,7 +43,7 @@ Show the company's identity, let whoever may change its name do it, let any memb
 
 `max-w-2xl`. Sections are separated by `Separator`, with an `h2` each. The two danger sections ("Remover a companhia" and "Apagar a companhia") each have a `border-destructive/40` outline around their content (a bordered block, not a card) and a destructive button. "Remover" takes the company out of use and keeps its data; "Apagar" is the permanent end, with the export (`company-purge.md`). The second section is drawn only for an owner.
 
-While a purge is scheduled, the section "Apagar a companhia" keeps its title and its bordered block, and the block says so in two lines (the second only when `purge.requested_by_name` is not `null`): "A companhia será apagada em 15/10/2026 às 14:30." and "Pedido por Luan Dias." It has the `outline` button "Cancelar o pedido" (`purge-banner.md`, which also shows the banner to every member).
+While a purge is scheduled, the section "Apagar a companhia" keeps its title and its bordered block, and the block says so in two lines (the second only when `purge.requested_by_name` is not `null`): "A companhia será apagada em 15/10/2026 às 14:30." and "Pedido por Lauro Tavares." It has the `outline` button "Cancelar o pedido" (`purge-banner.md`, which also shows the banner to every member).
 
 ## Components
 

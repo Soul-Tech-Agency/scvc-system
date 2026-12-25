@@ -21,6 +21,7 @@ const SHORT_NAME = 3;
 const LEFT_OUT: readonly ChartNote[] = [
   "payroll_hidden",
   "payroll_left_out",
+  "card_bills_left_out",
   "grain_and_withheld_left_out",
   "money_dated_ahead",
   "transfers_left_out",

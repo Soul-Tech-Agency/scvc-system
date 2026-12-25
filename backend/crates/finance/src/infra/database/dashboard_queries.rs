@@ -326,6 +326,21 @@ pub async fn find_cards_owed_total(
     .await?)
 }
 
+/// Whether the company has a credit card that was not removed.
+pub async fn has_credit_card(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM finance.credit_cards k
+                        JOIN finance.accounts a ON a.id = k.account_id
+                        WHERE k.company_id = $1 AND a.deleted_at IS NULL)",
+    )
+    .bind(company_id)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The payable side has the credit cards' bills too (ADR 0053 D6).
 pub async fn find_title_totals(
     conn: &mut PgConnection,

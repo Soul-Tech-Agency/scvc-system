@@ -3240,7 +3240,11 @@ async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(p
     assert_eq!(reads(&["account:read"]).await, json!([["now"]]));
     assert_eq!(
         reads(&["account:read", "transaction:read", "board_price:read"]).await,
-        json!([["now", "month_end"], ["now"]])
+        json!([["now", "month_end"], ["now", "month_end"]])
+    );
+    assert_eq!(
+        reads(&["account:read", "stock_balance:read"]).await,
+        json!([["now"], ["now", "month_end"], ["now"]])
     );
     let member = api.world.member(&["account:read"]);
     let uri = "/dashboard/values";
@@ -3268,10 +3272,11 @@ async fn past_months_that_cannot_be_read_leave_the_number_of_today(pool: PgPool)
 }
 
 #[sqlx::test(migrations = false)]
-async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
+async fn only_a_card_of_figures_with_dates_has_past_months(pool: PgPool) {
     let api = api(&pool).await;
     api.past(PAST, false);
-    let message = "Só cards com o saldo das contas mostram os meses passados.";
+    let message =
+        "Só cards com o saldo das contas, o estoque próprio ou a lousa mostram os meses passados.";
     let other = titled("Vencidos", metric("finance.payable_overdue", json!({})));
     let mixed = card(op("add", &[balance(), used(&other)]));
     let removed = card(half(&known()));
@@ -3286,7 +3291,10 @@ async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
     ];
     api.store(&cards).await;
 
-    for refusal in [other, mixed, card(numbers(2))] {
+    let of_partners = json!({ "product_id": api.world.diesel, "owner": "third_parties" });
+    let of_partners = card(metric("inventory.stock", of_partners));
+    let receivable = card(metric("finance.receivable_open", json!({})));
+    for refusal in [other, mixed, card(numbers(2)), of_partners, receivable] {
         let answer = api.chart(json!({ "card": refusal })).await;
         refused(&answer, "card/formula", message);
     }
@@ -3321,6 +3329,176 @@ async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
         "uses",
         "Esta fórmula usa cards demais. Use no máximo 23.",
     );
+}
+
+fn own_stock(product: Uuid, extra: Value) -> Value {
+    let mut params = json!({ "product_id": product, "owner": "company" });
+    params
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    metric("inventory.stock", params)
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_companys_own_stock_answers_its_past_months_in_the_unit_of_the_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let sack = crate::application::evaluation::evaluator::GRAMS_PER_SACK;
+    let (soy, diesel) = (api.world.soy, api.world.diesel);
+    for (product, extra, months, harvest, unit, expected) in [
+        (
+            soy,
+            json!({ "season": "first" }),
+            [0, 0, 40 * sack, 90 * sack, 80 * sack, 100 * sack],
+            Some(api.world.soy_harvest),
+            "sc",
+            ["0.00", "0.00", "40.00", "90.00", "80.00", "100.00"],
+        ),
+        (
+            soy,
+            json!({ "harvest": api.world.old_soy_harvest, "unit": "t" }),
+            [0, 0, 0, 0, 10 * sack, 7 * sack],
+            Some(api.world.old_soy_harvest),
+            "t",
+            ["0.00", "0.00", "0.00", "0.00", "0.60", "0.42"],
+        ),
+        (
+            diesel,
+            json!({}),
+            [0, 0, 0, 0, 2_000, 1_500],
+            None,
+            "product_unit",
+            ["0.00", "0.00", "0.00", "0.00", "2.00", "1.50"],
+        ),
+    ] {
+        api.world
+            .sources
+            .change(|figures| figures.stock_months = months.to_vec());
+        let stock = card(own_stock(product, extra));
+        let history = api.history(json!({ "card": stock })).await;
+
+        assert_eq!(history["unit"], unit, "{history}");
+        assert_eq!(points(&history), expected);
+        assert_eq!(history["value"], expected[5]);
+        assert_eq!(history["comparison"]["value"], expected[4]);
+        assert_eq!(history["chart"]["empty"], false);
+        assert_eq!(history["chart"]["notes"], json!([]));
+        let asked = api
+            .world
+            .sources
+            .read(|figures| figures.grain_asked.last().copied());
+        assert_eq!(asked, Some((product, harvest)));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_months_of_one_stock_and_one_lousa_are_read_once(pool: PgPool) {
+    let api = api(&pool).await;
+    let soy = api.world.soy;
+    api.world.sources.change(|figures| {
+        figures.stock_months = vec![60_000; 6];
+        figures.board_prices.insert(soy, 11_800);
+        figures.board_months = vec![Some(11_800); 6];
+    });
+    let stock = |unit: &str| own_stock(soy, json!({ "season": "first", "unit": unit }));
+    let lousa = metric("finance.board_price", json!({ "product_id": soy }));
+    let formula = op("add", &[stock("sc"), stock("kg"), lousa.clone(), lousa]);
+
+    let history = api.history(json!({ "card": card(formula) })).await;
+
+    assert_eq!(history["state"], "ok", "{history}");
+    let calls = api.world.sources.calls();
+    for source in ["own_stock_by_month", "board_prices_by_month"] {
+        let count = calls.iter().filter(|call| **call == source).count();
+        assert_eq!(count, 1, "{calls:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_stock_with_a_value_for_each_harvest_has_no_past_months(pool: PgPool) {
+    let api = api(&pool).await;
+    let lines = card(own_stock(api.world.soy, json!({})));
+    api.store(std::slice::from_ref(&lines)).await;
+
+    let message = "Escolha uma safra para ver os meses passados.";
+    refused(
+        &api.chart(json!({ "card": lines })).await,
+        "card/formula",
+        message,
+    );
+    refused(
+        &api.chart(json!({ "card_id": lines["id"] })).await,
+        "card_id",
+        message,
+    );
+    assert!(!api.world.sources.calls().contains(&"own_stock_by_month"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_without_a_lousa_says_so_and_has_no_comparison(pool: PgPool) {
+    let api = api(&pool).await;
+    let soy = api.world.soy;
+    api.world.sources.change(|figures| {
+        figures.board_prices.insert(soy, 11_800);
+        figures.board_months = vec![None, None, None, None, None, Some(11_800)];
+        figures.stock_months = vec![0; 6];
+    });
+    let price = metric("finance.board_price", json!({ "product_id": soy }));
+
+    let alone = api.history(json!({ "card": card(price.clone()) })).await;
+    assert_eq!(alone["unit"], "brl_per_sc");
+    assert_eq!(points(&alone)[4..], ["no_board_price", "118.00"]);
+    assert_eq!(alone["value"], "118.00");
+    assert_eq!(alone["comparison"], Value::Null);
+
+    let stock = own_stock(soy, json!({ "season": "first" }));
+    let worth = card(op("mul", &[stock, price]));
+    let worth = api.history(json!({ "card": worth })).await;
+    assert_eq!(worth["unit"], "brl", "{worth}");
+    assert_eq!(points(&worth)[4..], ["no_board_price", "0.00"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_past_months_need_the_permission_of_each_figure(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+    api.world
+        .sources
+        .change(|figures| figures.stock_months = vec![1_500; 6]);
+    let stock = own_stock(api.world.diesel, json!({}));
+    let both = op("div", &[balance(), stock.clone()]);
+    let soy = api.world.soy;
+    api.world.sources.change(|figures| {
+        figures.board_prices.insert(soy, 11_800);
+        figures.board_months = vec![Some(11_800); 6];
+    });
+    let lousa = metric("finance.board_price", json!({ "product_id": soy }));
+    let with_lousa = op("add", &[stock.clone(), lousa.clone()]);
+    let stock_and_lousa = &["stock_balance:read", "board_price:read"][..];
+    let stock_only = &["stock_balance:read"][..];
+    let without_entries = &["stock_balance:read", "account:read"][..];
+    let all = &["stock_balance:read", "account:read", "transaction:read"][..];
+
+    for (formula, permissions, state) in [
+        (stock.clone(), stock_only, "ok"),
+        (lousa.clone(), &["board_price:read"][..], "ok"),
+        (lousa, stock_only, "no_permission"),
+        (with_lousa.clone(), stock_only, "no_permission"),
+        (with_lousa, stock_and_lousa, "ok"),
+        (stock, &["movement:read"][..], "no_permission"),
+        (both.clone(), stock_only, "no_permission"),
+        (both.clone(), without_entries, "no_permission"),
+        (both, all, "ok"),
+    ] {
+        let member = api.world.member(permissions);
+        let kind = CompanyKind::GrainMerchant;
+        let uri = "/dashboard/charts/preview";
+        let body = Some(json!({ "card": card(formula) }));
+        let (status, answer) = api.send(member, kind, Method::POST, uri, body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"]["state"], state, "{permissions:?} {answer}");
+        assert_eq!(answer["data"]["chart"].is_null(), state != "ok");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -187,6 +187,13 @@ impl FinanceFigures for FakeSources {
             .await
     }
 
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
+        self.answer("has_credit_card", call, |figures| {
+            !figures.cards_with_bills.is_empty()
+        })
+        .await
+    }
+
     async fn titles_totals(
         &mut self,
         call: SourceCall,

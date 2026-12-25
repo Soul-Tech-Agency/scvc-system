@@ -34,7 +34,7 @@ const MEMBER = {
 } as const;
 
 const companySwitcher = <Button variant="outline">Cerealista Boa Safra</Button>;
-const userMenu = <Button variant="ghost">Luan</Button>;
+const userMenu = <Button variant="ghost">Lauro</Button>;
 
 const column = { display: "flex", flexDirection: "column", gap: 16, maxWidth: 672 } as const;
 const wrap = { display: "flex", flexWrap: "wrap", gap: 8 } as const;
@@ -376,7 +376,7 @@ test.describe("bare shell with the way back to a company", () => {
         "title",
         `Voltar para ${name}`,
       );
-      await expect(page.getByRole("button", { name: "Luan" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Lauro" })).toBeInViewport({ ratio: 1 });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
       ).toBeLessThanOrEqual(0);

@@ -347,6 +347,7 @@ export const HISTORY = {
   more: (month: string) => `a mais que no fim de ${month}`,
   less: (month: string) => `a menos que no fim de ${month}`,
   same: (month: string) => `Igual ao fim de ${month}`,
+  corrected: "Os meses passados já contam as correções feitas até hoje.",
   datedAhead: "O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês.",
 };
 
@@ -426,6 +427,7 @@ export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included" | "compan
     "Saldo de hoje mais o que há para receber, menos o que há para pagar. O que está vencido entra neste mês.",
   payroll_hidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   payroll_left_out: "Contas de pessoal não entram neste gráfico.",
+  card_bills_left_out: "Faturas de cartão ficam de fora.",
   grain_and_withheld_left_out: "Compra de grão e impostos retidos não entram neste gráfico.",
   money_dated_ahead:
     "Há lançamento ou abertura de conta com data depois deste mês. Isso não entra neste gráfico.",

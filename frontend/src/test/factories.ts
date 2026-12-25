@@ -20,8 +20,8 @@ type IssueData = components["schemas"]["IssueData"];
 export function aUser(overrides: Partial<UserData> = {}): UserData {
   return {
     id: "01960000-0000-7000-8000-000000000001",
-    name: "Luan Vinicius Dias",
-    email: "luan@fazenda.com.br",
+    name: "Lauro Nunes Tavares",
+    email: "lauro@fazenda.com.br",
     email_proven: true,
     phone: "+5514999991111",
     phone_proven: true,

@@ -1,6 +1,7 @@
 import type { Responsible } from "../api/people";
 import type { Observation } from "../api/observations";
 import type { Task, TaskSummary } from "../api/tasks";
+import type { TaskFile } from "../api/files";
 import type { TimelineEntry } from "../api/timeline";
 import type { Sector } from "../api/wire";
 import type { components } from "@/lib/api/schema";
@@ -109,6 +110,20 @@ export function aStep(text: string, done = false): TaskStepData {
   };
 }
 
+export function aFile(overrides: Partial<TaskFile> = {}): TaskFile {
+  return {
+    id: "f1",
+    kind: "pdf",
+    name: "orcamento.pdf",
+    content_type: "application/pdf",
+    size_bytes: 1_258_291,
+    uploaded_by: JOAO,
+    uploaded_at: "2026-10-17T11:32:00Z",
+    removable: true,
+    ...overrides,
+  };
+}
+
 export function anEntry(overrides: Partial<TimelineEntry> = {}): TimelineEntry {
   return {
     kind: "created",
@@ -119,6 +134,7 @@ export function anEntry(overrides: Partial<TimelineEntry> = {}): TimelineEntry {
     comment: null,
     observation: null,
     status: null,
+    file: null,
     concluded_on: null,
     ...overrides,
   };

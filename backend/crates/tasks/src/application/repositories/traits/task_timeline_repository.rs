@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
+use shared_kernel::storage::OriginalName;
 use uuid::Uuid;
 
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::task_comment::TaskComment;
+use crate::enterprise::value_objects::task_file_kind::TaskFileKind;
 use crate::enterprise::value_objects::task_status::TaskStatus;
 use crate::enterprise::value_objects::timeline_kind::TimelineKind;
 
@@ -21,6 +23,16 @@ pub enum TimelineItem {
         from: TaskStatus,
         to: TaskStatus,
         by: Option<Uuid>,
+    },
+    /// `name` is `None` once the file was removed.
+    FileAdded {
+        kind: TaskFileKind,
+        name: Option<OriginalName>,
+        by: Uuid,
+    },
+    FileRemoved {
+        kind: TaskFileKind,
+        by: Uuid,
     },
     /// A conclusion made before the events existed: only its date is known.
     Concluded(NaiveDate),
@@ -48,6 +60,8 @@ impl TimelineEntry {
             TimelineItem::Created { .. } => TimelineKind::Created,
             TimelineItem::Status { .. } => TimelineKind::Status,
             TimelineItem::Concluded(_) => TimelineKind::Concluded,
+            TimelineItem::FileAdded { .. } => TimelineKind::FileAdded,
+            TimelineItem::FileRemoved { .. } => TimelineKind::FileRemoved,
         }
     }
 

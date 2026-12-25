@@ -29,8 +29,8 @@ ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of 
 | `category_by_month` | `category_id`, `months` | `finance_report:read`, `category:read` | `payroll_left_out` for an ordinary category, `offsets_included` |
 | `paid_by_supplier` | `period` | `finance_report:read`, `title:read` | `payroll_left_out`, `grain_and_withheld_left_out`, `offsets_included` |
 | `receivable_by_client` | none | `title:read` | none |
-| `payable_by_supplier` | none | `title:read` | `payroll_left_out` |
-| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out` |
+| `payable_by_supplier` | none | `title:read` | `payroll_left_out`, `card_bills_left_out` |
+| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out`, `card_bills_left_out` |
 
 | `grain_trades_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | none |
 | `own_stock_by_month` | `product_id`, `harvest`, `months` | `stock_balance:read` | `company_stock` |
@@ -56,7 +56,7 @@ Every chart serves both company kinds, except: the two trades and average prices
 
 ## Credit cards
 
-ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: a purchase is an expense in the month it is made, and its money leaves once, when the bill is paid. An `account_id` of a credit card is `unavailable` with `card_has_bills`. The open bills count as payable in `open_by_due_month`, `overdue_by_delay` and `expected_cash`; `payable_by_supplier` and `payable_by_category` leave them out, since a bill has neither. A refund lowers its category, its supplier and its plantio on its own date, so a bar or a month may be negative.
+ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: a purchase is an expense in the month it is made, and its money leaves once, when the bill is paid. An `account_id` of a credit card is `unavailable` with `card_has_bills`. The open bills count as payable in `open_by_due_month`, `overdue_by_delay` and `expected_cash`; `payable_by_supplier` and `payable_by_category` leave them out, since a bill has neither. Their note `card_bills_left_out` is there while the company has a credit card not removed, whether or not a bill is open. A refund lowers its category, its supplier and its plantio on its own date, so a bar or a month may be negative.
 
 ## Windows
 
@@ -112,14 +112,17 @@ ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: 
 
 ADR 0030 D14.5, slice G10, in `application/evaluation/history.rs`. `POST /dashboard/charts/preview` with a number card answers what `/dashboard/preview` does, plus:
 
-- `chart`: columns of the last 6 months, the current one `in_progress`, in one series with key `value`, and at most the note `money_dated_ahead`;
+- `chart`: columns of the last 6 months, the current one `in_progress`, in one series with key `value`, and at most the note `money_dated_ahead`, only of a balance;
 - `comparison`: `{ month, value, difference }` with the end of last month, or `null` when it has no value. It is never taken as zero. `difference` is today less that month, subtracted exactly and rounded once, in the card's format.
 
 Rules:
 
-- **Which cards:** every figure, those of the cards it uses included, has a value at the end of a month, and there is at least one. Today only `finance.account_balance`; any other is 422 on `card/formula` or `card_id`. The catalog says it in `reads` (`now`, `month_end`). `model` is not checked against this: a save takes any, and the screen offers only those the card can answer.
-- **Permissions:** `account:read` and `transaction:read`, because the difference of two months tells what came in and went out. Without one, the state is `no_permission`, nothing is read and nothing is shown. `GET /dashboard/values` needs only `account:read` and keeps today's number; the same when the past cannot be read (`failed`).
-- **Each month** has the whole formula applied to its balances, with functions and used cards. A month without a balance in any figure, also of a side not chosen or inside `if_error`, is `no_account`. A division by zero or a value too large is of its month only.
+- **Which cards:** every figure, those of the cards it uses included, has a value at the end of a month, and there is at least one. They are `finance.account_balance`, `finance.board_price` and `inventory.stock` of the `company`; any other is 422 on `card/formula` or `card_id`. So is a stock that answers one line per harvest ("Escolha uma safra para ver os meses passados."), once its product is read. The catalog says it in `reads` (`now`, `month_end`). `model` is not checked against this: a save takes any, and the screen offers only those the card can answer.
+- **Left out:** the stock of `third_parties`, because who is a sócio has no dates and a change today would change every past month (chart 18 says so in a note; a number has no room to); and what is open to receive or to pay, because a title keeps no date of its changes: its installments, its category and its removal change in place. The rest of the metrics have no past at all.
+- **The past is the records of today, corrected** (C-3), not what the screen showed then: an entry or a movement registered now with an earlier date, a reversal (read on the date of what it undoes), an entry of money corrected or removed, and the removal of a lousa no purchase or sale used all change the past months.
+- **Permissions:** those of each number, and `transaction:read` too for a balance, because the difference of two months tells what came in and went out. The stock asks only `stock_balance:read`, although its difference tells the same of the grain: that is ADR 0030 D14.5's table, and what the ready-made charts of each one ask (`account_balance_by_month` and `own_stock_by_month`). Without one of any figure, the state is `no_permission`, nothing is read and nothing is shown. `GET /dashboard/values` needs only the number's own and keeps today's number; the same when the past cannot be read (`failed`).
+- **Each month** has the whole formula applied to its values, with functions and used cards. A month without a value in any figure, also of a side not chosen or inside `if_error`, is `no_account`, or `no_board_price` before the first lousa: the first of the formula wins. The stock always has a value, zero before the first movement. A division by zero or a value too large is of its month only.
 - **The same balance** as `account_balance_by_month`: it is the same query. The current month's point is the balance at its end, and `value` is today's, which counts everything dated ahead: they differ by what is dated after the month, and the note says so. A removed account keeps its balance in the past months of the card of every account; a card of that account is `unavailable`, and a restored one has its months back.
-- **Calls:** two per distinct account (today's and the months'), at most 24, in the charts' caps and log.
+- **The stock and the lousa** are the queries of `own_stock_by_month` and `board_price_by_month`, with their rules: a reversed movement is read on the date of what it undoes. The current month's point equals `value`, since neither accepts a future date. The months come from `evaluated_at`, and the balances from the snapshot opened right after it: a movement of the new month registered between the two, at the very turn of a month, is in `value` and not in that point until the next read. `harvest: current` with a `season` uses today's harvest in every month.
+- **Calls:** two per distinct figure (today's and the months', once for one stock in two units) besides the products and the harvests, at most 24, in the charts' caps and log.
 - `uses` works as in `/dashboard/preview`. Nothing is stored.

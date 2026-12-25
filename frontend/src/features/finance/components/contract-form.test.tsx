@@ -232,7 +232,7 @@ describe("ContractCreatePage, in steps", () => {
 describe("ContractCreatePage, the broker", () => {
   async function openBroker() {
     await userEvent.click(screen.getByRole("button", { name: "Corretor (opcional)" }));
-    await choose(/^Corretor/, "Vinicius");
+    await choose(/^Corretor/, "Valdemar");
   }
 
   it("sends the broker with a commission per saca and a date, told in a sentence", async () => {
@@ -251,7 +251,7 @@ describe("ContractCreatePage, the broker", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ }), "30062026");
     await waitFor(() =>
       expect(
-        screen.getAllByText("O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.")[0],
+        screen.getAllByText("O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.")[0],
       ).toBeInTheDocument(),
     );
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
@@ -284,7 +284,7 @@ describe("ContractCreatePage, the broker", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "O corretor Vinicius ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
+          "O corretor Valdemar ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
         )[0],
       ).toBeInTheDocument(),
     );
@@ -310,7 +310,7 @@ describe("ContractCreatePage, the broker", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "O corretor Vinicius ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
+          "O corretor Valdemar ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
         )[0],
       ).toBeInTheDocument(),
     );

@@ -71,6 +71,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Não foi possível saber quantos passos faltam. · Tentar de novo | Concluir | A leitura dos passos falhou; não impede |
 | Passo {n} de {total} | Passos | Só para o leitor de tela, depois de mover um passo |
 | Nome atual: {nome} | Renomear o passo | O passo mudou enquanto o diálogo estava aberto (409); o nome digitado fica |
+| Texto atual: {texto} | Editar comentário | O comentário mudou enquanto o diálogo estava aberto (409); o texto digitado fica |
 | O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
 | Verificando se esta tarefa tem pedido de compra aberto… | Concluir e Cancelar | Enquanto lê os pedidos abertos |
 | Não foi possível saber se esta tarefa tem pedido de compra aberto. · Tentar de novo | Concluir e Cancelar | A leitura falhou; não impede. Quem não pode ver os pedidos não vê aviso |
@@ -79,11 +80,15 @@ Approved by the user with the design. What is not here already exists in the sys
 | PDF, foto, Word ou Excel. Fotos até 10 MB, os outros até 20 MB. | Adicionar arquivo | Limites |
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
+| O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
+| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio |
+| Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |
+| Remover o arquivo “{nome}”? · Esta ação não pode ser desfeita. · Remover · Arquivo removido. | Tarefa | Confirmação e aviso |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
 | Editar comentário · Detalhes · Mostrar mais · Fotos e vídeos ({n}) | Tarefa | the dialog's title, the block's title, the button for older items, the files of an observation |
 | Escreva o comentário. · O comentário tem caracteres inválidos. · O comentário deve ter no máximo 2.000 caracteres. | Comentar | the refusals of the API |
 | Tarefa criada · Tarefa concluída · Integração | Histórico | Tarefa antiga, sem o nome de quem fez; mudança feita por uma integração |
-| criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
+| criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · adicionou um arquivo (já removido) · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
 | Completar a tarefa | Tarefa criada só com o título | Abre a edição |
 | Você fica como responsável. Prazo, área e o resto podem ser completados depois. | Nova tarefa | Explica o que falta |
 | O que precisa ser feito | Nova tarefa | Exemplo dentro do campo |

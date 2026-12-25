@@ -1193,6 +1193,31 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
         .map(|account| account.name)
         .collect();
     assert_eq!(names, ["Banco Exemplo", "Cartão antigo"]);
+
+    let charted = crate::find_account_balances(&mut conn, api.company_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        charted.iter().map(|account| account.balance).sum::<i64>(),
+        980_000
+    );
+    let (from, next) = (date("2026-01-01"), date("2026-02-01"));
+    let months = crate::find_account_months(&mut conn, api.company_id, None, from, next)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(months.months[0].balance, Some(980_000));
+    assert_eq!(
+        crate::find_account_months(&mut conn, api.company_id, Some(own), from, next)
+            .await
+            .unwrap(),
+        Err(crate::AccountProblem::CardHasBills)
+    );
+    let due = crate::find_open_by_due(&mut conn, api.company_id, from, date("2027-01-01"))
+        .await
+        .unwrap()
+        .payable;
+    assert_eq!(due.by_month.values().sum::<i64>() + due.later, 127_000);
 }
 
 #[sqlx::test(migrations = false)]

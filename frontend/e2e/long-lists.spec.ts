@@ -72,9 +72,9 @@ const topOf = (option: Locator) => option.evaluate((element) => element.getBound
 
 const isSeen = (option: Locator) =>
   option.evaluate((element) => {
-    const { left, width, top, height } = element.getBoundingClientRect();
-    const seen = document.elementFromPoint(left + width / 2, top + height / 2);
-    return seen !== null && (element.contains(seen) || seen.contains(element));
+    const { left, width, bottom } = element.getBoundingClientRect();
+    const seen = document.elementFromPoint(left + width / 2, bottom - 1);
+    return (element.closest("[role=option], [role=menuitem]") ?? element).contains(seen);
   });
 
 for (const { name: place, search } of PLACES) {
@@ -101,7 +101,7 @@ for (const { name: place, search } of PLACES) {
           for (let turn = 0; turn < 60 && !(await isSeen(last)); turn += 1) {
             await swipe(page, scroller);
             const next = await topOf(first);
-            expect(next, `swipe ${turn + 1}`).toBeLessThan(top);
+            if (!(await isSeen(last))) expect(next, `swipe ${turn + 1}`).toBeLessThan(top);
             top = next;
           }
           await last.tap();

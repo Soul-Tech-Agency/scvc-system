@@ -239,7 +239,7 @@ describe("a failure of the API on the screens of the first half", () => {
       await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
       await waitFor(() => expect(toast).toHaveBeenCalledWith(INTERNAL));
-      expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Luan Vinicius Dias Jr");
+      expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Lauro Nunes Tavares Jr");
     });
 
     it("shows a network failure on save in an alert and keeps the new name", async () => {
@@ -250,7 +250,7 @@ describe("a failure of the API on the screens of the first half", () => {
       await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(NETWORK);
-      expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Luan Vinicius Dias Jr");
+      expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Lauro Nunes Tavares Jr");
     });
 
     it("shows a network failure on removing the account in a toast, keeping the dialog open", async () => {

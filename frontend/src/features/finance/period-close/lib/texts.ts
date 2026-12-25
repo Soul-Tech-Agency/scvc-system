@@ -295,6 +295,23 @@ export const RECONCILIATION_TEXTS = {
   removedAccount: "uma conta removida",
 } as const;
 
+export const BILL_TEXTS = {
+  section: "A fatura impressa",
+  total: (month: string) => `Total da fatura que fechou em ${formatYearMonth(month)}`,
+  totalHelp: "Digite o total impresso na fatura do banco.",
+  inCredit: "A fatura veio com crédito a favor da companhia (total negativo)",
+  creditIn: (cents: number) => `Crédito da fatura anterior: ${formatMoney(cents)}`,
+  totalMissing: "Informe o total da fatura.",
+  ownerTypes: "Falta o dono informar o total da fatura.",
+  summary: (cents: number) => `Total impresso na fatura: ${formatMoney(cents)}.`,
+  notPrinted: (from: string, to: string, dueOn: string) =>
+    `Estes lançamentos de ${formatShortDate(from)} a ${formatShortDate(to)} não estão na fatura impressa. Eles vão para a fatura que vence em ${formatCalendarDate(dueOn)}. Confira se falta algum: depois de fechar, incluir outro exige reabrir o mês.`,
+  nothingNotPrinted: (from: string, to: string) =>
+    `Nenhum lançamento de ${formatShortDate(from)} a ${formatShortDate(to)}. Se houve compra nesses dias, lance antes de fechar.`,
+  notPrintedCaption: "Lançamentos que não estão na fatura impressa",
+  notPrintedTotal: "Total",
+} as const;
+
 export const DIALOG_TEXTS = {
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
   conflict: "Outra pessoa mexeu neste fechamento ao mesmo tempo. Tente de novo.",

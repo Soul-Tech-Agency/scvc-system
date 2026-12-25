@@ -10,7 +10,7 @@ const SCHEDULED = {
   status: "scheduled" as const,
   purge_at: "2099-01-10T12:00:00Z",
   requested_by: "u1",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 
 function aRequest(id: string, status: "awaiting_code" | "canceled" = "awaiting_code") {
@@ -81,7 +81,7 @@ test.describe("Apagar a companhia", () => {
     await expect(page.getByText("Pedido registrado. A companhia será apagada em 10/01/2099 às 09:00.")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Pedido registrado" })).toBeFocused();
     await expect(page.getByRole("note").filter({ hasText: "Pedido registrado" })).toContainText(
-      "Pedido por Luan Dias.",
+      "Pedido por Lauro Tavares.",
     );
     await expect(
       page.getByRole("status").filter({ hasText: "Esta companhia será apagada em 10/01/2099 às 09:00." }),

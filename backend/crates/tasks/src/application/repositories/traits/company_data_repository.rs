@@ -13,6 +13,8 @@ pub struct CompanyDataCounts {
     pub steps: i64,
     pub comments: i64,
     pub task_events: i64,
+    pub files: i64,
+    pub write_idempotency: i64,
 }
 
 impl CompanyDataCounts {
@@ -25,6 +27,8 @@ impl CompanyDataCounts {
             && self.steps == 0
             && self.comments == 0
             && self.task_events == 0
+            && self.files == 0
+            && self.write_idempotency == 0
     }
 }
 

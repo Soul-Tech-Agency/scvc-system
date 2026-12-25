@@ -7,7 +7,7 @@ type JsonError = JsonContent<ErrorBody>;
 type NoContent = { headers: { [name: string]: unknown }; content?: never };
 type CompanyHeader = { "X-Company-Id": string };
 
-export type StagedDocumentLink = { target: "title" | "settlement"; id: string };
+export type StagedDocumentLink = { target: "title" | "settlement" | "card_bill_payment"; id: string };
 
 export type StagedDocumentType =
   | "nota_fiscal"
@@ -26,6 +26,7 @@ export type UploadTargets = {
   finance_partner_contract_attachment: { partner_contract_id: string };
   finance_service_contract_attachment: { service_contract_id: string };
   payroll_run_document: { run_id: string };
+  tasks_task_file: { task_id: string };
 };
 
 export type UploadPurpose = keyof UploadTargets;

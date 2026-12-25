@@ -59,7 +59,7 @@ describe("CommissionsPage", () => {
 
     const rows = within(table).getAllByRole("row");
     const first = rows[1] as HTMLElement;
-    expect(within(first).getByRole("link", { name: "Vinicius" })).toHaveAttribute("href", `/parceiros/${BROKER_ID}`);
+    expect(within(first).getByRole("link", { name: "Valdemar" })).toHaveAttribute("href", `/parceiros/${BROKER_ID}`);
     expect(within(first).getByRole("link", { name: "004/2026 · Empresa B" })).toHaveAttribute(
       "href",
       `/comercial/contratos/${SALE_CONTRACT_ID}`,
@@ -99,7 +99,7 @@ describe("CommissionsPage", () => {
   it("offers the contract, the delivery, and the conta in each row's menu", async () => {
     serveCommissions(() => [earned], totals);
     renderPage(<CommissionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Vinicius em 12/03/2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Valdemar em 12/03/2026" }));
     expect(await screen.findByRole("menuitem", { name: "Ver o contrato" })).toHaveAttribute(
       "href",
       `/comercial/contratos/${SALE_CONTRACT_ID}`,
@@ -138,7 +138,7 @@ describe("CommissionsPage", () => {
   it("filters by contract, brokerage, broker, situation, and period", async () => {
     const served = serveCommissions(() => [earned], totals);
     serveContract(() => aSaleContract({ number: "004/2026" }));
-    servePartners([aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] })]);
+    servePartners([aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] })]);
     renderPage(<CommissionsPage />, {
       searchParams: `?contrato=${SALE_CONTRACT_ID}&corretor=${BROKER_ID}&situacao=reverted&periodo=personalizado&de=2026-03-01&ate=2026-03-31`,
     });

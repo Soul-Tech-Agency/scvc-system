@@ -75,7 +75,9 @@ impl TryFrom<MediaType> for ContractFileType {
             | MediaType::QuickTime
             | MediaType::Webm
             | MediaType::Xml
-            | MediaType::Zip => Err(DomainError::Invalid {
+            | MediaType::Zip
+            | MediaType::Docx
+            | MediaType::Xlsx => Err(DomainError::Invalid {
                 field: "file",
                 message: REFUSED_TYPE.to_string(),
             }),
