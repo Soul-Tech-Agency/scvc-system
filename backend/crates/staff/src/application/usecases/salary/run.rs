@@ -39,9 +39,10 @@ pub struct LaunchSalariesResponse {
 /// launches the missing months of the window, asks again the rejected ones (daily) and
 /// the requests stuck for a day (E1-L4). A month whose reference month already has a
 /// registered `Salário` in finance is not launched (AC-33); the port is read per employee
-/// before his transaction. One employee's failure doesn't stop the run. A removed company
-/// gets no scheduled work: the run skips it, the resend of stuck requests and the retry of
-/// rejected ones included (ADR 0015 Change 1); its rows go with `CompanyPurged`.
+/// before his transaction. One employee's or one company's failure is counted and doesn't stop
+/// the run. A removed company gets no scheduled work: the run skips it, the resend of stuck
+/// requests and the retry of rejected ones included (ADR 0015 Change 1); its rows go with
+/// `CompanyPurged`.
 pub struct LaunchSalariesUseCase {
     ledger: Arc<dyn SalaryLedgerRepository>,
     employees: Arc<dyn EmployeeRepository>,
@@ -93,10 +94,22 @@ impl LaunchSalariesUseCase {
                 }
             }
             let actor = Actor::system(caller.request_id(), company_id);
-            let employees = self
+            let employees = match self
                 .ledger
                 .employees_to_launch(company_id, Month::of(today))
-                .await?;
+                .await
+            {
+                Ok(employees) => employees,
+                Err(error) => {
+                    counts.failed += 1;
+                    tracing::error!(
+                        %company_id,
+                        error = %error,
+                        "salary launch could not list one company's employees"
+                    );
+                    continue;
+                }
+            };
             counts.companies += 1;
             for employee_id in employees {
                 counts.employees += 1;

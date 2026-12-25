@@ -65,7 +65,9 @@ impl PathMessage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailedStatus {
+    NotFound,
     Conflict,
+    Gone,
     UnprocessableEntity,
     ServiceUnavailable,
 }

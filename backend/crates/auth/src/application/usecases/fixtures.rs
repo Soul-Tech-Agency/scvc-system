@@ -1,15 +1,17 @@
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::TimeDelta;
 use shared_kernel::value_objects::{Channel, Email, LoginCodePurpose, Permission, Phone};
-use shared_kernel::{Actor, Caller, CallerKind};
+use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::client_metadata::ClientMetadata;
 use crate::application::ports::assistant_companies::AssistantCompany;
-use crate::application::ports::user_directory::DirectoryUser;
+use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+use crate::application::ports::user_directory::{DirectoryUser, UserDirectory};
 use crate::application::usecases::assistant::AssistantPolicy;
 use crate::enterprise::entities::assistant_authorization::{
     AssistantAuthorization, AuthorizationParams, GrantCompany,
@@ -20,6 +22,7 @@ use crate::enterprise::entities::assistant_connection::{
 use crate::enterprise::entities::integration_key::IntegrationKey;
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
+use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
@@ -249,4 +252,26 @@ pub fn connection_in(user_id: Uuid, companies: &[(Uuid, AssistantScope)]) -> Ass
 pub fn token(connection: &AssistantConnection, kind: TokenKind) -> (String, AssistantToken) {
     let secret = Secret::generate(getrandom::fill).unwrap();
     AssistantToken::issue(connection.id, kind, &secret, shared_kernel::now())
+}
+
+pub struct SlowDirectory {
+    pub users: FakeUserDirectory,
+    pub delay: Duration,
+    pub fails: bool,
+}
+
+#[async_trait::async_trait]
+impl UserDirectory for SlowDirectory {
+    async fn find_by_contact(
+        &self,
+        contact: &Contact,
+    ) -> Result<Option<DirectoryUser>, UseCaseError> {
+        tokio::time::sleep(self.delay).await;
+        if self.fails {
+            return Err(UseCaseError::Repository(RepositoryError::Unexpected(
+                "connection lost".into(),
+            )));
+        }
+        self.users.find_by_contact(contact).await
+    }
 }

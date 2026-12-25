@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::employee_repository::{
     EmployeeRow, LOCK_EMPLOYEE, insert_employee, update_employee, write_salary,
 };
+use super::termination_repository::publish_in;
 use super::{INBOX, conflict, corrupt};
 use crate::application::repositories::traits::salary_ledger_repository::{
     LedgerSummary, SalaryLedgerRepository,
@@ -326,7 +327,9 @@ pub(crate) async fn save_in(
 ) -> Result<LedgerEffects, UseCaseError> {
     update_employee(conn, employee).await?;
     write_salary(conn, employee, now).await?;
-    run(conn, employee, actions, command, origin, now).await
+    let effects = run(conn, employee, actions, command, origin, now).await?;
+    publish_in(conn, employee.company_id(), employee.id(), origin, now).await?;
+    Ok(effects)
 }
 
 /// The body of [`SalaryLedgerRepository::answer`] on a transaction the caller owns.

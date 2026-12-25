@@ -101,6 +101,7 @@ test.describe("Apagar a companhia", () => {
     await page.getByRole("button", { name: "Receber código" }).click();
     await expect(page.getByText(/Enviamos um código de 6 dígitos para l•••@fazenda\.com\.br\./)).toBeVisible();
 
+    await expect(page).toHaveURL(/pedido=p1/);
     await page.reload();
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 2, name: "Confirme o pedido" })).toBeVisible();

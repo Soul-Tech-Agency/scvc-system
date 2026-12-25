@@ -50,7 +50,7 @@ frontend/
   - `schema.ts` is generated from `backend/openapi.json` by `pnpm api:types` (openapi-typescript) and never edited by hand. When the backend's spec changes, regenerate it and fix what the compiler points out.
   - `client.ts` is an `openapi-fetch` client typed with it: the base URL from `NEXT_PUBLIC_API_URL`, `credentials: 'include'`, and a middleware that adds `X-Company-Id` and turns `{ error: { code, message, field } }` into an `ApiError` with `status`, `code`, `message`, and `field`.
   - Every call goes through this client, so a path, parameter, or field that doesn't exist in the API fails at compile time.
-- **TanStack Query.** Query keys come from a factory per feature (`partnerKeys.list(filters)`). Default `staleTime` of 30 seconds. A mutation invalidates the queries it affects. Never fetch in `useEffect`.
+- **TanStack Query.** Query keys come from a factory per feature (`partnerKeys.list(filters)`). Default `staleTime` of 30 seconds. A mutation invalidates the queries it affects. Never fetch in `useEffect`. A write never waits for the connection: mutations have `networkMode: "always"` (`lib/query-client.ts`), so without internet they fail at once with the network error and are never sent later by themselves; a query read inside a submit, before the write, sets it too. Only the uploads in parts resume on their own (`lib/api/chunked-upload.ts`).
 - **Lists.** Paginated and filtered by the API (`page`, `per_page`, filters); the page and the filters live in the URL with nuqs, so a list survives a reload and the back button. TanStack Table in manual mode, with `meta.total`.
 
 ## Forms

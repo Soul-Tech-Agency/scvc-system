@@ -1,6 +1,7 @@
 mod company_export_ready;
 mod company_purge_confirmed;
 mod contact_change_confirmed;
+mod employee_terminated;
 mod user_confirmed;
 
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use sqlx::PgPool;
 
 use crate::application::usecases::company::confirm_purge::ConfirmCompanyPurgeUseCase;
 use crate::application::usecases::company::purge::PurgeCompanyUseCase;
+use crate::application::usecases::member::remove_employee_access::RemoveEmployeeAccessUseCase;
 use crate::application::usecases::user::apply_contact_change::ApplyContactChangeUseCase;
 use crate::application::usecases::user::confirm::ConfirmUserUseCase;
 use crate::infra::database::company_repository::PgCompanyRepository;
@@ -18,6 +20,7 @@ use crate::infra::database::user_repository::PgUserRepository;
 use company_export_ready::CompanyExportReadySubscriber;
 use company_purge_confirmed::CompanyPurgeConfirmedSubscriber;
 use contact_change_confirmed::ContactChangeConfirmedSubscriber;
+use employee_terminated::EmployeeTerminatedSubscriber;
 use user_confirmed::UserConfirmedSubscriber;
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
@@ -35,8 +38,11 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             ConfirmCompanyPurgeUseCase::new(companies.clone()),
         )),
         Arc::new(CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(
-            companies,
+            companies.clone(),
         ))),
+        Arc::new(EmployeeTerminatedSubscriber::new(
+            RemoveEmployeeAccessUseCase::new(companies),
+        )),
     ]
 }
 
@@ -62,6 +68,7 @@ mod tests {
                 ("party.ContactChangeConfirmed", "ContactChangeConfirmed"),
                 ("party.CompanyPurgeConfirmed", "CompanyPurgeConfirmed"),
                 ("party.CompanyExportReady", "CompanyExportReady"),
+                ("party.EmployeeTerminated", "EmployeeTerminated"),
             ]
         );
     }

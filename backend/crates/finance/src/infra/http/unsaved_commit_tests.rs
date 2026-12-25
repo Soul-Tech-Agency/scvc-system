@@ -264,7 +264,7 @@ impl Http {
 }
 
 /// A deferred trigger holds every COMMIT that saved a file until the test opens the gate.
-async fn gate_commits(pool: &PgPool) {
+pub(super) async fn gate_commits(pool: &PgPool) {
     let mut sql = format!(
         "CREATE FUNCTION public.hold_commit() RETURNS trigger LANGUAGE plpgsql AS
          $$ BEGIN PERFORM pg_advisory_xact_lock({GATE}); RETURN NULL; END $$;"
@@ -292,8 +292,8 @@ async fn waiting(admin: &mut PgConnection) -> Vec<i32> {
     .unwrap()
 }
 
-async fn wait_for(admin: &mut PgConnection, count: usize) -> Vec<i32> {
-    for _ in 0..500 {
+pub(super) async fn wait_for(admin: &mut PgConnection, count: usize) -> Vec<i32> {
+    for _ in 0..6_000 {
         let pids = waiting(admin).await;
         if pids.len() == count {
             return pids;
@@ -303,7 +303,7 @@ async fn wait_for(admin: &mut PgConnection, count: usize) -> Vec<i32> {
     panic!("{count} waiting backends expected");
 }
 
-async fn hold(admin: &mut PgConnection, held: bool) {
+pub(super) async fn hold(admin: &mut PgConnection, held: bool) {
     let sql = if held {
         "SELECT pg_advisory_lock($1)"
     } else {
@@ -312,7 +312,7 @@ async fn hold(admin: &mut PgConnection, held: bool) {
     sqlx::query(sql).bind(GATE).execute(admin).await.unwrap();
 }
 
-async fn rows(admin: &mut PgConnection) -> i64 {
+pub(super) async fn rows(admin: &mut PgConnection) -> i64 {
     sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM finance.document_versions)
               + (SELECT count(*) FROM finance.contract_attachments)
@@ -356,7 +356,7 @@ async fn setup(pool: &PgPool) -> (Arc<Http>, PgConnection, Vec<Target>) {
     (http, admin, targets)
 }
 
-async fn settled(admin: &mut PgConnection) {
+pub(super) async fn settled(admin: &mut PgConnection) {
     wait_for(admin, 0).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
 }

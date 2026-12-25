@@ -322,7 +322,7 @@ describe("InvoiceAttachPage answers", () => {
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
+      expect(error).toHaveBeenCalledWith("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo."),
     );
     expect(screen.getByRole("button", { name: "Anexar nota" })).toBeEnabled();
     await goBackTo("Emitente e valor");

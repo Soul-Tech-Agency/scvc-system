@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -686,7 +687,15 @@ function useBaixaParam(title: TitleDetail, canEdit: boolean) {
   return [baixa, setBaixa] as const;
 }
 
-function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: TitleKind }) {
+function TitleView({
+  title,
+  kind,
+  companyId,
+}: {
+  title: TitleWithPaymentAccount;
+  kind: TitleKind;
+  companyId: string | undefined;
+}) {
   const router = useRouter();
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
@@ -840,6 +849,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           if (!open) setSettling(null);
         }}
         title={settling ? title : null}
+        companyId={companyId}
         installmentNumber={settling?.number ?? null}
         onSettled={() => {
           settled.current = true;
@@ -853,6 +863,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
       />
       <SettlementEditDialog
         title={title}
+        companyId={companyId}
         settlement={editing && canEditSettlement(editing) ? editing : null}
         onOpenChange={(open) => {
           if (open) return;
@@ -869,6 +880,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
       />
       <ReverseSettlementDialog
         settlement={reversing}
+        companyId={companyId}
         open={reversing !== null}
         onOpenChange={(open) => {
           if (!open) setReversing(null);
@@ -913,9 +925,9 @@ function LoadingTitle({ kind }: { kind: TitleKind }) {
   );
 }
 
-function TitleLoader({ id, kind }: { id: string; kind: TitleKind }) {
+function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; companyId: string | undefined }) {
   const router = useRouter();
-  const title = useTitle(id);
+  const title = useTitle(id, { companyId });
   const actual = title.data && isTitleKind(title.data.kind) ? title.data.kind : null;
   const mismatch = actual !== null && actual !== kind;
 
@@ -941,10 +953,14 @@ function TitleLoader({ id, kind }: { id: string; kind: TitleKind }) {
       </div>
     );
   }
-  return <TitleView title={title.data} kind={kind} />;
+  return <TitleView title={title.data} kind={kind} companyId={companyId} />;
 }
 
 export function TitlePage({ id, kind }: { id: string; kind: TitleKind }) {
-  const canRead = useCan("title:read");
-  return canRead ? <TitleLoader id={id} kind={kind} /> : <ForbiddenState />;
+  const active = useActiveCompanyId();
+  const companyId = useCompanyWhileOpen(true);
+  const canReadInActive = useCan("title:read");
+  const [canRead, setCanRead] = useState(canReadInActive);
+  if (active === companyId && canRead !== canReadInActive) setCanRead(canReadInActive);
+  return canRead ? <TitleLoader id={id} kind={kind} companyId={companyId ?? undefined} /> : <ForbiddenState />;
 }

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
@@ -16,6 +17,7 @@ use crate::application::queries::partner::{
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
+use crate::enterprise::entities::member::joined_on;
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::member::role::Role;
 
@@ -38,6 +40,7 @@ struct ContactRow {
     phone: String,
     phone_proven: bool,
     owner: bool,
+    joined_at: DateTime<Utc>,
 }
 
 pub async fn find_partners(
@@ -405,7 +408,8 @@ pub async fn find_member_contacts(
 ) -> Result<Vec<MemberContact>, RepositoryError> {
     let rows: Vec<ContactRow> = sqlx::query_as(
         "SELECT u.id, u.name, u.email, u.email_proven_at IS NOT NULL AS email_proven, u.phone,
-                u.phone_proven_at IS NOT NULL AS phone_proven, m.role = 'owner' AS owner
+                u.phone_proven_at IS NOT NULL AS phone_proven, m.role = 'owner' AS owner,
+                m.created_at AS joined_at
          FROM party.members m
          JOIN party.users u ON u.id = m.user_id
          JOIN party.companies c ON c.id = m.company_id
@@ -427,6 +431,7 @@ pub async fn find_member_contacts(
                 phone: Phone::new(&row.phone).map_err(corrupt)?,
                 phone_proven: row.phone_proven,
                 owner: row.owner,
+                joined_on: joined_on(row.joined_at),
             })
         })
         .collect()
@@ -921,6 +926,21 @@ mod tests {
     async fn find_member_contacts_lists_each_member_with_the_owner_flag(pool: PgPool) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
+        for (user_id, joined_at) in [
+            (f.owner.id(), "2026-03-02T02:59:59Z"),
+            (f.ana.id(), "2026-03-02T03:00:00Z"),
+        ] {
+            sqlx::query(
+                "UPDATE party.members SET created_at = $2::timestamptz
+                 WHERE user_id = $1 AND company_id = $3",
+            )
+            .bind(user_id)
+            .bind(joined_at)
+            .bind(f.company.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
 
         let contacts = find_member_contacts(&pool, f.company.id()).await.unwrap();
 
@@ -935,6 +955,7 @@ mod tests {
                     phone: f.owner.phone().clone(),
                     phone_proven: true,
                     owner: true,
+                    joined_on: "2026-03-01".parse().unwrap(),
                 },
                 MemberContact {
                     user_id: f.ana.id(),
@@ -944,6 +965,7 @@ mod tests {
                     phone: f.ana.phone().clone(),
                     phone_proven: true,
                     owner: false,
+                    joined_on: "2026-03-02".parse().unwrap(),
                 },
             ]
         );

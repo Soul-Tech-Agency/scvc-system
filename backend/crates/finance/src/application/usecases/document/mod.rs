@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::document_repository::{
-    DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, TargetInfo, Visibility,
+    DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, StoredIdempotency, TargetInfo,
+    Visibility,
 };
 use crate::application::usecases::{Ports, Repositories};
 use shared_kernel::value_objects::PAYROLL_READ;
@@ -552,6 +553,26 @@ pub async fn read_invoice(
 pub fn request_hash(parts: &Value) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(parts.to_string().as_bytes()))
+}
+
+/// What an `Idempotency-Key` already saved, with the SHA-256 of the version it stored.
+pub async fn replayed_file(
+    documents: &Documents,
+    actor: &Actor,
+    caller: IdempotencyCaller,
+    key: Uuid,
+) -> Result<Option<(StoredIdempotency, String)>, UseCaseError> {
+    let company_id = actor.company_id();
+    let repository = &documents.repositories.documents;
+    let Some(stored) = repository.idempotency(company_id, caller, key).await? else {
+        return Ok(None);
+    };
+    Ok(repository
+        .versions(company_id, stored.document_id)
+        .await?
+        .into_iter()
+        .find(|version| version.id == stored.version_id)
+        .map(|version| (stored, version.sha256)))
 }
 
 pub fn idempotency_key_reused() -> UseCaseError {

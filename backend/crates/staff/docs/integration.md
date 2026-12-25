@@ -14,7 +14,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `PartnerDirectory` | `find(company_id, ids)`: the `name`, `document`, and `types` of the partners that exist and aren't removed | `party::find_partners` and `party::find_partner_details` |
-| `MembershipDirectory` | `is_member(company_id, user_id)`; `phones(company_id, user_ids)`: each linked account's phone, for the members among them; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
+| `MembershipDirectory` | `is_member(company_id, user_id)`; `members(company_id, user_ids)`: each linked account's phone, whether it is an owner, and the Brasília day its current membership began, for the members among them; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
 | `CompanyDirectory` | `find(company_id)`: the company's `name` and `document`, for the sheet's header | `party::find_companies` |
 | `FinanceDirectory` | `categories(company_id, ids)`: `name`, `kind` (`Expense`/`Income`) of the categories not removed; `salary_payments(company_id, launch_ids)`: per launch, the payment and payable finance holds; `salary_payment_months(company_id, partner_ids, months)`: the (partner, month) pairs with a registered `Salário` payment of any origin (Erratum 4) | `finance::find_categories`, `finance::find_scheduled_salary_payment_states` and `finance::find_salary_payment_months` (`app`'s `FinanceSalaryDirectory`, wired through `router_with_finance`) |
 
@@ -41,12 +41,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 |---|---|---|---|
 | `EmployeeSalaryLaunchRequested` | a month is launched or asked again (register, update, terminate undone, the job) | `company_id`, `launch_id`, `partner_id`, `reference_month`, `amount`, `due_on`, `category_id` | `finance` |
 | `EmployeeSalaryLaunchWithdrawn` | a launched month is withdrawn (terminate, remove, or a registration that arrives after the withdrawal was asked) | `company_id`, `launch_id`, `reason` (`terminated`/`removed`) | `finance` |
-
-Second slice of the employees' feature:
-
-| Event | When | Payload | Consumed by |
-|---|---|---|---|
-| `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`) | `company_id`, `employee_id`, `user_id: Option<Uuid>`, `terminated_on` | `party` (removes the membership, never an owner's) |
+| `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`): in the transaction of the write that sets a `terminated_on` already in effect, otherwise by the daily job | `company_id`, `employee_id`, `user_id: Option<Uuid>` (`None` without an account), `terminated_on` | `party` (removes the membership, never an owner's) |
 
 **Consumes**
 
@@ -60,9 +55,11 @@ Second slice of the employees' feature:
 
 ## Jobs
 
-**Salary launcher** (`staff::launch_salaries(pool, request_id)`, `LaunchSalariesUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4). Companies from `staff.employee_salaries` and from months `requested` or `rejected`; per employee with a salary, not removed, not terminated before the previous month, and per employee with a month `requested` or `rejected` (removed or long terminated included), one transaction (see `docs/salary.md`); one employee's failure is logged and doesn't stop the run; one `ActionPerformed` `staff.salary_launch_run` per run with counts.
+**Salary launcher** (`staff::launch_salaries(pool, request_id)`, `LaunchSalariesUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4). Companies from `staff.employee_salaries` and from months `requested` or `rejected`; per employee with a salary, not removed, not terminated before the previous month, and per employee with a month `requested` or `rejected` (removed or long terminated included), one transaction (see `docs/salary.md`); one employee's or one company's failure is logged, counted in `failed`, and doesn't stop the run; one `ActionPerformed` `staff.salary_launch_run` per run with counts.
 
-A daily job (`System`, run by `app`), with the second slices: publishes `EmployeeTerminated` for each termination whose effect day came and wasn't published yet (`staff.employees` gains `termination_published_at`, nullable); deletes the reference photos of employees whose termination took effect; turns the `PendingReview` checks older than 30 days into `Unreviewed` and deletes their photos; retries the deletions that failed. Each run records one `ActionPerformed` with counts.
+**Terminations** (`staff::publish_terminations(pool, companies, request_id)`, `PublishTerminationsUseCase`, `System`): `app` runs it daily at 00:05 Brasília and once, 1 minute after startup, under its advisory lock (#88). For each employee not removed whose `terminated_on` is before Brasília's today and whose `termination_published_at` is empty, and whose account isn't linked to another record, not removed and not ended, that keeps the access (see Rehired with the same account in `docs/employees.md`; while there is one, the termination is neither marked nor published), one transaction marks the row and publishes `EmployeeTerminated`; its first run covers the terminations from before the release. The `UPDATE` that marks takes the row's lock and checks again, so two runs, or a run and a `terminate`, publish once. The mark doesn't change the `version`, and only a changed or undone `terminated_on` clears it. A removed company is skipped, a failure to read one company or to publish one employee is counted, logged, and doesn't stop the run, and each run records one `ActionPerformed` `staff.termination_run` with counts.
+
+With the face check's slice, a daily job (`System`, run by `app`) deletes the reference photos of employees whose termination took effect; turns the `PendingReview` checks older than 30 days into `Unreviewed` and deletes their photos; retries the deletions that failed. Each run records one `ActionPerformed` with counts.
 
 ## Audit
 

@@ -16,7 +16,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `crates/shared_kernel/docs/data-export.md` | `ExportEntry`, `CsvWriter`, and `CsvField` for the company data export | writing or changing a module's `export_company` |
 | `crates/shared_kernel/docs/nfe.md` | The NF-e/CT-e XML reader (`nfe::read`, `read_verified`), `AccessKey` with the alphanumeric CNPJ, the H2 locator, the hostile-input pre-scan, signature verdicts, `TrustAnchors`, `company_role` | reading an NF-e or CT-e XML, an access key, or a signature verdict |
 | `crates/shared_kernel/docs/typeset.md` | The embedded Typst renderer: the sandboxed `World`, the embedded fonts and `covers`, `Typesetter` with its per-company and process permits, `Job` and `Rendered`, the time cap and `comemo` eviction | rendering a document or form with Typst, or changing the renderer |
-| `crates/shared_kernel/docs/file-storage.md` | The `FileStorage` gateway, the bucket's keys, `S3FileStorage` and the development folder, and the rules for users' files (types, limits, sending, viewing, removal, export, purge, personal data, `OriginalName`) | storing, serving, or removing a file, or changing the storage or its configuration |
+| `crates/shared_kernel/docs/file-storage.md` | The `FileStorage` gateway, the files sent in parts (`StagedUploads`, `UploadPrecheck`, `UploadPurpose`, ADR 0029), the bucket's keys, `S3FileStorage` and the development folder, and the rules for users' files (types, limits, sending, viewing, removal, export, purge, personal data, `OriginalName`) | storing, serving, or removing a file, or changing the storage or its configuration |
 
 ## Features
 
@@ -26,7 +26,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `postgres` | the `outbox` and `inbox` functions and the period locks `period_lock` (sqlx) | modules (for `infra/database`) and `app` |
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 | `export` | `ExportEntry` and the CSV writer of the company data export (chrono-tz, rust_decimal); see `crates/shared_kernel/docs/data-export.md` | the modules with an `export_company` query, `data_export`, and `app` |
-| `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
+| `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, the staged uploads (`StagedUploads`, `UploadPrecheck`), and the `InMemoryFileStorage` and `InMemoryStagedUploads` fakes; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
 | `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
 | `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
 | `typeset` | the embedded Typst renderer `typeset` (ADR 0035 D1, D8, D10); see `crates/shared_kernel/docs/typeset.md` | `printable_forms` |
