@@ -19,9 +19,9 @@ import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -285,7 +285,6 @@ function EditForm({
   });
   const values = useWatch({ control: form.control });
   const { errors } = useFormState({ control: form.control });
-  const [typedAmount, setTypedAmount] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [removedRefusal, setRemovedRefusal] = useState<string | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -353,7 +352,6 @@ function EditForm({
     }
     setSaved(fresh);
     form.reset(defaultsOf(fresh));
-    setTypedAmount(false);
   };
 
   const onSubmit = async (valid: TransactionFormValues) => {
@@ -502,16 +500,12 @@ function EditForm({
             name="amount"
             label="Valor"
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typedAmount}
-                onChange={(next) => {
-                  setTypedAmount(true);
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}

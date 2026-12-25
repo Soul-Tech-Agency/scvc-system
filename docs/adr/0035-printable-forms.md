@@ -953,7 +953,7 @@ One migration in `printable_forms`, additive. No table or column is dropped, nar
 | R-3 and later | images, editor, assistant. No migration, or, if one is unavoidable, it goes alone in a release before | possible when there is no migration, with the limit below |
 
 - **The switch for `format: 2`:** one value, passed to the module when `app` builds it: `false` in production until V-11, `true` in tests and with `APP_ENV=development`. A test covers both. The builder preview, which stores nothing, works with either. While it is `false`, `limits` says so, the screen keeps today's editor, new templates start in `format: 1`, and the assistant's `template_create` and `template_draft_edit` are refused.
-- The empty list of `git diff --name-only <previous> <release> -- '**/migrations/**'` is recorded in each deploy note. If it isn't empty for R-2, those migrations go out first in a release of their own, checked by A3.11's script, and R-2 is compared with that one. For a later release, the note says that there is no going back.
+- The empty list of `git diff --name-only <previous> <release> -- '**/migrations/**'` is recorded in each deploy note. If it isn't empty for R-2, those migrations go out first in a release of their own, with no change to the renderer, the kernel or the engine's dependencies, and R-2 is compared with that one. For a later release, the note says that there is no going back.
 - **The limit, for the user:** a template **published** with something the earlier release doesn't know can't issue there, nor be opened or edited, until the newer one returns. A template published in the old layout keeps issuing even with a designed draft, because R-1 makes the issue read only the published version; it can't be opened for editing meanwhile. Every issued document keeps its reprint. The deploy note says, in pt-BR: "Se for preciso voltar para a versão anterior, os modelos publicados com o novo visual ficam sem emitir até a versão nova voltar. Os modelos publicados no visual antigo e os documentos já emitidos continuam funcionando."
 - **Tests:** the real binary of the earlier release starts on the migrated database, with an old template that has a designed draft (it issues), a designed published template (it answers an error, never a wrong document) and both lists (they open).
 
@@ -992,46 +992,27 @@ end ok <versions> <issued>
 - **Long versions:** one that passes the page limit or the budget with these values is not an error. It is rendered as the preview does (cut at the budget, first 10 pages), with its real page count, or 0 when unknown. The command allows each render 30 s, not the API's 3 s.
 - **How it fails:** its report goes to stdout and its log to stderr, the log with ids and kinds of error only. A version that can't be read or rendered prints `version <id> <number> ERROR`; the command goes on, doesn't print `end ok`, and ends with an error status. So does a missing or different file, or a `different` above 0.
 
-It enters production in R-1, with today's renderer. Then, before the deploy of R-2, in the server's terminal and outside working hours, one script, `docs/ops/checks/printable-templates.sh`, which V-0b writes and rehearses:
+It enters production in R-1, with today's renderer.
 
-```bash
-set -euo pipefail
-umask 077
-fail() { echo "NÃO CONFERIDO: $1"; exit 1; }
-SERVICE="$1"; COMMIT="$2"
-REPO=Soul-Tech-Agency/scvc-system
-[[ ! -e before.txt && ! -e until.txt ]] || fail "já existe uma conferência nesta pasta; use uma pasta nova"
-[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "o commit precisa ter 40 caracteres"
-curl -fsS "https://api.github.com/repos/$REPO/compare/$COMMIT...main" > main.json || fail "não achei o commit"
-grep -Eq '^  "status": "(ahead|identical)"' main.json || fail "o commit não está na main"
-rm main.json
-mapfile -t FOUND < <(docker ps --format '{{.Names}}' | grep -F -- "$SERVICE")
-[[ ${#FOUND[@]} -eq 1 ]] || fail "encontrei ${#FOUND[@]} contêineres com esse nome"
-API="${FOUND[0]}"
-UNTIL="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"; echo "$UNTIL" > until.txt
-docker exec "$API" /usr/local/bin/app check-printable-templates --until "$UNTIL" > before.txt || fail "versão atual"
-docker build --target api -t scvc-check "https://github.com/$REPO.git#$COMMIT:backend"
-OLD="$(docker exec "$API" sha256sum /usr/local/bin/app)"
-NEW="$(docker run --rm --network none --entrypoint sha256sum scvc-check /usr/local/bin/app)"
-[[ "$OLD" != "$NEW" ]] || fail "é a mesma versão que está no ar"
-DATABASE_URL="$(docker exec "$API" printenv DATABASE_URL)" \
-  docker run --rm --network "container:$API" --read-only --cap-drop ALL \
-  --security-opt no-new-privileges --memory 1g --cpus 2 -e DATABASE_URL \
-  scvc-check check-printable-templates --until "$UNTIL" --skip-files > after.txt || fail "versão nova"
-docker image rm scvc-check > /dev/null
-for f in before.txt after.txt; do tail -1 "$f" | grep -q '^end ok [1-9]' || fail "$f incompleto"; done
-cmp <(grep -v '^files' before.txt) <(grep -v '^files' after.txt) || fail "há diferença"
-grep '^rerender' before.txt
-echo "IGUAL $COMMIT"
-```
+**The way used (the Maestro, 2026-12-24): nothing is compiled on the server.** The command runs in the API service's console in EasyPanel, before the deploy and right after it, with the **same** `--until`, outside working hours, and the last lines are compared (`versions`, `issued`, `rerender`, `files`, `end ok`). The steps are in `docs/deploy/easypanel.md`, "Conferir os modelos de documento". Proofs 1 to 4 must be green. The way out of a difference is the release before, so this way is allowed only when A3.10's list of migrations is empty; the documents issued in between are listed by id for a check. The difference is seen only after the deploy, and the deploy note says so. **If it can't be run, the new renderer isn't deployed**, unless the user, told what was not checked, decides otherwise in writing.
 
-- **After the deploy** the user runs the first command again, finding the container again, with the moment kept in `until.txt` and into another file, and compares it with `before.txt`.
-- **V-0b rehearses the script** on an invented database with real images, and proves that none of these prints `IGUAL`: a wrong service name, two containers, a refused database, a version that fails, two empty outputs, a changed byte, a folder with an earlier check, a commit outside `main`, the version already running. Only the commit printed after `IGUAL` may be deployed. It measures the build's time and memory on a machine like the server's. It also builds from the public address with no credential: `docs/deploy/easypanel.md` still calls the repository private. The Maestro fills in the two arguments.
-- **The two files** hold no name, text or value. The user may send them to the Maestro in private. They never go into the repository, a pull request or an issue, because the counts show the size of the business, and they are deleted afterwards.
+- **Between the two runs** nobody issues a document, and nobody purges a company or a record: either would change the lines.
+- **The result** holds no name, text or value. The user sends it only to the Maestro, in private. It never goes into the repository, a pull request or an issue, because the counts show the size of the business, and it is deleted afterwards.
+- **The console's commands** need `date -d` and `grep` in the API's final image, as its own user. Both are proven there when that image is built with the real Debian mirror; if one fails, the moment is typed by hand and the output is read whole.
+- **If a line differs**, the Maestro takes the release back to the one before, at once; the user never does it alone. The whole output (without the filter) names the template and the version, and the build goes back to the developer.
+- **Going back is rehearsed first (the Maestro, 2026-12-24).** R-2 doesn't go out before it, on containers of our own with invented data, never on the user's service: R-1's image starts on the database that R-2 used, with a template and a document made by R-2; the API is healthy and the check's lines are equal. EasyPanel's own button for an earlier commit is **not proven**: the guide says so, and the user gets the exact steps with R-2.
 
-**If a line differs:** no deploy; the line names the template and the version, and the build goes back to the developer.
+**The exception, not delivered: a script that compares the two releases on the server before the deploy.** It would build the new release there. V-0b wrote and rehearsed one, and the server's review refused it: two runs at the same time could print a false `IGUAL`. It isn't in any release, and nobody runs the copy left in V-0b's history. It comes back only if the user's server has room to build and the difference must be seen before the deploy. Before any use, these points are fixed, rehearsed and reviewed:
 
-**If the user can't use the server's terminal or build there:** the first command runs alone in the API service's console in EasyPanel, before the deploy and right after it, with the **same** `--until`, outside working hours, and the last lines are compared (`versions`, `issued`, `rerender`, `end ok`). Proofs 1 to 4 must be green. If they differ, the user goes back to R-1 at once. This way is allowed only when A3.10's list of migrations is empty; the documents issued in between are listed by id for a check. This is weaker, because the difference is seen after the deploy, and the deploy note says so. **If neither can be run, the new renderer isn't deployed**, unless the user, told what was not checked, decides otherwise in writing.
+1. An image name per run, `--pull never` on every `docker run`, one run at a time (`flock -n`), and the cleanup set only after the arguments pass.
+2. An interrupted run leaves nothing behind: `--init` and a container name per run, and that container is removed before the image.
+3. The build's memory grows with the cores (3 GB was measured on 4): the script refuses a server with more cores unless the free memory grows with them.
+4. The memory of the run inside the live API's container is measured and stated.
+5. The header lists everything it creates, up to 7 GB of build cache included.
+6. No temporary file is left with the names of other containers.
+7. After the deploy, its message is "avise o Maestro na hora; não volte a versão sozinho", and it says that a purge between the runs changes the lines.
+8. Errors inside functions are reported too (`set -E`).
+9. It runs inside `tmux` or `screen`, so a lost connection doesn't stop it.
 
 A negative test shows that the net works: one changed value in a copy of `document.typ` must make proof 1 fail.
 
@@ -1044,14 +1025,14 @@ Each branch is at most one day, one owner per module at a time (A2.13's rules). 
 | # | Build | Content | Needs |
 |---|---|---|---|
 | V-0 | reference files (Integration: tests only, `shared_kernel` and `printable_forms`) | A3.11's proofs 1 to 4 | A3.1 and A3.11 approved |
-| V-0b | command | `check-printable-templates` with today's renderer, its script and rehearsal; the issue reads only the published version | V-0 |
+| V-0b | command | `check-printable-templates` with today's renderer, rehearsed on an invented database; the issue reads only the published version | V-0 |
 | V-0c | migration | A3.10, with the deletion's guard | the Database Architect; ships in R-1 with V-0b |
 | V-1 | `typeset` (Integration) | fonts per program; the new faces and notices | V-0; **R-1 in production** |
 | V-2 | definition | `format: 2`, both validation levels, limits, budget, the conversion | V-0; **R-1 in production** |
 | V-3a | program | `document_v2.typ`, its tree, the revision chosen by format, style, section frames | V-1, V-2 |
 | V-3b | tables | tables, long words, the column check | V-3a |
 | V-3c | page | header, footer, `page_starts` | V-3a |
-| V-4 | routes | builder preview, publish and issue with revision 2; the command for it; `format: 2` still off in production (A3.10). A3.11's script is handed to the user and must print `IGUAL` before this goes out as R-2 | V-3b, V-3c, V-0b, V-0c |
+| V-4 | routes | builder preview, publish and issue with revision 2; the command for it; `format: 2` still off in production (A3.10). A3.11's steps are handed to the user, and the lines must be equal before and after R-2's deploy | V-3b, V-3c, V-0b, V-0c |
 | V-5a **S** | images, sending | the kernel's function, upload, limits | V-0c; **R-1 in production** (it pins a crate the engine also uses) |
 | V-5b **S** | images, library | list, thumbnail, purge, export; deletion with its subscriber, and the shared lock and the id check on draft save and copy. Integration first: `PrintImageDeleted` in `shared_kernel` and its catalog, not `sensitive`, and the subscriber's registration in `app` | V-5a |
 | V-6 **S** | images in the engine | A3.6 | V-3a, V-5a |
@@ -1064,7 +1045,9 @@ Each branch is at most one day, one owner per module at a time (A2.13's rules). 
 | V-10b | screens for the assistant | the link's page; the mark in the editor and in the publish dialog; the notice in the editor | V-9, V-8a |
 | V-11 | acceptance | `format: 2` turned on; AC-101 end to end; goes out as R-3 | all |
 
-**From the first merge of V-1 or V-5a until R-3 is out, R-3 included, every release from `main` that changes the backend first runs A3.11's script**, because it carries a changed kernel or a changed dependency of the engine.
+**From the first merge of V-1 or V-5a until R-3 is out, R-3 included, every release from `main` that changes the backend runs A3.11's check**, because it carries a changed kernel or a changed dependency of the engine. Such a release holds no new migration of any module: those go out first, on their own, as A3.10 says for R-2. This is not a freeze: a migration that any lot needs meanwhile goes out alone first, and the rest follows.
+
+**Hold (the Maestro, 2026-12-24):** V-1 and V-5a stay out of `main` until the cards' M2 and the tasks' branches with migrations are in production.
 
 The fragment `0035-printable-forms.openapi.yaml` is updated in V-4, V-5a, V-5b and V-9, each with its routes; today it still says that every route refuses assistants.
 

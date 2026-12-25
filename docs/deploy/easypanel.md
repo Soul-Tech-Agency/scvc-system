@@ -23,7 +23,7 @@ Nenhuma porta é publicada no host: o proxy do EasyPanel (Traefik) encontra os s
 ## Antes de começar (bloqueios)
 
 1. **Certificados da ICP-Brasil.** A API em produção não inicia sem os `*.pem` de `backend/crates/fiscal/certs/icp-brasil/`. As raízes v5, v10, v11, v12 e v13 já estão no repositório, com a origem e os hashes registrados no `README.md` da pasta. O ITI só publica o SHA-512 dos ZIPs (no mesmo servidor dos arquivos), então vale conferir os SHA-256 do README contra um download independente, e a cadeia da SEFAZ só é confirmada em homologação.
-2. **Repositório privado.** O EasyPanel precisa ler o repositório: ao criar o serviço com origem Git, ele mostra uma chave de deploy (SSH); cadastre-a em GitHub → Settings → Deploy keys do repositório (somente leitura).
+2. **Repositório público.** O EasyPanel lê o código pelo endereço `https://github.com/Soul-Tech-Agency/scvc-system.git`, sem chave e sem token. Um serviço criado antes com o endereço SSH (`git@github.com:...`) continua precisando da chave de deploy cadastrada em GitHub → Settings → Deploy keys: não a apague enquanto a origem do serviço não for trocada para o endereço `https://`. Como qualquer pessoa lê o repositório, nenhum segredo nem dado real entra nele.
 3. **Domínios.** Quatro nomes apontando (registro A) para o IP do servidor: `app.<domínio>`, `api.<domínio>`, `mcp.<domínio>` e `s3.<domínio>` (o armazenamento).
 4. **E-mail (Resend).** Crie a conta em resend.com, adicione o domínio de envio em **Domains** e crie os registros DNS que ele mostrar (SPF e DKIM; opcionalmente DMARC) no provedor do seu domínio. Espere o domínio ficar **Verified**: sem isso o Resend recusa o envio. Depois crie uma chave em **API Keys** (permissão de envio) e guarde-a: ela é o `SMTP_PASSWORD`. O `SMTP_FROM` é um endereço desse domínio verificado (por exemplo `SCVC Sistemas <nao-responda@seudominio.com.br>`).
 5. **WhatsApp (Evolution API).** A Evolution API pode ser outro serviço do EasyPanel (há um template no catálogo): instale-o em seu próprio projeto ou serviço, com um domínio próprio em HTTPS (por exemplo `evolution.<domínio>`). Abra o painel dele, crie uma instância e conecte-a ao WhatsApp lendo o **QR code** com o celular do número que vai enviar as mensagens. Anote o nome da instância e o **token da instância**; a chave global (`AUTHENTICATION_API_KEY` do serviço) nunca vai para este sistema. Se o celular desconectar, a instância precisa ler o QR code de novo.
@@ -296,6 +296,8 @@ Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **
 **Voltar para uma versão anterior (rollback)**
 
 Voltar o código **não desfaz as mudanças do banco** (as migrações). Se a versão nova mudou o banco, a `api` antiga pode se recusar a iniciar, e o sistema fica fora do ar. Por isso, **antes** de voltar, compare as migrações dos dois commits.
+
+**A `api` e a `web` sobem e voltam juntas, no mesmo commit:** uma `web` nova com uma `api` antiga pode ter gravações recusadas.
 
 **Volte sempre junto com o Maestro, nunca só com um clique.** O workflow Deploy e o EasyPanel sobem a **ponta da branch de produção** (`build/first-round`): um clique em Deploy traz a versão nova de volta, não a antiga. Para subir um commit antigo, a branch de produção precisa mudar antes, e só o Maestro faz isso, depois da ordem do responsável pelo sistema. **Nenhum jeito de subir um commit antigo pelo EasyPanel foi testado ainda.** Depois do Deploy, e antes de liberar o sistema para as pessoas, o Maestro confere no EasyPanel que o SHA que subiu é o do commit antigo.
 
@@ -732,6 +734,33 @@ Os três segredos (`MEDIA_AUTH_SECRET`, `MEDIA_REMUX_SECRET`, `MEDIA_VIEWER_TOKE
 7. Confira `/health`, o login e o `mcp` como no primeiro boot.
 8. Confira no EasyPanel o SHA que subiu (tem de ser o do resumo da execução Deploy) e atualize a variável do repositório `PRODUCTION_REF` (GitHub → Settings → Secrets and variables → Actions → Variables) para o SHA que acabou de ir para produção: é dele que o `migration-gate` parte no próximo push.
 9. Se algo falhar: **não volte para o commit antigo sem antes comparar as migrações** ("Voltar para uma versão anterior"). Sem migração nova, e se o registro da versão não diz "só para a frente", volte com o Maestro. Com uma ou mais, voltar só o código deixa o sistema fora do ar: corrija com um novo commit (a regra do projeto é só avançar) ou restaure o dump daquele Deploy junto com o commit antigo, o que **perde o que foi gravado depois dele**. Se o problema for o próprio backup, veja "Emergência: Deploy com o backup falhando".
+
+### Conferir os modelos de documento
+
+Só nas versões em que o registro de entrega pedir. Mostra se os contratos e as fichas continuam saindo iguais depois do Deploy. O comando só lê o banco e os PDFs guardados, não grava nada e não mostra nomes, textos nem valores. Não compila nada no servidor.
+
+Só vale para uma versão **sem migração nova**, porque a diferença aparece depois do Deploy e a saída é voltar a versão. O Maestro confere isso e ensaia a volta antes, com dados inventados. Voltar pelo botão do EasyPanel ainda não foi provado: siga só os passos que o Maestro mandar junto com a versão. Faça fora do horário de trabalho. Entre os passos 1 e 4, ninguém emite documento nem exclui de vez uma empresa ou um registro.
+
+1. **Antes do Deploy**, no console do serviço `api` no EasyPanel:
+
+   ```
+   ATE=$(date -u -d '-6 minutes' +%Y-%m-%dT%H:%M:%SZ); echo "$ATE"
+   /usr/local/bin/app check-printable-templates --until "$ATE" 2>&1 | grep -E '^(versions|issued|rerender|files|end) |ERROR'
+   ```
+
+2. Copie o momento (a primeira linha) e o resultado. A última linha tem de começar com `end ok`, e o primeiro número depois dela não pode ser 0. Se não for assim, ou se aparecer `ERROR`, **não faça o Deploy** e avise o Maestro. Na linha `rerender`, o último número é quantos documentos emitidos não puderam ser conferidos: se não for 0, avise o Maestro antes do Deploy.
+3. Faça o Deploy e espere a `api` ficar saudável.
+4. No console da `api` nova, rode de novo com o **mesmo momento** do passo 1:
+
+   ```
+   ATE=<o momento copiado>
+   /usr/local/bin/app check-printable-templates --until "$ATE" 2>&1 | grep -E '^(versions|issued|rerender|files|end) |ERROR'
+   ```
+
+5. Compare com o resultado do passo 2. **Tudo igual:** pronto. **Qualquer diferença, `ERROR` ou falta do `end ok`:** ninguém emite documento, e avise o Maestro na hora. Não volte a versão sozinho.
+6. Se alguém emitiu um documento depois do Deploy e o resultado mudou, liste os ids no console do banco, para o Maestro conferir: `SELECT id FROM printable_forms.issued_forms WHERE issued_at > '<o momento copiado>' ORDER BY id;`
+
+Os números mostram o tamanho do negócio: mande o resultado só ao Maestro, em particular, nunca ao GitHub, e apague a cópia no fim.
 
 ## Segurança em resumo
 

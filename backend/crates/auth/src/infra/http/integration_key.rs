@@ -34,6 +34,9 @@ pub struct UpdateIntegrationKeyBody {
     name: Option<String>,
     #[schema(example = json!(["ticket:read"]))]
     permissions: Option<Vec<String>>,
+    current_name: Option<String>,
+    #[schema(example = json!(["ticket:read"]))]
+    current_permissions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -230,7 +233,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The key's id")),
     request_body(
         content = UpdateIntegrationKeyBody,
-        description = "Only the fields that change; the key itself never changes"
+        description = "The fields that change and, optionally, the values the client read (`current_name`, `current_permissions`); the key itself never changes"
     ),
     responses(
         (status = 200, description = "The key with the changes", body = IntegrationKeyBody),
@@ -238,7 +241,7 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `integration_key:update`, or a permission of the key the member does not hold (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such key in the company, or it was revoked (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another key of the company has this name (`integration_key_name_in_use`), or the key was revoked at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "Another key of the company has this name (`integration_key_name_in_use`), the stored values are not `current_name` or `current_permissions`, or the key was changed or revoked at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -257,6 +260,8 @@ pub async fn update(
                 id,
                 name: body.name,
                 permissions: body.permissions,
+                current_name: body.current_name,
+                current_permissions: body.current_permissions,
             },
         )
         .await?;

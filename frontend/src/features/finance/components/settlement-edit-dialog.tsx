@@ -10,9 +10,9 @@ import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -87,8 +87,6 @@ const REMOVED_API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
   codes: API_ERRORS.codes,
   fields: { settled_on: "date", interest: "interest", discount: "discount" },
 };
-
-const UNTYPED = { amount: false, interest: false, discount: false };
 
 export function settlementEditTitle(settlement: Pick<EditableSettlement, "settled_on">): string {
   return `Editar a baixa de ${formatCalendarDate(settlement.settled_on)}`;
@@ -204,7 +202,6 @@ function EditForm({
   });
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
-  const [typed, setTyped] = useState(UNTYPED);
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
   const [extrasOpen, setExtrasOpen] = useState(settlement.interest > 0 || settlement.discount > 0);
@@ -250,7 +247,6 @@ function EditForm({
       return;
     }
     form.reset(defaultsOf(saved), { keepFieldsRef: true });
-    setTyped(UNTYPED);
     setAccountName(saved.account_name);
     setExtrasOpen(saved.interest > 0 || saved.discount > 0);
     form.setFocus(removed ? "date" : "amount");
@@ -332,16 +328,12 @@ function EditForm({
             </>
           }
           render={({ field, controlProps }) => (
-            <PrefilledMoneyInput
+            <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              replaceable={!typed.amount}
-              onChange={(next) => {
-                setTyped((current) => ({ ...current, amount: true }));
-                field.onChange(next);
-              }}
+              onChange={field.onChange}
               onBlur={field.onBlur}
             />
           )}
@@ -386,17 +378,13 @@ function EditForm({
             name="interest"
             label={SETTLEMENT_TEXTS.interest}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-required={undefined}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.interest}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, interest: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}
@@ -406,17 +394,13 @@ function EditForm({
             name="discount"
             label={SETTLEMENT_TEXTS.discount}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-required={undefined}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.discount}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, discount: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}

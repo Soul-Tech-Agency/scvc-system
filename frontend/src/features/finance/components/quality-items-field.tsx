@@ -16,6 +16,7 @@ import {
 } from "react-hook-form";
 
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { Button } from "@/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
@@ -415,18 +416,18 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
                       name={path(index, "value")}
                       label={<VisibleLabel visible={QUALITY_FIELD_TEXTS.limit} hidden={`Limite do item ${number}`} />}
                       render={({ field, controlProps }) => (
-                        <Input
+                        <NumberTextInput
                           {...controlProps}
                           ref={field.ref}
                           name={field.name}
                           value={String(field.value ?? "")}
-                          onChange={(event) => {
+                          sanitize={sanitizeDecimal}
+                          onChange={(next) => {
                             changed();
-                            field.onChange(sanitizeDecimal(event.target.value));
+                            field.onChange(next);
                           }}
                           onBlur={field.onBlur}
                           inputMode="decimal"
-                          autoComplete="off"
                           className="text-right tabular-nums max-md:h-11"
                         />
                       )}

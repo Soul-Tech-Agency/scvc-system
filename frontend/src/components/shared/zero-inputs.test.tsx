@@ -104,8 +104,9 @@ describe("MoneyInput with zero", () => {
     expect(field()).toHaveValue("");
   });
 
-  it("leaves the caret where the person clicks when the value isn't zero", async () => {
+  it("leaves the caret where the person clicks, from the second click on", async () => {
     render(<Money initial={85_000} />);
+    await userEvent.click(field());
     await userEvent.pointer([{ target: field(), offset: 1, keys: "[MouseLeft]" }]);
     expect([field().selectionStart, field().selectionEnd]).toEqual([1, 1]);
   });

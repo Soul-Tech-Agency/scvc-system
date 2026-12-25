@@ -11,7 +11,7 @@ import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { PrefilledQuantityInput } from "@/components/shared/prefilled-inputs";
+import { QuantityInput } from "@/components/shared/quantity-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -237,7 +237,6 @@ function LinkForm({
   const freeThere = there?.free ?? null;
   const maximum = freeThere === null ? freeHere : smallerOf(freeHere, freeThere);
   const typed = useRef(link !== null);
-  const [edited, setEdited] = useState(false);
   const preset = useRef(false);
   const focused = useRef(false);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
@@ -396,15 +395,13 @@ function LinkForm({
           </Button>
         }
         render={({ field, controlProps }) => (
-          <PrefilledQuantityInput
+          <QuantityInput
             {...controlProps}
             ref={field.ref}
             name={field.name}
             value={field.value}
-            replaceable={!edited}
             onChange={(next) => {
               typed.current = true;
-              setEdited(true);
               field.onChange(next);
             }}
             onBlur={field.onBlur}

@@ -281,7 +281,11 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(submit("Salvar"));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
-    expect(sent).toEqual({ permissions: ["partner:create", "partner:read"] });
+    expect(sent).toEqual({
+      permissions: ["partner:create", "partner:read"],
+      current_role: "restricted",
+      current_permissions: ["partner:read"],
+    });
     expect(success).toHaveBeenCalledWith("Alterações salvas.");
   });
 
@@ -314,7 +318,13 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Ver Parceiros" }));
     await userEvent.click(submit("Salvar"));
 
-    await waitFor(() => expect(sent).toEqual({ permissions: ["partner:read"] }));
+    await waitFor(() =>
+      expect(sent).toEqual({
+        permissions: ["partner:read"],
+        current_role: "restricted",
+        current_permissions: ["dryer:read", "partner:read"],
+      }),
+    );
   });
 
   it("keeps a permission of a removed screen when something else changes, and never offers it on a new member", async () => {
@@ -377,7 +387,7 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "A companhia precisa ter pelo menos um dono.",
     );
-    expect(sent).toEqual({ role: "restricted" });
+    expect(sent).toEqual({ role: "restricted", current_role: "owner", current_permissions: [] });
     expect(screen.getByRole("radio", { name: "Dono" })).toBeChecked();
     expect(router.push).not.toHaveBeenCalled();
   });

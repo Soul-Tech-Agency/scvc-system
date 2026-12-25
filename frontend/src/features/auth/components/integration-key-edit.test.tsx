@@ -16,6 +16,7 @@ import { IntegrationKeyEditPage } from "./integration-key-form";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const scale = anIntegrationKey();
+const OPENED = { current_name: scale.name, current_permissions: scale.permissions };
 
 type ErrorStatus = 403 | 404 | 409 | 422 | 500;
 type Failure = { status: ErrorStatus; code: string; message: string; field?: string };
@@ -92,7 +93,15 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("checkbox", { name: "Editar Padrões de classificação" })).not.toBeInTheDocument();
     await userEvent.click(save());
 
-    await waitFor(() => expect(bodies).toEqual([{ permissions: scale.permissions }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          permissions: scale.permissions,
+          current_name: scale.name,
+          current_permissions: [...scale.permissions, "quality_standard:read"],
+        },
+      ]),
+    );
   });
 
   it("shows a skeleton, then the key with its ending, date, name, and permissions", async () => {
@@ -135,7 +144,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ name: "Balança da entrada" }]);
+    expect(bodies).toEqual([{ name: "Balança da entrada", ...OPENED }]);
     expect(success).toHaveBeenCalledWith("Alterações salvas.");
   });
 
@@ -148,7 +157,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ permissions: ["ticket:read"] }]);
+    expect(bodies).toEqual([{ permissions: ["ticket:read"], ...OPENED }]);
   });
 
   it("writes nothing when nothing changed", async () => {
@@ -193,22 +202,81 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("shows a key revoked at the same time at the top, with Voltar para chaves", async () => {
-    const message = "O registro foi alterado ao mesmo tempo.";
+  it.each([
+    ["stays open", false],
+    ["reads the key again", true],
+  ])("sends the values it opened with and keeps a concurrent change when the page %s", async (_name, again) => {
+    let stored = scale;
+    let reads = 0;
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/permissions", ({ response }) => response(200).json({ data: KEY_CATALOG, implied: {}, not_configured: [] })),
+      http.get("/integration-keys/{id}", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: stored });
+      }),
+      http.patch("/integration-keys/{id}", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        if (JSON.stringify(body.current_permissions) !== JSON.stringify(stored.permissions)) {
+          return response(409).json(errorBody("conflict", "alterado por outra pessoa"));
+        }
+        stored = { ...stored, permissions: body.permissions ?? stored.permissions };
+        return response(200).json({ data: stored });
+      }),
+    );
+    renderEdit();
+    await screen.findByRole("checkbox", { name: "Editar Tickets" });
+
+    stored = { ...scale, permissions: ["ticket:read"] };
+    if (again) {
+      const before = reads;
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      await waitFor(() => expect(reads).toBeGreaterThan(before));
+    }
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Tickets" }));
+    await userEvent.click(save());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("alterado por outra pessoa");
+    expect(bodies).toEqual([
+      { permissions: ["ticket:read", "ticket:create", "ticket:update"], ...OPENED },
+    ]);
+    expect(stored.permissions).toEqual(["ticket:read"]);
+    expect(router.push).not.toHaveBeenCalled();
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked(),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Tickets" }));
+    await userEvent.click(save());
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
+    expect(stored.permissions).toEqual(["ticket:read", "ticket:update"]);
+  });
+
+  it("shows the not-found state when Atualizar finds the key revoked", async () => {
+    vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveKey();
-    serveUpdate({ status: 409, code: "conflict", message });
+    serveUpdate({ status: 409, code: "conflict", message: "alterado por outra pessoa" });
     renderEdit();
 
     await screen.findByRole("checkbox", { name: "Ver Tickets" });
     await userEvent.type(nameField(), " 2");
     await userEvent.click(save());
-
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    expect(within(alert).getByRole("link", { name: "Voltar para chaves" })).toHaveAttribute(
-      "href",
-      "/chaves-de-integracao",
+    server.use(
+      http.get("/integration-keys/{id}", ({ response }) =>
+        response(404).json(errorBody("not_found", "Registro não encontrado.")),
+      ),
     );
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Registro não encontrado" }),
+    ).toBeInTheDocument();
   });
 
   it("shows a key revoked before saving (404) at the top, with Voltar para chaves", async () => {
