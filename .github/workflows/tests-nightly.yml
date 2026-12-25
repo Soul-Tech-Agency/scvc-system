@@ -1,7 +1,7 @@
 name: Tests nightly
 
 # NIGHTLY: the full Vitest suite (8 shards) and the whole backend workspace (cargo test --workspace
-# --no-fail-fast). A scheduled run tests the production lineage (build/first-round), like
+# --no-fail-fast, in the same 4 parts as backend.yml). A scheduled run tests the production lineage (build/first-round), like
 # e2e-nightly.yml, and is skipped when a run of this workflow already went green for that SHA (dedupe
 # job); workflow_dispatch and workflow_call test their own SHA and always run. On push, frontend.yml
 # and backend.yml run only the tests related to the change. See docs/deploy/ci.md.
@@ -136,12 +136,16 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: pnpm test --shard="$SHARD/8"
 
-  backend-test:
-    name: Backend tests (cargo test --workspace, Postgres 16)
+  backend-test-part:
+    name: Backend tests, part ${{ matrix.part }}
     needs: dedupe
     if: needs.dedupe.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app-1, app-2, finance, others]
     env:
       DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
     steps:
@@ -151,8 +155,13 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.dedupe.outputs.sha }}
 
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Free disk space (only when under 40 GB)
+        run: |
+          df -h /
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 40 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
 
       - name: Start Postgres
         run: bash .github/scripts/start-postgres.sh scvc-ci-test 5432
@@ -167,16 +176,68 @@ jobs:
         with:
           workspaces: backend
           cache-on-failure: true
+          save-if: ${{ matrix.part == 'app-1' }}
+
+      - name: Choose this part's crates and test names
+        id: part
+        working-directory: backend
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          split_names=(router::tests::qa_ router::tests::printable_forms router::tests::negative_manual)
+          all="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name')"
+          targets=()
+          for package in $all; do
+            case "$package" in
+              app) parts="app-1 app-2" ;;
+              finance | party) parts="finance" ;;
+              *) parts="others" ;;
+            esac
+            if [[ " $parts " == *" $PART "* ]]; then targets+=(-p "$package"); fi
+          done
+          names=()
+          case "$PART" in
+            app-1) names=("${split_names[@]}") ;;
+            app-2) for name in "${split_names[@]}"; do names+=(--skip "$name"); done ;;
+          esac
+          echo "Crates: ${targets[*]:-none}. Test names: ${names[*]:-all}."
+          echo "targets=${targets[*]}" >> "$GITHUB_OUTPUT"
+          echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Build the tests
         working-directory: backend
+        env:
+          TARGETS: ${{ steps.part.outputs.targets }}
         run: |
+          read -ra targets <<< "$TARGETS"
           cargo fetch --locked
-          cargo test --workspace --locked --no-run
+          cargo test "${targets[@]}" --locked --no-run
 
       - name: Test
         working-directory: backend
-        run: cargo test --workspace --locked --no-fail-fast
+        env:
+          TARGETS: ${{ steps.part.outputs.targets }}
+          NAMES: ${{ steps.part.outputs.names }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          read -ra names <<< "$NAMES"
+          echo "cargo test ${targets[*]} --locked --no-fail-fast -- ${names[*]}"
+          cargo test "${targets[@]}" --locked --no-fail-fast -- "${names[@]}"
+          df -h /
+
+  backend-test:
+    name: Backend tests (cargo test --workspace, Postgres 16)
+    needs: [dedupe, backend-test-part]
+    if: always() && needs.dedupe.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to be green
+        env:
+          RESULT: ${{ needs.backend-test-part.result }}
+        run: |
+          echo "Parts: $RESULT"
+          [ "$RESULT" = success ]
 
   record:
     name: Full suites green at ${{ needs.dedupe.outputs.sha }}
