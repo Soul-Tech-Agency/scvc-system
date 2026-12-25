@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
@@ -8,7 +8,7 @@ import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
 export const BUSY_RETRY_MS = 2_000;
-export const NOT_EMPTY_CODE = "dashboard_not_empty";
+const NOT_EMPTY_CODE = "dashboard_not_empty";
 
 const PREVIEW_CARD_ID = "00000000-0000-4000-8000-000000000000";
 const PREVIEW_TITLE = "Prévia";
@@ -21,7 +21,7 @@ export function isConflict(error: unknown): boolean {
   return isApiError(error) && error.status === 409 && error.code === "conflict";
 }
 
-export function isNotEmpty(error: unknown): boolean {
+function isNotEmpty(error: unknown): boolean {
   return isApiError(error) && error.code === NOT_EMPTY_CODE;
 }
 
@@ -57,7 +57,7 @@ async function fetchCatalog(companyId: CompanyId, signal?: AbortSignal): Promise
 
 async function previewCard(
   companyId: CompanyId,
-  body: { card: Card } | { card_id: string },
+  body: { card: Card; uses?: Card[] } | { card_id: string },
   signal?: AbortSignal,
 ): Promise<CardValue> {
   return dataOf(await api.POST("/dashboard/preview", { body, signal, headers: companyHeaders(companyId) })).data;
@@ -95,22 +95,23 @@ export function useCatalog(enabled = true) {
   });
 }
 
-export function usePreview(formula: Formula | null, format: CardFormat) {
+export function usePreview(formula: Formula | null, format: CardFormat, uses: Card[] = [], cardId = PREVIEW_CARD_ID) {
   const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.preview(companyId, formula, format),
+    queryKey: dashboardKeys.preview(companyId, formula, format, uses),
     queryFn: ({ signal }) =>
       previewCard(
         companyId,
         {
           card: {
-            id: PREVIEW_CARD_ID,
+            id: cardId,
             kind: "number",
             title: PREVIEW_TITLE,
             width: 1,
             format,
             formula: formula as Formula,
           },
+          ...(uses.length > 0 ? { uses } : {}),
         },
         signal,
       ),
@@ -148,6 +149,7 @@ export function useDashboardCache() {
       return queryClient.fetchQuery({
         queryKey: dashboardKeys.layout(companyId),
         queryFn: ({ signal }) => fetchDashboard(companyId, signal),
+        networkMode: "always",
         staleTime: 0,
       });
     },
@@ -163,23 +165,49 @@ export function useSaveDashboard() {
   });
 }
 
-export function useResetDashboard() {
+export function useRestoreDashboard() {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
     mutationFn: async (version: number) =>
-      dataOf(await api.DELETE("/dashboard", { body: { version }, headers: companyHeaders(companyId) })).data,
-    onSuccess: cache.storeLayout,
+      dataOf(
+        await api.POST("/dashboard/suggestions", {
+          body: { version, replace: true },
+          headers: companyHeaders(companyId),
+        }),
+      ),
+    onSuccess: ({ data }) => cache.storeLayout(data),
+    networkMode: "always",
   });
 }
 
-export function useSuggestCards() {
+export function useReadyDashboard(version: number | null) {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
-  return useMutation({
-    mutationFn: async (version: number) =>
-      dataOf(await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) })),
-    onSuccess: ({ data }) => cache.storeLayout(data),
+  return useQuery({
+    queryKey: dashboardKeys.ready(companyId, version),
+    queryFn:
+      version === null
+        ? skipToken
+        : async () => {
+            try {
+              const { data, meta } = dataOf(
+                await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) }),
+              );
+              cache.storeLayout(data);
+              return { filled: data.cards.length > 0, truncated: meta.truncated };
+            } catch (error) {
+              if (!isNotEmpty(error) && !isConflict(error)) throw error;
+              const current = await cache.reloadLayout();
+              if (current.cards.length === 0) throw error;
+              return { filled: true, truncated: false };
+            }
+          },
+    retry: false,
+    networkMode: "always",
+    staleTime: 0,
+    gcTime: 0,
+    ...readOnce,
   });
 }
 

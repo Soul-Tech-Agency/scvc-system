@@ -3,9 +3,10 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { normalizeSearch } from "@/lib/normalize-search";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Catalog, MetricLeaf } from "../../api/types";
+import type { Catalog, FigureLeaf, LayoutCard, MetricLeaf } from "../../api/types";
 import { catalogMetric, findProduct, metricName } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
+import { cardLabel, titleOf } from "../references";
 import { BUILDER, WORDS } from "../texts";
 import type { Readable } from "../validation";
 import type { NamedFigure } from "./parse";
@@ -18,7 +19,16 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLocaleLowerCase("pt-BR") + text.slice(1);
 }
 
-export function figureInfo(leaf: MetricLeaf, catalog: Catalog, readable: Readable): FigureInfo {
+export function figureInfo(
+  leaf: FigureLeaf,
+  catalog: Catalog,
+  readable: Readable,
+  cards: readonly LayoutCard[] = [],
+): FigureInfo {
+  if ("card" in leaf) {
+    const label = cardLabel(leaf.card, cards);
+    return { text: FIGURE_WORDS.card(label ?? FIGURE_WORDS.gone), problem: label === null ? "gone" : null };
+  }
   const params = leaf.params ?? {};
   let problem: FigureInfo["problem"] = null;
   const nameOf = (id: string | null | undefined, options: readonly { id: string; name: string }[], canRead: boolean) => {
@@ -74,12 +84,17 @@ function sharesItsName(leaf: MetricLeaf, catalog: Catalog): boolean {
   );
 }
 
-export function namedFigures(used: readonly MetricLeaf[], catalog: Catalog, readable: Readable): NamedFigure[] {
+export function namedFigures(
+  used: readonly MetricLeaf[],
+  catalog: Catalog,
+  readable: Readable,
+  cards: readonly LayoutCard[] = [],
+): NamedFigure[] {
   const plain = plainFigures(catalog);
   const known = new Set(plain.map(({ leaf }) => leafKey(leaf)));
   const others = used.flatMap((leaf) => {
     const { text, problem } = figureInfo(leaf, catalog, readable);
     return problem || known.has(leafKey(leaf)) || sharesItsName(leaf, catalog) ? [] : [{ name: text, leaf }];
   });
-  return [...plain, ...others];
+  return [...plain, ...others, ...cards.map((card) => ({ name: FIGURE_WORDS.card(titleOf(card)), leaf: { card: card.id } }))];
 }

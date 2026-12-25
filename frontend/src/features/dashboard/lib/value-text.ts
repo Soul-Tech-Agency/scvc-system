@@ -15,6 +15,10 @@ function unavailableText(value: CardValue, catalog: Catalog | undefined): StateT
       return { main: CARD.noPricedSale, help: null };
     case "no_board_price":
       return { main: CARD.noBoardPrice(findProduct(catalog, value.reason.product_id)?.name ?? null), help: null };
+    case "card_removed":
+      return { main: CARD.cardRemoved, help: null };
+    case "card_not_usable":
+      return { main: CARD.cardNotUsable, help: null };
     case "not_found":
       return { main: CARD.notFound, help: null };
     default:

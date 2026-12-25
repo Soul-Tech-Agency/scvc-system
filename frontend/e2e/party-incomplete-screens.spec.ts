@@ -210,7 +210,7 @@ test.describe("Home card (AC-26)", () => {
     const handlers = company.id === owner.id ? homeHandlers(count) : { ...homeHandlers(count), ...signedIn({ companies: [company] }) };
     const calls = await mockApi(page, handlers);
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await waitForHydration(page);
     return calls;
   }

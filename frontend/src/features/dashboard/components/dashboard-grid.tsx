@@ -6,26 +6,26 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { notify } from "@/lib/notify";
 
 import { useRetryCard } from "../api/dashboard";
-import type { Card, CardValue, CardWidth, Catalog, DashboardValues, LayoutCard } from "../api/types";
+import type { Card, CardValue, Catalog, DashboardValues, LayoutCard } from "../api/types";
+import type { Place } from "../lib/grid/geometry";
+import type { CardInPlace } from "../lib/grid/placed-cards";
 import { cardName, cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
 import { DashboardCard } from "./dashboard-card";
 import { UnsupportedCard } from "./unsupported-card";
 
-const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3";
-const SPANS: Record<CardWidth, string | undefined> = {
-  1: "",
-  2: "sm:col-span-2",
-  3: "sm:col-span-2 lg:col-span-3",
-};
+const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-rows-[5rem] lg:grid-cols-12";
 const SKELETON_CARDS = 3;
 
 export function DashboardGridSkeleton() {
   return (
     <div role="status" aria-label={PANEL.loading} className={GRID}>
       {Array.from({ length: SKELETON_CARDS }, (_, index) => (
-        <div key={index} className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+        <div
+          key={index}
+          className="flex min-h-36 flex-col gap-4 rounded-xl border bg-card p-4 lg:col-span-4 lg:row-span-2"
+        >
           <Skeleton className="h-5 w-32 motion-reduce:animate-none" />
           <Skeleton className="h-9 w-40 max-w-full motion-reduce:animate-none" />
         </div>
@@ -36,6 +36,7 @@ export function DashboardGridSkeleton() {
 
 function GridCard({
   card,
+  place,
   value,
   catalog,
   loading,
@@ -45,6 +46,7 @@ function GridCard({
   onRemove,
 }: {
   card: Card;
+  place: Place;
   value: CardValue | undefined;
   catalog: Catalog | undefined;
   loading: boolean;
@@ -71,7 +73,7 @@ function GridCard({
       canEdit
       onRetry={canRetry ? retryCard : undefined}
       retrying={retry.isPending}
-      className={SPANS[card.width]}
+      place={place}
       menu={
         <ActionsMenu
           label={CARD_MENU.name(card.title)}
@@ -86,7 +88,7 @@ function GridCard({
 }
 
 export function DashboardGrid({
-  cards,
+  placed,
   values,
   catalog,
   fetching,
@@ -94,7 +96,7 @@ export function DashboardGrid({
   onGone,
   onRemove,
 }: {
-  cards: readonly LayoutCard[];
+  placed: readonly CardInPlace[];
   values: DashboardValues | undefined;
   catalog: Catalog | undefined;
   fetching: boolean;
@@ -102,16 +104,17 @@ export function DashboardGrid({
   onGone: () => void;
   onRemove: (card: LayoutCard) => void;
 }) {
+  const cards = placed.map(({ card }) => card);
   return (
     <div className={GRID} aria-busy={fetching || undefined}>
-      {cards.map((card) => {
+      {placed.map(({ card, ...place }) => {
         if (!isKnownCard(card)) {
           return (
             <UnsupportedCard
               key={card.id}
               card={card}
               title={cardTitle(card, cards)}
-              className={SPANS[card.width ?? 1]}
+              place={place}
               menu={
                 <ActionsMenu
                   label={CARD_MENU.name(cardName(card, cards))}
@@ -126,6 +129,7 @@ export function DashboardGrid({
           <GridCard
             key={card.id}
             card={card}
+            place={place}
             value={value}
             catalog={catalog}
             loading={fetching && !value}

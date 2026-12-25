@@ -51,6 +51,22 @@ describe("another tab changes the active company", () => {
     expect(api.titlesOf(COMPANY_A.id)).toEqual(["Primeiro de A", "Segundo de A"]);
   });
 
+  it("fills the empty dashboard of the company of the page, never the new one", async () => {
+    const api = twoDashboards([], CARDS_OF_B);
+    const release = api.holdFills();
+    renderInTheShell(<DashboardPage />);
+    await waitFor(() => expect(api.fills).toEqual([COMPANY_A.id]));
+
+    switchToB();
+    await findCard("Primeiro de B");
+    release();
+
+    await waitFor(() => expect(api.titlesOf(COMPANY_A.id)).toEqual(["Card pronto"]));
+    expect(api.titlesOf(COMPANY_B.id)).toEqual(["Primeiro de B", "Segundo de B"]);
+    expect(cardTitles()).toEqual(["Primeiro de B", "Segundo de B"]);
+    expect(api.fills).toEqual([COMPANY_A.id]);
+  });
+
   it("drops the order being changed, and orders only the cards of the new company", async () => {
     const api = twoDashboards(CARDS_OF_A, CARDS_OF_B);
     const user = userEvent.setup();

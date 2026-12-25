@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { Formula, MetricLeaf } from "../../api/types";
 import { aCatalog, BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
-import { findFigure, MAX_DEPTH, parseFormula, type NamedFigure } from "./parse";
+import { MAX_DEPTH } from "../limits";
+import { findFigure, parseFormula, type NamedFigure } from "./parse";
 import type { FormulaText } from "./tokens";
 
 const SOY: MetricLeaf = { metric: "inventory.stock", params: { product_id: IDS.soy, owner: "company", harvest: "current" } };
@@ -131,7 +132,7 @@ describe("parseFormula", () => {
     ["a separator", "=(1;2)", SEPARATOR, 3, 4],
     ["a second equals sign", "=2=3", COMPARISON, 2, 3],
     ["an invalid due date", ["=2*", { ...RECEIVABLE, params: { due_until: "31/02/2026" } } as MetricLeaf], "Data inválida. Use dd/mm/aaaa.", 3, 4],
-    ["another card", "=[Card: Caixa projetado]/2", "Ainda não dá para usar outro card na conta.", 1, 24],
+    ["another card", "=[Card: Caixa projetado]/2", 'Não conheço "Card: Caixa projetado". Escolha um nome da lista.', 1, 24],
     ["a thousands dot", "=1.000+2", DOT, 1, 6],
     ["a thousands dot and a comma", "=1.000,50", DOT, 1, 9],
     ["a decimal dot", "=0.10*2", DOT, 1, 5],

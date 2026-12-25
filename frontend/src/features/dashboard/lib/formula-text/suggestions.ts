@@ -3,7 +3,7 @@ import { harvestSeasonLabel } from "@/components/shared/harvest-select";
 import { formatCalendarPeriod } from "@/lib/formatters";
 import { normalizeSearch } from "@/lib/normalize-search";
 
-import type { Catalog, FunctionName, MetricLeaf } from "../../api/types";
+import type { Catalog, FigureLeaf, FunctionName, MetricLeaf } from "../../api/types";
 import { isMetric } from "../leaves";
 import { findProduct, groupedMetrics, metricUnitText, requiresProduct, takesOnlyGrain } from "../metrics";
 import {
@@ -15,13 +15,15 @@ import {
   rowsToFormula,
   type MeasureTerm,
 } from "../rows";
+import { cardLabel, usableCards, type Board } from "../references";
 import { BUILDER, SEASONS } from "../texts";
+import { spokenValue } from "../value-text";
 import { FUNCTIONS } from "./functions";
 import type { NamedFigure } from "./parse";
-import { FORMULA_BAR } from "./texts";
+import { FIGURE_WORDS, FORMULA_BAR } from "./texts";
 
 export type Step = { kind: "metric" } | { kind: "product" | "harvest"; term: MeasureTerm };
-export type Suggestion = { id: string; label: string; detail?: string; next: Step | MetricLeaf | { fn: FunctionName } };
+export type Suggestion = { id: string; label: string; detail?: string; next: Step | FigureLeaf | { fn: FunctionName } };
 
 export const STEP_TEXTS: Record<Step["kind"], { label: string; empty: string; count: (count: number) => string }> = {
   metric: { label: FORMULA_BAR.choose, empty: BUILDER.noMeasure, count: FORMULA_BAR.optionCount },
@@ -95,11 +97,30 @@ function functionSuggestions(query: string): Suggestion[] {
   );
 }
 
-export function suggestionsFor(step: Step, query: string, catalog: Catalog, alone: boolean): readonly Suggestion[] {
+function cardSuggestions(board: Board, catalog: Catalog): Suggestion[] {
+  return usableCards(board, catalog).map((card) => {
+    const value = board.unsaved?.includes(card.id) ? undefined : board.values?.find(({ id }) => id === card.id);
+    return {
+      id: card.id,
+      label: FIGURE_WORDS.card(cardLabel(card.id, board.cards) ?? ""),
+      detail: value && spokenValue(card, value, catalog),
+      next: { card: card.id },
+    };
+  });
+}
+
+export function suggestionsFor(
+  step: Step,
+  query: string,
+  catalog: Catalog,
+  alone: boolean,
+  board?: Board,
+): readonly Suggestion[] {
   if (step.kind === "metric") {
     const metrics = filterOptions(metricSuggestions(catalog), query);
     const functions = functionSuggestions(query);
-    return query.trim() ? [...functions, ...metrics] : [...metrics, ...functions];
+    const cards = board ? filterOptions(cardSuggestions(board, catalog), query) : [];
+    return query.trim() ? [...functions, ...metrics, ...cards] : [...metrics, ...functions, ...cards];
   }
   if (step.kind === "product") return filterOptions(productSuggestions(step.term, catalog), query);
   return filterOptions(harvestSuggestions(step.term, catalog, alone), query);

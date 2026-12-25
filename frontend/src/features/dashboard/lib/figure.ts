@@ -25,7 +25,29 @@ const UNIT_NAMES: Record<Exclude<FigureUnit, "product_unit">, string> = {
   none: "sem unidade",
 };
 
-export type Figure = { text: string; negative: boolean; money: boolean; isTooLarge: boolean };
+export type Figure = { text: string; short: string; negative: boolean; money: boolean; isTooLarge: boolean };
+
+const SCALES = [
+  ["mil", 3],
+  ["mi", 6],
+  ["bi", 9],
+  ["tri", 12],
+] as const;
+
+function tenthsOf(whole: string, zeros: number): string {
+  const size = BigInt(10) ** BigInt(zeros);
+  return String((BigInt(whole) * BigInt(10) + size / BigInt(2)) / size);
+}
+
+function shorten(whole: string): string | null {
+  const largest = SCALES.findLastIndex(([, zeros]) => whole.length > zeros);
+  if (largest < 0) return null;
+  const isRoundedUp = tenthsOf(whole, SCALES[largest][1]).length > 4 && largest < SCALES.length - 1;
+  const [name, zeros] = SCALES[isRoundedUp ? largest + 1 : largest];
+  const tenths = tenthsOf(whole, zeros);
+  const fraction = tenths.endsWith("0") ? "" : `,${tenths.slice(-1)}`;
+  return `${groupDigits(tenths.slice(0, -1))}${fraction}${SPACE}${name}`;
+}
 
 export function formatFigure(
   value: string,
@@ -40,14 +62,14 @@ export function formatFigure(
   const sign = negative ? MINUS_SIGN : "";
   const money = unit === "brl" || (unit !== null && PER[unit] !== undefined);
   const isTooLarge = BigInt(`${whole}${fraction ?? ""}`) > BigInt(Number.MAX_SAFE_INTEGER);
-  const textOf = () => {
+  const textOf = (digits: string) => {
     if (format === "percent") return `${sign}${digits}${SPACE}%`;
     if (format === "number" || unit === null) return `${sign}${digits}`;
     if (money) return `${sign}${REAL}${SPACE}${digits}${PER[unit] ?? ""}`;
     const suffix = unit === "product_unit" ? productUnit : SUFFIX[unit];
     return `${sign}${digits}${suffix ? `${SPACE}${suffix}` : ""}`;
   };
-  return { text: textOf(), negative, money, isTooLarge };
+  return { text: textOf(digits), short: textOf(shorten(whole) ?? digits), negative, money, isTooLarge };
 }
 
 export function productUnitOf(card: Pick<Card, "formula">, catalog: Catalog | undefined): string | null {

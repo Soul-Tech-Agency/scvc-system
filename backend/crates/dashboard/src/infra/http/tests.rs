@@ -12,7 +12,7 @@ use utoipa::PartialSchema;
 use super::*;
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::usecases::fixtures::{
-    World, card, compared, formatted, function, harvest, metric, op, product,
+    World, card, compared, formatted, function, harvest, metric, op, product, used,
 };
 use crate::infra::database::company_dashboards::find_company_dashboards;
 use crate::infra::database::testing::{actions, migrate};
@@ -2044,4 +2044,349 @@ async fn a_percent_follows_the_unit_of_a_choice_of_fixed_numbers(pool: PgPool) {
     let (status, body) = api.put(0, &[in_money]).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(error(&body, "field"), "cards/0/format");
+}
+
+fn titled(title: &str, formula: Value) -> Value {
+    let mut card = card(formula);
+    card["title"] = json!(title);
+    card
+}
+
+fn balance() -> Value {
+    json!({ "metric": "finance.account_balance" })
+}
+
+fn half(card: &Value) -> Value {
+    op("div", &[used(card), json!({ "const": "2" })])
+}
+
+fn numbers(count: usize) -> Value {
+    function("sum", &vec![json!({ "const": "1" }); count])
+}
+
+fn refused(answer: &(StatusCode, Value), field: &str, message: &str) {
+    let (status, body) = answer;
+    assert_eq!(*status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error(body, "code"), "invalid");
+    assert_eq!(error(body, "field"), field, "{body}");
+    assert_eq!(error(body, "message"), message);
+}
+
+impl Api {
+    async fn values(&self) -> Vec<Value> {
+        let (status, body) = self.owner(Method::GET, "/dashboard/values", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"]["cards"].as_array().unwrap().clone()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_card_that_uses_another_is_saved_and_follows_it(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut source = titled("Caixa", balance());
+    let user = titled("Metade", half(&source));
+    let cards = [user.clone(), source.clone()];
+
+    let (status, body) = api.put(0, &cards).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["cards"], json!(cards));
+    assert_eq!(api.stored().await, json!(cards));
+    assert_eq!(api.values().await[0]["value"], "500.00");
+
+    let written = actions(&pool).await;
+    assert_eq!(
+        written[0].personal_fields,
+        ["/cards/0/title", "/cards/1/title"]
+    );
+    let action = serde_json::to_value(&written[0]).unwrap();
+    assert_eq!(action["after"]["cards"], json!(cards));
+    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+        .await
+        .unwrap();
+    assert_eq!(exported[0].layout, json!({ "cards": cards }));
+
+    source["title"] = json!("Outro nome");
+    source["formula"] = json!({ "metric": "finance.receivable_open" });
+    let (status, _) = api.put(1, &[source, user]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.values().await[1]["value"], "250.00");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_circle_is_refused_in_one_save_in_two_and_from_two_tabs(pool: PgPool) {
+    let api = api(&pool).await;
+    let circle =
+        |title: &str| format!("Este card já depende de {title}. A conta ficaria dando voltas.");
+    let mut itself = titled("Sozinho", balance());
+    itself["formula"] = half(&itself);
+    refused(
+        &api.put(0, &[known(), itself]).await,
+        "cards/1/formula",
+        &circle("Sozinho"),
+    );
+
+    let mut first = titled("A", balance());
+    let second = titled("B", half(&first));
+    let third = titled("C", half(&second));
+    let mut closed = first.clone();
+    closed["formula"] = half(&third);
+    let all = [second.clone(), third.clone(), closed.clone()];
+    refused(&api.put(0, &all).await, "cards/0/formula", &circle("A"));
+    assert_eq!(api.rows().await, 0);
+
+    let open = [second.clone(), third.clone(), first.clone()];
+    assert_eq!(api.put(0, &open).await.0, StatusCode::OK);
+    refused(&api.put(1, &all).await, "cards/2/formula", &circle("C"));
+
+    first["title"] = json!("A mudou");
+    let renamed = [second, third, first];
+    assert_eq!(api.put(1, &renamed).await.0, StatusCode::OK);
+    let (status, body) = api.put(1, &all).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
+    assert_eq!(api.stored().await, json!(renamed));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_that_breaks_a_card_that_uses_it_is_refused_by_its_name(pool: PgPool) {
+    let api = api(&pool).await;
+    let source = titled("Base", balance());
+    let user = titled("Soma", op("add", &[used(&source), used(&source)]));
+    let mut share = titled("Parte", op("div", &[balance(), used(&source)]));
+    share["format"] = json!("percent");
+    let with = |formula: Value| {
+        let mut changed = source.clone();
+        changed["formula"] = formula;
+        [changed, user.clone(), share.clone()]
+    };
+    assert_eq!(api.put(0, &with(balance())).await.0, StatusCode::OK);
+
+    refused(
+        &api.put(1, &with(numbers(7))).await,
+        "cards/1/formula",
+        "Com esta mudança, a conta do card Soma passa de 12 números. Use menos números neste card ou no card Soma.",
+    );
+    let lines = api
+        .world
+        .stock(api.world.corn, json!({ "harvest": "current" }));
+    refused(
+        &api.put(1, &with(lines)).await,
+        "cards/1/formula",
+        "Base mostra mais de um valor. Escolha um card com um valor só.",
+    );
+    let sacks = api
+        .world
+        .stock(api.world.soy, json!({ "harvest": api.world.soy_harvest }));
+    let (status, body) = api.put(1, &with(sacks)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error(&body, "field"), "cards/2/format");
+
+    let mut own = user.clone();
+    own["formula"] = function("sum", &[used(&source), numbers(6)]);
+    let mut seven = source.clone();
+    seven["formula"] = numbers(7);
+    refused(
+        &api.put(1, &[seven, own]).await,
+        "cards/1/formula",
+        "A conta tem números demais.",
+    );
+    assert_eq!(api.stored().await, json!(with(balance())));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_problem_already_stored_never_stops_the_save_of_another_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut one = titled("Um", balance());
+    let two = titled("Dois", half(&one));
+    one["formula"] = half(&two);
+    let seven = titled("Sete", numbers(7));
+    let fourteen = titled("Quatorze", op("add", &[used(&seven), used(&seven)]));
+    let lines = titled(
+        "Milho",
+        api.world
+            .stock(api.world.corn, json!({ "harvest": "current" })),
+    );
+    let of_lines = titled("Do milho", half(&lines));
+    let other = known();
+    let mut cards = vec![one, two, seven, fourteen, lines, of_lines, other];
+    api.store(&cards).await;
+
+    let values = api.values().await;
+    for index in [0, 1, 3, 5] {
+        assert_eq!(values[index]["state"], "unavailable", "{index}");
+        assert_eq!(
+            values[index]["reason"],
+            json!({ "code": "card_not_usable" })
+        );
+        assert_eq!(values[index]["value"], Value::Null);
+    }
+    let stored = json!({ "card_id": cards[0]["id"] });
+    let (_, preview) = api.preview(stored).await;
+    assert_eq!(preview["data"]["reason"]["code"], "card_not_usable");
+
+    cards[6]["formula"] = numbers(2);
+    cards[0]["title"] = json!("Um, com outro nome");
+    cards[2]["formula"] = numbers(8);
+    cards.swap(1, 5);
+    let (status, body) = api.put(1, &cards).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.stored().await, json!(cards));
+
+    cards[0]["formula"] = balance();
+    let (status, body) = api.put(2, &cards).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.values().await[5]["value"], "500.00");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_card_used_and_removed_leaves_the_other_saved_and_says_so(pool: PgPool) {
+    let api = api(&pool).await;
+    let source = titled("Base", balance());
+    let user = titled("Metade", half(&source));
+    api.put(0, &[source.clone(), user.clone()]).await;
+
+    let (status, _) = api.put(1, std::slice::from_ref(&user)).await;
+    assert_eq!(status, StatusCode::OK);
+    let values = api.values().await;
+    assert_eq!(values[0]["state"], "unavailable");
+    assert_eq!(values[0]["reason"], json!({ "code": "card_removed" }));
+
+    let (status, _) = api.put(2, &[user.clone(), source]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.values().await[0]["value"], "500.00");
+
+    let (status, body) = api.suggest(json!({ "version": 3, "replace": true })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!ids(&body).contains(&user["id"]));
+    assert!(!api.stored().await.to_string().contains("\"card\""));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_card_of_another_member_is_as_unknown_as_one_that_never_existed(pool: PgPool) {
+    let api = api(&pool).await;
+    let theirs = titled("Segredo", balance());
+    api.put(0, std::slice::from_ref(&theirs)).await;
+    let mine = [
+        titled("Dela", half(&theirs)),
+        titled("Nenhum", half(&json!({ "id": Uuid::now_v7() }))),
+    ];
+    let me = Actor::user(
+        None,
+        Uuid::now_v7(),
+        api.world.company_id,
+        true,
+        BTreeSet::new(),
+    );
+    let send =
+        |method, uri, body| api.send(me.clone(), CompanyKind::GrainMerchant, method, uri, body);
+
+    let input = json!({ "version": 0, "cards": mine });
+    let (status, body) = send(Method::PUT, "/dashboard", Some(input)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, values) = send(Method::GET, "/dashboard/values", None).await;
+
+    for index in 0..2 {
+        let value = &values["data"]["cards"][index];
+        assert_eq!(value["state"], "unavailable", "{values}");
+        assert_eq!(value["reason"], json!({ "code": "card_removed" }));
+    }
+    assert!(!values.to_string().contains("Segredo"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unsupported_card_cannot_be_used_and_both_are_kept(pool: PgPool) {
+    let api = api(&pool).await;
+    let chart = chart();
+    let user = titled("Do gráfico", half(&chart));
+    let cards = [chart.clone(), user.clone()];
+    api.store(&cards).await;
+
+    let values = api.values().await;
+    assert_eq!(values.len(), 1);
+    assert_eq!(values[0]["reason"], json!({ "code": "card_not_usable" }));
+
+    let new = titled("Outro", half(&chart));
+    let sent = [unsupported(&chart), user.clone(), new.clone()];
+    let (status, body) = api.put(1, &sent).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.stored().await, json!([chart, user, new]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_uses_the_unsaved_cards_over_the_stored_ones(pool: PgPool) {
+    let api = api(&pool).await;
+    let source = titled("Base", balance());
+    api.put(0, std::slice::from_ref(&source)).await;
+    let user = titled("Metade", half(&source));
+    let mut changed = source.clone();
+    changed["formula"] = json!({ "metric": "finance.receivable_open" });
+    let new = titled("Nova", half(&changed));
+    let further = titled("Quarto", half(&new));
+
+    for (body, expected) in [
+        (json!({ "card": user }), "500.00"),
+        (json!({ "card": user, "uses": [changed] }), "250.00"),
+        (json!({ "card": further, "uses": [new, changed] }), "125.00"),
+        (json!({ "card": further, "uses": [new] }), "250.00"),
+    ] {
+        let (status, answer) = api.preview(body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"]["value"], expected);
+    }
+    let (_, missing) = api.preview(json!({ "card": further })).await;
+    assert_eq!(missing["data"]["reason"], json!({ "code": "card_removed" }));
+    assert_eq!(api.stored().await, json!([source]));
+
+    let mut circle = changed.clone();
+    circle["formula"] = half(&user);
+    refused(
+        &api.preview(json!({ "card": circle, "uses": [user] })).await,
+        "card/formula",
+        "Este card já depende de Metade. A conta ficaria dando voltas.",
+    );
+    let untyped = api.world.stock(api.world.corn, json!({}));
+    changed["formula"] = op("add", &[balance(), untyped]);
+    let (status, body) = api
+        .preview(json!({ "card": user, "uses": [changed] }))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "uses");
+    for body in [
+        json!({ "card_id": source["id"], "uses": [new] }),
+        json!({ "card": user, "uses": [new, new] }),
+        json!({ "card": user, "uses": [user] }),
+        json!({ "card": user, "uses": vec![new.clone(); 24] }),
+    ] {
+        let (status, answer) = api.preview(body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(error(&answer, "field"), "uses");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_tells_nothing_of_a_figure_hidden_in_a_used_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let hidden = titled("Base", balance());
+    let user = titled("Metade", half(&hidden));
+    let mut circle = titled("Volta", balance());
+    circle["formula"] = op("add", &[used(&circle), used(&hidden)]);
+    let mut share = user.clone();
+    share["format"] = json!("percent");
+
+    for card in [user, circle, share] {
+        let (status, body) = api
+            .send(
+                api.world.member(&["title:read"]),
+                CompanyKind::GrainMerchant,
+                Method::POST,
+                "/dashboard/preview",
+                Some(json!({ "card": card, "uses": [hidden] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["state"], "no_permission");
+        assert_eq!(body["data"]["value"], Value::Null);
+        assert_eq!(body["data"]["reason"], Value::Null);
+    }
+    assert!(api.world.sources.calls().is_empty());
 }

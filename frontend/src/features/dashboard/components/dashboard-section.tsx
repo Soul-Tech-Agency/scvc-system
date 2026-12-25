@@ -7,51 +7,51 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatTime } from "@/lib/formatters";
+import { visibleNavigation } from "@/lib/navigation";
 import { notify } from "@/lib/notify";
 
 import {
   isBusy,
   isConflict,
-  isNotEmpty,
   useCatalog,
   useDashboard,
   useDashboardCache,
   useDashboardValues,
-  useResetDashboard,
+  useReadyDashboard,
+  useRestoreDashboard,
   useSaveDashboard,
-  useSuggestCards,
 } from "../api/dashboard";
 import type { Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
+import { cardsInPlace } from "../lib/grid/placed-cards";
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isKnownValue } from "../lib/known-value";
 import {
   BUSY,
-  CLEAR,
   CONFLICT,
   LAYOUT_FAILED,
   ORGANIZE,
   PANEL,
+  READY,
   REMOVE,
+  RESTORE,
   RETRY,
-  SUGGESTIONS,
 } from "../lib/texts";
 import { cutText } from "../lib/title";
 import { focusElement, useNextFocus, type FindTarget } from "../lib/use-next-focus";
 import { ConflictDialog } from "./conflict-dialog";
 import { DashboardGrid, DashboardGridSkeleton } from "./dashboard-grid";
 import { ADD_CARD_ID, DashboardToolbar } from "./dashboard-toolbar";
-import { EmptyPanel } from "./empty-panel";
+import { EmptyPanel, type EmptyPanelState } from "./empty-panel";
 import { OrganizePanel } from "./organize-panel";
 
-const HEADING_ID = "meu-painel";
+const HEADING_ID = "cards-do-dashboard";
 const DIALOG_TITLE_LIMIT = 40;
-
-type Notice = "truncated" | "none";
 
 function findCardMenu(cardId: string): HTMLElement | null {
   const card = document.getElementById(cardTitleId(cardId))?.closest("section");
@@ -59,9 +59,14 @@ function findCardMenu(cardId: string): HTMLElement | null {
 }
 
 export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
+  const active = useActiveCompany();
+  const canRead =
+    !!active &&
+    visibleNavigation(active.company.kind, active.membership).some((group) => group.id === "summary");
   const layout = useDashboard();
   const cache = useDashboardCache();
-  const cards = layout.data?.cards ?? [];
+  const placed = cardsInPlace(layout.data?.cards ?? []);
+  const cards = placed.map(({ card }) => card);
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
   const wantsNames = cards.some((card) => {
@@ -70,16 +75,23 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   });
   const catalog = useCatalog(wantsNames);
   const save = useSaveDashboard();
-  const reset = useResetDashboard();
-  const suggest = useSuggestCards();
+  const restore = useRestoreDashboard();
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [fillFrom, setFillFrom] = useState<number | null>(null);
+  if (!isOpen && !layout.isFetching && (hasCards || layout.isSuccess)) {
+    setIsOpen(true);
+    if (!hasCards) setFillFrom(layout.data?.version ?? null);
+  }
+  const ready = useReadyDashboard(canRead ? fillFrom : null);
 
   const [organizing, setOrganizing] = useState<Dashboard | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<{ card: LayoutCard; open: boolean } | null>(null);
-  const [clearing, setClearing] = useState(false);
+  const [removing, setRemoving] = useState<{ card: LayoutCard; isLast: boolean; open: boolean } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [keepsOld, setKeepsOld] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [isNoticeClosed, setIsNoticeClosed] = useState(false);
   const [conflict, setConflict] = useState<{ message: string; order: boolean } | null>(null);
 
   const section = useRef<HTMLElement>(null);
@@ -109,6 +121,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reload = async () => {
     const current = await cache.reloadLayout();
     if (current.cards.length > 0) void values.refetch();
+    else setFillFrom(null);
   };
 
   const refresh = async () => {
@@ -159,24 +172,55 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       return;
     }
     const next = rest.at(index);
-    if (rest.length === 0) afterDialog.current = findEmptyHeading;
-    else if (next) afterDialog.current = () => findCardMenu(next.id);
+    if (rest.length === 0) {
+      setFillFrom(null);
+      afterDialog.current = findEmptyHeading;
+    } else if (next) afterDialog.current = () => findCardMenu(next.id);
     else afterDialog.current = () => document.getElementById(ADD_CARD_ID);
     notify.success(REMOVE.done);
   };
 
-  const clearPanel = async () => {
+  const restoreReady = async () => {
     if (!layout.data) return;
+    const { version } = layout.data;
     try {
-      await reset.mutateAsync(layout.data.version);
+      const { data } = await restore.mutateAsync(version);
+      if (data.version === version) {
+        notify.info(RESTORE.nothing);
+        return;
+      }
     } catch (error) {
-      if (!settleWrite(error)) throw error;
-      afterDialog.current = stayPut;
-      return;
+      if (settleWrite(error)) {
+        afterDialog.current = stayPut;
+        return;
+      }
+      if (isHandledByTheShell(error)) return;
+      const current = await cache.reloadLayout().catch(() => null);
+      if (!current || current.version === version) {
+        notify.error(current ? RESTORE.failed : RESTORE.unknown);
+        return;
+      }
     }
-    setNotice(null);
-    afterDialog.current = findEmptyHeading;
-    notify.success(CLEAR.done);
+    void values.refetch();
+    setIsNoticeClosed(false);
+    afterDialog.current = findHeading;
+  };
+
+  const prepare = () => {
+    if (!layout.data) return;
+    restore.reset();
+    setIsNoticeClosed(false);
+    if (fillFrom === layout.data.version) void ready.refetch();
+    else setFillFrom(layout.data.version);
+    focusNext(findHeading);
+  };
+
+  const emptyState = (): EmptyPanelState => {
+    if (!canRead) return "no_permission";
+    if (fillFrom === null) return "removed";
+    if (ready.isPending || ready.isFetching) return "preparing";
+    if (ready.isError) return "failed";
+    return ready.data.filled ? "removed" : "no_values";
   };
 
   const leaveOrganizing = () => {
@@ -200,30 +244,12 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     }
   };
 
-  const suggestCards = async () => {
-    if (!layout.data) return;
-    setNotice(null);
-    try {
-      const { data, meta } = await suggest.mutateAsync(layout.data.version);
-      if (data.cards.length === 0) {
-        setNotice("none");
-        return;
-      }
-      notify.success(SUGGESTIONS.added(data.cards.length));
-      if (meta.truncated) setNotice("truncated");
-      focusNext(() => document.getElementById(cardTitleId(data.cards[0].id)));
-    } catch (error) {
-      if (isNotEmpty(error)) {
-        notify.info(SUGGESTIONS.notEmpty);
-        await reload().catch(() => notify.error(LAYOUT_FAILED));
-        return;
-      }
-      if (!settleWrite(error) && !isHandledByTheShell(error)) notify.error(SUGGESTIONS.failed);
-    }
-  };
-
   const status = () => {
-    if (suggest.isPending) return SUGGESTIONS.pending;
+    if (layout.data && !hasCards && isOpen) {
+      const state = emptyState();
+      if (state === "preparing") return READY.pending;
+      if (state === "no_values") return READY.noValues.title;
+    }
     if (!hasCards || values.isFetching || !values.data) return "";
     return PANEL.updatedStatus(formatTime(values.data.evaluated_at));
   };
@@ -231,7 +257,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const valuesFailed = values.isError && !values.isFetching && !(keepsOld && values.data);
 
   const body = () => {
-    if (!layout.data) {
+    if (!layout.data || !(hasCards || isOpen)) {
       return layout.isError ? (
         <ErrorAlert message={LAYOUT_FAILED} onRetry={() => void layout.refetch()} />
       ) : (
@@ -250,7 +276,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       );
     }
     if (!hasCards) {
-      return <EmptyPanel suggesting={suggest.isPending} onSuggest={() => void suggestCards()} />;
+      return <EmptyPanel state={emptyState()} onPrepare={prepare} />;
     }
     return (
       <>
@@ -259,11 +285,15 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           evaluatedAt={values.data?.evaluated_at ?? null}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
-          onOrganize={() => {
-            setOrganizing(layout.data);
-            focusNext(findHeading);
-          }}
-          onClear={() => setClearing(true)}
+          onOrganize={
+            cards.some((card) => card.grid)
+              ? undefined
+              : () => {
+                  setOrganizing(layout.data);
+                  focusNext(findHeading);
+                }
+          }
+          onRestore={canRead ? () => setRestoring(true) : undefined}
         />
         {valuesFailed && isBusy(values.error) ? (
           <Alert variant="warning" role="status">
@@ -284,13 +314,13 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           <ErrorAlert message={PANEL.valuesFailed} onRetry={() => void values.refetch()} />
         ) : null}
         <DashboardGrid
-          cards={cards}
+          placed={placed}
           values={values.data}
           catalog={catalog.data}
           fetching={values.isFetching}
           failed={valuesFailed}
           onGone={() => void reload().catch(() => notify.error(LAYOUT_FAILED))}
-          onRemove={(card) => setRemoving({ card, open: true })}
+          onRemove={(card) => setRemoving({ card, isLast: cards.length === 1, open: true })}
         />
       </>
     );
@@ -308,30 +338,24 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       <p role="status" className="sr-only">
         {status()}
       </p>
-      {notice === "truncated" && hasCards ? (
+      {(restore.data?.meta ?? ready.data)?.truncated && !isNoticeClosed && hasCards ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p>{SUGGESTIONS.truncated}</p>
+            <p>{READY.truncated}</p>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="text-foreground max-md:h-11"
               onClick={() => {
-                setNotice(null);
+                setIsNoticeClosed(true);
                 focusNext(findHeading);
               }}
             >
-              {SUGGESTIONS.dismiss}
+              {READY.dismiss}
             </Button>
           </AlertDescription>
-        </Alert>
-      ) : null}
-      {notice === "none" && !hasCards ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertDescription>{SUGGESTIONS.none}</AlertDescription>
         </Alert>
       ) : null}
       {body()}
@@ -339,20 +363,20 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         open={removing?.open ?? false}
         onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
         title={REMOVE.title(cutText(removing ? cardName(removing.card, cards) : "", DIALOG_TITLE_LIMIT))}
-        description={REMOVE.description}
+        description={canRead && removing?.isLast ? REMOVE.lastDescription : REMOVE.description}
         confirmLabel={REMOVE.confirm}
         pendingLabel={REMOVE.pending}
         onConfirm={() => (removing ? removeCard(removing.card) : undefined)}
         onCloseAutoFocus={focusAfterDialog}
       />
       <ConfirmDialog
-        open={clearing}
-        onOpenChange={setClearing}
-        title={CLEAR.title}
-        description={CLEAR.description(cards.length)}
-        confirmLabel={CLEAR.confirm}
-        pendingLabel={CLEAR.pending}
-        onConfirm={clearPanel}
+        open={restoring}
+        onOpenChange={setRestoring}
+        title={RESTORE.title}
+        description={RESTORE.description}
+        confirmLabel={PANEL.restore}
+        pendingLabel={READY.pending}
+        onConfirm={restoreReady}
         onCloseAutoFocus={focusAfterDialog}
       />
       <ConflictDialog

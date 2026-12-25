@@ -194,6 +194,9 @@ impl MetricLeaf {
 pub enum Formula {
     Metric(MetricLeaf),
     Constant(Constant),
+    /// Another card of the same dashboard. It has no value, figure or unit until `References` puts
+    /// that card's formula in its place.
+    Card(Uuid),
     Operation {
         operator: Operator,
         args: Vec<Formula>,
@@ -259,51 +262,112 @@ impl Formula {
 
     pub fn within_limits(self, field: &'static str) -> Result<Self, DomainError> {
         if self.leaves() > MAX_LEAVES {
-            return Err(invalid(field, "A conta tem números demais."));
+            return Err(too_many_numbers(field));
         }
-        if self.depth() > MAX_DEPTH {
+        if self.levels(&|_| 1) > MAX_DEPTH {
             return Err(too_deep(field));
         }
         Ok(self)
     }
 
+    /// The numbers of the formula, a card used counting as one.
     pub fn leaves(&self) -> usize {
+        self.numbers(&|_| 1)
+    }
+
+    /// The numbers of the formula, with those of each card it uses.
+    pub fn numbers(&self, of_card: &impl Fn(Uuid) -> usize) -> usize {
         match self {
             Self::Metric(_) | Self::Constant(_) => 1,
-            Self::Round { value, .. } => value.leaves().saturating_add(1),
-            _ => self.parts().into_iter().map(Self::leaves).sum(),
+            Self::Card(id) => of_card(*id),
+            Self::Round { value, .. } => value.numbers(of_card).saturating_add(1),
+            _ => self
+                .parts()
+                .into_iter()
+                .map(|part| part.numbers(of_card))
+                .fold(0, usize::saturating_add),
         }
     }
 
-    fn depth(&self) -> usize {
+    /// The depth of the formula, with that of each card it uses.
+    pub fn levels(&self, of_card: &impl Fn(Uuid) -> usize) -> usize {
         match self {
             Self::Metric(_) | Self::Constant(_) => 1,
+            Self::Card(id) => of_card(*id),
             Self::If {
                 condition,
                 then,
                 otherwise,
             } => condition
                 .left
-                .depth()
-                .max(condition.right.depth())
+                .levels(of_card)
+                .max(condition.right.levels(of_card))
                 .saturating_add(1)
-                .max(then.depth())
-                .max(otherwise.depth())
+                .max(then.levels(of_card))
+                .max(otherwise.levels(of_card))
                 .saturating_add(1),
             _ => self
                 .parts()
                 .into_iter()
-                .map(Self::depth)
+                .map(|part| part.levels(of_card))
                 .max()
                 .unwrap_or_default()
                 .saturating_add(1),
         }
     }
 
+    /// The cards the formula itself uses.
+    pub fn cards(&self) -> Vec<Uuid> {
+        match self {
+            Self::Card(id) => vec![*id],
+            _ => self.parts().into_iter().flat_map(Self::cards).collect(),
+        }
+    }
+
+    /// The formula with another in the place of each card it uses.
+    pub fn with_cards(&self, of_card: &impl Fn(Uuid) -> Formula) -> Formula {
+        let inner = |formula: &Formula| formula.with_cards(of_card);
+        let boxed = |formula: &Formula| Box::new(inner(formula));
+        match self {
+            Self::Metric(_) | Self::Constant(_) => self.clone(),
+            Self::Card(id) => of_card(*id),
+            Self::Operation { operator, args } => Self::Operation {
+                operator: *operator,
+                args: args.iter().map(inner).collect(),
+            },
+            Self::Aggregate { function, args } => Self::Aggregate {
+                function: *function,
+                args: args.iter().map(inner).collect(),
+            },
+            Self::If {
+                condition,
+                then,
+                otherwise,
+            } => Self::If {
+                condition: Box::new(Comparison {
+                    comparator: condition.comparator,
+                    left: inner(&condition.left),
+                    right: inner(&condition.right),
+                }),
+                then: boxed(then),
+                otherwise: boxed(otherwise),
+            },
+            Self::IfError { value, fallback } => Self::IfError {
+                value: boxed(value),
+                fallback: boxed(fallback),
+            },
+            Self::Absolute(value) => Self::Absolute(boxed(value)),
+            Self::Round { value, places } => Self::Round {
+                value: boxed(value),
+                places: *places,
+            },
+        }
+    }
+
     /// Every formula inside this one, those of a condition and of a side not chosen included.
     fn parts(&self) -> Vec<&Formula> {
         match self {
-            Self::Metric(_) | Self::Constant(_) => Vec::new(),
+            Self::Metric(_) | Self::Constant(_) | Self::Card(_) => Vec::new(),
             Self::Operation { args, .. } | Self::Aggregate { args, .. } => args.iter().collect(),
             Self::If {
                 condition,
@@ -330,7 +394,7 @@ impl Formula {
     /// Whether the value is made only of fixed numbers, whatever a condition compares.
     fn is_fixed(&self) -> bool {
         match self {
-            Self::Metric(_) => false,
+            Self::Metric(_) | Self::Card(_) => false,
             Self::Constant(_) => true,
             Self::If {
                 then, otherwise, ..
@@ -349,7 +413,7 @@ impl Formula {
     pub fn unit(&self, of: &impl Fn(&MetricLeaf) -> Unit) -> ResultUnit {
         match self {
             Self::Metric(leaf) => ResultUnit::of(of(leaf)),
-            Self::Constant(_) => ResultUnit::of(Unit::None),
+            Self::Constant(_) | Self::Card(_) => ResultUnit::of(Unit::None),
             Self::Operation { operator, args } => {
                 ResultUnit::combine(*operator, args.iter().map(|arg| arg.unit(of)).collect())
             }
@@ -380,6 +444,7 @@ impl Formula {
         match self {
             Self::Metric(leaf) => of(leaf),
             Self::Constant(constant) => Ok(constant.amount()),
+            Self::Card(_) => Err(ArithmeticError::TooLarge),
             Self::Operation { operator, args } => folded(
                 args,
                 of,
@@ -448,6 +513,10 @@ fn folded(
     let mut amounts = args.iter().map(|arg| arg.amount(of));
     let first = amounts.next().unwrap_or(Err(ArithmeticError::TooLarge))?;
     amounts.try_fold(first, |total, amount| step(total, amount?))
+}
+
+pub fn too_many_numbers(field: &'static str) -> DomainError {
+    invalid(field, "A conta tem números demais.")
 }
 
 pub fn too_deep(field: &'static str) -> DomainError {
@@ -946,7 +1015,7 @@ mod tests {
     /// Puts figures in every condition, and answers how many there are.
     fn compare_figures(formula: &mut Formula, left: MetricLeaf, right: MetricLeaf) -> usize {
         match formula {
-            Formula::Metric(_) | Formula::Constant(_) => 0,
+            Formula::Metric(_) | Formula::Constant(_) | Formula::Card(_) => 0,
             Formula::Operation { args, .. } | Formula::Aggregate { args, .. } => args
                 .iter_mut()
                 .map(|arg| compare_figures(arg, left, right))

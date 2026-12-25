@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { Comparator, Formula, MetricLeaf } from "../../api/types";
-import { BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
+import type { Comparator, Comparison, Formula, MetricLeaf } from "../../api/types";
+import { aCard, BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
 import { depthOf, leavesOf } from "../leaves";
+import { MAX_DEPTH, MAX_NUMBERS } from "../limits";
 import { metricName } from "../metrics";
 import type { Operation } from "../rows";
-import { MAX_DEPTH, parseFormula } from "./parse";
+import { parseFormula } from "./parse";
 import { formulaPlainText, printFormula } from "./print";
 
 const STOCK: MetricLeaf = {
@@ -17,12 +18,29 @@ const COUNT: MetricLeaf = { metric: "inventory.negative_count" };
 const FIGURES = [BALANCE, RECEIVABLE, PAYABLE, STOCK, STOCK, PRICE, PRICE, COUNT] as MetricLeaf[];
 const n = (value: string): Formula => ({ const: value });
 const op = (name: Operation, ...args: Formula[]): Formula => ({ op: name, args });
-const textOf = (formula: Formula) => formulaPlainText(printFormula(formula), ({ metric }) => metricName(metric));
+const textOf = (formula: Formula) => formulaPlainText(printFormula(formula), (leaf) => ("metric" in leaf ? metricName(leaf.metric) : null));
+
+const HUGE = aCard(4, { formula: { fn: "sum", args: Array.from({ length: 11 }, () => n("1")) } });
+const DEEP = aCard(3, { formula: Array.from({ length: 9 }).reduce<Formula>((inner) => ({ fn: "abs", args: [inner] }), n("1")) });
+const PAIR = aCard(2, { formula: { op: "add", args: [BALANCE, { card: aCard(1).id }] } });
+const CARDS = [aCard(1), PAIR, DEEP, HUGE];
+const USED = [aCard(1), aCard(1), PAIR, PAIR, DEEP, HUGE, aCard(20)].map(({ id }) => ({ card: id }));
+
+function expanded(formula: Formula): Formula {
+  if ("card" in formula) {
+    const used = CARDS.find(({ id }) => id === formula.card);
+    return used ? expanded(used.formula) : n("0");
+  }
+  const inside = (part: Formula | Comparison): Formula | Comparison =>
+    "cmp" in part ? { ...part, args: part.args.map(expanded) } : expanded(part);
+  if ("op" in formula) return { ...formula, args: formula.args.map(expanded) };
+  return "fn" in formula ? { ...formula, args: formula.args.map(inside) } : formula;
+}
 
 const COMPARATORS: readonly Comparator[] = ["eq", "ne", "lt", "le", "gt", "ge"];
 const CONSTANTS = ["-1", "0", "2", "0.10", "-3.5", "1000", "-1.0", "007", "-0", "1234567890123.123456"];
 
-function randomTrees(seed: number, count: number): Formula[] {
+function randomTrees(seed: number, count: number, figures: readonly Formula[] = FIGURES): Formula[] {
   let state = seed;
   const below = (limit: number) => {
     state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
@@ -37,7 +55,7 @@ function randomTrees(seed: number, count: number): Formula[] {
   };
   const tree = (leaves: number, depth: number): Formula => {
     if (depth > leaves && (below(3) === 0 || (isFilled && leaves === 1))) return { fn: "abs", args: [tree(leaves, depth - 1)] };
-    if (leaves === 1) return below(3) > 0 ? pick(FIGURES) : n(pick(CONSTANTS));
+    if (leaves === 1) return below(3) > 0 ? pick(figures) : n(pick(CONSTANTS));
     const inside = depth - 1;
     const kind = below(leaves >= 4 ? 7 : 6);
     if (kind === 0) return op("mul", n("-1"), tree(leaves - 1, inside));
@@ -117,6 +135,31 @@ describe("printFormula", () => {
       expect(parseFormula(pieces), JSON.stringify(pieces)).toEqual({ ok: true, formula: tree });
     }
     expect(Math.max(...trees.map((tree) => leavesOf(tree).length))).toBe(12);
-    expect(Math.max(...trees.map(depthOf))).toBe(MAX_DEPTH);
+    expect(Math.max(...trees.map((tree) => depthOf(tree)))).toBe(MAX_DEPTH);
+  });
+
+  it("reads every tree that uses cards back as it was, or refuses it when the cards put it over the limits", () => {
+    const seen = { kept: 0, numbers: 0, depth: 0 };
+    for (const tree of randomTrees(105, 5000, [...FIGURES, ...USED, ...USED])) {
+      const pieces = printFormula(tree);
+      const read = parseFormula(pieces, { board: { cardId: aCard(9).id, cards: CARDS } });
+      const whole = expanded(tree);
+      const isTooLong = leavesOf(whole).length > MAX_NUMBERS;
+      const isTooDeep = depthOf(whole) > MAX_DEPTH;
+      if (!isTooLong && !isTooDeep) {
+        expect(read, JSON.stringify(pieces)).toEqual({ ok: true, formula: tree });
+        seen.kept += 1;
+        continue;
+      }
+      expect(read.ok, JSON.stringify(pieces)).toBe(false);
+      seen[isTooLong ? "numbers" : "depth"] += 1;
+    }
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+  });
+
+  it("writes a card by its title, and keeps the id of one that has no name", () => {
+    const formula = op("div", { card: aCard(1).id }, n("2"));
+    expect(formulaPlainText(printFormula(formula), () => "Card: Caixa [2026]")).toBe("=[Card: Caixa (2026)]/2");
+    expect(formulaPlainText(printFormula(formula), () => null)).toBe(`=[Card: ${aCard(1).id}]/2`);
   });
 });

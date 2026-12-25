@@ -1,23 +1,20 @@
-import { normalizeSearch } from "@/lib/normalize-search";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Catalog, Comparison, Formula, FunctionFormula, MetricLeaf } from "../../api/types";
+import type { CardLeaf, Catalog, Comparison, FigureLeaf, Formula, FunctionFormula, MetricLeaf } from "../../api/types";
 import { fixedNumberError, fixedNumberToApi } from "../fixed-number";
-import { depthOf, isMetric } from "../leaves";
-import { MAX_JOINED, MAX_NUMBERS } from "../limits";
-import { findProduct, metricParams } from "../metrics";
-import { CURRENT_HARVEST } from "../rows";
+import { answersByHarvest, depthOf, isMetric } from "../leaves";
+import { MAX_DEPTH, MAX_JOINED, MAX_NUMBERS } from "../limits";
+import { findProduct } from "../metrics";
+import { blocksSaving, brokenByEdit, cardLabel, measuresOf, type Board, type Problem } from "../references";
 import { BUILDER } from "../texts";
 import { findFunction, FUNCTIONS, signatureOf, type FunctionInfo } from "./functions";
 import { FORMULA_ERRORS } from "./texts";
-import { isClosedName, nameIn, tokenize, type FormulaText, type Place, type Token } from "./tokens";
+import { isClosedName, nameIn, plainName, tokenize, type FormulaText, type Place, type Token } from "./tokens";
 
-export const MAX_DEPTH = 24;
-
-export type NamedFigure = { name: string; leaf: MetricLeaf };
+export type NamedFigure = { name: string; leaf: FigureLeaf };
 export type FormulaError = Place & { message: string };
 export type ParsedFormula = { ok: true; formula: Formula } | { ok: false; error: FormulaError };
-export type ParseOptions = { figures?: readonly NamedFigure[]; catalog?: Catalog };
+export type ParseOptions = { figures?: readonly NamedFigure[]; catalog?: Catalog; board?: Board };
 
 class FormulaTextError extends Error {
   constructor(
@@ -32,22 +29,35 @@ function fail(message: string, { start, end }: Place): never {
   throw new FormulaTextError(message, { start, end });
 }
 
-export function findFigure(name: string, figures: readonly NamedFigure[]): MetricLeaf | null {
-  const wanted = normalizeSearch(name);
-  const found = figures.filter((figure) => normalizeSearch(figure.name) === wanted);
+function figuresNamed(name: string, figures: readonly NamedFigure[]): NamedFigure[] {
+  const wanted = plainName(name);
+  return figures.filter((figure) => plainName(figure.name) === wanted);
+}
+
+export function findFigure(name: string, figures: readonly NamedFigure[]): FigureLeaf | null {
+  const found = figuresNamed(name, figures);
   return found.length === 1 ? found[0].leaf : null;
 }
 
-function isSeasonMissing({ metric, params = {} }: MetricLeaf, catalog: Catalog | undefined): boolean {
-  if (!params.product_id || params.season || !metricParams(metric, catalog).includes("harvest")) return false;
-  const grain = findProduct(catalog, params.product_id)?.grain ?? params.harvest !== undefined;
-  return grain && (params.harvest ?? CURRENT_HARVEST) === CURRENT_HARVEST;
+function problemText({ kind, cardId }: Problem, board: Board): string {
+  const title = cardLabel(cardId, board.cards) ?? "";
+  if (kind === "circle") return FORMULA_ERRORS.circle(title);
+  if (kind === "several") return FORMULA_ERRORS.several(title);
+  return kind === "too_deep" ? FORMULA_ERRORS.tooDeep : BUILDER.tooManyNumbers;
+}
+
+function editProblem(formula: Formula, board: Board, catalog: Catalog | undefined): string | null {
+  const broken = brokenByEdit(board, formula, catalog);
+  if (!broken) return null;
+  const title = cardLabel(broken.card.id, board.cards) ?? "";
+  if (broken.problem.kind === "too_many") return FORMULA_ERRORS.tooManyThere(title);
+  return broken.problem.kind === "several" ? FORMULA_ERRORS.severalHere(title) : problemText(broken.problem, board);
 }
 
 function figureProblem(leaf: MetricLeaf, alone: boolean, catalog: Catalog | undefined): string | null {
   const { product_id: productId, due_until: dueUntil } = leaf.params ?? {};
   if (dueUntil && !isCalendarDate(dueUntil)) return BUILDER.dueInvalid;
-  if (alone || !isSeasonMissing(leaf, catalog)) return null;
+  if (alone || !answersByHarvest(leaf, catalog)) return null;
   return BUILDER.seasonRequired(findProduct(catalog, productId)?.name ?? null);
 }
 
@@ -57,8 +67,9 @@ function hundredth(text: string): string {
   return `${digits.slice(0, -2)},${digits.slice(-2)}${fraction}`;
 }
 
-function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOptions): Formula {
+function readTokens(tokens: readonly Token[], { figures = [], catalog, board }: ParseOptions): Formula {
   const leaves: { leaf: MetricLeaf; token: Token }[] = [];
+  const references = board ? measuresOf(board.cards, catalog, board.cardId) : null;
   let position = tokens[0]?.kind === "start" ? 1 : 0;
   let numbers = 0;
   let depth = 0;
@@ -67,8 +78,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
   let isArgument = false;
   let mayCompare = false;
 
-  const count = (place: Place) => {
-    numbers += 1;
+  const count = (place: Place, added = 1) => {
+    numbers += added;
     if (numbers > MAX_NUMBERS) fail(BUILDER.tooManyNumbers, place);
   };
 
@@ -95,7 +106,20 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     return { const: `${sign}${fixedNumberToApi(token.text)}` };
   };
 
-  const readFigure = (token: Token, leaf: MetricLeaf): Formula => {
+  const readCard = (token: Token, leaf: CardLeaf): Formula => {
+    const used = references?.measureUsed(leaf.card);
+    if (board && used && blocksSaving(used.problem)) fail(problemText(used.problem, board), token);
+    count(token, used?.numbers);
+    const reached = depth + (used?.depth ?? 1);
+    if (reached > deepest) {
+      deepest = reached;
+      deepestOpen = token;
+    }
+    return leaf;
+  };
+
+  const readFigure = (token: Token, leaf: FigureLeaf): Formula => {
+    if ("card" in leaf) return readCard(token, leaf);
     count(token);
     leaves.push({ leaf, token });
     return leaf;
@@ -106,7 +130,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     const leaf = token.kind === "word" || isClosedName(token) ? findFigure(name, figures) : null;
     if (leaf) return readFigure(token, leaf);
     if (token.kind === "name") {
-      return fail(/^card\s*:/i.test(name) ? FORMULA_ERRORS.noCards : FORMULA_ERRORS.unknown(name), token);
+      const isRepeated = plainName(name).startsWith("card: ") && figuresNamed(name, figures).length > 1;
+      return fail(isRepeated ? FORMULA_ERRORS.repeatedCard : FORMULA_ERRORS.unknown(name), token);
     }
     const info = findFunction(name);
     const open = tokens[position];
@@ -237,11 +262,13 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
 
   const formula = readSum();
   if (tokens[position]) fail(FORMULA_ERRORS.unopened, tokens[position]);
-  if (depthOf(formula) > MAX_DEPTH) fail(FORMULA_ERRORS.tooDeep, deepestOpen);
+  if (depthOf(formula, (id) => references?.measureUsed(id).depth ?? 1) > MAX_DEPTH) fail(FORMULA_ERRORS.tooDeep, deepestOpen);
   for (const { leaf, token } of leaves) {
     const problem = figureProblem(leaf, isMetric(formula), catalog);
     if (problem) fail(problem, token);
   }
+  const broken = board && editProblem(formula, board, catalog);
+  if (broken) fail(broken, { start: tokens[0].start, end: tokens[tokens.length - 1].end });
   return formula;
 }
 

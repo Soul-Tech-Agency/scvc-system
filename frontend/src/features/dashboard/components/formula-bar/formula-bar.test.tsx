@@ -7,8 +7,9 @@ import { setCoarsePointer } from "@/test/match-media";
 import { renderInCompany } from "@/test/render";
 
 import type { Card, Catalog, Formula, MetricLeaf } from "../../api/types";
+import type { Board } from "../../lib/references";
 import type { Readable } from "../../lib/validation";
-import { aCatalog, BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
+import { aCard, aCatalog, BALANCE, cardId, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
 import { fakeDashboard } from "../../test/dashboard-server";
 import { FormulaBar } from "./formula-bar";
 
@@ -24,7 +25,7 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => new DOMRect();
 });
 
-function open(formula: Formula | null = null, props: { catalog?: Catalog; readable?: Readable; submitted?: boolean } = {}) {
+function open(formula: Formula | null = null, props: { catalog?: Catalog; readable?: Readable; submitted?: boolean; board?: Board } = {}) {
   const fake = fakeDashboard();
   const onChange = vi.fn<(formula: Formula | null) => void>();
   const user = userEvent.setup();
@@ -35,6 +36,7 @@ function open(formula: Formula | null = null, props: { catalog?: Catalog; readab
       format="auto"
       catalog={props.catalog ?? aCatalog()}
       readable={props.readable ?? ALL}
+      board={props.board}
       submitted={submitted}
       onChange={onChange}
     />
@@ -73,7 +75,7 @@ describe("FormulaBar", () => {
     expect(field()).toHaveAttribute("aria-activedescendant", first.id);
     expect(second).toHaveAttribute("aria-posinset", "2");
     expect(second).toHaveAttribute("aria-setsize", "2");
-    expect(screen.getByText("Escolha o número ou a função. 2 opções")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Escolha o número, a função ou o card. 2 opções")).toHaveAttribute("role", "status");
     expect(await seriousAxeViolations()).toEqual([]);
 
     press("ArrowDown");
@@ -140,7 +142,7 @@ describe("FormulaBar", () => {
     expect(screen.getByText("Prévia: R$ 77.000,00")).toHaveAttribute("role", "status");
 
     paste("+");
-    expect(within(result()).getByText("R$ 77.000,00").closest("[data-slot=card-content]")).toHaveClass("opacity-60");
+    expect(within(result()).getByText("R$ 77.000,00").closest("[data-slot=card-content]")).toHaveClass("**:text-muted-foreground!");
     expect(screen.queryByText("Prévia: R$ 77.000,00")).not.toBeInTheDocument();
     expect(await screen.findByText("Falta um número depois de +.")).toBeInTheDocument();
     expect(formulasAsked(fake)).toEqual([CASH]);
@@ -300,7 +302,7 @@ describe("FormulaBar", () => {
     await user.type(due, "31022026");
     expect(due).toHaveValue("31/02/2026");
     expect(onChange).toHaveBeenLastCalledWith(null);
-    expect(within(result()).getByText("R$ 182.340,55").closest("[data-slot=card-content]")).toHaveClass("opacity-60");
+    expect(within(result()).getByText("R$ 182.340,55").closest("[data-slot=card-content]")).toHaveClass("**:text-muted-foreground!");
     await user.click(screen.getByRole("button", { name: "Filtros" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Data inválida. Use dd/mm/aaaa.");
     expect(figure("A receber em aberto · até 31/02/2026")).toBeInTheDocument();
@@ -406,6 +408,34 @@ describe("FormulaBar", () => {
     press("Enter");
     expect(field()).toHaveTextContent("=MÁXIMO(3;4)");
     expect(onChange).toHaveBeenLastCalledWith({ fn: "max", args: [{ const: "3" }, { const: "4" }] });
+  });
+
+  it("uses another card, sends its unsaved change to the preview, and shows its title (AC-105)", async () => {
+    const used = aCard(1, { title: "Caixa", formula: PAYABLE });
+    const board = { cardId: cardId(9), cards: [used, aCard(2, { title: "Volta", formula: { card: cardId(9) } }), aCard(9)], unsaved: [used.id] };
+    const { onChange, fake } = open(null, { board });
+    paste("card");
+    expect(optionNames()).toEqual(["Card: Caixa "]);
+    press("Enter");
+    expect(figure("Card: Caixa")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Filtros" })).not.toBeInTheDocument();
+    paste("/2");
+    const half: Formula = { op: "div", args: [{ card: used.id }, { const: "2" }] };
+    expect(onChange).toHaveBeenLastCalledWith(half);
+    await waitFor(() => expect(formulasAsked(fake)).toEqual([half]));
+    expect(fake.callsTo("preview")[0].body).toMatchObject({ card: { id: cardId(9) }, uses: [used] });
+    expect(await within(result()).findByText("=[Card: Caixa]/2")).toBeInTheDocument();
+    paste("+[Card: Volta]");
+    expect(await screen.findByText("Este card já depende de Volta. A conta ficaria dando voltas.")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("says that the card used was removed", async () => {
+    const { fake } = open({ card: cardId(3) }, { board: { cardId: cardId(9), cards: [] } });
+    expect(figure("Card: não encontrado")).toHaveAttribute("data-problem", "gone");
+    fake.preview = () => ({ state: "unavailable", value: null, unit: null, reason: { code: "card_removed" } });
+    paste("+1");
+    expect(await within(result()).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
   });
 
   it("copies a figure as its name, without its ids", async () => {

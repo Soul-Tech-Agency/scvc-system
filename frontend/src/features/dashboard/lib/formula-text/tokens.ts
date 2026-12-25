@@ -1,7 +1,9 @@
-import type { Comparator, MetricLeaf } from "../../api/types";
+import { normalizeSearch } from "@/lib/normalize-search";
+
+import type { Comparator, FigureLeaf } from "../../api/types";
 import type { Operation } from "../rows";
 
-export type FormulaPiece = string | MetricLeaf;
+export type FormulaPiece = string | FigureLeaf;
 export type FormulaText = string | readonly FormulaPiece[];
 export type Place = { start: number; end: number };
 
@@ -10,7 +12,7 @@ export type Token = Place & { text: string } & (
     | { kind: TextKind }
     | { kind: "operator"; op: Operation }
     | { kind: "comparison"; cmp: Comparator }
-    | { kind: "figure"; leaf: MetricLeaf }
+    | { kind: "figure"; leaf: FigureLeaf }
   );
 
 export const FIGURE_CHARACTER = "\uFFFC";
@@ -31,7 +33,7 @@ const OPERATORS: Record<string, Operation> = {
 const COMPARATORS: Record<string, Comparator> = { "=": "eq", "<>": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" };
 
 export function tokenize(text: FormulaText): Token[] {
-  const figures = new Map<number, MetricLeaf>();
+  const figures = new Map<number, FigureLeaf>();
   let length = 0;
   const source = (typeof text === "string" ? [text] : text)
     .map((piece) => {
@@ -54,6 +56,18 @@ export function tokenize(text: FormulaText): Token[] {
     else tokens.push({ ...place, kind });
   }
   return tokens;
+}
+
+export function cleanText(text: string): string {
+  return text.replace(/[\p{Cf}\uFFFC]/gu, "").replace(/[\p{Cc}\s]+/gu, " ");
+}
+
+export function nameInBrackets(name: string): string {
+  return cleanText(name).replace(/\[/g, "(").replace(/\]/g, ")").trim();
+}
+
+export function plainName(name: string): string {
+  return normalizeSearch(nameInBrackets(name)).replace(/^card\s*:\s*/, "card: ");
 }
 
 export function isClosedName(token: Token): boolean {

@@ -42,7 +42,7 @@ async function createCompany(
   expect(response.status()).toBe(201);
   const body = (await response.json()) as { data: { id: string } };
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.waitForLoadState("load");
   return body.data.id;
 }

@@ -61,7 +61,7 @@ A stored card this build cannot read, by the rules of a save: another `kind`, no
 
 ## Formula
 
-A tree: `{ "metric", "params" }`, `{ "const" }`, `{ "op", "args" }`, or `{ "fn", "args" }` (below).
+A tree: `{ "metric", "params" }`, `{ "const" }`, `{ "op", "args" }`, `{ "fn", "args" }`, or `{ "card" }` (both below).
 
 - `add` and `mul` take 2 to 8 args, `sub` and `div` exactly 2.
 - At most 12 leaves, every constant included (the places of `round` too), and a depth of 24, counting the leaf and the comparison of an `if`. The depth is checked while the tree is read.
@@ -88,6 +88,18 @@ The name is stored, so a formula reopens as it was written.
 - A division by zero or a value too large in the side not chosen does not matter; in the condition it does. With two problems, the first in the order of the args is the card's, and `if_error` looks only at that one.
 - A formula with a function never answers `lines`: a current-harvest leaf in it names its `season`, even alone.
 - A version without functions reads a card that uses one as unsupported and keeps it whole.
+
+### Another card
+
+`{ "card": "<id>" }` is a leaf: another card of the same dashboard.
+
+- **Resolved first.** `References` puts the used card's formula in its place, and only that formula goes to the permission check, the 48 calls, the units and the arithmetic. So the value is exact, before the used card's rounding and `format`; its filters, unit, warnings, harvests and state come with it, and what it reads is read once. `Formula::Card` alone has no figure: never check or evaluate a formula that was not resolved.
+- **Permission:** a figure hidden in a used card, at any distance, makes the card `no_permission`, also when the formula has a circle or another problem. No source is called for it.
+- **Measured once per card,** without building the tree: the 12 numbers and the depth of 24 count those of the used cards.
+- **Problems:** a circle, itself included; more than 12 numbers or a depth of 24; a used card that answers `lines`; `percent` on a result with a unit. A save is refused only when it introduces one: the formula of the card is new or changed, or the problem was not there before and the save changed the card's format or a card it uses. The error is on the card whose formula changed, else on the first one broken.
+- **Already stored,** a problem never stops the save of another card. The card answers `unavailable` with `card_not_usable`, reads nothing and counts no call, and so does every card that uses it.
+- **Always accepted:** a card that is not in the dashboard (`card_removed`, the same for the card of another member) and an unsupported one (`card_not_usable`).
+- **Preview:** `uses` has the unsaved cards the formula needs, at most 23. They win over the stored ones. A problem is 422 on `card/formula`, or on `uses` for a rule of one of them; with a `card_id` it is `card_not_usable`.
 
 ## Errors of a save
 

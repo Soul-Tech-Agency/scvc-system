@@ -4,7 +4,12 @@ export const FORMULA_ERRORS = {
   unclosed: "Falta fechar um parêntese.",
   unopened: "Há um parêntese fechado a mais.",
   unknown: (name: string) => `Não conheço "${name}". Escolha um nome da lista.`,
-  noCards: "Ainda não dá para usar outro card na conta.",
+  repeatedCard: "Há mais de um card com este título. Escolha o card na lista.",
+  circle: (title: string) => `Este card já depende de ${title}. A conta ficaria dando voltas.`,
+  several: (title: string) => `${title} mostra mais de um valor. Escolha um card com um valor só.`,
+  severalHere: (title: string) => `O card ${title} usa este card, que precisa ter um valor só. Escolha o tipo de safra.`,
+  tooManyThere: (title: string) =>
+    `Com esta mudança, a conta do card ${title} passa de 12 números. Use menos números neste card ou no card ${title}.`,
   noFunction: (name: string, list: string) => `A função ${name} não existe aqui. Funções que você pode usar: ${list}.`,
   missingOpen: (name: string) => `Falta abrir um parêntese depois de ${name}.`,
   twoNumbers: (name: string) => `${name} precisa de pelo menos dois números, separados por ponto e vírgula.`,
@@ -23,6 +28,7 @@ export const FORMULA_ERRORS = {
 export const FIGURE_WORDS = {
   untyped: "sem tipo",
   due: (date: string) => `até ${date}`,
+  card: (title: string) => `Card: ${title}`,
   gone: "não encontrado",
   locked: "sem permissão",
   hidden: "nome oculto",
@@ -31,7 +37,7 @@ export const FIGURE_WORDS = {
 
 export const FORMULA_BAR = {
   label: "Conta",
-  choose: "Escolha o número ou a função",
+  choose: "Escolha o número, a função ou o card",
   goToError: "Ir para o erro",
   filters: "Filtros",
   optionCount: (count: number) => (count === 1 ? "1 opção" : `${count} opções`),
