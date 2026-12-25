@@ -62,7 +62,10 @@ mod tests {
     async fn lists_only_the_company_s_removed_accounts_the_latest_first() {
         let kit = Kit::new();
         kit.account("Sicredi", 0);
-        for name in ["Caixa antigo", "Banco antigo"] {
+        let mut foreign = Kit::new().account("Outra", 0);
+        foreign.remove();
+        kit.store.seed(|state| state.accounts.push(foreign));
+        for name in ["Banco antigo", "Caixa antigo"] {
             let account = kit.account(name, 0);
             RemoveAccountUseCase::new(kit.repositories.clone())
                 .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
@@ -80,7 +83,7 @@ mod tests {
             .iter()
             .map(|view| view.account.name())
             .collect();
-        assert_eq!(names, ["Banco antigo", "Caixa antigo"]);
+        assert_eq!(names, ["Caixa antigo", "Banco antigo"]);
         assert_eq!(response.meta.total, 2);
     }
 

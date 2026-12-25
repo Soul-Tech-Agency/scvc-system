@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::*;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
+use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
@@ -159,7 +160,11 @@ async fn api(pool: &PgPool) -> Api {
             members.clone(),
             plantings.clone(),
             storage.clone(),
-        ),
+        )
+        .merge(sharing_router(
+            pool.clone(),
+            Arc::new(FakeOwnerDirectory::default()),
+        )),
         shareholders: shareholder_router(
             pool.clone(),
             partners.clone(),

@@ -110,7 +110,6 @@ pub fn router(
                 .delete(account::remove),
         )
         .route("/accounts/removed", get(account::list_removed))
-        .route("/accounts/{id}/restore", post(account::restore))
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
         .route(

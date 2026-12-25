@@ -23,18 +23,30 @@ fn names(list: &Value) -> Vec<&str> {
 
 #[sqlx::test(migrations = false)]
 async fn a_removed_account_is_listed_apart_and_comes_back_once(pool: PgPool) {
-    let api = api(&pool).await;
-    let old = removed(&api, "Caixa antigo").await;
+    let mut api = api(&pool).await;
+    let company_id = std::mem::replace(&mut api.company_id, Uuid::now_v7());
+    let foreign = removed(&api, "Conta de outra companhia").await;
+    api.company_id = company_id;
     removed(&api, "Banco antigo").await;
+    let old = removed(&api, "Caixa antigo").await;
 
     let listed = api.ok(Method::GET, "/accounts/removed", None).await;
-    assert_eq!(names(&listed), ["Banco antigo", "Caixa antigo"]);
+    assert_eq!(names(&listed), ["Caixa antigo", "Banco antigo"]);
     assert_eq!(listed["meta"]["total"], 2);
-    let row = &listed["data"][1];
+    let row = &listed["data"][0];
     assert_eq!(row["id"], old["id"]);
     assert!(row["deleted_at"].is_string());
     let restore = format!("/accounts/{}/restore", id(&old));
     let body = Some(json!({ "version": row["version"] }));
+    assert_eq!(
+        api.error(
+            Method::POST,
+            &format!("/accounts/{}/restore", id(&foreign)),
+            body.clone()
+        )
+        .await,
+        (StatusCode::NOT_FOUND, "not_found".to_string())
+    );
 
     let back = api.ok(Method::POST, &restore, body.clone()).await;
     assert_eq!(back["data"]["deleted_at"], Value::Null);
