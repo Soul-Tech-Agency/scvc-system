@@ -96,6 +96,7 @@ impl World {
             sectors: self.store.clone(),
             tasks: self.store.clone(),
             attachments: self.store.clone(),
+            steps: self.store.clone(),
             members: self.members.clone(),
             employees: self.employees.clone(),
         }

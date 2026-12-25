@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import {
+  isDecimalFieldValue,
   isDecimalQuantityValue,
   isInvalidNumber,
   optionalMoneySchema,
+  type DecimalFieldValue,
   type DecimalQuantityValue,
-  type NumberFieldValue,
 } from "@/lib/form-schemas";
+import { parseExternalUrl } from "@/lib/external-url";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -22,7 +24,8 @@ export const MESSAGES = {
   futureBought: "A data da compra não pode ser futura.",
   boughtBy: "Informe quem comprou.",
   store: "Informe a loja.",
-  price: "Informe o preço do produto ou do serviço.",
+  price: "Informe o preço por unidade.",
+  link: "Cole um endereço que comece com http:// ou https://.",
   amount: "Informe o valor da compra.",
   reason: "Informe por que não escolheu o menor preço.",
   cancelReason: "Informe o motivo do cancelamento.",
@@ -93,31 +96,46 @@ export function requestSchema(today: string, bought = false) {
 export type RequestInput = z.input<ReturnType<typeof requestSchema>>;
 export type RequestValues = z.output<ReturnType<typeof requestSchema>>;
 
-export const quoteSchema = z
-  .object({
-    store_name: z.string(),
-    product_unit_price: z.custom<NumberFieldValue>(),
-    service_unit_price: z.custom<NumberFieldValue>(),
-  })
-  .transform((values, context) => {
-    const store = requiredText(MESSAGES.store).safeParse(values.store_name);
-    if (!store.success) {
-      context.addIssue({ code: "custom", message: store.error.issues[0]?.message ?? MESSAGES.store, path: ["store_name"] });
-    }
-    const product = optionalMoneySchema().safeParse(values.product_unit_price);
-    const service = optionalMoneySchema().safeParse(values.service_unit_price);
-    if (!product.success) {
-      context.addIssue({ code: "custom", message: product.error.issues[0]?.message ?? MESSAGES.price, path: ["product_unit_price"] });
-    }
-    if (!service.success) {
-      context.addIssue({ code: "custom", message: service.error.issues[0]?.message ?? MESSAGES.price, path: ["service_unit_price"] });
-    }
-    if (product.success && service.success && (product.data ?? 0) === 0 && (service.data ?? 0) === 0) {
-      context.addIssue({ code: "custom", message: MESSAGES.price, path: ["product_unit_price"] });
-    }
-    if (!store.success || !product.success || !service.success) return z.NEVER;
-    return { store_name: store.data, product_unit_price: product.data, service_unit_price: service.data };
-  });
+const ownQuantity = z.custom<DecimalFieldValue>(isDecimalFieldValue).transform((value, context) => {
+  if (value === null || value === "") return null;
+  if (isInvalidNumber(value) || !/[1-9]/.test(value)) {
+    const message = isInvalidNumber(value) ? value.invalid : DECIMAL_QUANTITY_MESSAGES.required;
+    context.addIssue({ code: "custom", message, input: value });
+    return z.NEVER;
+  }
+  return value;
+});
 
-export type QuoteInput = z.input<typeof quoteSchema>;
-export type QuoteValues = z.output<typeof quoteSchema>;
+const blankToNull = z.string().transform((text) => text.trim() || null);
+
+const quoteFields = {
+  item: requiredText(MESSAGES.item),
+  amount: quantityWithUnit,
+  store_name: requiredText(MESSAGES.store),
+  link: blankToNull.refine((link) => link === null || parseExternalUrl(link) !== null, MESSAGES.link),
+  model: blankToNull,
+  product_unit_price: optionalMoneySchema({ positive: false }),
+  service_unit_price: optionalMoneySchema({ positive: false }),
+  freight: optionalMoneySchema({ positive: false }),
+  quantity: ownQuantity,
+  notes: blankToNull,
+};
+
+type QuoteFields = typeof quoteFields;
+
+export type QuoteInput = { [Key in keyof QuoteFields]: z.input<QuoteFields[Key]> };
+export type QuoteValues = { [Key in keyof QuoteFields]: z.output<QuoteFields[Key]> };
+
+export const quoteSchema = z.custom<QuoteInput>().transform((values, context): QuoteValues => {
+  const read: Record<string, unknown> = {};
+  for (const [name, schema] of Object.entries(quoteFields)) {
+    const result = schema.safeParse(values[name as keyof QuoteFields]);
+    if (result.success) read[name] = result.data;
+    else context.addIssue({ code: "custom", message: result.error.issues[0]?.message ?? "", path: [name] });
+  }
+  const pricesRead = "product_unit_price" in read && "service_unit_price" in read;
+  if (pricesRead && !read.product_unit_price && !read.service_unit_price) {
+    context.addIssue({ code: "custom", message: MESSAGES.price, path: ["product_unit_price"] });
+  }
+  return read as QuoteValues;
+});

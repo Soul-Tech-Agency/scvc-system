@@ -51,6 +51,7 @@ import { REQUESTS_PATH, requestHref } from "../lib/paths";
 import { requestSchema, type RequestInput, type RequestValues } from "../schemas/procurement-schemas";
 
 export const FORM_TEXTS = {
+  markFell: "Item corrigido. Como o total da escolhida mudou, escolha de novo.",
   newTitle: "Novo pedido",
   itemExample: "Exemplo: Cimento CP-II 50 kg, ou Solda do eixo da carreta.",
   productHelp:
@@ -422,7 +423,8 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
     }
     setProblem(null);
     try {
-      await update.mutateAsync({ ...body, version: request.version });
+      const saved = await update.mutateAsync({ ...body, version: request.version });
+      notify.success(request.mark && saved.mark === null ? FORM_TEXTS.markFell : FORM_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && (error.code === "conflict" || STALE_CODES.has(error.code))) {
         setProblem({ message: error.message, conflict: error.code === "conflict" });
@@ -430,7 +432,6 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
       }
       throw error;
     }
-    notify.success(FORM_TEXTS.saved);
     back();
   };
 

@@ -154,7 +154,7 @@ pub async fn find_for_purchase(
     if request.task_id().is_some() && version.is_none() {
         return Err(DomainError::Invalid {
             field: "version",
-            message: "Atualize o pedido e tente novamente.".to_string(),
+            message: "Atualize o pedido e tente de novo.".to_string(),
         }
         .into());
     }

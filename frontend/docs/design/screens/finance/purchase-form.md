@@ -182,7 +182,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; clears the producer, the quantity, the contract, the adicional and the parcelas; focus on "Produtor" | `POST /purchases` |
 | Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
-| Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?"; a new one without `purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
 
@@ -212,7 +212,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de grão", in another tab (only with `purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras", "os contratos", "a lousa"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `purchase:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

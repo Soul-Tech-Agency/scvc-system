@@ -144,6 +144,38 @@ describe("S1b: the reference month is the month worked", () => {
 describe("S1b: a restored draft keeps its month", () => {
   beforeEach(() => resetNavigation());
 
+  it("does not replace the restored kind with the suggested one when the employment kind loads", async () => {
+    setup(null, null as never);
+    const asked = vi.fn();
+    serveEmploymentKind(() => {
+      asked();
+      return "registered";
+    });
+    sessionStorage.setItem(
+      draftKey(USER.id, COMPANY.id, "pagamento-a-funcionario"),
+      JSON.stringify({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        step: "o-pagamento",
+        furthest: "o-pagamento",
+        values: { employee: EMPLOYEE_ID, kind: "advance", days: "", month: "2026-03", payment: "due", notes: "" },
+        omitted: [],
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountKeys.me(), USER);
+    renderInCompany(
+      <NuqsTestingAdapter hasMemory>
+        <EmployeePaymentFormPage />
+      </NuqsTestingAdapter>,
+      { company: COMPANY, userId: USER.id, queryClient },
+    );
+    const kind = await screen.findByRole("combobox", { name: "Tipo" });
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(kind).toHaveTextContent("Adiantamento");
+  });
+
   it("does not overwrite the restored month with the default when the employment kind loads", async () => {
     setup(null, null as never);
     sessionStorage.setItem(

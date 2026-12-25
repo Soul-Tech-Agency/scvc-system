@@ -112,6 +112,16 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     const buyer = await screen.findByRole("textbox", { name: /^Prazo do comprador em dias úteis/ });
     expect(buyer).toHaveValue("2");
+    expect(
+      screen.getByText(
+        "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
+      ),
+    ).toBeInTheDocument();
     expect(buyer).toHaveAccessibleDescription(
       "Quantos dias úteis o comprador leva para pagar a companhia. Deixe em branco para limpar.",
     );

@@ -140,6 +140,11 @@ impl Metric {
         self.takes(Param::Harvest) && self != Self::Stock
     }
 
+    /// Whether it has a value at the end of a past month.
+    pub fn has_month_end(self) -> bool {
+        self == Self::AccountBalance
+    }
+
     pub fn served_to(self, kind: CompanyKind) -> bool {
         match self {
             Self::ContractsToReceive

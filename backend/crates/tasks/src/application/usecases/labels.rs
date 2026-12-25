@@ -11,6 +11,7 @@ use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
 use crate::application::repositories::traits::sector_repository::SectorRepository;
 use crate::application::repositories::traits::task_repository::TaskRepository;
+use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
@@ -254,6 +255,7 @@ pub struct Lookups {
     pub sectors: Arc<dyn SectorRepository>,
     pub tasks: Arc<dyn TaskRepository>,
     pub attachments: Arc<dyn AttachmentRepository>,
+    pub steps: Arc<dyn TaskStepRepository>,
     pub members: Arc<dyn MemberDirectory>,
     pub employees: Arc<dyn EmployeeDirectory>,
 }

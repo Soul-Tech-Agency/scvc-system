@@ -108,7 +108,7 @@ describe("StatementFormPage", () => {
     expect(screen.getByRole("button", { name: "Confirmar medição" })).toBeDisabled();
   });
 
-  it("says nothing was billed on statement_changed and redoes the preview", async () => {
+  it("shows the API's message on statement_changed and redoes the preview", async () => {
     const user = userEvent.setup();
     serveServiceContract(aServiceContract({ lines: [{ service_type: "cleaning", pricing: "per_sack", price: 150, base_moisture: null }] }));
     serveLinks([aLink()]);
@@ -116,7 +116,7 @@ describe("StatementFormPage", () => {
     let total = 301_200;
     const previews = servePreview(() => aPreview({ total }));
     const message =
-      "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Nada foi cobrado. Refaça a prévia e confira os valores.";
+      "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Confira as medições do contrato e refaça a prévia.";
     serveRegister(() => Response.json(apiError("statement_changed", message), { status: 409 }));
     renderPage(<StatementFormPage contractId={CONTRACT_ID} />);
     await user.click(await screen.findByRole("button", { name: "Calcular prévia" }));

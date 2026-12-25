@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog, Dashboard, Formula, LayoutCard } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, LayoutCard, MetricLeaf } from "../api/types";
 
 export const IDS = {
   account: "01960000-0000-7000-8000-000000000101",
@@ -16,9 +16,9 @@ export function cardId(position: number): string {
   return `01960000-0000-4000-8000-0000000004${String(position).padStart(2, "0")}`;
 }
 
-export const BALANCE: Formula = { metric: "finance.account_balance" };
-export const RECEIVABLE: Formula = { metric: "finance.receivable_open" };
-export const PAYABLE: Formula = { metric: "finance.payable_open" };
+export const BALANCE: MetricLeaf = { metric: "finance.account_balance" };
+export const RECEIVABLE: MetricLeaf = { metric: "finance.receivable_open" };
+export const PAYABLE: MetricLeaf = { metric: "finance.payable_open" };
 
 export function aCard(position: number, change: Partial<Card> = {}): Card {
   return {
@@ -72,41 +72,46 @@ export const UNKNOWN_VALUES: readonly [string, object][] = [
 
 export function aCatalog(change: Partial<Catalog> = {}): Catalog {
   return {
+    charts: [],
+    categories: [],
     metrics: [
-      { id: "finance.account_balance", name: "Saldo das contas", unit: "brl", params: ["account_id"] },
-      { id: "finance.receivable_open", name: "A receber em aberto", unit: "brl", params: ["due_until"] },
-      { id: "finance.payable_open", name: "A pagar em aberto", unit: "brl", params: ["due_until"] },
-      { id: "finance.receivable_overdue", name: "Vencidos a receber", unit: "brl", params: [] },
+      { id: "finance.account_balance", name: "Saldo das contas", unit: "brl", params: ["account_id"], reads: ["now"] },
+      { id: "finance.receivable_open", name: "A receber em aberto", unit: "brl", params: ["due_until"], reads: ["now"] },
+      { id: "finance.payable_open", name: "A pagar em aberto", unit: "brl", params: ["due_until"], reads: ["now"] },
+      { id: "finance.receivable_overdue", name: "Vencidos a receber", unit: "brl", params: [], reads: ["now"] },
       {
         id: "inventory.stock",
         name: "Estoque",
         unit: "quantity",
         params: ["product_id", "harvest", "season", "owner", "unit"],
+        reads: ["now"],
       },
       {
         id: "finance.contracts_to_deliver",
         name: "Contratos: a entregar",
         unit: "quantity",
         params: ["product_id", "harvest", "season"],
+        reads: ["now"],
       },
       {
         id: "finance.receiving_capacity",
         name: "Capacidade de recebimento",
         unit: "brl_or_quantity",
         params: ["product_id"],
+        reads: ["now"],
       },
     ],
     accounts: [{ id: IDS.account, name: "Banco Exemplo" }],
     products: [
-      { id: IDS.soy, name: "Soja", grain: true, crop: "soja", unit_label: "sc" },
-      { id: IDS.corn, name: "Milho", grain: true, crop: "milho", unit_label: "sc" },
+      { id: IDS.soy, name: "Soja", grain: true, crop: "soybean", unit_label: "sc" },
+      { id: IDS.corn, name: "Milho", grain: true, crop: "corn", unit_label: "sc" },
       { id: IDS.diesel, name: "Diesel", grain: false, crop: null, unit_label: "L" },
     ],
     harvests: [
       {
         id: IDS.soyHarvest,
         name: "Soja 2026/27",
-        crop: "soja",
+        crop: "soybean",
         season: "first",
         starts_on: "2026-09-01",
         ends_on: "2027-08-31",
@@ -115,7 +120,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.soyPast,
         name: "Soja 2025/26",
-        crop: "soja",
+        crop: "soybean",
         season: "first",
         starts_on: "2025-09-01",
         ends_on: "2026-08-31",
@@ -124,7 +129,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.cornHarvest,
         name: "Milho 2026/27",
-        crop: "milho",
+        crop: "corn",
         season: null,
         starts_on: "2026-09-01",
         ends_on: "2027-08-31",
@@ -133,7 +138,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.cornSecond,
         name: "Milho safrinha 2027",
-        crop: "milho",
+        crop: "corn",
         season: "second",
         starts_on: "2026-12-01",
         ends_on: "2027-11-30",

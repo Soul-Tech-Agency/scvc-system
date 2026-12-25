@@ -691,13 +691,14 @@ function Shell({
   nav?: ReactNode;
   children: ReactNode;
 }) {
+  const canReadPartners = useCan("partner:read");
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
         title={title}
         badges={badges}
         actions={actions}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
+        breadcrumb={<PageBreadcrumb trail={canReadPartners ? TRAIL : [{ label: TRAIL[0].label }]} current={title} />}
       />
       {nav}
       {children}
