@@ -33,7 +33,7 @@ use crate::gateways::MediaAlert;
 
 #[cfg(test)]
 pub use assistant_confirmation::Replayed;
-pub use assistant_confirmation::employee_partner_ids;
+pub use assistant_confirmation::{employee_partner_ids, former_employee_partner_ids};
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 #[cfg(test)]

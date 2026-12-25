@@ -11,6 +11,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::fakes::employee_history::no_employees;
 use crate::application::usecases::fixtures::{CATALOG, ana, anonymous, bruno, company_owned_by};
 use crate::enterprise::entities::company::Company;
 use crate::infra::database::testing::migrate;
@@ -39,7 +40,7 @@ async fn send(
     let extensions = request.extensions_mut();
     extensions.insert(Caller::new(None, CallerKind::User(user)));
     extensions.insert(Actor::user(None, user, company, true, BTreeSet::new()));
-    let response = router(pool.clone(), CATALOG.into())
+    let response = router(pool.clone(), CATALOG.into(), no_employees())
         .oneshot(request)
         .await
         .unwrap();

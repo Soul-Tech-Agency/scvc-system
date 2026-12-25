@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::partner_incomplete_tests::env;
 use super::*;
+use crate::application::ports::fakes::employee_history::no_employees;
 use crate::application::usecases::fixtures::CATALOG;
 
 const VERSION: i64 = 20261225140000;
@@ -34,7 +35,7 @@ impl Http {
         let env = env(pool.clone()).await;
         Self {
             pool: pool.clone(),
-            router: router(pool.clone(), CATALOG.into()),
+            router: router(pool.clone(), CATALOG.into(), no_employees()),
             company_id: env.company,
             other_company_id: env.company2,
         }

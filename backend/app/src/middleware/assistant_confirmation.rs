@@ -23,9 +23,18 @@ pub async fn employee_partner_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<party::EmployeePartner>, RepositoryError> {
-    let mut former_ids = staff::find_employee_partner_ids(pool, company_id).await?;
-    former_ids.extend(finance::find_employee_payment_partner_ids(pool, company_id).await?);
+    let former_ids = former_employee_partner_ids(pool, company_id).await?;
     party::find_employee_partners(pool, company_id, &former_ids).await
+}
+
+/// The partners with any employee record or any employee payment.
+pub async fn former_employee_partner_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let mut ids = staff::find_employee_partner_ids(pool, company_id).await?;
+    ids.extend(finance::find_employee_payment_partner_ids(pool, company_id).await?);
+    Ok(ids)
 }
 
 fn ids_in(value: &Value, ids: &mut Vec<Uuid>) {

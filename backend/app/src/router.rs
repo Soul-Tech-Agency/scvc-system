@@ -23,7 +23,7 @@ use crate::adapters::{
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
+    PartyCompanyDirectory, PartyEmployeeHistory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
     PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
     TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
@@ -335,7 +335,11 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                Arc::new(PartyEmployeeHistory::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -11315,6 +11319,72 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = mcp_get(&api.router, "/assistant/employees", &access, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn the_assistants_partner_list_counts_and_pages_only_what_it_shows(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool.clone()).await;
+        let mut ids = Vec::new();
+        for (name, document, types) in [
+            ("Ana Lima", "529.982.247-25", json!(["producer"])),
+            ("Rui Costa", "390.533.447-05", json!(["producer"])),
+            ("Eva Reis", "111.444.777-35", json!(["employee"])),
+            ("Leo Dias", "11.222.333/0001-81", json!(["producer"])),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&session),
+                    Some(&company),
+                    Some(json!({ "name": name, "document": document,
+                        "phone": "(14) 95555-5555", "types": types })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            ids.push(created["data"]["id"].as_str().unwrap().to_owned());
+        }
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2, $3, 'registered', 'Operador', '2025-01-01', '2025-06-01', 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company.parse::<Uuid>().unwrap())
+        .bind(ids[1].parse::<Uuid>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (query, names, total) in [
+            ("", vec!["Leo Dias", "Ana Lima"], 2),
+            ("?per_page=1&page=2", vec!["Ana Lima"], 2),
+            ("?search=eva", vec![], 0),
+            ("?search=390533", vec![], 0),
+            ("?type=employee", vec![], 0),
+        ] {
+            let path = format!("/partners{query}");
+            let (status, body) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let found: Vec<&str> = body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|partner| partner["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(found, names, "{query}");
+            assert_eq!(body["meta"]["total"], total, "{query}");
+        }
+        let (_, _, body) = api
+            .call("GET", "/partners", Some(&session), Some(&company), None)
+            .await;
+        assert_eq!(body["meta"]["total"], 4);
     }
 
     #[sqlx::test]
