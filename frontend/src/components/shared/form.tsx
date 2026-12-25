@@ -24,6 +24,7 @@ import {
   applyApiError,
   type ApiErrorOptions,
 } from "@/lib/form-errors";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { useKeepTyped } from "@/lib/use-keep-typed";
 import { cn } from "@/lib/utils";
 
@@ -239,6 +240,7 @@ export function Form<
         method="dialog"
         noValidate
         onSubmit={handleSubmit}
+        onFocus={showAboveBar}
         onMouseDown={keepFocusWhileSubmitting}
         {...props}
       >
