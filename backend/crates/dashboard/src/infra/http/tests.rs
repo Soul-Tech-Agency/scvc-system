@@ -1968,7 +1968,7 @@ async fn a_chart_has_the_contracts_shape(pool: PgPool) {
         data,
         json!({
             "id": cash["id"], "state": "ok", "value": null, "reason": null, "unit": "brl",
-            "warnings": [], "harvests": [], "lines": null,
+            "warnings": [], "harvests": [], "lines": null, "comparison": null,
         })
     );
     assert_eq!(chart["shape"], "columns");
@@ -2439,7 +2439,7 @@ async fn a_change_that_breaks_a_card_that_uses_it_is_refused_by_its_name(pool: P
     refused(
         &api.put(1, &with(lines)).await,
         "cards/1/formula",
-        "Base mostra mais de um valor. Escolha um card com um valor só.",
+        "Com esta mudança, o card Soma usa Base, que mostra mais de um valor. Escolha um card com um valor só.",
     );
     let sacks = api
         .world
@@ -3117,6 +3117,23 @@ async fn a_last_month_without_an_account_has_no_comparison(pool: PgPool) {
     assert_eq!(history["comparison"], Value::Null);
     assert_eq!(history["chart"]["notes"], json!(["money_dated_ahead"]));
     assert_eq!(points(&history)[4..], ["no_account", "1000.00"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_last_month_too_large_touches_neither_today_nor_the_other_months(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut balances = PAST;
+    balances[4] = Some(10_i128.pow(30));
+    api.past(balances, false);
+
+    let square = card(op("mul", &[balance(), balance()]));
+    let history = api.history(json!({ "card": square })).await;
+
+    assert_eq!(history["state"], "ok");
+    assert_eq!(history["comparison"], Value::Null);
+    let points = points(&history);
+    assert_eq!(points[4], "too_large");
+    assert_eq!(points[5], history["value"]);
 }
 
 #[sqlx::test(migrations = false)]
