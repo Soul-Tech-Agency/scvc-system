@@ -152,6 +152,36 @@ test.describe("Contas e caixa", () => {
     expect(body).toEqual({ version: 4 });
   });
 
+  for (const menu of ["closed", "open"] as const) {
+    test(`fits the accounts and the removed accounts at 768 px with the menu ${menu}`, async ({ page }) => {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      const removed = [
+        { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4 },
+        { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2 },
+      ];
+      await openAs(
+        page,
+        "/financeiro/contas",
+        finance({ "GET /accounts/*": () => ({ status: 200, body: pageOf(removed) }) }),
+      );
+      const rightEdges = (selector: string) =>
+        page.locator(selector).evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().right)));
+
+      if (menu === "open") await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+      await expect(page.getByRole("link", { name: "Nova conta" })).toBeVisible();
+      await expect(page.locator("[data-slot=sidebar-gap]")).toHaveCSS("width", menu === "open" ? "256px" : "48px");
+      const actions = await rightEdges("main a[data-slot=button]");
+      expect(actions).toHaveLength(3);
+      expect.soft(Math.max(...actions), `header actions end at ${actions.join(", ")}`).toBeLessThanOrEqual(744);
+
+      await page.getByRole("link", { name: "Contas removidas" }).click();
+      await expect(page.getByText("2 contas")).toBeVisible();
+      const columns = await rightEdges("main thead th");
+      expect.soft(Math.max(...columns), `columns end at ${columns.join(", ")}`).toBeLessThanOrEqual(744);
+      expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(

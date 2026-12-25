@@ -1,9 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
+import { ACTIVE_COMPANY_KEY, clearActiveCompanyId, setActiveCompanyId, useActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
-import { errorBody } from "@/test/factories";
+import { aCompany, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -36,6 +39,38 @@ function serveRemoved(rows: () => RemovedAccount[]) {
   );
   return queries;
 }
+
+const COMPANY_A = aCompany({ id: "01960000-0000-7000-8000-00000000000a", name: "Cerealista A" });
+const COMPANY_B = aCompany({ id: "01960000-0000-7000-8000-00000000000b", name: "Cerealista B" });
+
+function PageInTheActiveCompany() {
+  const company = useActiveCompanyId() === COMPANY_B.id ? COMPANY_B : COMPANY_A;
+  return (
+    <ActiveCompanyProvider value={{ company, membership: { member_id: "m1", role: "owner", permissions: [] } }}>
+      <RemovedAccountsPage />
+    </ActiveCompanyProvider>
+  );
+}
+
+function serveTwoCompanies() {
+  const listed: (string | null)[] = [];
+  const restored: (string | null)[] = [];
+  server.use(
+    http.get("/accounts/removed", ({ request, response }) => {
+      const company = request.headers.get("X-Company-Id");
+      listed.push(company);
+      const data = company === COMPANY_B.id ? [cash] : [bank];
+      return response(200).json({ data, meta: { page: 1, per_page: 100, total: 1 } });
+    }),
+    http.post("/accounts/{id}/restore", ({ request, response }) => {
+      restored.push(request.headers.get("X-Company-Id"));
+      return response(200).json({ data: anAccount() });
+    }),
+  );
+  return { listed, restored };
+}
+
+afterEach(() => clearActiveCompanyId());
 
 async function openDialog(name: string) {
   await userEvent.click(await screen.findByRole("button", { name: `Restaurar a conta ${name}` }));
@@ -132,6 +167,107 @@ describe("RemovedAccountsPage", () => {
     await waitFor(() => expect(queries).toHaveLength(2));
     await userEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }));
     await waitFor(() => expect(sent).toEqual([{ version: 4 }, { version: 6 }]));
+  });
+
+  it("closes the dialog and reads the list again when the account is no longer removed", async () => {
+    let rows = [bank, cash];
+    const queries = serveRemoved(() => rows);
+    server.use(
+      http.post("/accounts/{id}/restore", ({ response }) => {
+        rows = [cash];
+        return response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+    const failure = vi.spyOn(notify, "error");
+    renderPage(<RemovedAccountsPage />);
+    const dialog = await openDialog("Sicredi Principal");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(failure).toHaveBeenCalledWith("Registro não encontrado."));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(queries).toHaveLength(2);
+    expect(screen.queryByText("Sicredi Principal")).not.toBeInTheDocument();
+    expect(screen.getByText("Caixa da balança")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+  });
+
+  it("keeps the dialog open after a lost answer, and closes it when the second try finds nothing to restore", async () => {
+    let rows = [bank];
+    let tries = 0;
+    serveRemoved(() => rows);
+    server.use(
+      http.post("/accounts/{id}/restore", ({ response }) => {
+        rows = [];
+        tries += 1;
+        return tries === 1
+          ? HttpResponse.error()
+          : response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+    renderPage(<RemovedAccountsPage />);
+    const dialog = await openDialog("Sicredi Principal");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+    expect(await screen.findByText("Nenhuma conta removida")).toBeInTheDocument();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(tries).toBe(2);
+  });
+
+  it("restores once on a double click", async () => {
+    let tries = 0;
+    let release = () => {};
+    const answer = new Promise<void>((resolve) => (release = resolve));
+    serveRemoved(() => [bank]);
+    server.use(
+      http.post("/accounts/{id}/restore", async ({ response }) => {
+        tries += 1;
+        await answer;
+        return response(200).json({ data: anAccount() });
+      }),
+    );
+    renderPage(<RemovedAccountsPage />);
+    const dialog = await openDialog("Sicredi Principal");
+    await userEvent.dblClick(within(dialog).getByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(tries).toBe(1));
+    release();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(tries).toBe(1);
+  });
+
+  it("closes the dialog and shows the other list when the company changes", async () => {
+    setActiveCompanyId(COMPANY_A.id);
+    const { restored } = serveTwoCompanies();
+    renderPage(<PageInTheActiveCompany />);
+    await openDialog("Sicredi Principal");
+
+    act(() => setActiveCompanyId(COMPANY_B.id));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sicredi Principal")).not.toBeInTheDocument();
+    expect(await screen.findByText("Caixa da balança")).toBeInTheDocument();
+    expect(restored).toEqual([]);
+  });
+
+  it("lists and restores in the company the page was opened with", async () => {
+    setActiveCompanyId(COMPANY_A.id);
+    const { listed, restored } = serveTwoCompanies();
+    renderPage(<PageInTheActiveCompany />);
+    const dialog = await openDialog("Sicredi Principal");
+
+    window.localStorage.setItem(ACTIVE_COMPANY_KEY, COMPANY_B.id);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+
+    await waitFor(() => expect(listed).toEqual([COMPANY_A.id, COMPANY_A.id]));
+    expect(restored).toEqual([COMPANY_A.id]);
+  });
+
+  it("closes the page when the list answers 403", async () => {
+    server.use(
+      http.get("/accounts/removed", ({ response }) =>
+        response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
+      ),
+    );
+    renderPage(<RemovedAccountsPage />);
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
   it("closes the page to a member without account:delete", () => {
