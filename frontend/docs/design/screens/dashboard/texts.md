@@ -10,29 +10,29 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `h1` | Dashboard | approve |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
 | Section | Cards · Cards · Organizando | approve |
-| Loading · loading again | Carregando o painel… · Recarregando… | user, 2026-12-24 |
+| Loading · loading again | Carregando o dashboard… · Recarregando… | approve |
 | Count | 5 de 24 cards | approve |
 | Refresh time | Atualizado às 14:32 | system / spec |
 | Button | Atualizar · pending: Atualizando… | system |
 | Button | Adicionar card | spec |
-| ⋯ menu name | Mais ações do painel | approve |
+| ⋯ menu name | Mais ações do dashboard | approve |
 | Menu items | Organizar cards · Voltar ao dashboard pronto | approve |
-| At the limit | O painel tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
+| At the limit | O dashboard tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
 | After the last card left | Na próxima vez que você abrir, o dashboard pronto volta. · Se preferir, volte a ele agora ou adicione um card. | approve |
 | Buttons there | Voltar ao dashboard pronto · Adicionar card | approve |
 | No data to read: title | Você ainda não pode ver dados no dashboard. | approve |
 | No data to read: text | Peça a um dono da companhia para liberar o acesso. | system (6.7) |
-| Layout failed | Não foi possível carregar o seu painel. | approve |
-| Catalog failed | Não foi possível carregar os dados do painel. | approve |
-| All values failed | Não foi possível calcular os números do painel. | approve |
+| Layout failed | Não foi possível carregar o seu dashboard. | approve |
+| Catalog failed | Não foi possível carregar os dados do dashboard. | approve |
+| All values failed | Não foi possível calcular os números do dashboard. | approve |
 | Retry | Tentar de novo | system |
-| Busy | O painel está ocupado. Tente de novo em instantes. | adr / user |
-| Refresh failed (toast) | Não foi possível atualizar o painel. | approve |
-| Too heavy (422 `cards`) | O painel tem dados demais para calcular de uma vez. Remova alguns cards. | user |
+| Busy | O dashboard está ocupado. Tente de novo em instantes. | approve |
+| Refresh failed (toast) | Não foi possível atualizar o dashboard. | approve |
+| Too heavy (422 `cards`) | O dashboard tem dados demais para calcular de uma vez. Remova alguns cards. | approve |
 | Card menu name | Ações do card {título} | approve |
 | Card menu items | Editar · Remover | approve |
 | Remove dialog title | Remover o card {título}? | system pattern |
-| Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body | Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
 | Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. | approve |
 | Remove toast | Card removido. | system pattern |
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |
@@ -46,11 +46,11 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Organize status | {título} movido para a posição 2 de 5. | system pattern |
 | Organize discard | Descartar a nova ordem? · A ordem dos cards volta a ser a de antes. · Voltar · Descartar | approve |
 | Organize toast | Ordem salva. | approve |
-| Conflict title | O painel foi alterado em outra tela | approve |
-| Conflict body | O painel foi alterado em outra tela. Recarregue para ver a versão atual. | adr (API message) |
+| Conflict title | O dashboard foi alterado em outra tela | approve |
+| Conflict body | O dashboard foi alterado em outra tela. Recarregue para ver a versão atual. | approve |
 | Conflict, reorder line | A nova ordem não foi salva. | approve |
-| Conflict button | Recarregar painel | approve |
-| Refreshed (status) | Painel atualizado às 14:32. | approve |
+| Conflict button | Recarregar dashboard | approve |
+| Refreshed (status) | Dashboard atualizado às 14:32. | approve |
 
 ## A card
 
@@ -108,10 +108,10 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approve |
 | Invalid fields (status) | Corrija os campos marcados. | system |
 | Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approve |
-| Remove dialog, last card | O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | user, 2026-12-24 |
-| Not found | Card não encontrado · Ele pode ter sido removido. Volte ao painel e tente de novo. · Voltar ao painel | system pattern (6.7) |
-| Editor conflict | O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
-| Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel. | approve |
+| Remove dialog, last card | O card sai do seu dashboard. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | approve |
+| Not found | Card não encontrado · Ele pode ter sido removido. Volte ao dashboard e tente de novo. · Voltar ao dashboard | approve |
+| Editor conflict | O dashboard mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
+| Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do dashboard. | approve |
 | Gone product / harvest | Este produto não existe mais. Escolha outro. · Esta safra não existe mais. Escolha outra. | approve |
 | Gone account | Esta conta não existe mais. Escolha outra. | user, 2026-12-24 |
 
@@ -158,11 +158,11 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Where | Text | Source |
 |---|---|---|
 | Filling | Montando seu dashboard… | approve |
-| Not all fit | Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros. | approve (the notice the spec leaves to the designer) |
+| Not all fit | Nem todas as sugestões couberam: o dashboard aceita até 24 cards. Remova alguns cards para adicionar outros. | approve |
 | Dismiss | Entendi | approve |
 | Nothing has a value yet | Ainda não há números para mostrar. · Eles aparecem quando a companhia tiver registros. | approve |
 | Failed | Não foi possível montar o seu dashboard. · Tentar de novo | approve |
 
 ## Texts the user gave (do not change)
 
-"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O painel tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).
+"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).

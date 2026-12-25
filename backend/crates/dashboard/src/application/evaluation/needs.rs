@@ -56,7 +56,7 @@ pub fn check_source_calls<'a>(
     if most_source_calls(cards, products) > MAX_SOURCE_CALLS {
         return Err(invalid(
             CARDS,
-            "O painel tem dados demais para calcular de uma vez. Remova alguns cards.",
+            "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards.",
         ));
     }
     Ok(())

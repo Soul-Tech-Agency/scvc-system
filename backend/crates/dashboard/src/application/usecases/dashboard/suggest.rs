@@ -65,7 +65,7 @@ impl SuggestDashboardUseCase {
         {
             return Err(UseCaseError::Conflict {
                 code: "dashboard_not_empty",
-                message: "O painel já tem cards. As sugestões são só para um painel vazio."
+                message: "O dashboard já tem cards. As sugestões são só para um dashboard vazio."
                     .to_string(),
             });
         }

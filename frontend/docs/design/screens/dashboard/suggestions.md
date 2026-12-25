@@ -26,8 +26,8 @@ flowchart TD
 2. **Two tabs:** the server accepts one; the other gets a 409 (`dashboard_not_empty` or `conflict`), reads the layout and shows the same cards, with no dialog and no toast.
 3. **The company** of the call is the one of the page that started it, even when the member switches while it runs.
 4. **Leaving halfway:** the call ends on the server; the next opening finds the cards.
-5. **No toast and no focus change**: the member asked for nothing. The polite status says "Montando seu dashboard…" and then "Painel atualizado às 14:32.".
-6. **`meta.truncated: true`**: an `Alert` `info` at the top of the cards (`role="status"`, dismissible with "Entendi"): **"Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros."** It is not stored.
+5. **No toast and no focus change**: the member asked for nothing. The polite status says "Montando seu dashboard…" and then "Dashboard atualizado às 14:32.".
+6. **`meta.truncated: true`**: an `Alert` `info` at the top of the cards (`role="status"`, dismissible with "Entendi"): **"Nem todas as sugestões couberam: o dashboard aceita até 24 cards. Remova alguns cards para adicionar outros."** It is not stored.
 7. The cards are ordinary cards of the member: nothing is added or changed by itself afterwards, not even when a permission arrives later.
 
 ## What is added (for the member and for the tests)

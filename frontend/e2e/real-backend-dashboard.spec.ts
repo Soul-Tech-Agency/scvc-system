@@ -172,7 +172,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await store(session, [card("Meu card", BALANCE)]);
     await open(page, "/painel");
     await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toBeVisible();
-    await page.getByRole("button", { name: "Mais ações do painel" }).click();
+    await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
     await page.getByRole("menuitem", { name: "Voltar ao dashboard pronto" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Voltar ao dashboard pronto?" });
     const restored = page.waitForResponse(
@@ -200,7 +200,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await expect(page.getByText("R$ 1.234,56", { exact: true }).filter({ visible: true })).toBeVisible();
 
     const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
       await page.getByRole("menuitem", { name: "Organizar cards" }).click();
     };
     await organize();
@@ -213,8 +213,8 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await store(session, [second, first, card("De outra aba", PAYABLE)]);
     await page.getByRole("button", { name: "Descer o card Segundo" }).click();
     await page.getByRole("button", { name: "Salvar ordem" }).click();
-    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar dashboard" }).click();
     await expect(conflict).toBeHidden();
     await expect(page.getByRole("button", { name: "Ações do card De outra aba" })).toBeVisible();
     expect(await titles(session)).toEqual(["Segundo", "Primeiro", "De outra aba"]);
@@ -230,8 +230,8 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await title.fill("Título digitado");
     await store(session, [first, card("De outra aba", PAYABLE)]);
     await page.getByRole("button", { name: "Salvar card" }).click();
-    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar dashboard" }).click();
     await expect(conflict).toBeHidden();
     await expect(title).toHaveValue("Título digitado");
     await page.getByRole("button", { name: "Salvar card" }).click();
@@ -254,7 +254,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
 
     await open(page, "/painel");
     const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
       await page.getByRole("menuitem", { name: "Organizar cards" }).click();
     };
     await organize();

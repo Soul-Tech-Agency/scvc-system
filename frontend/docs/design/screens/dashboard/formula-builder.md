@@ -140,7 +140,7 @@ Validated on each field's blur and on "Salvar card"; **nothing is saved until th
 | Groups deeper than 5 | "A conta tem grupos demais dentro de grupos. O máximo é 5 níveis." | the builder's footer |
 | More than 8 terms joined by + (or by ×) at one level | "Não dá para somar mais de 8 números de uma vez. Use um grupo." / "… multiplicar mais de 8 …" | the level's footer |
 | The API's 422 on the formula | its `message` as it comes | the builder's footer |
-| The panel would need more than 48 source reads (422 on `cards`) | "O painel tem dados demais para calcular de uma vez. Remova alguns cards." | `Alert` at the top of the editor (`card-editor.md`) |
+| The panel would need more than 48 source reads (422 on `cards`) | "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." | `Alert` at the top of the editor (`card-editor.md`) |
 
 "Fórmula incompleta" is used only when the account has an operation with nothing after it: the builder cannot produce an operator with no operand, so the message is shown when a row exists with no term chosen.
 
