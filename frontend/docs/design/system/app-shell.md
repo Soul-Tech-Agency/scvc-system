@@ -13,6 +13,8 @@ Four layouts exist. Nothing else is allowed.
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
 
+**On the home screen** (user, 2026-12-24). The system can be installed on a phone or a computer (`src/app/manifest.ts`): it opens at `/`, full screen, with the page's background as the theme color, and its icons are drawn from `src/app/icon.svg`. There is no service worker: nothing is stored to work offline, and signing in and out is the same as in the browser.
+
 ### 3.1 App layout
 
 ```

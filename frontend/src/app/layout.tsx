@@ -1,11 +1,11 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { Suspense } from "react";
 
 import { AddressWatcher } from "@/components/shared/address-watcher";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, PAGE_COLORS } from "@/lib/brand";
 import { plexMono, plexSans } from "@/lib/fonts";
 import { QueryProvider } from "@/lib/query-provider";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,14 @@ export const metadata: Metadata = {
     default: APP_NAME,
     template: `%s · ${APP_NAME}`,
   },
+  appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: PAGE_COLORS.light },
+    { media: "(prefers-color-scheme: dark)", color: PAGE_COLORS.dark },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
