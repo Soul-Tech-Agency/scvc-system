@@ -9,7 +9,6 @@ use uuid::Uuid;
 use super::sharing_router;
 use super::title_retry_tests::{Http, owner_posts, read, user};
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
-use crate::application::usecases::fixtures::date;
 
 const CREATE: &[&str] = &["settlement:create", "transaction:create"];
 const READ: &[&str] = &[
@@ -85,13 +84,16 @@ impl Money {
         assert!(status.is_success(), "{uri} {status} {body}");
     }
 
-    async fn close_month(&self, company_id: Uuid, month: &str) {
+    async fn close_april(&self, company_id: Uuid, account: &Value) {
         sqlx::query(
-            "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
-             VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+            "INSERT INTO finance.account_period_closes
+               (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                compared_balance, compared_source, matched_lines)
+             VALUES (gen_random_uuid(), $1, $2, '2026-04-01', gen_random_uuid(), now(), 0, 0,
+                     'counted', 0)",
         )
         .bind(company_id)
-        .bind(date(month))
+        .bind(account.as_str().unwrap().parse::<Uuid>().unwrap())
         .execute(&self.http.pool)
         .await
         .unwrap();
@@ -189,6 +191,46 @@ async fn two_equal_parts_with_two_keys_are_two_settlements(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_second_equal_part_with_the_new_version_is_refused_under_the_key_of_the_first(
+    pool: PgPool,
+) {
+    let money = Money::new(&pool).await;
+    let (clerk, key) = (money.clerk(CREATE), Uuid::now_v7());
+    let mut first = money.settlement();
+    first["amount"] = json!(10_000);
+    let mut second = first.clone();
+    second["version"] = json!(1);
+    let (status, saved) = money.post("/settlements", &clerk, key, first.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+
+    let refused = money
+        .post("/settlements", &clerk, key, second.clone())
+        .await;
+    assert_eq!(code(&refused), "idempotency_key_reused");
+    assert_eq!(
+        refused.1["error"]["message"],
+        "A tentativa anterior já foi salva. Confira na lista antes de registrar outro."
+    );
+    assert_eq!(
+        (money.settlements().await, money.settled().await),
+        (1, 10_000)
+    );
+
+    let (status, again) = money.post("/settlements", &clerk, key, first).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["id"], saved["data"]["id"]);
+
+    let (status, other) = money
+        .post("/settlements", &clerk, Uuid::now_v7(), second)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{other}");
+    assert_eq!(
+        (money.settlements().await, money.settled().await),
+        (2, 20_000)
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn without_the_header_equal_requests_are_two_records(pool: PgPool) {
     let money = Money::new(&pool).await;
     let clerk = money.clerk(CREATE);
@@ -256,7 +298,7 @@ async fn a_key_repeated_after_the_month_closed_answers_the_saved_record(pool: Pg
         saved.push(answer["data"]["id"].clone());
     }
     money
-        .close_month(money.http.kit.company_id, "2026-04-01")
+        .close_april(money.http.kit.company_id, &money.account)
         .await;
 
     for (((uri, body), key), id) in requests.iter().zip(keys).zip(&saved) {
@@ -264,10 +306,10 @@ async fn a_key_repeated_after_the_month_closed_answers_the_saved_record(pool: Pg
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert_eq!(&answer["data"]["id"], id);
     }
-    let (status, _) = money
+    let (_, refused) = money
         .post("/transactions", &clerk, Uuid::now_v7(), money.transaction())
         .await;
-    assert!(!status.is_success());
+    assert_eq!(refused["error"]["code"], "period_closed");
     assert_eq!(money.transactions().await, 2);
 }
 
@@ -580,7 +622,7 @@ async fn an_intercompany_key_answers_its_payment_after_the_offer_ended_and_the_m
         )
         .await;
     assert!(ended.status().is_success());
-    shared.money.close_month(shared.farm, "2026-04-01").await;
+    shared.money.close_april(shared.farm, &shared.card).await;
 
     let (status, again) = shared.money.post(PAY, &clerk, key, shared.body()).await;
 
