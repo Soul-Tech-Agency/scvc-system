@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
 import {
+  ACCOUNT_TOTALS,
   aCategory,
   aTransaction,
   anAccount,
@@ -93,7 +94,10 @@ describe("accounts api", () => {
     server.use(
       http.get("/accounts", ({ request, response }) => {
         query = new URL(request.url).search;
-        return response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } });
+        return response(200).json({
+          data: [anAccount()],
+          meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS },
+        });
       }),
       http.post("/accounts", async ({ request, response }) => {
         bodies.push(await request.json());
@@ -159,7 +163,7 @@ describe("accounts api", () => {
   it("reads the list and one account, and refreshes what each change touches", async () => {
     server.use(
       http.get("/accounts", ({ response }) =>
-        response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } }),
+        response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS } }),
       ),
       http.get("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.post("/accounts", ({ response }) => response(201).json({ data: anAccount() })),

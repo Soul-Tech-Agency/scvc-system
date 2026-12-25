@@ -8,7 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
-import { anAccountDetail } from "./factories";
+import { ACCOUNT_TOTALS, anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
 type CardData = components["schemas"]["CardData"];
@@ -54,7 +54,10 @@ export function serveAccounts(rows: AccountData[], total?: number): Served {
     http.get("/accounts", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+      return response(200).json({
+        data: rows,
+        meta: { ...meta(query, total ?? rows.length), totals: ACCOUNT_TOTALS },
+      });
     }),
     http.get("/accounts/{id}", ({ params, response }) => {
       const account = rows.find((row) => row.id === params.id);

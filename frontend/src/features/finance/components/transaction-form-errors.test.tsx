@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
 import {
+  ACCOUNT_TOTALS,
   ACCOUNT_ID,
   CASH_ID,
   INCOME_ID,
@@ -42,7 +43,12 @@ function setup(accounts = [anAccount(), aCashBox()]) {
       const query = new URL(request.url).searchParams;
       return response(200).json({
         data: accounts,
-        meta: { page: 1, per_page: Number(query.get("per_page") ?? 20), total: accounts.length },
+        meta: {
+          page: 1,
+          per_page: Number(query.get("per_page") ?? 20),
+          total: accounts.length,
+          totals: ACCOUNT_TOTALS,
+        },
       });
     }),
     http.get("/categories", ({ request, response }) => {

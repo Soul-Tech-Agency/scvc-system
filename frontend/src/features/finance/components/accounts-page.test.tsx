@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { aCard, aCashBox, anAccount } from "../test/factories";
+import { ACCOUNT_TOTALS, aCard, aCashBox, anAccount } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 
@@ -111,7 +111,10 @@ describe("AccountsPage", () => {
         calls += 1;
         return calls === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } });
+          : response(200).json({
+              data: [anAccount()],
+              meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS },
+            });
       }),
     );
     renderPage(<AccountsPage />);
@@ -181,7 +184,7 @@ describe("AccountsPage", () => {
       http.get("/accounts", ({ response }) =>
         response(200).json({
           data: removed ? [] : [aCashBox({ balance: 0 })],
-          meta: { page: 1, per_page: 100, total: removed ? 0 : 1 },
+          meta: { page: 1, per_page: 100, total: removed ? 0 : 1, totals: ACCOUNT_TOTALS },
         }),
       ),
       http.delete("/accounts/{id}", ({ response }) => {

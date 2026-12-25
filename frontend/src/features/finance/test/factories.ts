@@ -85,6 +85,8 @@ export const CASH_ID = "01960000-0000-7000-8000-0000000000f2";
 export const EXPENSE_ID = "01960000-0000-7000-8000-0000000000e1";
 export const INCOME_ID = "01960000-0000-7000-8000-0000000000e2";
 
+export const ACCOUNT_TOTALS = { balance: 0, cards_owed: 0 };
+
 export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
   return {
     id: ACCOUNT_ID,
@@ -284,6 +286,7 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     account_id: ACCOUNT_ID,
     account_name: "Sicredi Principal",
     card: null,
+    bills: [],
     amount: 1_098_000,
     interest: 0,
     discount: 0,
