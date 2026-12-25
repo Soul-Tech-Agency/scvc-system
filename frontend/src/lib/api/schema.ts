@@ -34477,6 +34477,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per fixation, sent again with every retry of the same request. For 7 days, the same key and body answer the fixation the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -34487,6 +34489,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the fixation the first request saved, as it is now; for a caller without `fixation:read`, `used_quantity` is 0 and the receivable's fields are `null`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixationBody"];
+                };
+            };
             /** @description The fixation of a sale contract a fixar, at the buyer's price; it prices the contract's sales waiting for a price, oldest first, and its receivable is generated with their value, due by the contract's payment modality */
             201: {
                 headers: {
@@ -34496,7 +34507,7 @@ export interface operations {
                     "application/json": components["schemas"]["FixationBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -34541,7 +34552,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future */
+            /** @description A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -1,10 +1,13 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use shared_kernel::Actor;
+use shared_kernel::events::{BalanceChange, Event, EventEnvelope, MovementRegistered};
+use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{Actor, Caller};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use super::title_retry_tests::{Http, read, user};
+use super::title_retry_tests::{Http, owner_posts, read, user};
+use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
 
@@ -307,6 +310,180 @@ async fn a_freight_corrected_since_is_shown_only_to_who_reads(pool: PgPool) {
 async fn the_key_of_a_freight_removed_since_is_refused(pool: PgPool) {
     let http = Http::new(&pool).await;
     let case = freight(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    owner_calls(&http, Method::DELETE, &uri_of(case.uri, &saved), json!({})).await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+
+    assert_eq!(refused, "idempotency_record_removed");
+}
+
+async fn sale_contract(http: &Http, sacks: i64) -> Value {
+    owner_posts(
+        http,
+        &http.kit.owner(),
+        "/contracts",
+        json!({
+            "kind": "sale", "partner_id": http.kit.buyer, "product_id": http.kit.soybean.id,
+            "harvest_id": http.kit.harvest.id, "quantity": sacks * SACK,
+            "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+            "pricing": "to_be_fixed", "payment_modality": "on_fixation", "payment_term_days": 10
+        }),
+    )
+    .await["id"]
+        .clone()
+}
+
+async fn fixation_of(http: &Http, contract_sacks: i64) -> Case {
+    let contract = sale_contract(http, contract_sacks).await;
+    let body = |price: i64| {
+        json!({
+            "contract_id": contract, "quantity": 100 * SACK, "price_per_sack": price,
+            "fixed_on": "2026-03-12"
+        })
+    };
+    Case {
+        uri: "/fixations",
+        permission: "fixation:create",
+        table: "finance.fixations",
+        body: body(13_000),
+        other: body(13_100),
+    }
+}
+
+async fn fixation(http: &Http) -> Case {
+    fixation_of(http, 1_000).await
+}
+
+/// A delivery of the contract waiting for its price.
+async fn delivered(http: &Http, contract: &Value, sacks: i64) -> Uuid {
+    let movement_id = Uuid::now_v7();
+    deliver(
+        http,
+        &MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            price_per_sack: None,
+            due_on: None,
+            residue_of_ticket_id: None,
+            reverses_transfer_purpose: None,
+            actor_user_id: None,
+            movement_id,
+            company_id: http.kit.company_id,
+            product_id: http.kit.soybean.id,
+            category: "grain".to_string(),
+            kind: MovementKind::Exit,
+            transfer_purpose: None,
+            counterparty_id: Some(http.kit.buyer),
+            source_ticket_id: None,
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: "2026-03-10T15:00:00Z".parse().unwrap(),
+            changes: vec![BalanceChange {
+                company_id: http.kit.company_id,
+                product_id: http.kit.soybean.id,
+                owner_id: None,
+                harvest_id: Some(http.kit.harvest.id),
+                delta: -sacks * SACK,
+            }],
+        },
+    )
+    .await;
+    let sale: Uuid = sqlx::query_scalar("SELECT id FROM finance.sales WHERE movement_id = $1")
+        .bind(movement_id)
+        .fetch_one(&http.pool)
+        .await
+        .unwrap();
+    owner_calls(
+        http,
+        Method::PATCH,
+        &format!("/sales/{sale}"),
+        json!({ "contract_id": contract }),
+    )
+    .await;
+    sale
+}
+
+async fn version(http: &Http, sale: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT version FROM finance.sales WHERE id = $1")
+        .bind(sale)
+        .fetch_one(&http.pool)
+        .await
+        .unwrap()
+}
+
+async fn deliver<E: Event>(http: &Http, event: &E) {
+    let kit = &http.kit;
+    let subscribers = subscribers(
+        http.pool.clone(),
+        kit.ports.partners.clone(),
+        kit.ports.products.clone(),
+        kit.ports.harvests.clone(),
+        kit.ports.tickets.clone(),
+        kit.ports.stock.clone(),
+        kit.ports.members.clone(),
+        kit.ports.plantings.clone(),
+        kit.storage.clone(),
+    );
+    subscribers
+        .iter()
+        .find(|subscriber| subscriber.event_type() == E::TYPE)
+        .unwrap()
+        .handle(&EventEnvelope::new(&Caller::system(None), event))
+        .await
+        .unwrap();
+}
+
+retries!(fixation);
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_fixation_prices_the_waiting_sales_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = fixation(&http).await;
+    let sale = delivered(&http, &case.body["contract_id"], 60).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    let before = (case.rows(&http).await, version(&http, sale).await);
+
+    let hidden = case.repeated(&http, &clerk, key).await;
+    let reader = reader(&clerk, &["fixation:create", "fixation:read"]);
+    let shown = case.repeated(&http, &reader, key).await;
+
+    assert_eq!(saved["data"]["used_quantity"], 60 * SACK);
+    assert_eq!(saved["data"]["receivable_amount"], 780_000);
+    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(hidden["data"]["id"], saved["data"]["id"]);
+    assert_eq!(hidden["data"]["used_quantity"], 0);
+    assert_eq!(hidden["data"]["receivable_id"], Value::Null);
+    assert_eq!((case.rows(&http).await, version(&http, sale).await), before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fixation_that_filled_its_contract_is_replayed_after_the_contract_closed(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = fixation_of(&http, 100).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    let contract = case.body["contract_id"].as_str().unwrap();
+    owner_calls(
+        &http,
+        Method::POST,
+        &format!("/contracts/{contract}/close"),
+        json!({}),
+    )
+    .await;
+
+    let again = case.repeated(&http, &clerk, key).await;
+
+    assert_eq!(again["data"]["id"], saved["data"]["id"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_fixation_removed_since_is_refused(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = fixation(&http).await;
     let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
     let saved = case.saved(&http, &clerk, Some(key)).await;
     owner_calls(&http, Method::DELETE, &uri_of(case.uri, &saved), json!({})).await;

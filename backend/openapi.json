@@ -20391,6 +20391,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per fixation, sent again with every retry of the same request. For 7 days, the same key and body answer the fixation the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -20404,6 +20417,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the fixation the first request saved, as it is now; for a caller without `fixation:read`, `used_quantity` is 0 and the receivable's fields are `null`; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixationBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The fixation of a sale contract a fixar, at the buyer's price; it prices the contract's sales waiting for a price, oldest first, and its receivable is generated with their value, due by the contract's payment modality",
             "content": {
@@ -20415,7 +20438,7 @@
             }
           },
           "400": {
-            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20465,7 +20488,7 @@
             }
           },
           "422": {
-            "description": "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future",
+            "description": "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {

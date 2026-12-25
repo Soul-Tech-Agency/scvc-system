@@ -467,6 +467,7 @@ async fn fixations_racing_on_one_contract_never_pass_its_quantity(pool: PgPool) 
         let contract = pg.sale_contract(1_000);
         pg.save_contract(&contract).await;
         let request = || RegisterFixationRequest {
+            retry: None,
             contract_id: contract.id(),
             quantity: sacks(600),
             price_per_sack: 13_000,
