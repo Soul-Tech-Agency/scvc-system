@@ -17,7 +17,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { errorMessage } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { LOST_ANSWER_CODE, isLostAnswer } from "@/lib/api/register-key";
 import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -33,6 +34,7 @@ export const TIMELINE_TEXTS = {
   comment: "Comentar",
   write: "Escreva um comentário",
   added: "Comentário adicionado.",
+  maybeSent: "Não recebemos a resposta do servidor. O comentário pode ter sido enviado. Confira no histórico antes de enviar de novo.",
   edited: "Editado",
   edit: "Editar",
   editTitle: "Editar comentário",
@@ -42,6 +44,8 @@ export const TIMELINE_TEXTS = {
   more: "Mostrar mais",
   see: "Ver",
 };
+
+const LOST_ANSWER_ALERT = { codes: { [LOST_ANSWER_CODE]: "alert" as const } };
 
 type Save = (change: CommentChange) => Promise<void>;
 
@@ -67,6 +71,7 @@ function CommentForm({
     <Form
       form={form}
       className="gap-3"
+      apiErrors={LOST_ANSWER_ALERT}
       onSubmit={async (values) => {
         await onSubmit(values.text);
         form.reset({ text });
@@ -189,6 +194,7 @@ export function TaskTimeline({
   const saving = useSaveComment(taskId);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const [editing, setEditing] = useState<TimelineEntry | null>(null);
+  const [conflicted, setConflicted] = useState(false);
   const focusAt = useRef<number | null>(null);
   const returnFocus = useReturnFocus();
   const entries = timeline.data?.pages.flatMap((page) => page.entries) ?? [];
@@ -230,7 +236,10 @@ export function TaskTimeline({
           label={TIMELINE_TEXTS.write}
           fieldRef={fieldRef}
           onSubmit={async (text) => {
-            await save({ text });
+            await save({ text }).catch((error: unknown) => {
+              if (!isLostAnswer(error)) throw error;
+              throw new ApiError({ status: 0, code: LOST_ANSWER_CODE, message: TIMELINE_TEXTS.maybeSent });
+            });
             notify.success(TIMELINE_TEXTS.added);
           }}
         >
@@ -248,7 +257,10 @@ export function TaskTimeline({
       ) : (
         <ol ref={list} className="flex flex-col divide-y empty:hidden">
           {entries.map((entry) => (
-            <EntryRow key={`${entry.kind}-${entry.id}`} entry={entry} onEdit={() => setEditing(entry)} />
+            <EntryRow key={`${entry.kind}-${entry.id}`} entry={entry} onEdit={() => {
+                setConflicted(false);
+                setEditing(entry);
+              }} />
           ))}
         </ol>
       )}
@@ -285,8 +297,13 @@ export function TaskTimeline({
               text={editing.comment?.text ?? ""}
               label="Comentário"
               onSubmit={async (text) => {
-                const seenText = shown(editing);
-                if (text !== seenText) await save({ text, correcting: { id: editing.id, seenText } });
+                const seenText = conflicted ? shown(editing) : (editing.comment?.text ?? "");
+                if (text !== seenText) {
+                  await save({ text, correcting: { id: editing.id, seenText } }).catch((error: unknown) => {
+                    if (isApiError(error) && error.code === "conflict") setConflicted(true);
+                    throw error;
+                  });
+                }
                 setEditing(null);
               }}
             >

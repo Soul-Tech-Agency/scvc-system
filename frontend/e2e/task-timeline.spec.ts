@@ -58,4 +58,6 @@ test("comments and corrects the comment by keyboard, at every width", { tag: "@v
   await expect(history.getByText("Entrega na quarta")).toBeVisible();
   await expect(history.getByText(/ · Editado$/)).toBeVisible();
   await expect(edit).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });

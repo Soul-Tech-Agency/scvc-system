@@ -64665,7 +64665,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`) */
+            /** @description Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

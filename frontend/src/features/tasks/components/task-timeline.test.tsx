@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -190,6 +190,56 @@ describe("TaskTimeline", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Salvar" }));
     expect(await section.findByText("Quarta")).toBeInTheDocument();
     expect(state.sent.at(-1)).toEqual({ text: "Quarta", seen_text: "Quinta" });
+  });
+
+  it.each([
+    ["typing over it", "Quarta", { text: "Quarta", seen_text: "Terça" }],
+    ["without typing", null, null],
+  ])("never saves over a correction read behind the open dialog, %s", async (_name, typed, sent) => {
+    const { section, state, queryClient } = await open([aComment("c1", "Terça", {}, true)]);
+    await userEvent.click(await section.findByRole("button", { name: /^Editar o comentário/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const field = dialog.getByRole("textbox", { name: "Comentário" });
+    state.entries = [aComment("c1", "Quinta", {}, true)];
+    await act(() => queryClient.refetchQueries());
+    expect(await screen.findByText("Quinta")).toBeInTheDocument();
+    if (typed) {
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+      state.refuse = (method) => (method === "PATCH" ? conflict() : null);
+    }
+    await userEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+    if (typed) {
+      await waitFor(() => expect(state.sent).toEqual([sent]));
+      await waitFor(() => expect(field).toBeEnabled());
+      expect(field).toHaveValue(typed);
+    } else {
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(state.sent).toEqual([]);
+    }
+    expect(screen.getByText("Quinta")).toBeInTheDocument();
+  });
+
+  it("says a comment may have been sent when its answer is lost, and shows it", async () => {
+    const { section, state } = await open([anEntry()]);
+    await section.findByText("Tarefa criada");
+    server.use(
+      http.post("/tasks/{id}/comments", async ({ request, response }) => {
+        const { text = "" } = await request.json();
+        state.entries = [aComment("c1", text, {}, true), ...state.entries];
+        return response.untyped(HttpResponse.error());
+      }),
+    );
+    const field = section.getByRole("textbox", { name: "Escreva um comentário" });
+    await userEvent.type(field, "Entrega na terça");
+    await userEvent.click(section.getByRole("button", { name: "Comentar" }));
+
+    expect(await section.findByRole("alert")).toHaveTextContent(
+      "O comentário pode ter sido enviado. Confira no histórico antes de enviar de novo.",
+    );
+    expect(section.getAllByRole("listitem")[0]).toHaveTextContent(/Entrega na terça/);
+    expect(field).toHaveValue("Entrega na terça");
+    expect(notify.success).not.toHaveBeenCalled();
   });
 
   it("shows more on request, moves the focus to the first new one, and survives a failed page", async () => {

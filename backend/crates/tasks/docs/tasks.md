@@ -108,7 +108,7 @@ A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to d
 - **Add and tick** (`done`): a responsible, or `task:update`. Ticking a step already done keeps who did it first; unticking forgets him.
 - **Rename, reorder, and remove** (`text`, `position`, `DELETE`): `task:update`, or the requester while he can open the task. A `PATCH` is checked by each field it sends. A step is removed for good; the audit keeps its text.
 - A new step goes last. `position` counts from 1 (`invalid` below it); past the end is the last place.
-- **What the screen saw** (optional): `seen_text` with `text`, and `seen_position` and `seen_neighbour_id` (the step it changes places with) with `position`. When they are no longer so, the change answers 409 `conflict` and writes nothing. The order is checked, and the places the audit keeps are read, under the lock on the task's row.
+- **What the screen saw** (optional): `seen_text` with `text`, and `seen_position` and `seen_neighbour_id` (the step it changes places with) with `position`. When they are no longer so, the change answers 409 `conflict` and writes nothing; a `text` that is already the step's is no conflict. The order is checked, and the places the audit keeps are read, under the lock on the task's row.
 - Steps don't depend on the task's status, and never keep it from being concluded: the screen warns how many are left.
 - Through the assistant, a right that comes from being the responsible or the requester also needs `task:update` in the connection's scope.
 
@@ -117,11 +117,12 @@ A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to d
 A task has comments (`TaskComment`) and one timeline, which joins them with its observations and its changes of status (ADR 0054 D6).
 
 - **A comment** has only a `text` (required, up to 2,000 characters, line breaks kept), its author and its time; no situation is asked. A responsible or `task:update` writes it, on a task with any status. Only a logged-in person: an integration key gets 403.
-- **Only its author corrects it**, while he can still open the task, with no permission needed; it then has `edited_at`. The same text isn't a correction and writes nothing. Nobody removes a comment, not even the owner. `seen_text` (optional) is the text the screen showed: another one now answers 409 `conflict`. The audit keeps both texts.
+- **Only its author corrects it**, while he can still open the task, with no permission needed; it then has `edited_at`. The same text isn't a correction and writes nothing. Nobody removes a comment, not even the owner. `seen_text` (optional) is the text the screen showed: another one now answers 409 `conflict`, unless it is already the text sent (the correction sent again after a lost answer). The audit keeps both texts.
 - **An event** (`TaskEvent`) is written in the transaction that inserts a task, also the one a finding opens, or changes its status; it is never changed or removed. An integration key's has no `changed_by`, answered as `integration: true`.
+- **Reading a comment alone:** a person who can open the task or has `task:update`, as in the steps, or an integration key with `task:read`.
 - **Reading the timeline:** whoever gets the task, an integration key with `task:read` too. Newest first, by time, then kind, then id. Not the pages of the rest of the API, because entries arrive on top while someone reads: `limit` (30, at most 100) and `after`, with the `next_cursor` of the page before; another value is 400 `bad_request`.
 - An observation enters at its `created_at`, with its situation, its photos and videos not removed, and only the number of the task it opened: the title and the people of another task aren't in it. The people are answered as responsibles are, so an employee stays hidden from the assistant.
-- **Before the events existed:** the creation shows from `created_at` with no author, because only the requester was kept. A conclusion with no event shows its date only, with no author, while the task is concluded, placed at the end of that day in Brasília. The other old changes aren't shown.
+- **Before the events existed:** the creation shows from `created_at` with no author, because only the requester was kept. A conclusion with no event shows its date only, with no author, placed at the end of that day in Brasília. When such a task leaves Concluída, the same transaction writes that conclusion as an event from `done` to `done`, with nobody, because its date is cleared there. The other old changes aren't shown.
 - Purchases and quotes aren't in it: the task's Cotações has their state.
 
 ## Usecases

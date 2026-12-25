@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::application::usecases::responsibles;
 use crate::application::usecases::task::visible_task;
+use crate::enterprise::entities::task::Task;
 use crate::enterprise::entities::task_step::TaskStep;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::person_ref::PersonRef;
@@ -49,6 +50,22 @@ pub(in crate::application::usecases) fn require(allowed: bool) -> Result<(), Use
     }
 }
 
+/// The task whose steps and comments a person reaches: with `task:update` it only has to exist.
+pub(in crate::application::usecases) async fn reachable_task(
+    lookups: &Lookups,
+    actor: &Actor,
+    task_id: Uuid,
+) -> Result<Task, UseCaseError> {
+    if actor.has(PERMISSION) {
+        return lookups
+            .tasks
+            .find(actor.company_id(), task_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("task"));
+    }
+    visible_task(lookups, actor, task_id).await
+}
+
 pub(in crate::application::usecases) async fn access(
     lookups: &Lookups,
     actor: &Actor,
@@ -56,15 +73,7 @@ pub(in crate::application::usecases) async fn access(
 ) -> Result<Access, UseCaseError> {
     let user_id = actor.caller().require_user()?;
     let updates = actor.has(PERMISSION);
-    let task = if updates {
-        lookups
-            .tasks
-            .find(actor.company_id(), task_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("task"))?
-    } else {
-        visible_task(lookups, actor, task_id).await?
-    };
+    let task = reachable_task(lookups, actor, task_id).await?;
     let in_scope = actor.scope_allows(PERMISSION);
     let responsible = !updates
         && in_scope

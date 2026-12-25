@@ -68,6 +68,8 @@ impl ChangeTaskStatusUseCase {
             today(),
         )?;
         if changed {
+            let event = TaskEvent::changed(before.status(), &task, actor.user_id());
+            let former = TaskEvent::former_conclusion(&before, &event);
             let action = ActionPerformed::new(actor, "tasks.task.change_status", "task", task.id())
                 .before(task_state(&before))
                 .after(task_state(&task))
@@ -75,7 +77,7 @@ impl ChangeTaskStatusUseCase {
             self.unit_of_work
                 .commit(Changes {
                     tasks: vec![task.clone()],
-                    task_events: vec![TaskEvent::changed(before.status(), &task, actor.user_id())],
+                    task_events: former.into_iter().chain([event]).collect(),
                     actions: vec![action],
                     ..Changes::default()
                 })

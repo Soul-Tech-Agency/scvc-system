@@ -357,7 +357,7 @@ pub async fn timeline(
         (status = 200, description = "The comment", body = TaskCommentBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such comment in the task, or, with `task:read`, no such task in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

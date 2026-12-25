@@ -33,7 +33,7 @@
 | `tarefas.csv` | id, number, title, description, notes, area id, area, sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
 | `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
 | `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
-| `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at; only since the history exists |
+| `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at; only since the history exists. A conclusion older than it, kept when the task was reopened, has Concluída in both |
 | `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |
 | `rotinas.csv` | id, title, area id, area, sector id, sector, recurrence ("Todo dia", "A cada 3 dias", "Semanal: seg, qui"), start date, items (separated by ` \| `), created at, removed at |

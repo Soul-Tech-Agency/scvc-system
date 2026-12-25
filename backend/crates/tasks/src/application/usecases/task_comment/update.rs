@@ -38,11 +38,12 @@ impl UpdateTaskCommentUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("comment"))?;
         require(may_correct(actor, &comment))?;
-        if request.seen_text.is_some_and(|seen| seen != comment.text()) {
-            return Err(RepositoryError::Conflict("task_comments".to_string()).into());
-        }
         let before = comment_state(&comment);
+        let stale = request.seen_text.is_some_and(|seen| seen != comment.text());
         if comment.correct(&request.text)? {
+            if stale {
+                return Err(RepositoryError::Conflict("task_comments".to_string()).into());
+            }
             let action = ActionPerformed::new(
                 actor,
                 "tasks.task_comment.update",

@@ -63,7 +63,7 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 
 The task's comments, observations and changes of status together, newest first (`GET /tasks/{id}/timeline`, `tasks_task_timeline_list`; whoever can read the task can read it). 30 at a time; "Mostrar mais" (`outline`) reads the next ones and moves the focus to the first of them.
 
-- **The field "Escreva um comentário"** with "Comentar" (`outline`) is on top, for a responsible or `task:update`. After sending, the field is empty and the toast says "Comentário adicionado."; a refused text stays typed.
+- **The field "Escreva um comentário"** with "Comentar" (`outline`) is on top, for a responsible or `task:update`. After sending, the field is empty and the toast says "Comentário adicionado."; a refused text stays typed. When the answer is lost, the list is read again, the text stays and an `Alert` says "Não recebemos a resposta do servidor. O comentário pode ter sido enviado. Confira no histórico antes de enviar de novo.".
 - **Each item** has who and when: "Ana criou a tarefa", "Ana mudou de A fazer para Em andamento", "Ana concluiu a tarefa", "Ana registrou uma observação"; a comment has the name over its text, line breaks kept and links clickable. "Integração" stands for an integration key.
 - **A comment** has "Editado" after its time once corrected. Only its author sees "Editar", which opens a dialog with the text. When it changed meanwhile, the API's message shows, the list is read again and what was typed stays.
 - **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)", "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
