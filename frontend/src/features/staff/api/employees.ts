@@ -12,6 +12,7 @@ import { ownEmployeeKeys } from "@/lib/account/employee-link";
 import { ACCESS_CHECK_INTERVAL } from "@/lib/account/queries";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isApiError } from "@/lib/api/api-error";
+import { mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { partnerKeys, partnerQueryOptions, type Partner, type PartnerType } from "@/lib/records/partners";
 
@@ -27,6 +28,8 @@ export type UpdateEmployeeBody = components["schemas"]["UpdateEmployeeBody"];
 export type EmployeeWithLaunches = Employee;
 export type Member = components["schemas"]["MemberDetailsData"];
 
+export const REGISTER_PARTNER_PATH = "/partners";
+export const EMPLOYEE_PARTNER_FORM = "employee";
 export const NOT_ADMITTED_YET = "not_admitted_yet";
 export const EMPLOYEES_PAGE_SIZE = 100;
 
@@ -148,12 +151,22 @@ export async function findPartnerByDocument(document: string, signal?: AbortSign
 
 export function useSavePartner() {
   const queryClient = useQueryClient();
+  const { companyId, send, renew } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
   return useMutation({
     mutationFn: async (input: { existing: Partner | null; document: string; name: string; phone: string | null }) => {
       if (!input.existing) {
         const body = { document: input.document, name: input.name, ...(input.phone ? { phone: input.phone } : {}), types: ["employee" as PartnerType] };
-        return dataOf(await api.POST("/partners", { body })).data;
+        return send(async (key) =>
+          dataOf(
+            await api.POST(REGISTER_PARTNER_PATH, {
+              body,
+              params: { header: { "Idempotency-Key": key } },
+              headers: companyHeaders(companyId),
+            }),
+          ).data,
+        );
       }
+      renew();
       if (input.existing.types.includes("employee")) return input.existing;
       return dataOf(
         await api.PATCH("/partners/{id}", {
@@ -163,6 +176,9 @@ export function useSavePartner() {
       ).data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
+    },
   });
 }
 

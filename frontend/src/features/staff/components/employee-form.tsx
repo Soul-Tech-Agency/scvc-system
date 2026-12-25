@@ -16,6 +16,7 @@ import {
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentInput } from "@/components/shared/document-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
@@ -35,17 +36,21 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { PARTNER_TYPE_LABELS, type Partner } from "@/lib/records/partners";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { checkDocument } from "@/lib/validators";
 
 import {
+  EMPLOYEE_PARTNER_FORM,
+  REGISTER_PARTNER_PATH,
   employeeQueryOptions,
   findPartnerByDocument,
   useEmployee,
@@ -121,6 +126,7 @@ const API_ERRORS: ApiErrorOptions<EmployeeInput> = {
     partner_forbidden: "alert",
     not_found: "alert",
     conflict: "alert",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -210,6 +216,8 @@ function EmployeeCreate() {
   const queryClient = useQueryClient();
   const canReadPartner = useCan("partner:read");
   const savePartner = useSavePartner();
+  const { renew: renewKey } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
+  const outcome = useRegisterOutcome();
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
   const [failure, setFailure] = useState<{ code: string; partnerId: string; salary: boolean } | null>(null);
@@ -299,6 +307,14 @@ function EmployeeCreate() {
       </Alert>
     ) : null;
 
+  const earlierRecord = (
+    <EarlierRecordActions
+      href={canReadPartner ? "/parceiros" : undefined}
+      label="Ver parceiros"
+      onRegisterAsNew={renewKey}
+    />
+  );
+
   const firstMonth = preview.data?.months[0]?.reference_month ?? previousMonthOf(todayIn().slice(0, 7));
   const secondMonth = preview.data?.months[1]?.reference_month ?? nextMonthOf(firstMonth);
 
@@ -372,6 +388,7 @@ function EmployeeCreate() {
       fields: ["kind", "job_title", "admitted_on", "notes"],
       render: () => (
         <div className="flex flex-col gap-4">
+          {withSalary ? null : earlierRecord}
           {withSalary ? null : forbiddenAlert}
           {failure?.code === "employee_exists" ? (
             <TextLink href={`${EMPLOYEES_PATH}?parceiro=${failure.partnerId}&situacao=all`} className="self-start">
@@ -466,6 +483,7 @@ function EmployeeCreate() {
       appliesWhen: (values) => canSetSalary && kindOf(values.kind) !== "day_laborer",
       render: () => (
         <div className="flex flex-col gap-4">
+          {earlierRecord}
           {forbiddenAlert}
           <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
           {preview.data && preview.data.months.length > 0 ? (
@@ -510,7 +528,10 @@ function EmployeeCreate() {
       if (error.status === 403) {
         throw new ApiError({ ...error, code: "partner_forbidden", message: `${error.message} ${PARTNER_PERMISSION}` });
       }
-      if (error.code === "not_found") void queryClient.invalidateQueries({ queryKey: partnerSearchKey(values.document) });
+      if (error.code === "not_found" || mayHaveBeenSaved(error)) {
+        void queryClient.invalidateQueries({ queryKey: partnerSearchKey(values.document) });
+      }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
     return saved.current;
@@ -853,7 +874,8 @@ function EmployeeEdit({ id }: { id: string }) {
 
 export function EmployeeCreatePage() {
   const canCreate = useCan("employee:create");
-  return canCreate ? <EmployeeCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <EmployeeCreate key={companyId} /> : <ForbiddenState />;
 }
 
 export function EmployeeEditPage({ id }: { id: string }) {

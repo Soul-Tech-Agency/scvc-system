@@ -163,10 +163,20 @@ flowchart TD
 | 403 | `Alert` destructive in step 2: the API's message; when the cause is the partner part, the line "O cadastro de parceiros pede outra permissão. Fale com um dono da companhia." |
 | 404 `not_found` (the partner was removed meanwhile) | `Alert` destructive with the API's message; the search runs again |
 | 409 `conflict` (edit: the employee was changed at the same time) | `Alert` destructive with the API's message and "Atualizar", which reads the employee again |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Network failure (edit, and the `POST /employees` and `PATCH /partners` of a register) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer on the `POST /partners` (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200) on the `POST /partners` | the person is the one just sent, since the CPF is unique: the register goes on to `POST /employees` |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with the API's message; under it, the link "Ver parceiros", in another tab (only with `partner:read`), and the button "Registrar outro"; what was typed stays |
 | No permission | `ForbiddenState` |
 | Not found (edit) | the not-found state (6.7), "Voltar para funcionários" |
 | Loading (edit) | skeleton of the two sections |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/partners`, of this form (`employee`), apart from the one of the partner's form. It is renewed when the search by CPF finds the person, and when the employee is registered.
+- After a lost answer or an earlier record the partners, and the search by CPF, are read again.
 
 ## Responsive
 
@@ -178,6 +188,7 @@ flowchart TD
 - The result of the search by CPF is a polite status: "Cadastro encontrado: João da Silva." or "Nenhum cadastro com este CPF."
 - A read-only name and celular are `dl` pairs, not disabled inputs.
 - The counter of the observations updates politely, at most once per second.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver parceiros" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

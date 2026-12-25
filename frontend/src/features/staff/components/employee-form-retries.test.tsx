@@ -1,0 +1,193 @@
+import { act, configure, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
+import { setActiveCompanyId } from "@/lib/active-company";
+import { notify } from "@/lib/notify";
+import { partnerKeys } from "@/lib/records/partners";
+import { aCompany, aPartner, aPartnerListItem, errorBody, pageOf } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import {
+  LOST,
+  REUSED,
+  formAlert,
+  hold,
+  lose,
+  open,
+  press,
+  serveRegister,
+  type,
+} from "@/test/register-retries";
+import { restrictedTo } from "@/test/render";
+
+import { anEmployee } from "../test/factories";
+import { jsonOf } from "../test/helpers";
+import { EmployeeCreatePage } from "./employee-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const SUBMIT = "Cadastrar funcionário";
+const saved = aPartner({ id: "new-partner", name: "José da Silva", document: "52998224725", types: ["employee"] });
+const page = (
+  <NuqsTestingAdapter hasMemory>
+    <EmployeeCreatePage />
+  </NuqsTestingAdapter>
+);
+const CLERK = restrictedTo("employee:create", "partner:create");
+
+function serve() {
+  const employees: Record<string, unknown>[] = [];
+  const world = serveRegister("/partners", { data: saved });
+  server.use(
+    http.get("/partners", ({ response }) =>
+      response(200).json(pageOf(world.saved.size > 0 ? [aPartnerListItem(saved)] : [])),
+    ),
+    http.post("/employees", async ({ request, response }) => {
+      employees.push(await jsonOf(request));
+      return response(201).json({ data: anEmployee({ id: "new-employee" }) });
+    }),
+  );
+  return { world, employees };
+}
+
+async function fill(document = "52998224725") {
+  await userEvent.type(await screen.findByLabelText("CPF ou CNPJ"), document);
+  await type("Nome", "José da Silva");
+  await press("Continuar");
+  await userEvent.type(await screen.findByLabelText("Função"), "Operador");
+}
+
+const finished = () => waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+const pendingKeys = () => Object.keys(window.sessionStorage).filter((name) => name.startsWith("chave_envio:"));
+
+beforeEach(() => {
+  resetNavigation();
+  window.sessionStorage.clear();
+  setActiveCompanyId("c1");
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("the person of a new employee, sent again", () => {
+  it("goes on with the person saved first when the member can't look partners up", async () => {
+    const { world, employees } = serve();
+    open(page, CLERK);
+    await fill();
+    await lose(world, SUBMIT);
+    await waitFor(() => expect(formAlert()).toHaveFocus());
+    expect(employees).toEqual([]);
+
+    await press(SUBMIT);
+    await finished();
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.sent[0].company).toBe("c1");
+    expect(world.saved.size).toBe(1);
+    expect(employees).toMatchObject([{ partner_id: "new-partner" }]);
+    expect(pendingKeys()).toEqual([]);
+  });
+
+  it("reads the partners again after a lost answer", async () => {
+    const { world } = serve();
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    open(page, CLERK);
+    await fill();
+    await lose(world, SUBMIT);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: partnerKeys.all });
+  });
+
+  it("sends for the company the form shows, and starts clean in another", async () => {
+    const { world } = serve();
+    const inCompany = (id: string) => (
+      <ActiveCompanyProvider value={{ company: aCompany({ id }), membership: CLERK }}>{page}</ActiveCompanyProvider>
+    );
+    const { rerender } = open(inCompany("c1"), CLERK);
+    await fill();
+    act(() => setActiveCompanyId("c2"));
+    await lose(world, SUBMIT);
+    expect(world.sent[0].company).toBe("c1");
+
+    rerender(<NuqsTestingAdapter hasMemory>{inCompany("c2")}</NuqsTestingAdapter>);
+    expect(await screen.findByLabelText("CPF ou CNPJ")).toHaveValue("");
+  });
+
+  it("takes the person found by the document, and leaves no pending key", async () => {
+    const { world, employees } = serve();
+    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    await fill();
+    await lose(world, SUBMIT);
+    await press(SUBMIT);
+    await finished();
+    expect(world.sent).toHaveLength(1);
+    expect(employees).toMatchObject([{ partner_id: "new-partner" }]);
+    expect(pendingKeys()).toEqual([]);
+  });
+
+  it("asks when the person was changed, and saves another only when asked", async () => {
+    const { world } = serve();
+    open(page, CLERK);
+    await fill();
+    await lose(world, SUBMIT);
+    await press("Voltar");
+    await type("Nome", "José da Silva Neto");
+    await press("Continuar");
+    await press(SUBMIT);
+    await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
+    expect(world.sent[1].key).toBe(world.sent[0].key);
+    expect(screen.queryByRole("link", { name: /^Ver parceiros/ })).not.toBeInTheDocument();
+
+    await press("Registrar outro");
+    await finished();
+    expect(world.sent[2].key).not.toBe(world.sent[0].key);
+  });
+
+  it("links to the partners of who can open them", async () => {
+    const { world } = serve();
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([]))));
+    world.removed = true;
+    world.resent = true;
+    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    await fill();
+    await press(SUBMIT);
+    expect(await screen.findByRole("link", { name: "Ver parceiros (abre em outra aba)" })).toHaveAttribute(
+      "href",
+      "/parceiros",
+    );
+  });
+
+  it("keeps the refusal of a document already in use on its field", async () => {
+    serve();
+    server.use(
+      http.post("/partners", ({ response }) =>
+        response.untyped(Response.json(errorBody("partner_document_in_use", "Já existe."), { status: 409 })),
+      ),
+    );
+    open(page, CLERK);
+    await fill();
+    await press(SUBMIT);
+    expect(await screen.findByLabelText("CPF ou CNPJ")).toHaveAccessibleDescription(/Já existe um parceiro com este CPF/);
+    expect(pendingKeys()).toEqual([]);
+  });
+
+  it("tells a lost answer once in a toast when the form was left", async () => {
+    const { world } = serve();
+    const error = vi.spyOn(notify, "error");
+    const release = hold(world);
+    world.answers = false;
+    const view = open(page, CLERK);
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(world.sent).toHaveLength(1));
+    view.unmount();
+    release();
+    await waitFor(() => expect(error).toHaveBeenCalledWith(LOST));
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+});
