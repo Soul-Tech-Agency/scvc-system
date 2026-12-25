@@ -21,6 +21,8 @@ env:
     src/features/dashboard/components/card-editor.test.tsx
     src/features/dashboard/components/dashboard-page.test.tsx
     src/features/finance/components/signed-copies-parts.test.tsx
+    src/features/finance/components/purchase-page.test.tsx
+    src/features/staff/components/employee-form.test.tsx
 
 defaults:
   run:
