@@ -13,6 +13,8 @@ const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
 const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
+const STEP: &str = "0190a8a8-7b1c-7c3e-8f00-000000000033";
+const COMMENT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000034";
 const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
 const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
 const OTHER_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
@@ -23,6 +25,22 @@ const UNTITLED_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b3";
 const EMPLOYEE_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b4";
 const FORBIDDEN_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b5";
 const OTHER_CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000099";
+
+fn by_an_employee() -> Value {
+    json!({
+        "kind": "employee", "id": EMPLOYEE, "user_id": null, "name": "Funcionário",
+        "member": true, "access": true, "status": "active",
+    })
+}
+
+fn timeline_entry() -> Value {
+    json!({
+        "kind": "comment", "id": COMMENT, "at": "2026-12-20T12:00:00Z", "author": by_an_employee(),
+        "integration": false,
+        "comment": { "text": "Entrega na terça", "edited_at": null, "editable": true },
+        "observation": null, "status": null, "concluded_on": null,
+    })
+}
 
 async fn full() -> (super::Server, Shared) {
     let ledger = Shared::default();
@@ -76,6 +94,34 @@ async fn full() -> (super::Server, Shared) {
                         "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
                     } }))
                     .into_response()
+                }),
+            )
+            .route(
+                "/tasks/{id}/comments/{comment}",
+                get(|Path((_, id)): Path<(String, String)>| async move {
+                    if id != COMMENT {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    Json(json!({ "data": {
+                        "id": COMMENT, "at": "2026-12-20T12:00:00Z", "author": null,
+                        "text": "Entrega na terça", "edited_at": null, "editable": true,
+                    } })).into_response()
+                }),
+            )
+            .route(
+                "/tasks/{id}/timeline",
+                get(|| async {
+                    Json(json!({ "data": [timeline_entry()], "next_cursor": "1.comment.x" }))
+                }),
+            )
+            .route(
+                "/tasks/{id}/steps",
+                get(|| async {
+                    Json(json!({ "data": [
+                        { "id": STEP, "text": "Medir", "position": 1, "done": false, "done_by": null },
+                        { "id": OTHER_CONNECTION, "text": "Cotar", "position": 2, "done": true,
+                          "done_by": by_an_employee() },
+                    ] }))
                 }),
             )
             .route(
@@ -1446,6 +1492,69 @@ async fn a_new_request_without_a_task_shows_no_task_line() {
     for task in [None, Some(Value::Null)] {
         assert_eq!(new_request_lines(task).await, json!([]));
     }
+}
+
+#[tokio::test]
+async fn a_step_of_a_task_is_previewed_from_the_list_of_its_steps() {
+    let (server, _) = full().await;
+    let path = json!({ "id": TASK, "step_id": STEP });
+    let items = json!([
+        { "operation_id": "tasks_task_step_register", "path_params": { "id": TASK }, "body": { "text": "Cotar" } },
+        { "operation_id": "tasks_task_step_update", "path_params": path, "body": { "done": true } },
+    ]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["after"]["text"], "Cotar");
+    assert_eq!(answer["items"][1]["after"]["done"], true);
+
+    let removal = |step: &str| json!([{ "operation_id": "tasks_task_step_remove", "path_params": { "id": TASK, "step_id": step } }]);
+    let (error, answer) = preview(&server, FULL, removal(STEP)).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["text"], "Medir");
+    let (error, _) = preview(&server, FULL, removal(TASK)).await;
+    assert!(error);
+}
+
+#[tokio::test]
+async fn the_steps_never_name_the_employee_who_did_them() {
+    let (server, _) = full().await;
+    let steps = json!({ "operation_id": "tasks_task_step_list", "path": { "id": TASK } });
+    let (error, answer) = server.call_as(FULL, "read", steps).await;
+    assert!(!error, "{answer}");
+    assert!(answer.contains("Cotar"), "{answer}");
+    assert!(!answer.contains("Funcionário"), "{answer}");
+    assert!(!answer.contains(EMPLOYEE), "{answer}");
+}
+
+#[tokio::test]
+async fn the_timeline_never_names_the_employee_and_says_there_is_more() {
+    let (server, _) = full().await;
+    let read = json!({ "operation_id": "tasks_task_timeline_list", "path": { "id": TASK } });
+    let (error, answer) = server.call_as(FULL, "read", read).await;
+    assert!(!error, "{answer}");
+    assert!(answer.contains("Entrega na terça"), "{answer}");
+    assert!(answer.contains("1.comment.x"), "{answer}");
+    assert!(!answer.contains("Funcionário"), "{answer}");
+    assert!(!answer.contains(EMPLOYEE), "{answer}");
+}
+
+#[tokio::test]
+async fn the_correction_of_a_comment_is_previewed_with_the_text_it_has_now() {
+    let (server, _) = full().await;
+    let correction = |comment: &str| {
+        json!([{
+            "operation_id": "tasks_task_comment_update",
+            "path_params": { "id": TASK, "comment_id": comment },
+            "body": { "text": "Entrega na quarta" },
+        }])
+    };
+    let (error, answer) = preview(&server, FULL, correction(COMMENT)).await;
+    assert!(!error, "{answer}");
+    let shown = answer["items"][0].to_string();
+    assert!(shown.contains("Entrega na terça"), "{answer}");
+    assert!(shown.contains("Entrega na quarta"), "{answer}");
+    let (error, answer) = preview(&server, FULL, correction(STEP)).await;
+    assert!(error, "{answer}");
 }
 
 #[tokio::test]

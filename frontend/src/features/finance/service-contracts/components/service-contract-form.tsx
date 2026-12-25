@@ -1112,13 +1112,14 @@ function ServiceContractEdit({ id }: { id: string }) {
 const prefillParsers = { cliente: parseAsString, produto: parseAsString, safra: parseAsString };
 
 function ServiceContractCreate() {
+  const canReadContracts = useCan("service_contract:read");
   const [url] = useQueryStates(prefillParsers);
   const [prefill] = useState<Prefill>(() => ({ partner: url.cliente, product: url.produto, harvest: url.safra }));
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={SERVICE_FORM_TEXTS.newTitle}
-        breadcrumb={<PageBreadcrumb trail={[LIST_CRUMB]} current={SERVICE_FORM_TEXTS.newTitle} />}
+        breadcrumb={<PageBreadcrumb trail={[canReadContracts ? LIST_CRUMB : { label: LIST_CRUMB.label }]} current={SERVICE_FORM_TEXTS.newTitle} />}
       />
       <ServiceContractCreateForm prefill={prefill} />
     </div>

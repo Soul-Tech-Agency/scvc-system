@@ -1,14 +1,16 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
+import { aCompany, aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { restrictedTo } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { anEmployee } from "../test/factories";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
@@ -272,6 +274,48 @@ describe("EmployeeEditPage, salary", () => {
     expect(await screen.findByLabelText(/Observações/)).toBeInTheDocument();
     expect(screen.queryByText("Salário")).not.toBeInTheDocument();
     expect(screen.queryByText(/ainda não tem salário/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the salary reads of the form when another tab changed the company", () => {
+  function recordReads() {
+    const reads = new Set<string>();
+    const seen = (request: Request) =>
+      reads.add(`${new URL(request.url).pathname} ${request.headers.get("X-Company-Id")}`);
+    server.use(
+      http.get("/employees", ({ request, response }) => {
+        seen(request);
+        return response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } });
+      }),
+      http.get("/categories", ({ request, response }) => {
+        seen(request);
+        return response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } });
+      }),
+      http.get("/employees/salary-preview", ({ request, response }) => {
+        seen(request);
+        return response(200).json({ data: { today: "2026-10-16", months: [], paid_reference_month: null } });
+      }),
+    );
+    setActiveCompanyId("c2");
+    return reads;
+  }
+
+  it("reads the last category and the due dates of a new employee in the company of the form", async () => {
+    const reads = recordReads();
+    renderInCompany(
+      <NuqsTestingAdapter>
+        <EmployeeCreatePage />
+      </NuqsTestingAdapter>,
+      { company: aCompany({ id: "c1" }) },
+    );
+    await waitFor(() => expect(reads).toEqual(new Set(["/employees c1", "/employees/salary-preview c1"])));
+  });
+
+  it("reads the categories and the due dates of an edit in the company of the form", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    const reads = recordReads();
+    renderInCompany(<EmployeeEditPage id={anEmployee().id} />, { company: aCompany({ id: "c1" }) });
+    await waitFor(() => expect(reads).toEqual(new Set(["/categories c1", "/employees/salary-preview c1"])));
   });
 });
 
