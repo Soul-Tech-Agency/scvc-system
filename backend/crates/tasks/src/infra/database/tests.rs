@@ -29,7 +29,7 @@ use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
-use crate::enterprise::entities::task_step::{MAX_STEPS, TaskStep};
+use crate::enterprise::entities::task_step::{MAX_STEPS, StepMove, TaskStep};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
@@ -1747,7 +1747,54 @@ async fn a_tasks_responsibles_are_found_by_task_id_through_an_index(pool: PgPool
     );
 }
 
+fn to(place: usize) -> Option<StepMove> {
+    Some(StepMove {
+        place,
+        seen_place: None,
+        seen_neighbour: None,
+    })
+}
+
 impl Db {
+    /// Runs `write` while another transaction holds the task, proves it waits for the lock, runs
+    /// `meanwhile` in that transaction, and only then lets `write` go on.
+    async fn behind_the_lock<T: Send + 'static>(
+        &self,
+        task: &Task,
+        meanwhile: &'static str,
+        write: impl Future<Output = T> + Send + 'static,
+    ) -> T {
+        let mut holder = self.pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM tasks.tasks WHERE id = $1 FOR UPDATE")
+            .bind(task.id())
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let running = tokio::spawn(write);
+        let mut waiting = 0_i64;
+        for _ in 0..500 {
+            waiting = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(waiting, 1, "the write doesn't wait for the task's lock");
+        sqlx::query(meanwhile)
+            .bind(task.id())
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        holder.commit().await.unwrap();
+        running.await.unwrap()
+    }
+
     async fn step(&self, task: &Task, text: &str) -> TaskStep {
         let step = TaskStep::new(self.company_id, task.id(), text, Uuid::now_v7()).unwrap();
         let added = PgTaskStepRepository::new(self.pool.clone())
@@ -1783,11 +1830,8 @@ async fn steps_keep_their_order_and_a_stale_one_conflicts_without_changing_anyth
     let joao = Uuid::now_v7();
     last.mark(true, joao);
 
-    steps
-        .update(&last, Some(1), audit(last.id()))
-        .await
-        .unwrap();
-    let stale_update = steps.update(&last, Some(3), audit(last.id())).await;
+    steps.update(&last, to(1), audit(last.id())).await.unwrap();
+    let stale_update = steps.update(&last, to(3), audit(last.id())).await;
     let stale_removal = steps.remove(&last, audit(last.id())).await;
 
     assert!(matches!(stale_update, Err(RepositoryError::Conflict(_))));
@@ -1820,16 +1864,69 @@ async fn two_simultaneous_steps_never_pass_the_limit(pool: PgPool) {
         db.step(&task, "Passo").await;
     }
     let steps = PgTaskStepRepository::new(pool.clone());
-    let new = || TaskStep::new(db.company_id, task.id(), "Último", Uuid::now_v7()).unwrap();
-    let (one, two) = (new(), new());
+    let last = TaskStep::new(db.company_id, task.id(), "Último", Uuid::now_v7()).unwrap();
 
-    let (first, second) = tokio::join!(
-        steps.add(&one, audit(one.id())),
-        steps.add(&two, audit(two.id()))
-    );
+    let added = db
+        .behind_the_lock(
+            &task,
+            "INSERT INTO tasks.task_steps
+               (id, company_id, task_id, text, position, created_by, created_at)
+             SELECT gen_random_uuid(), company_id, id, 'Outro', 1000, requester_id, now()
+             FROM tasks.tasks WHERE id = $1",
+            async move { steps.add(&last, audit(last.id())).await },
+        )
+        .await;
 
-    assert_ne!(first.unwrap(), second.unwrap());
+    assert!(!added.unwrap());
     assert_eq!(db.step_texts(&task).await.len(), MAX_STEPS);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_simultaneous_moves_are_made_one_after_the_other(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let first = db.step(&task, "Um").await;
+    let second = db.step(&task, "Dois").await;
+    let third = db.step(&task, "Três").await;
+    const FIRST_GOES_LAST: &str = "UPDATE tasks.task_steps
+         SET position = CASE text WHEN 'Um' THEN 3 WHEN 'Dois' THEN 1 ELSE 2 END
+         WHERE task_id = $1";
+    let up = |seen_neighbour: Option<Uuid>| {
+        let steps = PgTaskStepRepository::new(pool.clone());
+        let (third, action) = (third.clone(), audit(third.id()));
+        let step_move = StepMove {
+            place: 2,
+            seen_place: seen_neighbour.map(|_| 3),
+            seen_neighbour,
+        };
+        async move { steps.update(&third, Some(step_move), action).await }
+    };
+
+    let stale = db
+        .behind_the_lock(&task, FIRST_GOES_LAST, up(Some(second.id())))
+        .await;
+
+    assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+    assert_eq!(db.step_texts(&task).await, ["Dois", "Três", "Um"]);
+    let moves = PgTaskStepRepository::new(pool.clone());
+    let (one, two) = tokio::join!(
+        moves.update(&first, to(1), audit(first.id())),
+        moves.update(&second, to(3), audit(second.id()))
+    );
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(db.step_texts(&task).await, ["Um", "Três", "Dois"]);
+    let places: Vec<i32> = sqlx::query_scalar(
+        "SELECT position FROM tasks.task_steps WHERE task_id = $1 ORDER BY position",
+    )
+    .bind(task.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(places, [1, 2, 3]);
 }
 
 #[sqlx::test(migrations = false)]

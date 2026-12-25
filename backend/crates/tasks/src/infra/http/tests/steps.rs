@@ -102,6 +102,11 @@ async fn ac25_who_may_write_each_thing(pool: PgPool) {
             requester_who_cannot_open,
             [no; 6],
         ),
+        (
+            "updater who cannot read tasks",
+            As::Member(api.pedro, &["task:update"]),
+            [yes, made, yes, yes, yes, yes],
+        ),
         ("reader", reader, [yes, no, no, no, no, no]),
         ("member without the task", without_the_task, [no; 6]),
         ("integration key", key, [no; 6]),
@@ -223,4 +228,94 @@ async fn the_51st_step_is_refused_and_the_steps_stay_on_a_concluded_task(pool: P
     assert_eq!(answer["error"]["code"], "task_step_limit");
     assert_eq!(concluded, StatusCode::OK);
     assert_eq!(texts(&listed).len(), 50);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_former_or_terminated_responsible_no_longer_works_on_the_steps(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let luiz = api.hire("Luiz", Some(api.pedro));
+    let task = api
+        .created(
+            As::Owner,
+            "/tasks",
+            json!({
+                "title": "Varrer",
+                "area_id": area["id"],
+                "responsibles": [
+                    { "kind": "member", "id": api.joao },
+                    { "kind": "employee", "id": luiz }
+                ]
+            }),
+        )
+        .await;
+    let step = step_uri(&task, &api.steps(&task, &["Um"]).await[0]);
+    let tick = async |who| {
+        let (listed, _) = api.call(who, Method::GET, &uri(&task), None).await;
+        let (added, _) = api
+            .call(
+                who,
+                Method::POST,
+                &uri(&task),
+                Some(json!({ "text": "Dois" })),
+            )
+            .await;
+        let (ticked, _) = api
+            .call(who, Method::PATCH, &step, Some(json!({ "done": true })))
+            .await;
+        [listed, added, ticked]
+    };
+    let (joao, pedro) = (As::Member(api.joao, NOBODY), As::Member(api.pedro, NOBODY));
+    let works = [StatusCode::OK, StatusCode::CREATED, StatusCode::OK];
+    assert_eq!(tick(joao).await, works);
+    assert_eq!(tick(pedro).await, works);
+
+    api.employees.terminate(api.company_id, luiz, day(-1));
+    let (changed, _) = api
+        .owner(
+            Method::PATCH,
+            &format!("/tasks/{}", task["id"].as_str().unwrap()),
+            Some(json!({ "responsibles": [{ "kind": "employee", "id": luiz }] })),
+        )
+        .await;
+
+    assert_eq!(changed, StatusCode::OK);
+    assert_eq!(tick(joao).await, [StatusCode::FORBIDDEN; 3]);
+    assert_eq!(tick(pedro).await, [StatusCode::FORBIDDEN; 3]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_asked_on_an_old_list_conflicts_and_the_audit_says_the_real_place(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+    let steps = api.steps(&task, &["Um", "Dois", "Três"]).await;
+    let last = step_uri(&task, &steps[2]);
+    let up = json!({ "position": 2, "seen_position": 3, "seen_neighbour_id": steps[1]["id"] });
+
+    let (first, _) = api.owner(Method::PATCH, &last, Some(up)).await;
+    let (again, answer) = api
+        .owner(
+            Method::PATCH,
+            &step_uri(&task, &steps[0]),
+            Some(json!({ "position": 2, "seen_position": 1, "seen_neighbour_id": steps[1]["id"] })),
+        )
+        .await;
+    let (renamed, _) = api
+        .owner(
+            Method::PATCH,
+            &last,
+            Some(json!({ "text": "Quatro", "seen_text": "Dois" })),
+        )
+        .await;
+    let (_, order) = api.owner(Method::GET, &uri(&task), None).await;
+
+    assert_eq!(first, StatusCode::OK);
+    assert_eq!(again, StatusCode::CONFLICT);
+    assert_eq!(answer["error"]["code"], "conflict");
+    assert_eq!(renamed, StatusCode::CONFLICT);
+    assert_eq!(texts(&order), ["Um", "Três", "Dois"]);
+    let moved = actions(&pool).await.pop().unwrap();
+    assert_eq!(moved.before.unwrap()["position"], 3);
+    assert_eq!(moved.after.unwrap()["position"], 2);
 }

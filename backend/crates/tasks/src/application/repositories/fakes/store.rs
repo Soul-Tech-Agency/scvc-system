@@ -24,7 +24,7 @@ use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
-use crate::enterprise::entities::task_step::{MAX_STEPS, TaskStep, moved};
+use crate::enterprise::entities::task_step::{MAX_STEPS, StepMove, TaskStep, moved};
 use crate::enterprise::value_objects::brasilia::brasilia_date;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::person_ref::Me;
@@ -750,23 +750,26 @@ impl TaskStepRepository for FakeStore {
     async fn update(
         &self,
         step: &TaskStep,
-        place: Option<usize>,
+        step_move: Option<StepMove>,
         action: ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut steps = self.steps.lock().unwrap();
+        let ids: Vec<Uuid> = steps
+            .iter()
+            .filter(|other| other.task_id() == step.task_id())
+            .map(TaskStep::id)
+            .collect();
+        if step_move.is_some_and(|step_move| !step_move.still_holds(&ids, step.id())) {
+            return Err(conflict("task_steps"));
+        }
         let stored = steps
             .iter_mut()
             .find(|stored| stored.id() == step.id() && stored.version() == step.version())
             .ok_or_else(|| conflict("task_steps"))?;
         *stored = step.clone();
         stored.bump_version();
-        if let Some(place) = place {
-            let ids: Vec<Uuid> = steps
-                .iter()
-                .filter(|other| other.task_id() == step.task_id())
-                .map(TaskStep::id)
-                .collect();
-            let order = moved(&ids, step.id(), place);
+        if let Some(step_move) = step_move {
+            let order = moved(&ids, step.id(), step_move.place);
             steps.sort_by_key(|step| order.iter().position(|id| *id == step.id()));
         }
         self.actions.lock().unwrap().push(action);

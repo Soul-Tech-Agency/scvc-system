@@ -1,9 +1,10 @@
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, TaskStepsResponse, access, found, require, step_state, steps_of};
 use crate::application::usecases::labels::Lookups;
+use crate::enterprise::entities::task_step::StepMove;
 
 pub struct UpdateTaskStepRequest {
     pub task_id: Uuid,
@@ -11,6 +12,9 @@ pub struct UpdateTaskStepRequest {
     pub text: Option<String>,
     pub position: Option<i32>,
     pub done: Option<bool>,
+    pub seen_text: Option<String>,
+    pub seen_position: Option<i32>,
+    pub seen_neighbour_id: Option<Uuid>,
 }
 
 pub struct UpdateTaskStepUseCase {
@@ -53,6 +57,9 @@ impl UpdateTaskStepUseCase {
         let (mut step, place) = found(steps, request.step_id)?;
         let before = step_state(&step, place);
         if let Some(text) = &request.text {
+            if request.seen_text.is_some_and(|seen| seen != step.text()) {
+                return Err(RepositoryError::Conflict("task_steps".to_string()).into());
+            }
             step.rename(text)?;
         }
         if let Some(done) = request.done {
@@ -64,14 +71,19 @@ impl UpdateTaskStepUseCase {
         };
         let after = step_state(&step, wanted);
         if before != after {
+            let step_move = (wanted != place).then(|| StepMove {
+                place: wanted,
+                seen_place: request
+                    .seen_position
+                    .map(|seen| usize::try_from(seen).unwrap_or(0)),
+                seen_neighbour: request.seen_neighbour_id,
+            });
             let action =
                 ActionPerformed::new(actor, "tasks.task_step.update", "task_step", step.id())
                     .before(before)
                     .after(after)
                     .personal_fields(PERSONAL_FIELDS);
-            repository
-                .update(&step, (wanted != place).then_some(wanted), action)
-                .await?;
+            repository.update(&step, step_move, action).await?;
         }
         steps_of(&self.lookups, actor, request.task_id).await
     }
@@ -115,6 +127,9 @@ mod tests {
                 text: None,
                 position: None,
                 done: None,
+                seen_text: None,
+                seen_position: None,
+                seen_neighbour_id: None,
             }
         }
 
@@ -228,6 +243,39 @@ mod tests {
             }))
         ));
         assert!(case.world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rename_or_a_move_asked_on_an_old_list_conflicts_and_writes_nothing() {
+        let case = case();
+        let owner = case.world.owner();
+        let [first, second, third] = case.steps[..] else {
+            panic!("three steps");
+        };
+        let rename = |seen: &str| UpdateTaskStepRequest {
+            text: Some("Medir o vão".to_string()),
+            seen_text: Some(seen.to_string()),
+            ..case.request(0)
+        };
+        let up = |seen: i32, neighbour: Uuid| UpdateTaskStepRequest {
+            position: Some(seen - 1),
+            seen_position: Some(seen),
+            seen_neighbour_id: Some(neighbour),
+            ..case.request(2)
+        };
+
+        for request in [rename("Mediu"), up(2, second), up(3, first), up(3, third)] {
+            assert!(matches!(
+                case.update(&owner, request).await,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ));
+        }
+        assert!(case.world.store.actions().is_empty());
+        case.update(&owner, rename("Medir")).await.unwrap();
+        assert_eq!(
+            case.update(&owner, up(3, second)).await.unwrap(),
+            ["Medir o vão", "Comprar", "Cotar"]
+        );
     }
 
     #[tokio::test]

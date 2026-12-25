@@ -49,6 +49,26 @@ pub fn moved(ids: &[Uuid], id: Uuid, place: usize) -> Vec<Uuid> {
     order
 }
 
+/// Where a step goes, with what the screen showed when it was asked: the step's own place and
+/// the step it changes places with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepMove {
+    pub place: usize,
+    pub seen_place: Option<usize>,
+    pub seen_neighbour: Option<Uuid>,
+}
+
+impl StepMove {
+    /// Whether `ids` still is the order the screen showed, as far as it was sent.
+    pub fn still_holds(&self, ids: &[Uuid], id: Uuid) -> bool {
+        let at = |place: usize| place.checked_sub(1).and_then(|index| ids.get(index));
+        self.seen_place.is_none_or(|place| at(place) == Some(&id))
+            && self
+                .seen_neighbour
+                .is_none_or(|neighbour| at(self.place) == Some(&neighbour))
+    }
+}
+
 impl TaskStep {
     pub fn new(
         company_id: Uuid,

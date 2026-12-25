@@ -6,9 +6,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
-use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
+use crate::application::repositories::traits::task_step_repository::{TaskStepRepository, placed};
 use crate::enterprise::entities::task_step::{
-    MAX_STEPS, StepDone, TaskStep, TaskStepRecord, moved,
+    MAX_STEPS, StepDone, StepMove, TaskStep, TaskStepRecord, moved,
 };
 
 #[derive(sqlx::FromRow)]
@@ -68,6 +68,22 @@ async fn lock_task(
     locked.map(|_| ()).ok_or_else(|| conflict("tasks"))
 }
 
+async fn order_of(conn: &mut PgConnection, step: &TaskStep) -> Result<Vec<Uuid>, RepositoryError> {
+    let ids = sqlx::query_scalar(
+        "SELECT id FROM tasks.task_steps WHERE task_id = $1 ORDER BY position, id",
+    )
+    .bind(step.task_id())
+    .fetch_all(conn)
+    .await?;
+    Ok(ids)
+}
+
+fn place_in(ids: &[Uuid], id: Uuid) -> Option<usize> {
+    ids.iter()
+        .position(|other| *other == id)
+        .map(|index| index + 1)
+}
+
 fn expect_one(affected: u64) -> Result<(), RepositoryError> {
     if affected == 1 {
         Ok(())
@@ -105,7 +121,8 @@ impl TaskStepRepository for PgTaskStepRepository {
         .bind(step.task_id())
         .fetch_one(&mut *tx)
         .await?;
-        if usize::try_from(taken).unwrap_or(usize::MAX) >= MAX_STEPS {
+        let taken = usize::try_from(taken).unwrap_or(usize::MAX);
+        if taken >= MAX_STEPS {
             return Ok(false);
         }
         sqlx::query(
@@ -122,7 +139,7 @@ impl TaskStepRepository for PgTaskStepRepository {
         .bind(step.created_at())
         .execute(&mut *tx)
         .await?;
-        outbox::enqueue(&mut tx, &action, &[]).await?;
+        outbox::enqueue(&mut tx, &placed(action, None, Some(taken + 1)), &[]).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -130,7 +147,7 @@ impl TaskStepRepository for PgTaskStepRepository {
     async fn update(
         &self,
         step: &TaskStep,
-        place: Option<usize>,
+        step_move: Option<StepMove>,
         action: ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -150,24 +167,26 @@ impl TaskStepRepository for PgTaskStepRepository {
         .execute(&mut *tx)
         .await?;
         expect_one(updated.rows_affected())?;
-        if let Some(place) = place {
-            let ids: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM tasks.task_steps WHERE task_id = $1 ORDER BY position, id",
-            )
-            .bind(step.task_id())
-            .fetch_all(&mut *tx)
-            .await?;
+        let ids = order_of(&mut tx, step).await?;
+        let before = place_in(&ids, step.id());
+        let mut after = before;
+        if let Some(step_move) = step_move {
+            if !step_move.still_holds(&ids, step.id()) {
+                return Err(conflict("task_steps"));
+            }
+            let order = moved(&ids, step.id(), step_move.place);
+            after = place_in(&order, step.id());
             sqlx::query(
                 "UPDATE tasks.task_steps AS step SET position = place.position::integer
                  FROM unnest($2::uuid[]) WITH ORDINALITY AS place (id, position)
                  WHERE step.task_id = $1 AND step.id = place.id",
             )
             .bind(step.task_id())
-            .bind(moved(&ids, step.id(), place))
+            .bind(order)
             .execute(&mut *tx)
             .await?;
         }
-        outbox::enqueue(&mut tx, &action, &[]).await?;
+        outbox::enqueue(&mut tx, &placed(action, before, after), &[]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -179,6 +198,7 @@ impl TaskStepRepository for PgTaskStepRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_task(&mut tx, step.company_id(), step.task_id()).await?;
+        let place = place_in(&order_of(&mut tx, step).await?, step.id());
         let removed = sqlx::query(
             "DELETE FROM tasks.task_steps
              WHERE company_id = $1 AND task_id = $2 AND id = $3 AND version = $4",
@@ -190,7 +210,7 @@ impl TaskStepRepository for PgTaskStepRepository {
         .execute(&mut *tx)
         .await?;
         expect_one(removed.rows_affected())?;
-        outbox::enqueue(&mut tx, &action, &[]).await?;
+        outbox::enqueue(&mut tx, &placed(action, place, None), &[]).await?;
         tx.commit().await?;
         Ok(())
     }

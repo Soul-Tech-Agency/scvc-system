@@ -32,7 +32,8 @@ fn step_state(step: &TaskStep, place: usize) -> Value {
     })
 }
 
-/// What the caller may do with the steps of a task he can open (ADR 0054 D6).
+/// What the caller may do with the steps of a task: with `task:update` it only has to exist in
+/// the company, as in the change of status; without it, he must be able to open it (ADR 0054 D6).
 struct Access {
     user_id: Uuid,
     works: bool,
@@ -49,8 +50,16 @@ fn require(allowed: bool) -> Result<(), UseCaseError> {
 
 async fn access(lookups: &Lookups, actor: &Actor, task_id: Uuid) -> Result<Access, UseCaseError> {
     let user_id = actor.caller().require_user()?;
-    let task = visible_task(lookups, actor, task_id).await?;
     let updates = actor.has(PERMISSION);
+    let task = if updates {
+        lookups
+            .tasks
+            .find(actor.company_id(), task_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("task"))?
+    } else {
+        visible_task(lookups, actor, task_id).await?
+    };
     let in_scope = actor.scope_allows(PERMISSION);
     let responsible = !updates
         && in_scope

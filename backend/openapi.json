@@ -60217,7 +60217,7 @@
             }
           },
           "403": {
-            "description": "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
             "content": {
               "application/json": {
                 "schema": {
@@ -60227,7 +60227,7 @@
             }
           },
           "404": {
-            "description": "With `task:read`, no such task in the company (`not_found`)",
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60329,7 +60329,7 @@
             }
           },
           "404": {
-            "description": "With `task:read`, no such task in the company (`not_found`)",
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60442,7 +60442,7 @@
             }
           },
           "404": {
-            "description": "No such step in the task, or, with `task:read`, no such task in the company (`not_found`)",
+            "description": "No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60564,7 +60564,7 @@
             }
           },
           "404": {
-            "description": "No such step in the task, or, with `task:read`, no such task in the company (`not_found`)",
+            "description": "No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60574,7 +60574,7 @@
             }
           },
           "409": {
-            "description": "The step was changed at the same time (`conflict`)",
+            "description": "The step was changed at the same time, or isn't what the `seen_` fields say (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -107246,6 +107246,29 @@
             "format": "int32",
             "description": "The place in the list, from 1; past the end is the last one.",
             "example": 1
+          },
+          "seen_neighbour_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "With `position`: the step the screen showed in that place; another one there now answers\n`conflict`."
+          },
+          "seen_position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "With `position`: the step's own place the screen showed; another one now answers `conflict`."
+          },
+          "seen_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `text`: the text the screen showed; another one now answers `conflict`."
           },
           "text": {
             "type": [

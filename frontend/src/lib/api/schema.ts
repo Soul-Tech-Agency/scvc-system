@@ -19189,6 +19189,19 @@ export interface components {
              * @example 1
              */
             position?: number | null;
+            /**
+             * Format: uuid
+             * @description With `position`: the step the screen showed in that place; another one there now answers
+             *     `conflict`.
+             */
+            seen_neighbour_id?: string | null;
+            /**
+             * Format: int32
+             * @description With `position`: the step's own place the screen showed; another one now answers `conflict`.
+             */
+            seen_position?: number | null;
+            /** @description With `text`: the text the screen showed; another one now answers `conflict`. */
+            seen_text?: string | null;
             /** @example Pedir cotação em três lojas */
             text?: string | null;
         };
@@ -64099,7 +64112,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key */
+            /** @description Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -64108,7 +64121,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description With `task:read`, no such task in the company (`not_found`) */
+            /** @description With `task:read` or `task:update`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64185,7 +64198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description With `task:read`, no such task in the company (`not_found`) */
+            /** @description With `task:read` or `task:update`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64268,7 +64281,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such step in the task, or, with `task:read`, no such task in the company (`not_found`) */
+            /** @description No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64356,7 +64369,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such step in the task, or, with `task:read`, no such task in the company (`not_found`) */
+            /** @description No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64365,7 +64378,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The step was changed at the same time (`conflict`) */
+            /** @description The step was changed at the same time, or isn't what the `seen_` fields say (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

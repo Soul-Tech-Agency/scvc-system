@@ -104,10 +104,11 @@ The first three are always as of now, whatever the month. A task with several re
 A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to do, each one done or not. They have their own routes, take part in nothing else of the task, and don't change its `version`.
 
 - A step has a `text` (required, "Informe o passo.", up to 200 characters, one line), its place, and, when done, who did it and when. A task has at most 50 (`task_step_limit`), counted under a lock on the task's row.
-- **Read:** whoever can open the task. Only a logged-in person: an integration key gets 403.
+- **Read:** whoever can open the task, or `task:update`: as in a status change, with it the task only has to exist in the company. Only a logged-in person: an integration key gets 403.
 - **Add and tick** (`done`): a responsible, or `task:update`. Ticking a step already done keeps who did it first; unticking forgets him.
 - **Rename, reorder, and remove** (`text`, `position`, `DELETE`): `task:update`, or the requester while he can open the task. A `PATCH` is checked by each field it sends. A step is removed for good; the audit keeps its text.
 - A new step goes last. `position` counts from 1 (`invalid` below it); past the end is the last place.
+- **What the screen saw** (optional): `seen_text` with `text`, and `seen_position` and `seen_neighbour_id` (the step it changes places with) with `position`. When they are no longer so, the change answers 409 `conflict` and writes nothing. The order is checked, and the places the audit keeps are read, under the lock on the task's row.
 - Steps don't depend on the task's status, and never keep it from being concluded: the screen warns how many are left.
 - Through the assistant, a right that comes from being the responsible or the requester also needs `task:update` in the connection's scope.
 

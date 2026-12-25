@@ -82,7 +82,14 @@ async fn full() -> (super::Server, Shared) {
             .route(
                 "/tasks/{id}/steps",
                 get(|| async {
-                    Json(json!({ "data": [{ "id": STEP, "text": "Medir", "position": 1 }] }))
+                    Json(json!({ "data": [{
+                        "id": STEP, "text": "Medir", "position": 1, "done": true,
+                        "done_by": {
+                            "kind": "employee", "id": EMPLOYEE, "user_id": null,
+                            "name": "Funcionário", "member": true, "access": true,
+                            "status": "active",
+                        },
+                    }] }))
                 }),
             )
             .route(
@@ -1474,6 +1481,17 @@ async fn a_step_of_a_task_is_previewed_from_the_list_of_its_steps() {
     assert_eq!(answer["items"][0]["before"]["text"], "Medir");
     let (error, _) = preview(&server, FULL, removal(TASK)).await;
     assert!(error);
+}
+
+#[tokio::test]
+async fn the_steps_never_name_the_employee_who_did_them() {
+    let (server, _) = full().await;
+    let steps = json!({ "operation_id": "tasks_task_step_list", "path_params": { "id": TASK } });
+    let (error, answer) = server.call_as(FULL, "read", steps).await;
+    assert!(!error, "{answer}");
+    assert!(answer.contains("Medir"), "{answer}");
+    assert!(!answer.contains("Funcionário"), "{answer}");
+    assert!(!answer.contains(EMPLOYEE), "{answer}");
 }
 
 #[tokio::test]
