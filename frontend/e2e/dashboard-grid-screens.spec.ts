@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
 import {
@@ -569,6 +569,10 @@ test.describe("the gallery of Editar (G5)", () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
 
   const NEW = "A receber em aberto";
+  const showTop = async (list: Locator) => {
+    await list.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 110));
+    await list.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
   const openGallery = async (page: Page) => {
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
     const gallery = page.getByRole("complementary", { name: "Adicionar" });
@@ -587,7 +591,9 @@ test.describe("the gallery of Editar (G5)", () => {
         await soundAt(page, width);
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
         expect(await wcagViolations(page)).toEqual([]);
+        await showTop(gallery);
         await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-gallery.png`) });
+        await expect(page.locator("[data-grid] p[data-card-item]").filter({ hasText: /^…/ })).toHaveCount(0);
 
         const item = (await gallery.getByRole("button", { name: new RegExp(`^${NEW}`) }).boundingBox())!;
         const grid = (await page.locator("[data-grid]").boundingBox())!;
@@ -603,9 +609,9 @@ test.describe("the gallery of Editar (G5)", () => {
         await page.mouse.up();
         await expect(page.getByText(`${NEW}, coluna 1, linha 1, 4 por 2`)).toBeAttached();
         await expect(async () => {
-          const box = (await added.boundingBox())!;
-          expect(Math.abs(box.x - grid.x)).toBeLessThanOrEqual(1);
-          expect(Math.abs(box.y - grid.y)).toBeLessThanOrEqual(1);
+          const [box, now] = [(await added.boundingBox())!, (await page.locator("[data-grid]").boundingBox())!];
+          expect(Math.abs(box.x - now.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.y - now.y)).toBeLessThanOrEqual(1);
         }).toPass({ timeout: 5000 });
         await soundAt(page, width);
 
@@ -616,8 +622,11 @@ test.describe("the gallery of Editar (G5)", () => {
         await expect(page.getByRole("region", { name: "Estoque", exact: true })).toBeInViewport();
         await page.getByRole("button", { name: "Salvar", exact: true }).click();
         await expect(page.getByText("Falta escolher o produto em Estoque.")).toBeVisible();
+        await expect(panel.getByRole("combobox", { name: "Produto" })).toBeFocused();
+        await expect(panel.getByRole("combobox", { name: "Produto" })).toBeInViewport();
         expect(await wcagViolations(page)).toEqual([]);
         await soundAt(page, width);
+        await showTop(panel);
         await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-panel.png`) });
       });
     }
@@ -666,10 +675,12 @@ test.describe("the gallery of Editar (G5)", () => {
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       };
       await expectRoom("Adicionar");
+      await showTop(gallery);
       await page.screenshot({ path: info.outputPath(`${width}-text-200-gallery.png`) });
       await gallery.getByRole("button", { name: /^Estoque/ }).click();
       await expect(page.getByRole("combobox", { name: "Produto" })).toBeFocused();
       await expectRoom("Detalhes do número");
+      await showTop(page.getByRole("complementary", { name: "Detalhes do número" }));
       await page.screenshot({ path: info.outputPath(`${width}-text-200-panel.png`) });
     });
   }

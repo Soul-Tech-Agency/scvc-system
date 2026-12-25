@@ -134,6 +134,32 @@ describe("elements added to the draft", () => {
     const from = run([{ type: "add", card: two }, take(two.id), { type: "place", kind: "number", to: { x: 0, y: 2 } }], start());
     const grown = run([{ type: "edit", card: lines }], from);
     expect(seen(grown)).toEqual([[one.id, 0, 0, 4, 3], [two.id, 0, 3, 4, 2]]);
+    expect(seen(run([{ type: "edit", card: one }], grown))).toEqual([[one.id, 0, 0, 4, 2], [two.id, 0, 2, 4, 2]]);
+  });
+
+  it.each([
+    ["a move", [take(two.id), move("right"), { type: "drop" }]],
+    ["an add", [{ type: "add", card: aCard(3) }]],
+  ] as const)("keeps the size it grew to when the filter is put back after %s", (_, between) => {
+    const lines = { ...one, formula: { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } } };
+    const from = run([{ type: "add", card: two }], start());
+    const back = run([{ type: "edit", card: lines }, ...between, { type: "edit", card: one }], from);
+    expect(seen(back)[0]).toEqual([one.id, 0, 0, 4, 3]);
+    expect(back.history).toHaveLength(4);
+    expect(cardsOf(back)[0]).toEqual(one);
+  });
+
+  it("counts an edit after an undo as a change of its own", () => {
+    const edited = run([{ type: "edit", card: { ...one, title: "A" } }, { type: "undo" }, { type: "edit", card: { ...one, title: "B" } }], start());
+    expect(edited.history).toHaveLength(1);
+    expect(cardsOf(run([{ type: "undo" }], edited))).toEqual([one]);
+  });
+
+  it("leaves nothing to undo when the edits in a row end where they started", () => {
+    const typed = run([{ type: "edit", card: { ...one, title: "A" } }, { type: "edit", card: { ...one } }], start());
+    expect(typed.history).toEqual([]);
+    const later = run([{ type: "edit", card: { ...one, title: "B" } }], typed);
+    expect(later.history).toHaveLength(1);
   });
 
   it("undoes the edits of one element in a row together", () => {

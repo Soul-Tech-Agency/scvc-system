@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,13 +41,23 @@ async function edit(cards = PLACED()) {
   return opened;
 }
 
+function widen(width: number) {
+  act(() => {
+    setViewportWidth(width);
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+
 async function remove(user: ReturnType<typeof userEvent.setup>, title: string) {
   await user.click(button(`Ações do card ${title}`));
   await user.click(await screen.findByRole("button", { name: "Remover" }));
 }
 
 beforeEach(() => resetNavigation());
-afterEach(() => setViewportWidth(1024));
+afterEach(() => {
+  vi.restoreAllMocks();
+  setViewportWidth(1024);
+});
 
 describe("Editar on the phone", () => {
   it("changes only the phone's order, and leaves every place of the computer as it was", async () => {
@@ -55,8 +65,10 @@ describe("Editar on the phone", () => {
     expect(screen.getByText("O tamanho se muda no computador.")).toBeInTheDocument();
     expect(button("Subir o card Saldo")).toBeDisabled();
     expect(button(`Descer o card ${UNKNOWN}`)).toBeDisabled();
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     await user.click(button(`Subir o card ${UNKNOWN}`));
     expect(button(`Subir o card ${UNKNOWN}`)).toHaveFocus();
+    expect(scrolled.mock.contexts.at(-1)).toBe(screen.getByRole("region", { name: UNKNOWN }));
     expect(screen.getByText(`${UNKNOWN} movido para a posição 2 de 3.`)).toHaveAttribute("role", "status");
     await user.keyboard("{Enter}");
     expect(button(`Descer o card ${UNKNOWN}`)).toHaveFocus();
@@ -101,11 +113,80 @@ describe("Editar on the phone", () => {
     expect(button("Desfazer")).toBeDisabled();
   });
 
-  it("follows the grid until the order is changed on the phone, and then puts new cards last", async () => {
+  it("follows the grid until the order is changed on the phone, and then no longer", async () => {
     const [one, two, three] = PLACED();
-    open([{ ...one, grid: { x: 0, y: 5, w: 4, h: 2 } } as LayoutCard, two, three]);
-    await screen.findByRole("region", { name: "Saldo" });
+    const { fake, user, view } = await edit([{ ...one, grid: { x: 0, y: 5, w: 4, h: 2 } } as LayoutCard, two, three]);
     expect(titles()).toEqual(["02", "03", "01"]);
+    await user.click(button("Subir o card Saldo"));
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(button("Editar")).toHaveFocus());
+    expect(saved(fake).cards.map(({ id, phone }) => [id, phone])).toEqual([
+      [cardId(2), 0],
+      [cardId(3), 2],
+      [cardId(1), 1],
+    ]);
+    view.unmount();
+    const phones: Record<string, number> = { [cardId(1)]: 1, [cardId(2)]: 0, [cardId(3)]: 2 };
+    open(PLACED().map((card) => ({ ...card, phone: phones[card.id] })));
+    await screen.findByRole("region", { name: "Saldo" });
+    expect(titles()).toEqual(["02", "01", "03"]);
+  });
+
+  it("undoes the order one step at a time", async () => {
+    const { user } = await edit();
+    await user.click(button("Descer o card Saldo"));
+    await user.click(button("Descer o card Saldo"));
+    expect(titles()).toEqual(["02", "03", "01"]);
+    await user.click(button("Desfazer"));
+    expect(titles()).toEqual(["02", "01", "03"]);
+    await user.click(button("Desfazer"));
+    expect(titles()).toEqual(["01", "02", "03"]);
+    expect(button("Salvar")).toBeDisabled();
+  });
+
+  it("keeps the edit when the window crosses 1024 px, with the order of each width", async () => {
+    const { fake, user } = await edit();
+    await user.click(button("Descer o card Saldo"));
+    widen(1440);
+    expect(titles()).toEqual(["01", "02", "03"]);
+    expect(screen.queryByRole("button", { name: "Descer o card Saldo" })).not.toBeInTheDocument();
+    button("Mover: A pagar").focus();
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
+    widen(390);
+    expect(titles()).toEqual(["02", "01", "03"]);
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    const { cards } = saved(fake);
+    expect(Object.fromEntries(cards.map(({ id, phone }) => [id, phone]))).toEqual({
+      [cardId(1)]: 1,
+      [cardId(2)]: 0,
+      [cardId(3)]: 2,
+    });
+    expect(places(cards)[cardId(2)]).not.toEqual({ x: 4, y: 0, w: 8, h: 3 });
+  });
+
+  it("keeps last a card added after the phone got an order of its own", async () => {
+    const phones = [1, 2, 0];
+    const { fake, user } = await edit(PLACED().map((card, index) => ({ ...card, phone: phones[index] })));
+    await user.click(button("Adicionar"));
+    await user.click(await screen.findByRole("button", { name: /^A receber em aberto/ }));
+    expect(titles().slice(0, 3)).toEqual(["03", "01", "02"]);
+    expect(screen.getByText("A receber em aberto, 4 de 4")).toHaveAttribute("role", "status");
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(button("Editar")).toHaveFocus());
+    expect(saved(fake).cards.map(({ phone }) => phone)).toEqual([1, 2, 0, undefined]);
+    expect(titles().slice(0, 3)).toEqual(["03", "01", "02"]);
+  });
+
+  it("keeps the order left by a removal when only some cards have one", async () => {
+    const [one, two, three] = PLACED();
+    const { fake, user } = await edit([one, { ...two, phone: 1 }, { ...three, phone: 0 }]);
+    expect(titles()).toEqual(["03", "02", "01"]);
+    await remove(user, UNKNOWN);
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(button("Editar")).toHaveFocus());
+    expect(saved(fake).cards).toEqual([one, { ...two, phone: 1 }]);
+    expect(titles()).toEqual(["02", "01"]);
   });
 
   it("puts last a card that the computer added on top", async () => {
@@ -204,10 +285,15 @@ describe("Editar on the phone", () => {
     expect(await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" })).toBeInTheDocument();
   });
 
-  it("offers the size and the drag only on the computer", async () => {
-    const { user } = open(PLACED(), 1440);
-    await user.click(await screen.findByRole("button", { name: "Editar" }));
-    expect(await screen.findByRole("button", { name: "Mover: Saldo" })).toBeInTheDocument();
+  it("offers the size and the drag only on the computer, and the order only on the phone", async () => {
+    const { user } = await edit();
+    expect(button("Mover: Saldo")).toHaveClass("max-lg:hidden");
+    await user.click(button("Ações do card Saldo"));
+    expect(await screen.findByRole("group", { name: "Tamanho" })).toHaveClass("max-lg:hidden");
+    expect(screen.getByRole("group", { name: "Mover" })).toHaveClass("max-lg:hidden");
+    await user.keyboard("{Escape}");
+    expect(button("Descer o card Saldo")).toBeInTheDocument();
+    widen(1024);
     expect(screen.queryByRole("button", { name: /^(Subir|Descer) o card/ })).not.toBeInTheDocument();
   });
 });

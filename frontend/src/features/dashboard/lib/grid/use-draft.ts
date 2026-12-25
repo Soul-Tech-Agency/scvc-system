@@ -93,12 +93,15 @@ function step(draft: Draft, id: string, next: { dropped: Places; cards: Cards },
 
 function edit(draft: Draft, card: LayoutCard): Draft {
   if (!draft.dropped.some(({ id }) => id === card.id)) return draft;
+  const last = draft.history.at(-1);
+  const isSameEdit = last?.by === "edit" && last.id === card.id;
   const next = {
-    dropped: closeEmptyRows(resizeCard(draft.dropped, card.id, kindOf(card), {})),
+    dropped: closeEmptyRows(resizeCard(isSameEdit ? last.places : draft.dropped, card.id, kindOf(card), {})),
     cards: draft.cards.map((item) => (item.id === card.id ? card : item)),
   };
-  const last = draft.history.at(-1);
-  return last?.by === "edit" && last.id === card.id ? { ...draft, ...next } : step(draft, card.id, next, "edit");
+  if (!isSameEdit) return step(draft, card.id, next, "edit");
+  const isBack = isSameCards(next.cards, last.cards) && isSamePlaces(next.dropped, last.places);
+  return { ...draft, ...next, history: isBack ? draft.history.slice(0, -1) : draft.history };
 }
 
 function order(draft: Draft, id: string, ids: readonly string[]): Draft {

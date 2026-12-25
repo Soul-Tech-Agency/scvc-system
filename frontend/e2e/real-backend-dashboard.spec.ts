@@ -357,6 +357,36 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(saved.length).toBeGreaterThan(0);
   });
 
+  test("adds a chart from the list, moves it and changes it, all in one save", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await ownerWithAccount(page);
+    await store(session, [card("Primeiro", BALANCE)]);
+    const before = await stored(session);
+    await open(page, "/painel");
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+    await page.getByRole("button", { name: /^Entradas e saídas por mês/ }).click();
+    const chart = page.getByRole("region", { name: "Entradas e saídas por mês" });
+    await expect(chart.getByText("Entradas", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Mover: Entradas e saídas por mês" }).focus();
+    for (const key of ["Enter", "ArrowRight", "Shift+ArrowDown", "Enter"]) await page.keyboard.press(key);
+    await page.getByRole("button", { name: "Ações do card Entradas e saídas por mês" }).click();
+    await page.getByRole("button", { name: "Detalhes do gráfico" }).click();
+    await page.getByRole("combobox", { name: "Período" }).click();
+    await page.getByRole("option", { name: "Últimos 12 meses" }).click();
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
+    await expect(chart.getByText("Entradas", { exact: true }).first()).toBeVisible();
+
+    const after = await stored(session);
+    expect(after.version).toBe(before.version + 1);
+    expect(after.cards[1]).toMatchObject({
+      kind: "chart",
+      grid: { x: 5, y: 0, w: 6, h: 5 },
+      ready: { chart: "money_in_and_out", options: { months: 12 } },
+    });
+  });
+
   test("saves an order for the phone, removes a card there, and keeps the computer's places", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });

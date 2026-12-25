@@ -140,7 +140,7 @@ Size is width × height in cells. Each size shows **the richest model that fits*
 
 ## The gallery
 
-- **AC-82** In "Editar", "Adicionar" opens the gallery beside the grid, by groups (Dinheiro, Estoque, Contratos, and those the kind and the permissions allow), with a search and, at the top, "Conta" (a formula). Charts join their group with G8. Only what the member may read appears (AC-17).
+- **AC-82** In "Editar", "Adicionar" opens the gallery beside the grid when the area has at least 53 rem, and above it otherwise, by groups (Dinheiro, Estoque, Contratos, and those the kind and the permissions allow), with a search and, at the top, "Conta" (a formula). Charts join their group with G8. Only what the member may read appears (AC-17).
 - **AC-83** Given Carla drags "A receber em aberto" to the grid, then it lands on the marked cells with its default size and already shows its value. Tapping it, or Enter, puts it in the first free place after the last element: the same result, with no dragging. An element that needs a choice ("Estoque" needs a product) opens the panel at that field, and can't be saved without it: "Falta escolher o produto em Estoque."
 - **AC-84** Selecting an element opens the same panel with its title, filters, model and format. The preview is the element itself on the grid. A choice that needs more room (a number that starts to show one line per harvest) grows the element to the new minimum, and the others make room. Until G7, "Conta" opens today's page of chips from outside "Editar", and the card saved there goes to the end of the grid.
 
