@@ -432,9 +432,9 @@ pub struct CardPurchaseBillData {
     due_on: NaiveDate,
     #[schema(example = 40_000)]
     amount: i64,
-    /// What the whole bill has open after the purchase, less the credit it receives
-    #[schema(example = 40_000)]
-    open_amount: i64,
+    /// What the whole bill has open after the purchase, less the credit it receives; `null` without `title:read`
+    #[schema(required = true, example = 40_000)]
+    open_amount: Option<i64>,
     /// The bill holds something and nothing of it is open before the purchase
     paid: bool,
     /// The month was already checked against the printed bill: the purchase is refused

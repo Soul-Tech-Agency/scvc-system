@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
@@ -25,8 +27,9 @@ pub struct PurchaseBill {
     pub closes_on: NaiveDate,
     pub due_on: NaiveDate,
     pub amount: i64,
-    /// What the bill has open after the purchase: a credit it receives leaves less.
-    pub open_amount: i64,
+    /// What the bill has open after the purchase: a credit it receives leaves less. Only for who
+    /// reads the bill.
+    pub open_amount: Option<i64>,
     /// The bill holds something and nothing of it is open.
     pub paid: bool,
     /// The month was already checked against the printed bill.
@@ -101,7 +104,11 @@ impl GetPurchaseBillsUseCase {
             .figures(company_id, card.card_id())
             .await?;
 
-        let open = open_after(&figures, &entry);
+        let open = if actor.has("title:read") {
+            open_after(&figures, &entry)
+        } else {
+            BTreeMap::new()
+        };
         let data = entry
             .installments
             .iter()
@@ -114,7 +121,7 @@ impl GetPurchaseBillsUseCase {
                     closes_on: bill.closes_on,
                     due_on: bill.due_on,
                     amount: part.amount,
-                    open_amount: open.get(&part.month).copied().unwrap_or_default(),
+                    open_amount: open.get(&part.month).copied(),
                     paid: saved.is_some_and(|bill| bill.total > 0 && bill.open_amount == 0),
                     closed: last_closed.is_some_and(|last| under_horizon(last, part.month)),
                 }
