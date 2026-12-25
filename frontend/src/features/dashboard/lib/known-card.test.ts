@@ -7,6 +7,11 @@ import { cardName, cardTitle, isKnownCard } from "./known-card";
 const changed = (change: object) => ({ ...aCard(1), ...change }) as LayoutCard;
 
 describe("isKnownCard", () => {
+  it("knows a card with its place, its model and its order on the phone", () => {
+    const placed = changed({ grid: { x: 0, y: 0, w: 5, h: 2 }, model: "from_a_newer_version", phone: 3 });
+    expect(isKnownCard(placed)).toBe(true);
+  });
+
   it.each([
     ["one metric", BALANCE],
     ["a fixed number", { const: "0.10" }],

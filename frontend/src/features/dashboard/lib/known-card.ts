@@ -2,7 +2,7 @@ import type { LayoutCard, MetricParam, PlainCard } from "../api/types";
 import { isObject } from "./known-value";
 import { FORMATS, OPERATIONS, SIZES, UNTITLED } from "./texts";
 
-const CARD_FIELDS = ["id", "kind", "title", "width", "format", "formula"];
+const CARD_FIELDS = ["id", "kind", "title", "width", "format", "formula", "grid", "model", "phone"];
 const LATER_FIELDS = ["grid", "model", "phone"];
 const PARAMS: Record<MetricParam, true> = {
   account_id: true,

@@ -76,6 +76,7 @@ export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
 export const SUMMARY_HREF = "/painel";
+const DASHBOARD_FIGURES = ["account:read", "title:read", "stock_balance:read", "contract:read"];
 
 export const NAV_GROUPS = [
   { id: "summary", label: "Geral", kinds: EVERY_KIND },
@@ -124,10 +125,20 @@ export type NavOptions = {
 export const NAV_ITEMS: readonly NavItem[] = [
   {
     group: "summary",
-    label: "Resumo",
+    label: "Dashboard",
     href: SUMMARY_HREF,
     icon: LayoutDashboard,
-    kinds: EVERY_KIND,
+    kinds: ["farm"],
+    requires: DASHBOARD_FIGURES,
+    alsoActiveFor: ["/"],
+  },
+  {
+    group: "summary",
+    label: "Dashboard",
+    href: SUMMARY_HREF,
+    icon: LayoutDashboard,
+    kinds: ["grain_merchant"],
+    requires: [...DASHBOARD_FIGURES, "finance_report:read", "receiving_capacity:read", "board_price:read"],
     alsoActiveFor: ["/"],
   },
   {

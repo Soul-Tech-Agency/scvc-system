@@ -5,17 +5,18 @@ import type { ReactNode } from "react";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 import type { Card, CardValue, Catalog } from "../api/types";
 import { mixedUnitsText } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
-import { isMetric } from "../lib/leaves";
+import type { Place } from "../lib/grid/geometry";
+import { mayHaveLines } from "../lib/grid/placed-cards";
 import { isKnownValue } from "../lib/known-value";
 import { editCardPath } from "../lib/paths";
-import { CURRENT_HARVEST } from "../lib/rows";
 import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
-import { CardFrame } from "./card-frame";
+import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
 import { UnsupportedBody } from "./unsupported-card";
 
@@ -27,15 +28,9 @@ const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
   too_large: TriangleAlert,
 };
 
-function mayHaveLines(card: Card): boolean {
-  if (!isMetric(card.formula)) return false;
-  const { harvest, season } = card.formula.params ?? {};
-  return harvest === CURRENT_HARVEST && season === undefined;
-}
-
 function LoadingBody({ card }: { card: Card }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div data-card-item="" className="flex flex-col gap-2">
       <span className="sr-only">{CARD.loading}</span>
       {mayHaveLines(card) ? (
         <>
@@ -49,61 +44,90 @@ function LoadingBody({ card }: { card: Card }) {
   );
 }
 
-function StateBody({
-  card,
-  value,
-  catalog,
-  action,
+export function StateLines({
+  icon: Icon,
+  main,
+  help = null,
 }: {
-  card: Card;
-  value: CardValue;
-  catalog?: Catalog;
-  action: ReactNode;
+  icon: LucideIcon;
+  main: string;
+  help?: string | null;
 }) {
+  return (
+    <>
+      <div data-card-item="" className="flex items-start gap-2">
+        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <p data-card-clamp="" className="lg:line-clamp-(--state-lines)">
+          {main}
+        </p>
+      </div>
+      {help ? (
+        <p data-card-item="" className="pt-1 pl-6 text-muted-foreground">
+          {help}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function StateBody({ card, value, catalog }: { card: Card; value: CardValue; catalog?: Catalog }) {
   const { main, help } = stateText(card, value, catalog);
   if (value.state === "division_by_zero") {
     return (
-      <div className="flex flex-col gap-1">
-        <p className="text-3xl font-semibold">
+      <>
+        <p data-card-item="" className="text-3xl font-semibold">
           <span aria-hidden="true">—</span>
           <span className="sr-only">{CARD.noValue}</span>
         </p>
-        <p>{main}</p>
-      </div>
+        <p data-card-item="">{main}</p>
+      </>
     );
   }
-  const Icon = STATE_ICONS[value.state] ?? TriangleAlert;
-  return (
-    <div className="flex flex-col items-start gap-3">
-      <div className="flex items-start gap-2">
-        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="flex flex-col gap-1">
-          <p>{main}</p>
-          {help ? <p className="text-muted-foreground">{help}</p> : null}
-        </div>
-      </div>
-      {action}
-    </div>
-  );
+  return <StateLines icon={STATE_ICONS[value.state] ?? TriangleAlert} main={main} help={help} />;
 }
 
 function Words({ card, value, catalog }: { card: Card; value: CardValue | undefined; catalog?: Catalog }) {
   const { readout, lines } = filterWords(card, value, catalog);
-  if (!readout && lines.length === 0) return null;
-  return (
-    <div className="flex flex-col text-sm text-muted-foreground">
-      {readout ? (
-        <p className="line-clamp-3 wrap-anywhere" title={readout}>
-          {readout}
-        </p>
-      ) : null}
-      {lines.map((line) => (
-        <p key={line} className="wrap-anywhere">
-          {line}
-        </p>
-      ))}
-    </div>
-  );
+  return [readout, ...lines].filter(Boolean).map((line) => (
+    <p key={line} {...CLAMPED} className={cn(CLAMPED.className, "text-sm wrap-anywhere text-muted-foreground")}>
+      {line}
+    </p>
+  ));
+}
+
+export function stateAction(
+  state: CardValue["state"],
+  {
+    card,
+    canEdit,
+    onRetry,
+    retrying,
+  }: { card: Pick<Card, "id" | "title">; canEdit: boolean; onRetry?: () => void; retrying: boolean },
+) {
+  if (state === "unavailable" && canEdit) {
+    return (
+      <Button asChild variant="outline" size="sm" className="max-md:h-11">
+        <Link href={editCardPath(card.id)}>{CARD.edit}</Link>
+      </Button>
+    );
+  }
+  if (state === "failed" && onRetry) {
+    return (
+      <PendingButton
+        type="button"
+        variant="outline"
+        size="sm"
+        className="max-md:h-11"
+        pending={retrying}
+        pendingLabel={CARD.retrying}
+        aria-label={retrying ? undefined : CARD.retryName(card.title)}
+        onClick={onRetry}
+      >
+        {RETRY}
+      </PendingButton>
+    );
+  }
+  return null;
 }
 
 export type DashboardCardProps = {
@@ -116,7 +140,7 @@ export type DashboardCardProps = {
   onRetry?: () => void;
   retrying?: boolean;
   canEdit?: boolean;
-  className?: string;
+  place?: Place;
 };
 
 export function DashboardCard({
@@ -129,7 +153,7 @@ export function DashboardCard({
   onRetry,
   retrying = false,
   canEdit = false,
-  className,
+  place,
 }: DashboardCardProps) {
   const shown: CardValue | null = loading
     ? null
@@ -146,33 +170,6 @@ export function DashboardCard({
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
 
-  const actionFor = (state: CardValue["state"]) => {
-    if (state === "unavailable" && canEdit) {
-      return (
-        <Button asChild variant="outline" size="sm" className="max-md:h-11">
-          <Link href={editCardPath(card.id)}>{CARD.edit}</Link>
-        </Button>
-      );
-    }
-    if (state === "failed" && onRetry) {
-      return (
-        <PendingButton
-          type="button"
-          variant="outline"
-          size="sm"
-          className="max-md:h-11"
-          pending={retrying}
-          pendingLabel={CARD.retrying}
-          aria-label={retrying ? undefined : CARD.retryName(card.title)}
-          onClick={onRetry}
-        >
-          {RETRY}
-        </PendingButton>
-      );
-    }
-    return null;
-  };
-
   return (
     <CardFrame
       id={card.id}
@@ -180,7 +177,8 @@ export function DashboardCard({
       menu={menu}
       busy={retrying}
       dimmed={dimmed}
-      className={className}
+      place={place}
+      action={shown && !isUnsupported ? stateAction(shown.state, { card, canEdit, onRetry, retrying }) : null}
     >
       {shown === null ? (
         <LoadingBody card={card} />
@@ -189,16 +187,18 @@ export function DashboardCard({
       ) : shown.state === "ok" ? (
         <CardFigure card={card} value={shown} catalog={catalog} />
       ) : (
-        <StateBody card={card} value={shown} catalog={catalog} action={actionFor(shown.state)} />
+        <StateBody card={card} value={shown} catalog={catalog} />
       )}
+      {units ? (
+        <p data-card-item="" className="flex items-start gap-2 pt-1 text-sm text-warning">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span data-card-clamp="" className="lg:line-clamp-(--lines)">
+            {CARD.mixedUnits(units)}
+          </span>
+        </p>
+      ) : null}
       {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words card={card} value={value} catalog={catalog} />
-      ) : null}
-      {units ? (
-        <p className="flex items-start gap-2 text-sm text-warning">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>{CARD.mixedUnits(units)}</span>
-        </p>
       ) : null}
     </CardFrame>
   );

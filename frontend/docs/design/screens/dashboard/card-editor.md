@@ -15,7 +15,7 @@ Create a card or change one, with the live result in front of the member. One jo
 Desktop (1280 px): the form on the left (`max-w-2xl`), the preview sticky on the right.
 
 ```
-Resumo / Novo card                                                             
+Dashboard / Novo card
 Novo card
 Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 
@@ -43,7 +43,7 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 
 Regions:
 
-1. **`PageHeader`**: breadcrumb "Resumo" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Resumo" goes to `/painel`.
+1. **`PageHeader`**: breadcrumb "Dashboard" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Dashboard" goes to `/painel`.
 2. **Form** (`FieldGroup`): "Título", then the block "O que mostrar" (`formula-builder.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
 3. **Preview** (`Card` headed "Prévia", sticky at `top-20` from 1024 px): the card of `card.md`, evaluated live; below it the line "Atualizado agora" or the state.
 4. **`FormActions`**: "Cancelar" (`outline`) and "Salvar card" (`default`), sticky on phones; summary text (left): empty, or "Há alterações não salvas" once dirty.
@@ -63,7 +63,7 @@ Phone (360 px): one column in this order: title, "O que mostrar", **Prévia** (a
 
 - **Título.** The help line under the field (`FieldDescription`): "Os títulos dos cards entram na exportação dos dados da companhia." (approve; ADR 0030 D4/D8: the titles are in the export and in the change records). Title control characters and line breaks are refused by the field (not typed).
 - **Suggested title (AC-4).** Until the member types in the field, the title follows the card: one measure, "{Medida}" plus the product and the harvest's words when there are some: "Estoque · Soja · Soja 2026/27" (fixed harvest) or "Estoque · Soja" (current harvest; the card's body says which); a formula: the member must write it ("Caixa projetado"), so the field starts empty and the message "Dê um título ao card." appears on "Salvar". A suggestion longer than 60 characters is cut at 60 with "…". Once the member edits the field, the suggestion stops following. The link-style button "Usar o título sugerido" (`Button` `link` `sm`) appears beside the counter only when the field was edited and differs from the suggestion.
-- **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve).
+- **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve). A card that already has a place on the grid (`home.md`) does not show this field: its size is the one of its place, and a save keeps it.
 - **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
 
 ## The preview

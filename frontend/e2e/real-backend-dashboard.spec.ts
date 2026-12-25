@@ -104,13 +104,10 @@ async function titles(session: Session): Promise<string[]> {
 }
 
 test.describe("#80 the custom dashboard against the real API", () => {
-  test("goes from the empty dashboard to a new card, and edits it", async ({ page }) => {
+  test("builds the first card in the editor, and edits it", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
-    await open(page, "/painel");
-    await expect(page.getByRole("heading", { name: "Seu painel está vazio" })).toBeVisible();
-    await page.getByRole("link", { name: "Adicionar card" }).click();
-    await expect(page).toHaveURL(/\/painel\/novo$/);
+    await open(page, "/painel/novo");
 
     await page.getByRole("combobox", { name: "Número" }).click();
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
@@ -143,13 +140,16 @@ test.describe("#80 the custom dashboard against the real API", () => {
     });
   });
 
-  test("fills the empty dashboard with the suggestions", async ({ page }) => {
+  test("fills the empty dashboard by itself, once", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
     await open(page, "/painel");
-    await page.getByRole("button", { name: "Começar com sugestões" }).click();
-    await expect(page.getByText(/cards? adicionados?\./).first()).toBeVisible();
-    expect((await titles(session)).length).toBeGreaterThan(0);
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    const filled = await stored(session);
+    expect(filled.cards.length).toBeGreaterThan(0);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    expect(await stored(session)).toEqual(filled);
   });
 
   test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
@@ -246,7 +246,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const member = await enter(other, session.companyId);
 
     await open(other, "/painel");
-    await expect(other.getByText("Você ainda não pode ver dados no painel")).toBeVisible();
+    await expect(other.getByText("Você ainda não pode ver dados no dashboard.")).toBeVisible();
 
     await store(member, [card("Saldo reservado", BALANCE)]);
     const answer = other.waitForResponse(

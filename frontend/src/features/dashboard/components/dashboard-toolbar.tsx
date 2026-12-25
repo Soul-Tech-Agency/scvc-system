@@ -19,14 +19,14 @@ export function DashboardToolbar({
   refreshing,
   onRefresh,
   onOrganize,
-  onClear,
+  onRestore,
 }: {
   count: number;
   evaluatedAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
-  onOrganize: () => void;
-  onClear: () => void;
+  onOrganize?: () => void;
+  onRestore?: () => void;
 }) {
   const fullId = useId();
   const isFull = count >= MAX_CARDS;
@@ -73,13 +73,15 @@ export function DashboardToolbar({
             </Button>
           )}
         </div>
-        <ActionsMenu
-          label={PANEL.menu}
-          entries={[
-            { kind: "action", label: PANEL.organize, onSelect: onOrganize },
-            { kind: "destructive", label: PANEL.clear, onSelect: onClear },
-          ]}
-        />
+        {onOrganize || onRestore ? (
+          <ActionsMenu
+            label={PANEL.menu}
+            entries={[
+              ...(onOrganize ? [{ kind: "action" as const, label: PANEL.organize, onSelect: onOrganize }] : []),
+              ...(onRestore ? [{ kind: "destructive" as const, label: PANEL.restore, onSelect: onRestore }] : []),
+            ]}
+          />
+        ) : null}
       </div>
       {isFull ? (
         <p id={fullId} className="text-sm text-muted-foreground">

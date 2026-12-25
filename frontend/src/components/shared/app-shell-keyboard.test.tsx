@@ -70,7 +70,7 @@ describe("AppShell with the keyboard", () => {
 
     expect(order).toEqual([
       "Ir para o conteúdo",
-      "Resumo",
+      "Dashboard",
       "Saldos",
       "Dívidas de grão",
       "Movimentos",
@@ -149,7 +149,7 @@ describe("AppShell with the keyboard", () => {
     await user.tab();
     await user.tab();
 
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Resumo");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Dashboard");
   });
 
   it("shows no sidebar item as current outside the company pages", () => {

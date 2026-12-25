@@ -135,7 +135,7 @@ Entries defined by the staff specs (backlog #34 and #36); the groups serve both 
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Geral | Resumo | `/painel` (also current on `/`) | `LayoutDashboard` | every member (#80, `screens/dashboard/home.md`) |
+| Geral | Dashboard | `/painel` (also current on `/`) | `LayoutDashboard` | who may read some figure or notice: any of `account:read`, `title:read`, `stock_balance:read`, `contract:read`, and in a cerealista also `finance_report:read`, `receiving_capacity:read`, `board_price:read` (#80, `screens/dashboard/home.md`) |
 | Meu trabalho | Início | `/inicio` | `House` | a linked current employee |
 | Meu trabalho | Meu ponto | `/meu-ponto` | `Clock` | a linked current employee |
 | Equipe | Funcionários | `/funcionarios` | `HardHat` | `employee:read` |
@@ -203,7 +203,7 @@ The two pages about a company that is gone (`/companhias/removidas`, `/companhia
 
 Icon suggestions for the groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`, Tarefas `ListTodo`, Lavoura `Tractor`, Secagem `Flame`. Meu trabalho and Equipe have none: their entries carry the icons.
 
-**The home (`/`)** shows the "Resumo" page, the same as `/painel`, to a member with `contract:read` (the "Avisos") or with at least one card in "Meu painel" (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Resumo" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
+**The home (`/`)** shows the "Dashboard" page, the same as `/painel`, to a member with `contract:read` (the "Avisos") or with at least one card (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Dashboard" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
 
 1. A member linked to a current employee who sees **no entry other than the ones every member sees** (Meu trabalho, Hoje, Minhas tarefas, Dados da companhia) goes to **Início** (`/inicio`): it has the punch, which is what he opens the app for.
 2. Otherwise, the first visible item of the sidebar in the order of the groups above, **not counting the group Meu trabalho and the entries every member sees** (Hoje, Minhas tarefas, Dados da companhia), so a manager who is also an employee, and a clerk who only has a registry, land where they always did: Aplicações for a farm member who may read applications; Tickets for a cerealista member who may read tickets; Turnos for a dryer operator who may read shifts and not tickets (the operator's phone opens on the shift); Saldos for a member who may read balances and not tickets, and on a farm; Parceiros for a member who may read only partners.
