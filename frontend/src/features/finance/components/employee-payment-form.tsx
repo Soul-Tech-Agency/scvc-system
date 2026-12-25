@@ -613,13 +613,13 @@ function EmployeePaymentForm() {
     categories.data?.data.find((category) => category.name === EMPLOYEE_PAYMENT_FORM_TEXTS.salaryCategory) ?? null;
 
   useEffect(() => {
-    if (kindTouched.current || employee === null || employment.isPending) return;
+    if (kindTouched.current || employee === null || employeeName === null || employment.isPending) return;
     const daily = employment.data === "day_laborer";
     const next = daily ? "daily_wage" : "salary";
     form.setValue("kind", next);
     applyDefaultMonth(next);
     setSuggested(daily);
-  }, [employee, employment.isPending, employment.data, form]);
+  }, [employee, employeeName, employment.isPending, employment.data, form]);
 
   useEffect(() => {
     if (categoryDefaulted.current || salaries === null) return;
