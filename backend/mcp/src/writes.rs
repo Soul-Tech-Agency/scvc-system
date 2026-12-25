@@ -841,8 +841,9 @@ impl Assistant {
 }
 
 const ALREADY_WRITTEN: &str = "Já gravado.";
-const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+pub const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const LIMITED: &str = "Muitas solicitações do assistente. Espere {tempo} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const RESEND: &str = "envie de novo o lote inteiro";
 const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
@@ -872,6 +873,13 @@ fn wait(seconds: Option<u64>) -> String {
             hours => format!("{hours} horas"),
         },
     }
+}
+
+/// Whether an item's own message already says to send the whole batch again.
+pub fn asks_to_resend(result: &Value) -> bool {
+    result["message"]
+        .as_str()
+        .is_some_and(|message| message.contains(RESEND))
 }
 
 /// What the stop held back may have been written by an earlier send.
