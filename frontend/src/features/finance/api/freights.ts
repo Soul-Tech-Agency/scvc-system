@@ -7,7 +7,8 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { freightKeys, titleKeys, type FreightListParams } from "./keys";
@@ -30,8 +31,19 @@ export async function fetchFreight(id: string, signal?: AbortSignal): Promise<Fr
   return dataOf(await api.GET("/freights/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function registerFreight(body: RegisterFreightBody): Promise<Freight> {
-  return dataOf(await api.POST("/freights", { body })).data;
+export const REGISTER_FREIGHT_PATH = "/freights";
+
+export async function registerFreight(
+  body: RegisterFreightBody,
+  key: string,
+  companyId?: string,
+): Promise<{ freight: Freight; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_FREIGHT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { freight: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function updateFreight(id: string, body: UpdateFreightBody): Promise<Freight> {
@@ -73,10 +85,15 @@ function refreshPayables(queryClient: QueryClient, freights: readonly unknown[])
 
 export function useRegisterFreight() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_FREIGHT_PATH);
   return useMutation({
-    mutationFn: registerFreight,
+    mutationFn: ({ answerLost, ...body }: RegisterFreightBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerFreight(body, key, companyId), answerLost)),
     onSuccess: () => refreshPayables(queryClient, freightKeys.lists()),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshPayables(queryClient, freightKeys.lists());
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

@@ -28,7 +28,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 
 const posto = aPartner({ id: PARTNER_ID, name: "Posto Boa Estrada", types: ["customer"] });
@@ -78,16 +79,15 @@ function submit() {
 describe("InputPurchaseFormPage: API failures", () => {
   beforeEach(() => resetNavigation());
 
-  it("shows a network failure in a toast and keeps what was typed", async () => {
+  it("shows a lost answer in an alert and keeps what was typed", async () => {
     setup();
     server.use(http.post("/input-purchases", () => HttpResponse.error()));
-    const error = vi.spyOn(notify, "error");
     renderPage(<InputPurchaseFormPage />);
     await fillHeader();
     await fillItem();
     await submit();
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("2000");
     expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("12.000,00");
     expect(screen.getByRole("combobox", { name: "Fornecedor" })).toHaveTextContent("Posto Boa Estrada");
@@ -95,18 +95,17 @@ describe("InputPurchaseFormPage: API failures", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("shows a 500 in a toast and keeps the form", async () => {
+  it("shows a 500 as a lost answer and keeps the form", async () => {
     setup();
     server.use(
       http.post("/input-purchases", ({ response }) => response(500).json(errorBody("internal", INTERNAL))),
     );
-    const error = vi.spyOn(notify, "error");
     renderPage(<InputPurchaseFormPage />);
     await fillHeader();
     await fillItem();
     await submit();
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("12.000,00");
   });
 

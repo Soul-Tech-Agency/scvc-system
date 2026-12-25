@@ -59,6 +59,11 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
         "Id da despesa",
         "Valor da despesa",
         "Situação da despesa",
+        "Id da cotação marcada como escolhida",
+        "Motivo da marca",
+        "Id de quem marcou",
+        "Marcada em",
+        "Id da tarefa",
     ]);
     for request in requests {
         let choice = request.choice();
@@ -66,6 +71,7 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
         let bought = request.bought();
         let cancellation = request.cancellation();
         let expense = request.expense();
+        let mark = request.mark();
         csv.row([
             CsvField::uuid(request.id()),
             CsvField::text(request.number().to_string()),
@@ -140,6 +146,17 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
                     })
                 })
                 .unwrap_or_default(),
+            mark.map(|mark| CsvField::uuid(mark.quote_id()))
+                .unwrap_or_default(),
+            mark.and_then(|mark| mark.reason())
+                .map(CsvField::text)
+                .unwrap_or_default(),
+            mark.and_then(|mark| mark.marked_by())
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
+            mark.map(|mark| CsvField::date_time(mark.marked_at()))
+                .unwrap_or_default(),
+            request.task_id().map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(REQUESTS).map_err(corrupt)
@@ -153,6 +170,11 @@ fn quotes_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, RepositoryEr
         "Preço unitário do produto",
         "Preço unitário do serviço",
         "Total",
+        "Produto ou modelo",
+        "Quantidade nesta loja",
+        "Frete",
+        "Link",
+        "Anotação",
     ]);
     for request in requests {
         for (quote, total) in request.quote_totals() {
@@ -163,6 +185,14 @@ fn quotes_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, RepositoryEr
                 CsvField::money(quote.product_unit_price()),
                 CsvField::money(quote.service_unit_price()),
                 CsvField::money(total),
+                quote.model().map(CsvField::text).unwrap_or_default(),
+                quote
+                    .quantity()
+                    .map(|quantity| CsvField::decimal(quantity.value()))
+                    .unwrap_or_default(),
+                CsvField::money(quote.freight()),
+                quote.link().map(CsvField::text).unwrap_or_default(),
+                quote.notes().map(CsvField::text).unwrap_or_default(),
             ]);
         }
     }

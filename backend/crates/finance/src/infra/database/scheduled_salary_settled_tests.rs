@@ -138,6 +138,7 @@ impl Pg {
                 &self.kit.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,
@@ -299,6 +300,7 @@ async fn a_manual_payment_never_enqueues(pool: PgPool) {
             .handle(
                 &pg.kit.owner(),
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: pg.kit.employee("José"),
                     kind: Some("salary".to_string()),
                     reference_month: Some("2026-11".to_string()),

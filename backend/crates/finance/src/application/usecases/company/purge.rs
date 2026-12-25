@@ -118,6 +118,10 @@ impl PurgeCompanyFinanceUseCase {
                 "transaction_cards".to_string(),
                 json!(counts.transaction_cards),
             );
+            fields.insert(
+                "write_idempotency".to_string(),
+                json!(counts.write_idempotency),
+            );
         }
         let action = ActionPerformed::new(
             actor,

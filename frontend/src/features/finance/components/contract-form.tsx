@@ -42,6 +42,7 @@ import { GRAIN_CATEGORY, cropLabel } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
 import { isCalendarDate } from "@/lib/validators";
 
 import {
@@ -1197,7 +1198,7 @@ function useAnnouncer() {
 }
 
 function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPreset: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today, locks } = useContractFormModel({ kind: "create", prefill });
   const register = useRegisterContract();
   const refreshPickers = useRefreshPickers();
@@ -1261,7 +1262,7 @@ function asksRemoval(brokerage: ContractBrokerage, canReadCommissions: boolean):
 }
 
 function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefresh: () => Promise<Contract> }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const [current, setCurrent] = useState(contract);
   const { form, today, locks } = useContractFormModel({ kind: "edit", contract: current });
   const update = useUpdateContract(current.id);

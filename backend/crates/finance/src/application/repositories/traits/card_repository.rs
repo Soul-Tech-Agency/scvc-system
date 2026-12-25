@@ -39,6 +39,10 @@ pub trait CardRepository: Send + Sync {
         any: bool,
     ) -> Result<Option<String>, RepositoryError>;
 
+    /// A card's label, also when the card was removed.
+    async fn label(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<CardLabel>, RepositoryError>;
+
     /// By transaction, only while it is still on the account its card was marked for.
     async fn of_transactions(
         &self,

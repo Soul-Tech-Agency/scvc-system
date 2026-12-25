@@ -7,7 +7,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -249,31 +249,34 @@ pub struct EmployeePaymentSummaryBody {
     operation_id = "finance_employee_payment_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing")),
     request_body(
         content = RegisterEmployeePaymentBody,
         description = "A payment to an employee (a partner of type `employee`): its `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, or `other`), the `reference_month` it pays (`yyyy-mm`), the `amount` paid, the `days` it pays (only and always for `daily_wage`, in halves: `4.5`), an expense `category_id`, and either the payable's `due_on` or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the payment the first request saved, as it is now; nothing is saved and no automatic launch is canceled. `salary_duplicate` is `null`, or `outcome: warning` while an automatic launch of that employee and month still stands. For a caller without `employee_payment:read`, `salary_duplicate` and the payable's fields are always `null`", body = RegisteredEmployeePaymentBody),
         (status = 201, description = "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`). For a `salary`, the automatic launches of that employee and month with no settlement at all are canceled in the same operation (the clerk as actor) and listed in `salary_duplicate` (`outcome: canceled`); when every one has a settlement nothing changes (`outcome: warning`); `salary_duplicate` is `null` when there is no automatic launch of that month, and for every other kind", body = RegisteredEmployeePaymentBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`)", body = ErrorBody),
+        (status = 422, description = "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterEmployeePaymentBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterEmployeePaymentBody>,
 ) -> Result<(StatusCode, Json<RegisteredEmployeePaymentBody>), UseCaseError> {
     let response =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterEmployeePaymentRequest {
+                    retry,
                     employee_id: body.employee_id,
                     kind: body.kind,
                     reference_month: body.reference_month,
@@ -289,8 +292,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(RegisteredEmployeePaymentBody {
             data: EmployeePaymentData::new(&response.data, &response.labels),
             salary_duplicate: response

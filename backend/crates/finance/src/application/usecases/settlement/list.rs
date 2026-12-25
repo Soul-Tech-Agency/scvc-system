@@ -92,6 +92,7 @@ mod tests {
                     &kit.owner(),
                     RegisterSettlementRequest {
                         card_id: None,
+                        retry: None,
                         title_id,
                         version: None,
                         installment_number: 1,

@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -181,27 +181,30 @@ pub struct IntercompanyPaymentListQuery {
     tag = "finance",
     description = "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing")),
     request_body = RegisterIntercompanyPaymentBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the payment the first request saved in B's view; nothing is saved", body = IntercompanyPaymentBody),
         (status = 201, description = "The payment in B's view", body = IntercompanyPaymentBody),
-        (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed body or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title's version changed: another settlement of the same installment (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`)", body = ErrorBody),
+        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(sharing): SharingState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterIntercompanyPaymentBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterIntercompanyPaymentBody>,
 ) -> Result<(StatusCode, Json<IntercompanyPaymentBody>), UseCaseError> {
-    let view = RegisterIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
+    let response = RegisterIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
         .handle(
             &actor,
             RegisterIntercompanyPaymentRequest {
+                retry,
                 title_id: body.title_id,
                 installment_number: body.installment_number,
                 account_id: body.account_id,
@@ -213,9 +216,16 @@ pub async fn register(
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
-        Json(IntercompanyPaymentBody { data: view.into() }),
+        status,
+        Json(IntercompanyPaymentBody {
+            data: response.data.into(),
+        }),
     ))
 }
 

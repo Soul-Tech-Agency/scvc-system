@@ -435,6 +435,32 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     expect(calls.bodies.POST).toEqual([{ method: "boleto" }]);
   });
 
+  test("leaves the next page's address alone when the account is saved after the member left", async ({ page }) => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await open(page, `${BASE}/nova`, [aPix()], {
+      extra: {
+        "POST /partners/*/payment-accounts": async () => {
+          await answered;
+          return { status: 201, body: { data: aBank({ id: "a9" }) } };
+        },
+      },
+    });
+    await page.getByRole("radio", { name: "Boleto" }).click();
+    await page.getByRole("button", { name: "Continuar" }).click();
+    const sent = page.waitForRequest((request) => request.method() === "POST");
+    await page.getByRole("button", { name: "Cadastrar e adicionar outra" }).click();
+    await sent;
+    await page.locator(`main a[href="${BASE}"]:visible`).first().click();
+    await expect(page).not.toHaveURL(/\/nova/);
+    const there = page.url();
+
+    answer();
+    await expect(page.getByText("Conta para pagamento cadastrada.").first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(page.url()).toBe(there);
+  });
+
   test("shows the messages of the first step and keeps them readable", { tag: "@visual" }, async ({ page }) => {
     await open(page, `${BASE}/nova`);
 

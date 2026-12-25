@@ -32,6 +32,16 @@ fn matches(request: &PurchaseRequest, filter: &PurchaseRequestFilter) -> bool {
         })
 }
 
+fn page_of(requests: Vec<PurchaseRequest>, page: &PageRequest) -> Page<PurchaseRequest> {
+    let total = requests.len() as i64;
+    let offset = usize::try_from(page.offset()).unwrap();
+    let limit = usize::try_from(page.limit()).unwrap();
+    Page {
+        items: requests.into_iter().skip(offset).take(limit).collect(),
+        total,
+    }
+}
+
 fn store(state: &mut State, request: &PurchaseRequest) -> Result<(), RepositoryError> {
     let stored = state
         .requests
@@ -76,26 +86,53 @@ impl PurchaseRequestRepository for FakeProcurement {
         requests.sort_by_key(|request| {
             std::cmp::Reverse((request.number().year(), request.number().sequence()))
         });
-        let total = requests.len() as i64;
-        let offset = usize::try_from(page.offset()).unwrap();
-        let limit = usize::try_from(page.limit()).unwrap();
-        Ok(Page {
-            items: requests.into_iter().skip(offset).take(limit).collect(),
-            total,
-        })
+        Ok(page_of(requests, page))
+    }
+
+    async fn list_of_task(
+        &self,
+        company_id: Uuid,
+        task_id: Uuid,
+        filter: &PurchaseRequestFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PurchaseRequest>, RepositoryError> {
+        let mut requests: Vec<PurchaseRequest> = self
+            .state()
+            .requests
+            .iter()
+            .filter(|request| {
+                request.company_id() == company_id
+                    && request.task_id() == Some(task_id)
+                    && matches(request, filter)
+            })
+            .cloned()
+            .collect();
+        requests.sort_by_key(|request| (request.number().year(), request.number().sequence()));
+        Ok(page_of(requests, page))
     }
 
     async fn register(
         &self,
         request: &PurchaseRequest,
+        task_limit: Option<i64>,
         audit: &Audit<'_>,
-    ) -> Result<PurchaseRequest, RepositoryError> {
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
         let mut state = self.state();
         if state.register_conflicts > 0 {
             state.register_conflicts -= 1;
             return Err(RepositoryError::Conflict(
                 "procurement.purchase_requests_number_key".to_string(),
             ));
+        }
+        let of_task = state
+            .requests
+            .iter()
+            .filter(|stored| {
+                stored.company_id() == request.company_id() && stored.task_id() == request.task_id()
+            })
+            .count() as i64;
+        if request.task_id().is_some() && task_limit.is_some_and(|limit| of_task >= limit) {
+            return Ok(None);
         }
         let year = request.number().year();
         let highest = state
@@ -112,7 +149,7 @@ impl PurchaseRequestRepository for FakeProcurement {
         let action = audit(&numbered);
         state.requests.push(numbered.clone());
         state.actions.push(action);
-        Ok(numbered)
+        Ok(Some(numbered))
     }
 
     async fn save(
