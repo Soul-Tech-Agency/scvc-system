@@ -158,7 +158,7 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByText("Não foi possível montar o seu dashboard.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Adicionar card" })).toBeVisible();
     await expectClean(page);
-    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await page.getByRole("region", { name: "Cards", exact: true }).getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.getByRole("heading", { name: "Ainda não há números para mostrar." })).toBeVisible();
     await expectClean(page);
     expect(attempts).toBe(2);
