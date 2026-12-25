@@ -30,7 +30,7 @@ export function useRegisterOutcome() {
     refusedAfterLeaving(error: unknown): boolean {
       if (signedOut()) return true;
       if (open.current || !isApiError(error)) return false;
-      if (isHandledByTheShell(error) || error.code === RENEWED_CODE) return false;
+      if (isHandledByTheShell(error) || error.code === RENEWED_CODE || !error.message) return false;
       notify.error(error.message);
       return true;
     },

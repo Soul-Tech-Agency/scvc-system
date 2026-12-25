@@ -384,7 +384,7 @@ function StepFormSteps<
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
-  const { hasLeft } = useRegisterOutcome();
+  const { hasLeft, refusedAfterLeaving } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
@@ -730,7 +730,8 @@ function StepFormSteps<
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";
           } catch (error) {
-            result.target = applyApiError(form, error, apiErrors);
+            if (!hasLeft()) result.target = applyApiError(form, error, apiErrors);
+            else if (getActiveCompanyId() === company) refusedAfterLeaving(error);
             throw error;
           }
         },
