@@ -5,8 +5,7 @@ use std::io::{Cursor, ErrorKind, Read};
 use shared_kernel::storage::zip_directory::declared_directory;
 #[cfg(test)]
 use shared_kernel::storage::zip_directory::{
-    COUNT_SENTINEL, EOCD_BYTES, EOCD_SIGNATURE, MAX_COMMENT_BYTES, SIZE_SENTINEL, ZIP64_EOCD_BYTES,
-    ZIP64_EOCD_SIGNATURE, ZIP64_LOCATOR_BYTES, ZIP64_LOCATOR_SIGNATURE,
+    EOCD_SIGNATURE, ZIP64_EOCD_SIGNATURE, ZIP64_LOCATOR_SIGNATURE,
 };
 use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType, OriginalName};
 use zip::{CompressionMethod, ZipArchive};

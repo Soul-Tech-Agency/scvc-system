@@ -60240,6 +60240,19 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per comment, sent again with every retry of the same request. For 7 days, the same key and body answer the comment the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -60254,6 +60267,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key`, task and body again: the comment the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The comment",
             "content": {
@@ -60265,7 +60288,7 @@
             }
           },
           "400": {
-            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60305,7 +60328,7 @@
             }
           },
           "422": {
-            "description": "Invalid text (`invalid`, with `field`)",
+            "description": "Invalid text (`invalid`, with `field`), or the `Idempotency-Key` already saved a comment with another body (`idempotency_key_reused`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60551,6 +60574,563 @@
           },
           "500": {
             "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task's files not removed, in the order they were sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The upload of a photo (JPG, PNG or WEBP, up to 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (up to 20 MB), told by their content",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachTaskFileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The task already has the same bytes: the file already there, nothing stored again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The file, on the task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company, or no such upload of the caller (`not_found`, field `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload has parts missing (`upload_incomplete`) or is being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload expired or ended (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another type, one with macros, or a photo that can't be read (`invalid` on `file`); an upload of another record (`invalid` on `upload_id`); bytes that don't match (`upload_corrupt`); 20 files already (`task_file_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files/{file_id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with its `Content-Type`, `Content-Disposition` `inline` for a photo and `attachment` for the others (with `Content-Security-Policy: sandbox`), each with `filename=\"tarefa-<number>.<ext>\"`, and `Cache-Control: no-store`",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: the file and its preview are deleted"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a file someone else sent, or a task he can no longer open (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, or it was already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files/{file_id}/preview": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `Cache-Control: no-store`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, removed, or not a photo (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -61190,7 +61770,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The task's comments, observations and changes of status, newest first",
+            "description": "The task's comments, observations, files sent and removed, and changes of status, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -71036,6 +71616,28 @@
             "description": "The `doc_type`s every `ok` target accepts; `[]` for a contract"
           }
         }
+      },
+      "AttachTaskFileBody": {
+        "type": "object",
+        "required": [
+          "upload_id"
+        ],
+        "properties": {
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the file had; kept only as `name`.",
+            "example": "orcamento.pdf"
+          },
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The file sent in parts with the purpose `tasks_task_file`."
+          }
+        },
+        "additionalProperties": false
       },
       "AttachmentBody": {
         "type": "object",
@@ -102312,6 +102914,88 @@
           }
         }
       },
+      "TaskFileBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskFileData"
+          }
+        }
+      },
+      "TaskFileData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "content_type",
+          "size_bytes",
+          "uploaded_by",
+          "uploaded_at",
+          "removable"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TaskFileKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "orcamento.pdf"
+          },
+          "removable": {
+            "type": "boolean",
+            "description": "Whether the caller may remove it."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "$ref": "#/components/schemas/ResponsibleData"
+          }
+        }
+      },
+      "TaskFileKindData": {
+        "type": "string",
+        "enum": [
+          "excel",
+          "pdf",
+          "photo",
+          "word"
+        ]
+      },
+      "TaskFileListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskFileData"
+            }
+          }
+        }
+      },
       "TaskListBody": {
         "type": "object",
         "required": [
@@ -104294,6 +104978,7 @@
           "comment",
           "observation",
           "status",
+          "file",
           "concluded_on"
         ],
         "properties": {
@@ -104331,10 +105016,20 @@
             "format": "date",
             "description": "The date of a conclusion made before the history existed."
           },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineFileData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "The comment's, the observation's or the change's id; the task's on `created` and\n`concluded`."
+            "description": "The comment's, the observation's, the change's or the file's id; the task's on `created` and\n`concluded`."
           },
           "integration": {
             "type": "boolean",
@@ -104342,7 +105037,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/TimelineKindData",
-            "description": "`comment`, `observation`, `status` and `concluded` come with the field of their name;\n`created` with none."
+            "description": "`comment`, `observation`, `status` and `concluded` come with the field of their name;\n`file_added` and `file_removed` with `file`; `created` with none."
           },
           "observation": {
             "oneOf": [
@@ -104366,12 +105061,34 @@
           }
         }
       },
+      "TimelineFileData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TaskFileKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` once the file was removed.",
+            "example": "orcamento.pdf"
+          }
+        }
+      },
       "TimelineKindData": {
         "type": "string",
         "enum": [
           "comment",
           "concluded",
           "created",
+          "file_added",
+          "file_removed",
           "observation",
           "status"
         ]
@@ -108794,7 +109511,7 @@
           },
           "target": {
             "type": "object",
-            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\", id }],\ntype }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, and `{ run_id }` for `payroll_run_document`"
+            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\", id }],\ntype }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for\n`tasks_task_file`"
           }
         },
         "additionalProperties": false
@@ -108845,7 +109562,8 @@
           "finance_contract_attachment",
           "finance_partner_contract_attachment",
           "finance_service_contract_attachment",
-          "payroll_run_document"
+          "payroll_run_document",
+          "tasks_task_file"
         ]
       },
       "UploadSessionBody": {
