@@ -1620,6 +1620,13 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - **Dashboard, D-1 to D-4 of `docs/product/features/custom-dashboard-grid.md`, option (a) in all:** "Avisos" stays fixed on top; on the phone a member adds, changes, removes and orders, and changes the size only on the computer; an empty row closes by itself; typed formulas come before the money charts.
   - **Restored account:** an account that was removed and restored doesn't accept entries in a closed month. Who needs one reopens the month.
   - **Not covered:** each redeploy.
+- **Texts no longer wait for the user (user, 2026-12-25).** "não quero que você pare o trabalho por causa de aprovação de textos, pode sempre seguir o trabalho e conforme eu vá usando a ferramenta, vou trazendo melhorias pra você". It covers texts only: each redeploy, money rules, permissions and changes to data still wait for the user.
+- **Second list of texts and five rules (user, 2026-12-25, "tudo certo").** Answer to one question that listed them.
+  - **Texts:** the Dashboard (moving, sizes, list of elements, phone, charts and formulas), a register sent again, tasks and purchase requests, the payment terms in the finance settings, and the service statement whose values changed after the preview.
+  - **Removed account in a closed month:** no change to its records while it is removed. Reopening the month allows it.
+  - **Chart "Retiradas por mês":** a withdrawal whose charge was canceled counts, because the grain left. A reversed exit doesn't.
+  - **Chart "Produtividade por talhão":** a talhão without a colheita stays out of the chart.
+  - **Steps of a task:** they can change after the task is concluded or canceled. Who asked for the task doesn't tick a step; the responsible, or who may edit tasks, does.
 
 ## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
 
