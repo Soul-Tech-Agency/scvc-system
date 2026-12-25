@@ -50146,7 +50146,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sent with `upload_id`, and the run already has the same bytes: the document already attached, nothing stored again */
+            /** @description The run already has the same bytes, sent as `file` or in parts: the document already attached, nothing stored again */
             200: {
                 headers: {
                     [name: string]: unknown;

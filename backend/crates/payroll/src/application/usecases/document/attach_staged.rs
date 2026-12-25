@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::claimed::Claimed;
 use super::precheck::{RUN_DOCUMENT, run_document_key};
 use super::unsaved::{Record, Unsaved};
-use super::{ACCOUNTANT_REPORT, attachable_run, check_report, new_report, report_date};
+use super::{ACCOUNTANT_REPORT, attachable_run, attached, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
@@ -91,7 +91,7 @@ impl AttachStagedRunDocumentUseCase {
     ) -> Result<AttachStagedRunDocumentResponse, UseCaseError> {
         let bytes = read_report(body).await?;
         let media = check_report(&bytes)?;
-        if let Some(data) = self.attached(run, &sha256_hex(&bytes)).await? {
+        if let Some(data) = attached(&*self.document_repository, run, &sha256_hex(&bytes)).await? {
             return Ok(AttachStagedRunDocumentResponse {
                 data,
                 already_attached: true,
@@ -141,19 +141,6 @@ impl AttachStagedRunDocumentUseCase {
             data: (report.link, report.document),
             already_attached: false,
         })
-    }
-
-    async fn attached(
-        &self,
-        run: &Run,
-        sha256: &str,
-    ) -> Result<Option<(RunDocument, Document)>, UseCaseError> {
-        Ok(self
-            .document_repository
-            .run_documents(run.company_id(), run.id())
-            .await?
-            .into_iter()
-            .find(|(_, document)| document.sha256() == sha256 && document.purged_at().is_none()))
     }
 }
 
