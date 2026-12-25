@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{key_json, name_in_use, permissions_from, require_held};
@@ -12,6 +13,8 @@ pub struct UpdateIntegrationKeyRequest {
     pub id: Uuid,
     pub name: Option<String>,
     pub permissions: Option<Vec<String>>,
+    pub current_name: Option<String>,
+    pub current_permissions: Option<Vec<String>>,
 }
 
 pub struct UpdateIntegrationKeyResponse {
@@ -46,8 +49,11 @@ impl UpdateIntegrationKeyUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("integration_key"))?;
+        if changed_since(&key, &request) {
+            return Err(RepositoryError::Conflict("auth.integration_keys".to_string()).into());
+        }
+        let previous = key.clone();
         let before = key_json(&key);
-        let previous_name = key.name().to_string();
 
         if let Some(name) = &request.name {
             key.rename(name)?;
@@ -62,7 +68,7 @@ impl UpdateIntegrationKeyUseCase {
         }
         require_held(actor, &key)?;
 
-        if key.name() != previous_name
+        if key.name() != previous.name()
             && self
                 .integration_key_repository
                 .name_taken(actor.company_id(), key.name(), Some(key.id()))
@@ -79,15 +85,29 @@ impl UpdateIntegrationKeyUseCase {
         )
         .before(before)
         .after(after);
-        self.integration_key_repository.save(&key, &action).await?;
+        self.integration_key_repository
+            .update(&previous, &key, &action)
+            .await?;
 
         Ok(UpdateIntegrationKeyResponse { data: key })
     }
 }
 
+fn changed_since(key: &IntegrationKey, request: &UpdateIntegrationKeyRequest) -> bool {
+    request
+        .current_name
+        .as_ref()
+        .is_some_and(|name| name != key.name())
+        || request.current_permissions.as_ref().is_some_and(|seen| {
+            let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
+            let stored: BTreeSet<&str> = key.permissions().iter().map(|p| p.as_str()).collect();
+            seen != stored
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use shared_kernel::{DomainError, RepositoryError};
+    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::fakes::integration_key_repository::{
@@ -117,6 +137,8 @@ mod tests {
                     id: stored.id(),
                     name: Some("Balança nova".to_string()),
                     permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await
@@ -149,6 +171,8 @@ mod tests {
                     id: stored.id(),
                     name: Some(" Balança ".to_string()),
                     permissions: Some(strings(&["ticket:create"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await
@@ -174,6 +198,8 @@ mod tests {
                         id: stored.id(),
                         name: None,
                         permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await,
@@ -197,6 +223,8 @@ mod tests {
                         id: stored.id(),
                         name: Some("Outro nome".to_string()),
                         permissions: None,
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await,
@@ -218,6 +246,8 @@ mod tests {
                     id: stored.id(),
                     name: None,
                     permissions: Some(strings(&["ticket:create"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await
@@ -245,6 +275,8 @@ mod tests {
                         id: stored.id(),
                         name: Some("ERP".to_string()),
                         permissions: None,
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await,
@@ -270,6 +302,8 @@ mod tests {
                             id: stored.id(),
                             name: None,
                             permissions: Some(strings(granted)),
+                            current_name: None,
+                            current_permissions: None,
                         },
                     )
                     .await,
@@ -294,6 +328,8 @@ mod tests {
                     id: stored.id(),
                     name: None,
                     permissions: Some(strings(&["partner:read", "partner_payment_account:update"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await;
@@ -332,6 +368,8 @@ mod tests {
                         id: stored.id(),
                         name: None,
                         permissions: Some(strings(&["partner:read", permission])),
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await;
@@ -379,6 +417,8 @@ mod tests {
                     id: stored.id(),
                     name: Some("ERP novo".to_string()),
                     permissions: None,
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await
@@ -402,6 +442,8 @@ mod tests {
                     id: stored.id(),
                     name: None,
                     permissions: Some(strings(&["partner:read", "partner_payment_account:create"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await;
@@ -412,6 +454,8 @@ mod tests {
                     id: stored.id(),
                     name: None,
                     permissions: Some(strings(&["partner:read", "partner_payment_account:read"])),
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await
@@ -445,6 +489,8 @@ mod tests {
                         id: stored.id(),
                         name: Some("Outro".to_string()),
                         permissions: None,
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await,
@@ -471,6 +517,8 @@ mod tests {
                     id: stale.id(),
                     name: Some("ERP".to_string()),
                     permissions: None,
+                    current_name: None,
+                    current_permissions: None,
                 },
             )
             .await;
@@ -497,10 +545,103 @@ mod tests {
                         id: stored.id(),
                         name: Some("Outro".to_string()),
                         permissions: None,
+                        current_name: None,
+                        current_permissions: None,
                     },
                 )
                 .await,
             Err(UseCaseError::Forbidden("integration_key:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_save_over_a_changed_key_conflicts_and_writes_nothing() {
+        for (current_name, current_permissions) in [
+            (None, Some(strings(&["ticket:create", "ticket:read"]))),
+            (Some("Balança antiga".to_string()), None),
+        ] {
+            let company_id = Uuid::now_v7();
+            let stored = key(company_id, "Balança", &["ticket:create"]);
+            let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+            let result = usecase(&repository)
+                .handle(
+                    &owner(company_id),
+                    UpdateIntegrationKeyRequest {
+                        id: stored.id(),
+                        name: Some("ERP".to_string()),
+                        permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                        current_name,
+                        current_permissions,
+                    },
+                )
+                .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ));
+            assert_eq!(repository.stored(stored.id()), Some(stored));
+            assert!(repository.actions().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_values_still_stored_are_accepted_in_any_order() {
+        let company_id = Uuid::now_v7();
+        let stored = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![stored.clone()]));
+
+        let updated = usecase(&repository)
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stored.id(),
+                    name: None,
+                    permissions: Some(strings(&["ticket:create"])),
+                    current_name: Some("Balança".to_string()),
+                    current_permissions: Some(strings(&["ticket:read", "ticket:create"])),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(updated.data.permissions(), &permissions(&["ticket:create"]));
+        assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_update_read_before_another_update_conflicts_and_writes_nothing() {
+        let company_id = Uuid::now_v7();
+        let stale = key(company_id, "Balança", &["ticket:create", "ticket:read"]);
+        let mut changed = stale.clone();
+        changed
+            .change_permissions(permissions(&["ticket:create"]))
+            .unwrap();
+        let inner = Arc::new(FakeIntegrationKeyRepository::with(vec![changed.clone()]));
+        let repository = Arc::new(FakeKeyReadBeforeItsRevocation::new(
+            stale.clone(),
+            inner.clone(),
+        ));
+
+        let result = UpdateIntegrationKeyUseCase::new(repository, catalog())
+            .handle(
+                &owner(company_id),
+                UpdateIntegrationKeyRequest {
+                    id: stale.id(),
+                    name: Some("ERP".to_string()),
+                    permissions: None,
+                    current_name: None,
+                    current_permissions: None,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert_eq!(inner.stored(stale.id()), Some(changed));
+        assert!(inner.actions().is_empty());
     }
 }

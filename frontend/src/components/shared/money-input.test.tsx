@@ -39,6 +39,7 @@ describe("MoneyInput", () => {
     render(<Controlled initial={123} />);
     const input = screen.getByRole("textbox", { name: "Valor" });
 
+    await userEvent.click(input);
     await userEvent.type(input, "{Backspace}");
     expect(input).toHaveValue("0,12");
     await userEvent.type(input, "{Backspace}{Backspace}");
@@ -88,6 +89,7 @@ describe("MoneyInput", () => {
     render(<Controlled initial={10_000_000_000_000} />);
     const input = screen.getByRole("textbox", { name: "Valor" });
 
+    await userEvent.click(input);
     await userEvent.type(input, "1");
 
     expect(input).toHaveValue("100.000.000.000,00");

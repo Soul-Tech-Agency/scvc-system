@@ -18323,6 +18323,13 @@ export interface components {
             ticket_code?: string | null;
         };
         UpdateIntegrationKeyBody: {
+            current_name?: string | null;
+            /**
+             * @example [
+             *       "ticket:read"
+             *     ]
+             */
+            current_permissions?: string[] | null;
             name?: string | null;
             /**
              * @example [
@@ -18349,6 +18356,8 @@ export interface components {
             total?: number | null;
         };
         UpdateMemberBody: {
+            current_permissions?: string[] | null;
+            current_role?: components["schemas"]["MemberRole"] | null;
             permissions?: string[] | null;
             role?: components["schemas"]["MemberRole"] | null;
         };
@@ -37577,7 +37586,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; the key itself never changes */
+        /** @description The fields that change and, optionally, the values the client read (`current_name`, `current_permissions`); the key itself never changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateIntegrationKeyBody"];
@@ -37629,7 +37638,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another key of the company has this name (`integration_key_name_in_use`), or the key was revoked at the same time (`conflict`) */
+            /** @description Another key of the company has this name (`integration_key_name_in_use`), the stored values are not `current_name` or `current_permissions`, or the key was changed or revoked at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41136,6 +41145,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The fields that change and, optionally, the values the client read (`current_role`, `current_permissions`) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateMemberBody"];
@@ -41187,7 +41197,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company was changed at the same time (`conflict`) */
+            /** @description The stored values are not `current_role` or `current_permissions`, or the company was changed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -67,8 +67,8 @@ New contract, desktop:
 | Comprador | `PartnerCombobox` (every partner), with the seller **left out** of the options | yes | empty | "Escolha o comprador." · "O comprador não pode ser o próprio vendedor." (AC-2; also from the API, 422 `invalid` on `buyer_id`) | `buyer_id` |
 | Produto | `ProductCombobox` of grain | yes | the URL's `produto` | "Escolha o produto." · `product_not_grain`: "Escolha um produto do tipo grão." | `product_id` |
 | Safra | `HarvestSelect` of the product's crop, no "Sem safra"; disabled until a product is chosen ("Escolha o produto primeiro.") | yes | the URL's `safra`; else the only harvest of that crop in progress today, marked "Sugerida" | "Escolha a safra do contrato." · `harvest_crop_mismatch`: its message | `harvest_id` |
-| Quantidade | `QuantityInput` (7.2), `sc` by default, `kg` in the unit `Select` | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." | `quantity` (grams) |
-| Preço por saca | `MoneyInput` with the addon "por saca"; **zero allowed** (AC-1) | yes | empty | "Informe o preço por saca. Use R$ 0,00 se não houver." | `price_per_sack` (cents) |
+| Quantidade | `QuantityInput` (7.2), `sc` by default, `kg` in the unit `Select`; on edit, the saved value is selected on the first click or tap, so what is typed replaces it (2026-12-24) | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." | `quantity` (grams) |
+| Preço por saca | `MoneyInput` with the addon "por saca"; **zero allowed** (AC-1); on edit, the saved value is selected on the first click or tap, so what is typed replaces it (2026-12-24) | yes | empty | "Informe o preço por saca. Use R$ 0,00 se não houver." | `price_per_sack` (cents) |
 | Entrega, de | `DateInput` | yes | today | "Informe o início da entrega." · "Data inválida. Use dd/mm/aaaa." | `delivery_from` |
 | Entrega, até | `DateInput` | yes | the end of the harvest's period, once a harvest is chosen | "Informe o fim da entrega." · "A data final não pode ser antes da inicial." | `delivery_until` |
 | Observações (opcional) | `Textarea`, 3 rows | no | empty | — | `notes` |

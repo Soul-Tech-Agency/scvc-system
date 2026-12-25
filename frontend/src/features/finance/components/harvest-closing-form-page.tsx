@@ -14,6 +14,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -57,7 +58,6 @@ import {
   type HarvestClosingFormInput,
 } from "../schemas/harvest-closing-schema";
 import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
@@ -276,16 +276,10 @@ function SurplusSection({
   const id = product.product_id;
   const included = useWatch({ control, name: `products.${id}.included` });
   const price = useWatch({ control, name: `products.${id}.price` });
-  const [priceTyped, setPriceTyped] = useState(false);
   const surplus = surplusOf(product, included);
   const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
   const polite = usePoliteText(`Sobra de ${name}: ${sacks(surplus)}.`);
   const board = product.price_per_sack;
-
-  const backToBoard = () => {
-    setPriceTyped(false);
-    onBackToBoard();
-  };
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
@@ -334,16 +328,12 @@ function SurplusSection({
                     : `Começa pela lousa de agora (${formatMoney(board)} / sc). ${HARVEST_CLOSING_FORM_TEXTS.priceHelp}`
                 }
                 render={({ field, controlProps }) => (
-                  <PrefilledMoneyInput
+                  <MoneyInput
                     {...controlProps}
                     ref={field.ref}
                     name={field.name}
                     value={field.value}
-                    replaceable={!priceTyped}
-                    onChange={(next) => {
-                      setPriceTyped(true);
-                      field.onChange(next);
-                    }}
+                    onChange={field.onChange}
                     onBlur={field.onBlur}
                     suffix={HARVEST_CLOSING_FORM_TEXTS.perSack}
                     className="sm:max-w-56"
@@ -351,7 +341,7 @@ function SurplusSection({
                 )}
               />
               {board !== null && price !== board ? (
-                <Button type="button" variant="link" className="h-auto self-start p-0 max-md:min-h-11" onClick={backToBoard}>
+                <Button type="button" variant="link" className="h-auto self-start p-0 max-md:min-h-11" onClick={onBackToBoard}>
                   {`Voltar para a lousa (${formatMoney(board)})`}
                 </Button>
               ) : null}

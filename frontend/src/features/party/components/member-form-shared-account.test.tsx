@@ -184,7 +184,11 @@ describe(
         await waitFor(() =>
           expect(router.push).toHaveBeenCalledWith("/membros"),
         );
-        expect(sent()).toEqual({ permissions: ["partner:read"] });
+        expect(sent()).toEqual({
+          permissions: ["partner:read"],
+          current_role: "restricted",
+          current_permissions: ["partner:read", "shared_account:use"],
+        });
       });
 
       it("never submits a newly added shared_account:use, even after clicking the box", async () => {
@@ -207,6 +211,8 @@ describe(
         expect(JSON.stringify(sent())).not.toContain("shared_account:use");
         expect(sent()).toEqual({
           permissions: ["partner:read", "partner:create"],
+          current_role: "restricted",
+          current_permissions: ["partner:read"],
         });
       });
     });

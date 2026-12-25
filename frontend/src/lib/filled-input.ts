@@ -1,7 +1,17 @@
-import { useRef, type FocusEventHandler, type FormEventHandler, type MouseEventHandler } from "react";
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type FocusEventHandler,
+  type FormEventHandler,
+  type MouseEventHandler,
+  type Ref,
+} from "react";
 
 type InputHandlers = {
+  ref?: Ref<HTMLInputElement>;
   onFocus?: FocusEventHandler<HTMLInputElement>;
+  onBlur?: FocusEventHandler<HTMLInputElement>;
   onInput?: FormEventHandler<HTMLInputElement>;
   onMouseUp?: MouseEventHandler<HTMLInputElement>;
   onClick?: MouseEventHandler<HTMLInputElement>;
@@ -16,32 +26,67 @@ export function isZero(value: unknown): boolean {
   return value === 0;
 }
 
-export function useSelectZero(
-  zero: boolean,
-  { onFocus, onInput, onMouseUp, onClick }: InputHandlers,
-): Required<InputHandlers> {
+export function useFilledInput(
+  value: unknown,
+  { ref, onFocus, onBlur, onInput, onMouseUp, onClick }: InputHandlers,
+) {
+  const input = useRef<HTMLInputElement>(null);
+  const typing = useRef(false);
   const awaitingClick = useRef(false);
+  const windowLeft = useRef(false);
+  useImperativeHandle(ref, () => input.current as HTMLInputElement);
 
-  return {
+  const offer = (field: HTMLInputElement) => {
+    awaitingClick.current = true;
+    selectAll(field);
+  };
+
+  const markTyped = () => {
+    typing.current = true;
+    awaitingClick.current = false;
+  };
+
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (field && !typing.current && document.activeElement === field) {
+      awaitingClick.current = true;
+      selectAll(field);
+    }
+  }, [value]);
+
+  const handlers: Required<InputHandlers> = {
+    ref: input,
     onFocus: (event) => {
-      awaitingClick.current = zero;
-      if (zero) selectAll(event.currentTarget);
+      if (!windowLeft.current) typing.current = false;
+      windowLeft.current = false;
+      if (!typing.current) offer(event.currentTarget);
       onFocus?.(event);
     },
+    onBlur: (event) => {
+      windowLeft.current = document.activeElement === event.currentTarget;
+      if (!windowLeft.current) {
+        typing.current = false;
+        awaitingClick.current = false;
+      }
+      onBlur?.(event);
+    },
     onInput: (event) => {
-      awaitingClick.current = false;
+      markTyped();
       onInput?.(event);
     },
     onMouseUp: (event) => {
-      if (zero && awaitingClick.current) event.preventDefault();
+      if (awaitingClick.current) event.preventDefault();
       onMouseUp?.(event);
     },
     onClick: (event) => {
-      if (zero && awaitingClick.current) selectAll(event.currentTarget);
+      const field = event.currentTarget;
+      if (awaitingClick.current && field.selectionStart === field.selectionEnd) selectAll(field);
       awaitingClick.current = false;
       onClick?.(event);
     },
   };
+
+  return { handlers, markTyped };
 }
 
 function insertion(input: HTMLInputElement, before: string): { text: string; start: number } | null {
