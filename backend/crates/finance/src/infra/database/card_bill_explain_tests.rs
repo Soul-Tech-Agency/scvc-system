@@ -8,8 +8,9 @@ use uuid::Uuid;
 
 use super::credit_card_repository::{PAYABLES_PAGE, PgCreditCardRepository, payables_sql};
 use super::testing::migrate;
+use super::title_repository::PgTitleRepository;
 use crate::application::repositories::traits::credit_card_repository::CreditCardRepository;
-use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::application::repositories::traits::title_repository::{TitleFilter, TitleRepository};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -168,12 +169,19 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
         .unwrap();
     println!("payables {:?}", start.elapsed());
     let start = Instant::now();
+    let titles = PgTitleRepository::new(pool.clone())
+        .list(company_id, &filter, today(), &page)
+        .await
+        .unwrap();
+    println!("titles {:?}", start.elapsed());
+    let start = Instant::now();
     let figures = repository.figures(company_id, card).await.unwrap();
     println!("one card {:?}", start.elapsed());
     let start = Instant::now();
     let detail = repository.bill(company_id, bill).await.unwrap().unwrap();
     println!("one bill {:?}", start.elapsed());
 
+    assert_eq!(titles.total, 20_000);
     assert_eq!(payables.total, 20_000 + 1_210);
     assert_eq!(figures.len(), 121);
     assert!(detail.lines.len() >= 100);
