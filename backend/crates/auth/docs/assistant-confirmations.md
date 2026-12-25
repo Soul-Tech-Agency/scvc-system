@@ -34,7 +34,7 @@ The assistant sends each item with `Assistant-Confirmation: <token>; item=<index
 | expired, the item `pending` | 409 `confirmation_expired`, "A confirmação expirou. Gere uma nova prévia." |
 | refused by the member on the screen | 409 `confirmation_refused`, "Você recusou esta confirmação na tela do sistema. Nada foi enviado." (the token is spent) |
 | every item `done` or `failed`, and the request is none of them | 409 `confirmation_used`, "Esta confirmação já foi usada." |
-| `batch` differs from the stored one, unknown index, or the request hashes to another `item_sha256` | 409 `confirmation_changed`, "O lote mudou depois da prévia. Gere uma nova prévia." |
+| `batch` differs from the stored one, unknown index, or the request hashes to another `item_sha256` | 409 `confirmation_changed`, "O lote mudou depois da prévia. Gere uma nova prévia."; when an item of the batch is already `done`, "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta." (an item `running` or `failed` doesn't count: nothing says it was saved) |
 | approval `required` (not yet approved) | `ConfirmedItem::AwaitingApproval`, which `app` answers 409 `confirmation_awaiting_approval`, "Aprove esta confirmação na tela do sistema antes de continuar: {app_url}/assistente/aprovar?c={id}", with the link also in `error.url`; the item stays `pending` and the token stays valid until `expires_at` |
 | item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
 

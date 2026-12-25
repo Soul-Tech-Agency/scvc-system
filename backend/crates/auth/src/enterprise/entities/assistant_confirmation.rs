@@ -222,6 +222,7 @@ pub struct AssistantConfirmation {
 pub enum Refusal {
     NotFound,
     Changed,
+    ChangedPartlySaved,
     Expired,
     Used,
     Running,
@@ -321,6 +322,12 @@ impl AssistantConfirmation {
         self.items.iter().all(|item| item.state.finished())
     }
 
+    fn partly_saved(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item.state, ItemState::Done { .. }))
+    }
+
     pub fn approval_state(&self, now: DateTime<Utc>) -> Option<ApprovalState> {
         Some(match self.approval? {
             Approval::Refused => ApprovalState::Refused,
@@ -388,6 +395,8 @@ impl AssistantConfirmation {
             Refusal::Refused
         } else if self.used() {
             Refusal::Used
+        } else if self.partly_saved() {
+            Refusal::ChangedPartlySaved
         } else {
             Refusal::Changed
         })?;
@@ -759,7 +768,7 @@ mod tests {
         };
         assert_eq!(
             confirmation.claim(owner(), &changed, at),
-            Err(Refusal::Changed)
+            Err(Refusal::ChangedPartlySaved)
         );
         let changed_batch = ItemClaim {
             batch_sha256: &other,
@@ -767,8 +776,59 @@ mod tests {
         };
         assert_eq!(
             confirmation.claim(owner(), &changed_batch, at),
-            Err(Refusal::Changed)
+            Err(Refusal::ChangedPartlySaved)
         );
+    }
+
+    #[test]
+    fn a_changed_batch_says_that_part_was_saved_only_when_an_item_is_done() {
+        let done = ItemState::Done {
+            status: 201,
+            response: Value::Null,
+        };
+        let failed = ItemState::Failed {
+            status: 422,
+            response: Value::Null,
+        };
+        let running = ItemState::Running { started_at: now() };
+        let pending = ItemState::Pending;
+        let cases = [
+            ([&done, &pending, &pending], Refusal::ChangedPartlySaved),
+            ([&pending, &done, &pending], Refusal::ChangedPartlySaved),
+            ([&done, &running, &pending], Refusal::ChangedPartlySaved),
+            ([&failed, &done, &running], Refusal::ChangedPartlySaved),
+            ([&pending, &pending, &pending], Refusal::Changed),
+            ([&running, &pending, &pending], Refusal::Changed),
+            ([&failed, &pending, &pending], Refusal::Changed),
+            ([&failed, &running, &pending], Refusal::Changed),
+            ([&done, &failed, &done], Refusal::Used),
+        ];
+        let other = item_sha256("POST", "/partners", &item("Davi").body);
+        for (states, refusal) in cases {
+            let mut confirmation = issued(&[item("Ana"), item("Bia"), item("Carla")]);
+            for (item, state) in confirmation.items.iter_mut().zip(states) {
+                item.state = state.clone();
+            }
+            for index in 0..3 {
+                let changed_item = ItemClaim {
+                    item_sha256: &other,
+                    ..claim_of(&confirmation, index)
+                };
+                let changed_batch = ItemClaim {
+                    batch_sha256: &other,
+                    ..claim_of(&confirmation, index)
+                };
+                for claim in [changed_item, changed_batch] {
+                    for at in [now(), now() + LIFETIME] {
+                        assert_eq!(
+                            confirmation.claim(owner(), &claim, at),
+                            Err(refusal),
+                            "{states:?} {index} {at}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

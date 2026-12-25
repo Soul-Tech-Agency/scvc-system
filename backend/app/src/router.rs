@@ -7210,6 +7210,10 @@ mod tests {
 
         assert_eq!(changed, StatusCode::CONFLICT);
         assert_eq!(refused["error"]["code"], "confirmation_changed");
+        assert_eq!(
+            refused["error"]["message"],
+            "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta."
+        );
         assert_eq!(done, StatusCode::CREATED);
         assert_eq!(replayed, json!({ "data": { "id": created["data"]["id"] } }));
         assert_eq!(unconfirmed, StatusCode::CONFLICT);

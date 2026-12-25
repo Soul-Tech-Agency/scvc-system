@@ -20,6 +20,8 @@ const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
 pub(super) const SALARY_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
 pub(super) const SALE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
 
+const PARTLY_SAVED: &str = "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta.";
+
 #[derive(Default)]
 pub(super) struct Ledger {
     pub(super) previews: Vec<Value>,
@@ -76,10 +78,18 @@ pub(super) async fn write(
     if batch.trim_start_matches("batch=") != batch_sha256(items.as_array().unwrap())
         || previewed != sent
     {
+        let saved = ledger
+            .answers
+            .values()
+            .any(|(status, _)| status.is_success());
         return error(
             StatusCode::CONFLICT,
             "confirmation_changed",
-            "O lote mudou depois da prévia. Gere uma nova prévia.",
+            if saved {
+                PARTLY_SAVED
+            } else {
+                "O lote mudou depois da prévia. Gere uma nova prévia."
+            },
         );
     }
     if let Some((status, answer)) = ledger.answers.get(&index) {
@@ -702,6 +712,36 @@ async fn a_batch_changed_after_the_preview_writes_nothing() {
     assert!(is_error);
     assert_eq!(text, "O lote mudou depois da prévia. Gere uma nova prévia.");
     assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+#[tokio::test]
+async fn a_batch_changed_after_part_of_it_was_saved_says_so_and_writes_nothing_more() {
+    let (server, ledger) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([
+            partner("Ana", "1"),
+            partner("Bia", "running"),
+            partner("Carla", "3")
+        ]),
+    )
+    .await;
+    let (is_error, applied) = apply(&server, &shown["apply"]).await;
+    assert!(!is_error, "{applied}");
+    assert_eq!(applied["items"][0]["status"], "done", "{applied}");
+    let runs = ledger.lock().unwrap().runs;
+
+    for index in 0..3 {
+        let mut changed = shown["apply"].clone();
+        changed["items"][index]["body"]["name"] = json!("Outro nome");
+
+        let (is_error, text) = apply(&server, &changed).await;
+
+        assert!(is_error, "{index}");
+        assert_eq!(text, PARTLY_SAVED, "{index}");
+    }
+    assert_eq!(ledger.lock().unwrap().runs, runs);
 }
 
 #[tokio::test]

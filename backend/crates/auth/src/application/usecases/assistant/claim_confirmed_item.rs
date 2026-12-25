@@ -91,6 +91,10 @@ fn refused_at(refusal: Refusal, url: &str) -> UseCaseError {
             "confirmation_changed",
             "O lote mudou depois da prévia. Gere uma nova prévia.",
         ),
+        Refusal::ChangedPartlySaved => conflict(
+            "confirmation_changed",
+            "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta.",
+        ),
         Refusal::Expired => conflict(
             "confirmation_expired",
             "A confirmação expirou. Gere uma nova prévia.",
