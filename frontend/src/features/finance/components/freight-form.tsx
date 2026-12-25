@@ -441,7 +441,6 @@ function FreightFormBody({ mode }: { mode: Mode }) {
       if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
-    answerLost.current = false;
     outcome.saved(alreadySaved, FREIGHT_FORM_TEXTS.done);
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();

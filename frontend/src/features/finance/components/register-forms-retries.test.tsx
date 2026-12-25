@@ -492,6 +492,11 @@ describe.each(withAnother)("sending %s again and starting another", (_path, form
     expect((await screen.findAllByText(new RegExp(`^${form.done} Formulário limpo\\.`))).length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(2);
+
+    await form.fill();
+    await press(form.submit);
+    await finished(form);
+    expect(world.saved.size).toBe(3);
   });
 });
 
