@@ -47,6 +47,7 @@ pub fn missing_record_permission(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::services::fixtures::designed;
     use crate::enterprise::value_objects::document_definition::{
         Align, BodyBlock, Inline, Marks, PartnerRole, PlainInline, SignatureLine,
     };
@@ -246,6 +247,14 @@ mod tests {
                 &["contract:read", "partner:read"]
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_partner_variable_only_inside_a_cell_needs_partner_read() {
+        assert_eq!(
+            required_permissions(&designed()),
+            [CONTRACT_READ, PARTNER_READ]
         );
     }
 }

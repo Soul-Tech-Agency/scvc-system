@@ -6,6 +6,11 @@ use crate::enterprise::value_objects::document_definition::{
     Align, BodyBlock, DataSource, DocumentDefinition, FreeField, FreeFieldId, FreeFieldType,
     HeadingLevel, Inline, Marks, PartnerRole, PlainInline, SignatureLine,
 };
+use crate::enterprise::value_objects::document_design::{
+    AccentColor, DocumentDesign, DocumentFont, DocumentFooter, DocumentHeader, DocumentStyle,
+    FooterCompanyItem, HeaderLogo, ImageBlock, SectionLook, Spacing, StylePreset, TableBlock,
+    TableColumn, TableLook,
+};
 use crate::enterprise::value_objects::print_sources::{
     CompanyPrint, ContractKind, ContractPrint, FiscalPrint, PartnerPrint, PaymentModality, Pricing,
 };
@@ -207,6 +212,7 @@ pub fn ac_71(source: DataSource) -> DocumentDefinition {
                 caption: vec![PlainInline::Variable(CompanyLegalName)],
             },
         ]),
+        design: None,
     }
 }
 
@@ -300,5 +306,61 @@ pub fn ac_72() -> DocumentDefinition {
                 caption: vec![PlainInline::Variable(CompanyName)],
             },
         ]),
+        design: None,
+    }
+}
+
+pub fn table(rows: Vec<Vec<Vec<Inline>>>) -> TableBlock {
+    TableBlock {
+        look: TableLook::Bands,
+        header_row: true,
+        columns: vec![
+            TableColumn {
+                width: 1,
+                align: Align::Left,
+            };
+            rows.first().map_or(1, Vec::len)
+        ],
+        rows,
+    }
+}
+
+pub fn designed() -> DocumentDefinition {
+    DocumentDefinition {
+        data_source: DataSource::PurchaseContract,
+        partner_role: Some(PartnerRole::Seller),
+        body: vec![
+            BodyBlock::Image(ImageBlock {
+                image_id: Uuid::from_u128(11),
+                width_mm: 60,
+                align: Align::Center,
+            }),
+            BodyBlock::Table(table(vec![
+                vec![vec![t("Vendedor")], vec![t("Documento")]],
+                vec![
+                    vec![v(VariableKey::PartnerName)],
+                    vec![v(VariableKey::PartnerDocument)],
+                ],
+            ])),
+        ],
+        design: Some(DocumentDesign {
+            style: DocumentStyle {
+                preset: StylePreset::Campo,
+                accent: AccentColor::parse("#1F6B3A").unwrap(),
+                font: DocumentFont::DejavuSans,
+                section: SectionLook::Boxed,
+                spacing: Spacing::Normal,
+            },
+            header: Some(DocumentHeader {
+                logo: HeaderLogo::Template(Some(Uuid::from_u128(12))),
+                title: "Contrato de compra".to_string(),
+                subtitle: None,
+            }),
+            footer: Some(DocumentFooter {
+                company: vec![FooterCompanyItem::Name, FooterCompanyItem::Document],
+                text: Some("Telefone (64) 3000-0000".to_string()),
+            }),
+        }),
+        ..DocumentDefinition::empty()
     }
 }

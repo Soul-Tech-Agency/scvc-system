@@ -4,12 +4,16 @@ use shared_kernel::PathMessage;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::CompanyKind;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
+use uuid::Uuid;
 
 use crate::enterprise::value_objects::document_definition::{
     Chip, DataSource, DocumentDefinition, FreeFieldId, FreeFieldType, Inline, PartnerRole,
     PlainInline, plain_text_chars,
 };
-use crate::enterprise::value_objects::template_limits::{DocumentLimits, pt_br_count};
+use crate::enterprise::value_objects::document_design::{DocumentDesign, HeaderLogo};
+use crate::enterprise::value_objects::template_limits::{
+    DocumentLimits, TemplateLimits, pt_br_count,
+};
 
 pub const INVALID_VALUE: &str = "Valor inválido.";
 pub const KIND_UNAVAILABLE: &str = "Este tipo de modelo ainda não está disponível.";
@@ -26,6 +30,12 @@ pub const EMPTY_BODY: &str = "Escreva o texto do documento.";
 pub const SIGNATURE_LABEL_EMPTY: &str = "Escreva o rótulo da assinatura.";
 pub const TOO_MANY_PAGES_ON_PUBLISH: &str =
     "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.";
+pub const ACCENT_TOO_LIGHT: &str =
+    "Esta cor é clara demais para ler no papel. Escolha uma cor mais escura.";
+pub const IMAGE_NOT_FOUND: &str = "Imagem não encontrada. Envie a imagem de novo.";
+pub const HEADER_TITLE_EMPTY: &str = "Escreva o título do cabeçalho.";
+pub const HEADER_LOGO_EMPTY: &str = "Escolha o logotipo do cabeçalho.";
+const MIN_ACCENT_CONTRAST: f64 = 4.5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LevelOneRefusal {
@@ -67,6 +77,10 @@ pub fn check_level_one(
     check_free_fields(definition, limits, covers, &mut details);
     check_body(definition, limits, covers, &mut details);
     check_signatures(definition, limits, covers, &mut details);
+    if let Some(design) = &definition.design {
+        check_design(design, covers, &mut details);
+        check_images_and_tables(definition, &mut details);
+    }
     if definition.chips().len() > limits.chips {
         details.push(PathMessage::new(
             "body",
@@ -244,6 +258,123 @@ fn check_signatures(
     }
 }
 
+fn check_design(
+    design: &DocumentDesign,
+    covers: &dyn Fn(&str) -> Option<usize>,
+    details: &mut Vec<PathMessage>,
+) {
+    if design.style.accent.contrast_on_white() < MIN_ACCENT_CONTRAST {
+        details.push(PathMessage::new("style.accent", ACCENT_TOO_LIGHT));
+    }
+    let limits = TemplateLimits::CURRENT.designed;
+    let header = design.header.as_ref();
+    let texts = [
+        (
+            "header.title",
+            "O título",
+            header.map(|header| &header.title),
+            limits.header_title,
+        ),
+        (
+            "header.subtitle",
+            "O subtítulo",
+            header.and_then(|header| header.subtitle.as_ref()),
+            limits.header_subtitle,
+        ),
+        (
+            "footer.text",
+            "O texto do rodapé",
+            design
+                .footer
+                .as_ref()
+                .and_then(|footer| footer.text.as_ref()),
+            limits.footer_text,
+        ),
+    ];
+    for (path, name, text, max) in texts {
+        let Some(text) = text else {
+            continue;
+        };
+        if text.chars().count() > max {
+            details.push(PathMessage::new(
+                path,
+                format!(
+                    "{name} pode ter no máximo {} caracteres.",
+                    pt_br_count(max as u64)
+                ),
+            ));
+        }
+        if let Some(offset) = unprintable_offset(text, covers) {
+            details.push(PathMessage::new(path, UNPRINTABLE_TEXT).at_offset(offset));
+        }
+    }
+}
+
+fn check_images_and_tables(definition: &DocumentDefinition, details: &mut Vec<PathMessage>) {
+    let limits = TemplateLimits::CURRENT.designed;
+    if definition.images().count() > limits.images {
+        details.push(PathMessage::new(
+            "body",
+            format!(
+                "O documento pode ter no máximo {} imagens.",
+                pt_br_count(limits.images as u64)
+            ),
+        ));
+    }
+    let width = limits.image_width_mm;
+    for (i, image) in definition.images() {
+        if !(width.min..=width.max).contains(&image.width_mm) {
+            details.push(PathMessage::new(
+                format!("body.{i}.width_mm"),
+                format!(
+                    "A largura da imagem deve ficar entre {} e {} mm.",
+                    width.min, width.max
+                ),
+            ));
+        }
+    }
+    let mut cells = 0;
+    for (i, table) in definition.tables() {
+        cells += table.cells();
+        for (count, max, unit) in [
+            (table.columns.len(), limits.table_columns, "colunas"),
+            (table.rows.len(), limits.table_rows, "linhas"),
+            (table.cells(), limits.table_cells, "células"),
+        ] {
+            if count > max {
+                details.push(PathMessage::new(
+                    format!("body.{i}"),
+                    format!(
+                        "A tabela pode ter no máximo {} {unit}.",
+                        pt_br_count(max as u64)
+                    ),
+                ));
+            }
+        }
+    }
+    if cells > limits.document_cells {
+        details.push(PathMessage::new(
+            "body",
+            format!(
+                "O documento pode ter no máximo {} células de tabela.",
+                pt_br_count(limits.document_cells as u64)
+            ),
+        ));
+    }
+}
+
+pub fn images_not_found(
+    definition: &DocumentDefinition,
+    company_images: &HashSet<Uuid>,
+) -> Vec<PathMessage> {
+    definition
+        .image_ids()
+        .into_iter()
+        .filter(|(_, id)| !company_images.contains(id))
+        .map(|(path, _)| PathMessage::new(path, IMAGE_NOT_FOUND))
+        .collect()
+}
+
 fn removal_guard(definition: &DocumentDefinition, stored: &DocumentDefinition) -> Vec<PathMessage> {
     let used: HashSet<&FreeFieldId> = definition
         .chips()
@@ -267,6 +398,18 @@ fn removal_guard(definition: &DocumentDefinition, stored: &DocumentDefinition) -
 
 pub fn incomplete_items(definition: &DocumentDefinition) -> Vec<PathMessage> {
     let mut details = Vec::new();
+    let header = definition
+        .design
+        .as_ref()
+        .and_then(|design| design.header.as_ref());
+    if let Some(header) = header {
+        if header.logo == HeaderLogo::Template(None) {
+            details.push(PathMessage::new("header.logo.logo_id", HEADER_LOGO_EMPTY));
+        }
+        if header.title.trim().is_empty() {
+            details.push(PathMessage::new("header.title", HEADER_TITLE_EMPTY));
+        }
+    }
     if !definition.has_text() {
         details.push(PathMessage::new("body", EMPTY_BODY));
     }
@@ -356,9 +499,11 @@ pub fn check_level_two(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::services::fixtures;
     use crate::enterprise::value_objects::document_definition::{
         Align, BodyBlock, FreeField, HeadingLevel, ListStyle, Marks, SignatureLine,
     };
+    use crate::enterprise::value_objects::document_design::{AccentColor, ImageBlock};
     use crate::enterprise::value_objects::template_limits::TemplateLimits;
     use crate::enterprise::value_objects::variable_key::VariableKey;
 
@@ -1699,5 +1844,205 @@ mod tests {
             FreeFieldType::LongText { max_chars: 60 },
         )];
         assert_eq!(ids_stable(&definition, &[earlier]).len(), 1);
+    }
+
+    fn images(count: usize, width_mm: u32) -> Vec<BodyBlock> {
+        let image = ImageBlock {
+            image_id: Uuid::from_u128(11),
+            width_mm,
+            align: Align::Center,
+        };
+        vec![BodyBlock::Image(image); count]
+    }
+
+    fn table(rows: usize, columns: usize) -> BodyBlock {
+        BodyBlock::Table(fixtures::table(vec![vec![Vec::new(); columns]; rows]))
+    }
+
+    fn designed(body: Vec<BodyBlock>) -> DocumentDefinition {
+        document(body).into_designed()
+    }
+
+    #[test]
+    fn a_designed_definition_within_the_limits_has_nothing_to_refuse() {
+        assert!(level_one(&fixtures::designed()).is_empty());
+        assert!(incomplete_items(&fixtures::designed()).is_empty());
+        assert!(level_one(&designed(images(10, 160))).is_empty());
+        assert!(level_one(&designed(images(1, 10))).is_empty());
+        assert!(level_one(&designed(vec![table(60, 3), table(33, 6)])).is_empty());
+    }
+
+    #[test]
+    fn refuses_an_accent_too_light_for_the_paper() {
+        let mut definition = fixtures::designed();
+        definition.design.as_mut().unwrap().style.accent = AccentColor::parse("#777777").unwrap();
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [("style.accent", ACCENT_TOO_LIGHT)]
+        );
+    }
+
+    #[test]
+    fn refuses_header_and_footer_texts_over_their_lengths() {
+        let mut definition = fixtures::designed();
+        let design = definition.design.as_mut().unwrap();
+        let header = design.header.as_mut().unwrap();
+        header.title = "ç".repeat(61);
+        header.subtitle = Some("ç".repeat(121));
+        design.footer.as_mut().unwrap().text = Some("ç".repeat(121));
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [
+                ("header.title", "O título pode ter no máximo 60 caracteres."),
+                (
+                    "header.subtitle",
+                    "O subtítulo pode ter no máximo 120 caracteres."
+                ),
+                (
+                    "footer.text",
+                    "O texto do rodapé pode ter no máximo 120 caracteres."
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_unprintable_characters_in_the_header_the_footer_and_a_cell() {
+        let mut definition = fixtures::designed();
+        let design = definition.design.as_mut().unwrap();
+        design.header.as_mut().unwrap().title = "a\u{200b}".to_string();
+        design.footer.as_mut().unwrap().text = Some("b\tc".to_string());
+        definition.body = vec![BodyBlock::Table(fixtures::table(vec![vec![vec![text(
+            "ab\u{202e}",
+        )]]]))];
+        let details = level_one(&definition);
+        assert_eq!(
+            messages(&details),
+            [
+                ("body.0.rows.0.0.content.0", UNPRINTABLE_TEXT),
+                ("header.title", UNPRINTABLE_TEXT),
+                ("footer.text", UNPRINTABLE_TEXT),
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_images_past_their_number_or_width() {
+        assert_eq!(
+            messages(&level_one(&designed(images(11, 60)))),
+            [("body", "O documento pode ter no máximo 10 imagens.")]
+        );
+        for width_mm in [9, 161] {
+            assert_eq!(
+                messages(&level_one(&designed(images(1, width_mm)))),
+                [(
+                    "body.0.width_mm",
+                    "A largura da imagem deve ficar entre 10 e 160 mm."
+                )]
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_tables_past_their_columns_rows_or_cells() {
+        for (body, path, message) in [
+            (
+                vec![table(1, 7)],
+                "body.0",
+                "A tabela pode ter no máximo 6 colunas.",
+            ),
+            (
+                vec![table(61, 1)],
+                "body.0",
+                "A tabela pode ter no máximo 60 linhas.",
+            ),
+            (
+                vec![table(41, 5)],
+                "body.0",
+                "A tabela pode ter no máximo 200 células.",
+            ),
+            (
+                vec![table(50, 4), table(50, 4), table(1, 1)],
+                "body",
+                "O documento pode ter no máximo 400 células de tabela.",
+            ),
+        ] {
+            assert_eq!(messages(&level_one(&designed(body))), [(path, message)]);
+        }
+    }
+
+    #[test]
+    fn cells_header_and_footer_count_in_the_characters_and_the_chips() {
+        let cell = |content| vec![vec![content]];
+        let mut definition = designed(vec![BodyBlock::Table(fixtures::table(cell(vec![text(
+            &"a".repeat(49_959),
+        )])))]);
+        definition.design = fixtures::designed().design;
+        assert_eq!(definition.body_chars(), 49_959 + 18 + 23);
+        assert!(level_one(&definition).is_empty());
+        definition.body.push(paragraph(vec![text("a")]));
+        assert_eq!(
+            messages(&level_one(&definition)),
+            [("body", "O texto pode ter no máximo 50.000 caracteres.")]
+        );
+
+        let chips = vec![variable(VariableKey::CompanyName); 301];
+        assert_eq!(
+            messages(&level_one(&designed(vec![BodyBlock::Table(
+                fixtures::table(cell(chips))
+            )]))),
+            [("body", "O texto pode ter no máximo 300 variáveis.")]
+        );
+    }
+
+    #[test]
+    fn the_removal_guard_sees_a_free_field_used_only_in_a_cell() {
+        let mut stored = DocumentDefinition::empty();
+        stored.free_fields = vec![fixtures::free_field(
+            "f_localent",
+            "Local",
+            FreeFieldType::Date,
+            false,
+        )];
+        let definition = designed(vec![BodyBlock::Table(fixtures::table(vec![vec![vec![
+            fixtures::f("f_localent"),
+        ]]]))]);
+        assert_eq!(
+            messages(&removal_guard(&definition, &stored)),
+            [("free_fields.f_localent", FREE_FIELD_IN_TEXT)]
+        );
+    }
+
+    #[test]
+    fn a_header_without_title_or_chosen_logo_is_incomplete() {
+        let mut definition = fixtures::designed();
+        let header = definition.design.as_mut().unwrap().header.as_mut().unwrap();
+        header.title = " ".to_string();
+        header.logo = HeaderLogo::Template(None);
+        assert!(level_one(&definition).is_empty());
+        assert_eq!(
+            messages(&incomplete_items(&definition)),
+            [
+                ("header.logo.logo_id", HEADER_LOGO_EMPTY),
+                ("header.title", HEADER_TITLE_EMPTY),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_image_or_logo_outside_the_company_is_not_found() {
+        let definition = fixtures::designed();
+        let owned = HashSet::from([Uuid::from_u128(11)]);
+        assert_eq!(
+            messages(&images_not_found(&definition, &owned)),
+            [("header.logo.logo_id", IMAGE_NOT_FOUND)]
+        );
+        assert_eq!(
+            messages(&images_not_found(&definition, &HashSet::new())),
+            [
+                ("header.logo.logo_id", IMAGE_NOT_FOUND),
+                ("body.0.image_id", IMAGE_NOT_FOUND),
+            ]
+        );
     }
 }

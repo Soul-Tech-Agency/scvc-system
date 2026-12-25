@@ -14,7 +14,9 @@ use uuid::Uuid;
 
 use super::document::{DOCUMENT_PROGRAM, DocumentRenderer, document_job, job_with_markers};
 use super::tree_json::tree_json;
-use crate::application::definition::json::{document_definition_json, parse_document_definition};
+use crate::application::definition::json::{
+    document_definition_json, parse_any_definition, parse_document_definition,
+};
 use crate::application::definition::values_json::{document_values_json, free_value_inputs};
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuedPages};
 use crate::application::ports::document_pages::{DocumentPages, PreviewPages};
@@ -512,7 +514,9 @@ fn a_stored_definition_is_written_back_as_it_was() {
         .chain([read_json(&ac_71)]);
     for source in sources {
         let definition = parse_document_definition(&source).unwrap();
+        assert_eq!(definition.format(), 1);
         assert_eq!(document_definition_json(&definition), source);
+        assert_eq!(parse_any_definition(&source), Ok(definition));
     }
 }
 

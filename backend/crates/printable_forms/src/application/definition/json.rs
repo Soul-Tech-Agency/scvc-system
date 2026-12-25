@@ -1,13 +1,19 @@
 use serde_json::{Map, Value, json};
 use shared_kernel::PathMessage;
+use uuid::Uuid;
 
 use crate::enterprise::services::document_validation::{
     INVALID_VALUE, KIND_UNAVAILABLE, VARIABLE_NOT_OFFERED,
 };
 use crate::enterprise::value_objects::document_definition::{
-    Align, BodyBlock, DOCUMENT_FORMAT, DataSource, DocumentDefinition, FreeField, FreeFieldId,
-    FreeFieldType, FreeFieldTypeKey, HeadingLevel, Inline, ListStyle, Marks, PartnerRole,
-    PlainInline, SignatureLine,
+    Align, BodyBlock, DESIGNED_FORMAT, DOCUMENT_FORMAT, DataSource, DocumentDefinition, FreeField,
+    FreeFieldId, FreeFieldType, FreeFieldTypeKey, HeadingLevel, Inline, ListStyle, Marks,
+    PartnerRole, PlainInline, SignatureLine,
+};
+use crate::enterprise::value_objects::document_design::{
+    AccentColor, DocumentDesign, DocumentFont, DocumentFooter, DocumentHeader, DocumentStyle,
+    FooterCompanyItem, HeaderLogo, ImageBlock, SectionLook, Spacing, StylePreset, TableBlock,
+    TableColumn, TableLook,
 };
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 use crate::enterprise::value_objects::variable_key::VariableKey;
@@ -21,9 +27,12 @@ const TOP_KEYS: &[&str] = &[
     "body",
     "signatures",
 ];
+const DESIGN_KEYS: &[&str] = &["style", "header", "footer"];
+const TABLE_COLUMN_WIDTHS: std::ops::RangeInclusive<u32> = 1..=12;
 
 #[derive(Default)]
 struct Parser {
+    designed: bool,
     details: Vec<PathMessage>,
 }
 
@@ -237,8 +246,214 @@ impl Parser {
         parsed.into_iter().collect()
     }
 
+    fn uuid(&mut self, object: &Map<String, Value>, key: &str, path: &str) -> Option<Uuid> {
+        self.enumerated(object, key, path, |value| Uuid::parse_str(value).ok())
+    }
+
+    fn boxed_align(&mut self, object: &Map<String, Value>, path: &str) -> Option<Align> {
+        self.enumerated(object, "align", path, |value| {
+            Align::parse(value).filter(|align| *align != Align::Justify)
+        })
+    }
+
+    fn image(&mut self, value: &Value, path: &str) -> Option<ImageBlock> {
+        let object = self.object(value, path, &["type", "image_id", "width_mm", "align"])?;
+        let image_id = self.uuid(object, "image_id", &format!("{path}.image_id"));
+        let width_mm = self.count(object, "width_mm", &format!("{path}.width_mm"));
+        let align = self.boxed_align(object, path);
+        Some(ImageBlock {
+            image_id: image_id?,
+            width_mm: width_mm?,
+            align: align?,
+        })
+    }
+
+    fn column(&mut self, value: &Value, path: &str) -> Option<TableColumn> {
+        let object = self.object(value, path, &["width", "align"])?;
+        let width = self.count(object, "width", path)?;
+        if !TABLE_COLUMN_WIDTHS.contains(&width) {
+            self.refuse(path, INVALID_VALUE);
+            return None;
+        }
+        Some(TableColumn {
+            width,
+            align: self.boxed_align(object, path)?,
+        })
+    }
+
+    fn row(&mut self, value: &Value, path: &str, columns: usize) -> Option<Vec<Vec<Inline>>> {
+        let cells = self.array(Some(value), path)?;
+        if cells.len() != columns {
+            self.refuse(path, INVALID_VALUE);
+            return None;
+        }
+        let parsed: Vec<Option<Vec<Inline>>> = cells
+            .iter()
+            .enumerate()
+            .map(|(c, cell)| {
+                let cell_path = format!("{path}.{c}");
+                let object = self.object(cell, &cell_path, &["content"])?;
+                self.content(object.get("content"), &format!("{cell_path}.content"))
+            })
+            .collect();
+        parsed.into_iter().collect()
+    }
+
+    fn table(&mut self, value: &Value, path: &str) -> Option<TableBlock> {
+        let object = self.object(
+            value,
+            path,
+            &["type", "look", "header_row", "columns", "rows"],
+        )?;
+        let look = self.enumerated(object, "look", path, TableLook::parse);
+        let header_row = object.get("header_row").and_then(Value::as_bool);
+        let columns = self.array(object.get("columns"), path)?;
+        let rows = self.array(object.get("rows"), path)?;
+        if header_row.is_none() || columns.is_empty() || rows.is_empty() {
+            self.refuse(path, INVALID_VALUE);
+            return None;
+        }
+        let parsed_columns: Vec<Option<TableColumn>> = columns
+            .iter()
+            .enumerate()
+            .map(|(c, column)| self.column(column, &format!("{path}.columns.{c}")))
+            .collect();
+        let parsed_rows: Vec<Option<Vec<Vec<Inline>>>> = rows
+            .iter()
+            .enumerate()
+            .map(|(r, row)| self.row(row, &format!("{path}.rows.{r}"), columns.len()))
+            .collect();
+        Some(TableBlock {
+            look: look?,
+            header_row: header_row?,
+            columns: parsed_columns.into_iter().collect::<Option<_>>()?,
+            rows: parsed_rows.into_iter().collect::<Option<_>>()?,
+        })
+    }
+
+    fn nullable_text(
+        &mut self,
+        object: &Map<String, Value>,
+        key: &str,
+        path: &str,
+    ) -> Option<Option<String>> {
+        match object.get(key) {
+            Some(Value::Null) => Some(None),
+            Some(Value::String(text)) => Some(Some(text.clone())),
+            _ => {
+                self.refuse(path, INVALID_VALUE);
+                None
+            }
+        }
+    }
+
+    fn style(&mut self, value: Option<&Value>) -> Option<DocumentStyle> {
+        let object = self.object(
+            value.unwrap_or(&Value::Null),
+            "style",
+            &["preset", "accent", "font", "section", "spacing"],
+        )?;
+        let preset = self.enumerated(object, "preset", "style.preset", StylePreset::parse);
+        let accent = self.enumerated(object, "accent", "style.accent", AccentColor::parse);
+        let font = self.enumerated(object, "font", "style.font", DocumentFont::parse);
+        let section = self.enumerated(object, "section", "style.section", SectionLook::parse);
+        let spacing = self.enumerated(object, "spacing", "style.spacing", Spacing::parse);
+        Some(DocumentStyle {
+            preset: preset?,
+            accent: accent?,
+            font: font?,
+            section: section?,
+            spacing: spacing?,
+        })
+    }
+
+    fn logo(&mut self, value: Option<&Value>) -> Option<HeaderLogo> {
+        let path = "header.logo";
+        let value = value.unwrap_or(&Value::Null);
+        let source = value.get("source").and_then(Value::as_str);
+        let allowed: &[&str] = match source {
+            Some("company" | "none") => &["source"],
+            Some("template") => &["source", "logo_id"],
+            _ => {
+                self.refuse(path, INVALID_VALUE);
+                return None;
+            }
+        };
+        let object = self.object(value, path, allowed)?;
+        match source {
+            Some("company") => Some(HeaderLogo::Company),
+            Some("none") => Some(HeaderLogo::None),
+            _ => match object.get("logo_id") {
+                None | Some(Value::Null) => Some(HeaderLogo::Template(None)),
+                Some(_) => self
+                    .uuid(object, "logo_id", "header.logo.logo_id")
+                    .map(|id| HeaderLogo::Template(Some(id))),
+            },
+        }
+    }
+
+    fn header(&mut self, value: &Value) -> Option<DocumentHeader> {
+        let object = self.object(value, "header", &["logo", "title", "subtitle"])?;
+        let logo = self.logo(object.get("logo"));
+        let title = self.string(object, "title", "header.title");
+        let subtitle = self.nullable_text(object, "subtitle", "header.subtitle");
+        Some(DocumentHeader {
+            logo: logo?,
+            title: title?.to_string(),
+            subtitle: subtitle?,
+        })
+    }
+
+    fn footer(&mut self, value: &Value) -> Option<DocumentFooter> {
+        let object = self.object(value, "footer", &["company", "text"])?;
+        let text = self.nullable_text(object, "text", "footer.text");
+        let items = self.array(object.get("company"), "footer.company")?;
+        let company: Option<Vec<FooterCompanyItem>> = items
+            .iter()
+            .map(|item| item.as_str().and_then(FooterCompanyItem::parse))
+            .collect();
+        let company = company.and_then(|mut company| {
+            company.sort();
+            company.dedup();
+            (company.len() == items.len()).then_some(company)
+        });
+        if company.is_none() {
+            self.refuse("footer.company", INVALID_VALUE);
+        }
+        Some(DocumentFooter {
+            company: company?,
+            text: text?,
+        })
+    }
+
+    fn design(&mut self, object: &Map<String, Value>) -> Option<DocumentDesign> {
+        let style = self.style(object.get("style"));
+        let header = object.get("header").map(|header| self.header(header));
+        let footer = object.get("footer").map(|footer| self.footer(footer));
+        Some(DocumentDesign {
+            style: style?,
+            header: match header {
+                None => None,
+                Some(header) => Some(header?),
+            },
+            footer: match footer {
+                None => None,
+                Some(footer) => Some(footer?),
+            },
+        })
+    }
+
     fn block(&mut self, value: &Value, path: &str) -> Option<BodyBlock> {
         let block_type = value.get("type").and_then(Value::as_str);
+        match block_type {
+            Some("image") if self.designed => {
+                return self.image(value, path).map(BodyBlock::Image);
+            }
+            Some("table") if self.designed => {
+                return self.table(value, path).map(BodyBlock::Table);
+            }
+            _ => {}
+        }
         let allowed: &[&str] = match block_type {
             Some("heading") => &["type", "level", "align", "content"],
             Some("paragraph") => &["type", "align", "content"],
@@ -388,17 +603,33 @@ impl Parser {
 }
 
 pub fn parse_document_definition(value: &Value) -> Result<DocumentDefinition, Vec<PathMessage>> {
-    let mut parser = Parser::default();
+    parse(value, &[DOCUMENT_FORMAT])
+}
+
+pub fn parse_any_definition(value: &Value) -> Result<DocumentDefinition, Vec<PathMessage>> {
+    parse(value, &[DOCUMENT_FORMAT, DESIGNED_FORMAT])
+}
+
+fn parse(value: &Value, formats: &[u64]) -> Result<DocumentDefinition, Vec<PathMessage>> {
+    let format = value
+        .get("format")
+        .and_then(Value::as_u64)
+        .filter(|format| formats.contains(format));
+    let designed = format == Some(DESIGNED_FORMAT);
+    let mut parser = Parser {
+        designed,
+        ..Parser::default()
+    };
     let Some(object) = value.as_object() else {
         return Err(vec![PathMessage::new("format", INVALID_VALUE)]);
     };
-    for key in object
-        .keys()
-        .filter(|key| !TOP_KEYS.contains(&key.as_str()))
-    {
+    for key in object.keys().filter(|key| {
+        let key = key.as_str();
+        !(TOP_KEYS.contains(&key) || designed && DESIGN_KEYS.contains(&key))
+    }) {
         parser.refuse(key.as_str(), INVALID_VALUE);
     }
-    if object.get("format").and_then(Value::as_u64) != Some(DOCUMENT_FORMAT) {
+    if format.is_none() {
         parser.refuse("format", INVALID_VALUE);
     }
     match object
@@ -447,6 +678,7 @@ pub fn parse_document_definition(value: &Value) -> Result<DocumentDefinition, Ve
         parsed.into_iter().collect::<Option<Vec<BodyBlock>>>()
     });
     let signatures = parser.signatures(object.get("signatures"));
+    let design = designed.then(|| parser.design(object)).flatten();
 
     match (data_source, partner_role, free_fields, body, signatures) {
         (
@@ -461,6 +693,7 @@ pub fn parse_document_definition(value: &Value) -> Result<DocumentDefinition, Ve
             free_fields,
             body,
             signatures,
+            design,
         }),
         _ => Err(parser.details),
     }
@@ -534,6 +767,59 @@ fn block_json(block: &BodyBlock) -> Value {
             "items": items.iter().map(|item| json!({ "content": content(item) })).collect::<Vec<_>>(),
         }),
         BodyBlock::PageBreak => json!({ "type": "page_break" }),
+        BodyBlock::Image(image) => json!({
+            "type": "image",
+            "image_id": image.image_id,
+            "width_mm": image.width_mm,
+            "align": image.align.as_str(),
+        }),
+        BodyBlock::Table(table) => json!({
+            "type": "table",
+            "look": table.look.as_str(),
+            "header_row": table.header_row,
+            "columns": table
+                .columns
+                .iter()
+                .map(|column| json!({ "width": column.width, "align": column.align.as_str() }))
+                .collect::<Vec<_>>(),
+            "rows": table
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| json!({ "content": content(cell) }))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>(),
+        }),
+    }
+}
+
+fn add_design(node: &mut Value, design: &DocumentDesign) {
+    let style = &design.style;
+    node["style"] = json!({
+        "preset": style.preset.as_str(),
+        "accent": style.accent.hex(),
+        "font": style.font.as_str(),
+        "section": style.section.as_str(),
+        "spacing": style.spacing.as_str(),
+    });
+    if let Some(header) = &design.header {
+        node["header"] = json!({
+            "logo": match header.logo {
+                HeaderLogo::Company => json!({ "source": "company" }),
+                HeaderLogo::Template(id) => json!({ "source": "template", "logo_id": id }),
+                HeaderLogo::None => json!({ "source": "none" }),
+            },
+            "title": header.title,
+            "subtitle": header.subtitle,
+        });
+    }
+    if let Some(footer) = &design.footer {
+        node["footer"] = json!({
+            "company": footer.company.iter().map(|item| item.as_str()).collect::<Vec<_>>(),
+            "text": footer.text,
+        });
     }
 }
 
@@ -556,8 +842,8 @@ fn free_field_json(field: &FreeField) -> Value {
 
 pub fn document_definition_json(definition: &DocumentDefinition) -> Value {
     let plain = |nodes: &[PlainInline]| Value::Array(nodes.iter().map(plain_inline_json).collect());
-    json!({
-        "format": DOCUMENT_FORMAT,
+    let mut node = json!({
+        "format": definition.format(),
         "kind": TemplateKind::Document.as_str(),
         "data_source": definition.data_source.as_str(),
         "partner_role": definition.partner_role.map(PartnerRole::as_str),
@@ -569,7 +855,11 @@ pub fn document_definition_json(definition: &DocumentDefinition) -> Value {
                 .map(|line| json!({ "label": plain(&line.label), "caption": plain(&line.caption) }))
                 .collect::<Vec<_>>(),
         })),
-    })
+    });
+    if let Some(design) = &definition.design {
+        add_design(&mut node, design);
+    }
+    node
 }
 
 #[cfg(test)]
@@ -857,5 +1147,175 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["data_source", "body.0", "body.3"]
         );
+    }
+
+    fn designed_example() -> Value {
+        json!({
+            "format": 2,
+            "kind": "document",
+            "data_source": "purchase_contract",
+            "partner_role": "seller",
+            "free_fields": [],
+            "style": { "preset": "campo", "accent": "#1F6B3A", "font": "dejavu_sans",
+                       "section": "boxed", "spacing": "normal" },
+            "header": { "logo": { "source": "company" }, "title": "Contrato de compra", "subtitle": null },
+            "footer": { "company": ["name", "document"], "text": null },
+            "body": [
+                { "type": "image", "image_id": "01930000-0000-7000-8000-000000000001",
+                  "width_mm": 60, "align": "center" },
+                { "type": "table", "look": "bands", "header_row": true,
+                  "columns": [ { "width": 1, "align": "left" }, { "width": 12, "align": "right" } ],
+                  "rows": [ [ { "content": [ { "type": "text", "text": "Vendedor", "marks": ["bold"] } ] },
+                              { "content": [ { "type": "variable", "key": "partner.document" },
+                                             { "type": "line_break" } ] } ],
+                            [ { "content": [] }, { "content": [] } ] ] },
+                { "type": "paragraph", "align": "justify", "content": [] }
+            ],
+            "signatures": null
+        })
+    }
+
+    fn designed_refused(value: &Value, path: &str) {
+        let details = parse_any_definition(value).unwrap_err();
+        assert_eq!(details, [PathMessage::new(path, INVALID_VALUE)]);
+    }
+
+    #[test]
+    fn a_designed_definition_is_written_back_as_it_was() {
+        let without_header_and_footer = {
+            let mut value = designed_example();
+            value.as_object_mut().unwrap().remove("header");
+            value.as_object_mut().unwrap().remove("footer");
+            value
+        };
+        let with_a_logo = |logo: Value| {
+            let mut value = designed_example();
+            value["header"]["logo"] = logo;
+            value["header"]["subtitle"] = json!("Safra 2026/27");
+            value["footer"]["text"] = json!("Telefone (64) 3000-0000");
+            value
+        };
+        for value in [
+            designed_example(),
+            without_header_and_footer,
+            with_a_logo(json!({ "source": "none" })),
+            with_a_logo(json!({ "source": "template", "logo_id": null })),
+            with_a_logo(
+                json!({ "source": "template", "logo_id": "01930000-0000-7000-8000-000000000002" }),
+            ),
+        ] {
+            let definition = parse_any_definition(&value).unwrap();
+            assert_eq!(definition.format(), 2);
+            assert_eq!(document_definition_json(&definition), value);
+        }
+    }
+
+    #[test]
+    fn the_first_format_is_read_the_same_way_by_both_parsers() {
+        let value = ac_71_example();
+        assert_eq!(
+            parse_any_definition(&value),
+            parse_document_definition(&value)
+        );
+        for (key, content) in [("style", json!({})), ("header", json!({}))] {
+            let mut value = ac_71_example();
+            value[key] = content;
+            designed_refused(&value, key);
+        }
+        for block in [
+            &designed_example()["body"][0],
+            &designed_example()["body"][1],
+        ] {
+            let mut value = ac_71_example();
+            value["body"][2] = block.clone();
+            designed_refused(&value, "body.2");
+        }
+    }
+
+    #[test]
+    fn the_footer_items_are_kept_in_the_printed_order() {
+        let mut value = designed_example();
+        value["footer"]["company"] = json!(["address", "name"]);
+        let definition = parse_any_definition(&value).unwrap();
+        assert_eq!(
+            document_definition_json(&definition)["footer"]["company"],
+            json!(["name", "address"])
+        );
+        for refused in [json!(["name", "name"]), json!(["phone"]), json!("name")] {
+            value["footer"]["company"] = refused;
+            designed_refused(&value, "footer.company");
+        }
+    }
+
+    #[test]
+    fn refuses_what_the_designed_format_does_not_know() {
+        for (pointer, content, path) in [
+            ("/format", json!(3), "format"),
+            ("/style", json!(null), "style"),
+            ("/style/preset", json!("custom"), "style.preset"),
+            ("/style/accent", json!("#1f6b3a"), "style.accent"),
+            ("/style/font", json!("arial"), "style.font"),
+            ("/style/section", json!("shadow"), "style.section"),
+            ("/style/spacing", json!("huge"), "style.spacing"),
+            ("/header", json!(null), "header"),
+            ("/header/title", json!(null), "header.title"),
+            ("/header/subtitle", json!(1), "header.subtitle"),
+            ("/header/logo", json!({ "source": "web" }), "header.logo"),
+            (
+                "/header/logo",
+                json!({ "source": "company", "logo_id": null }),
+                "header.logo",
+            ),
+            (
+                "/header/logo",
+                json!({ "source": "template", "logo_id": "x" }),
+                "header.logo.logo_id",
+            ),
+            ("/footer/text", json!(1), "footer.text"),
+            ("/body/0/image_id", json!("x"), "body.0.image_id"),
+            ("/body/0/width_mm", json!(60.5), "body.0.width_mm"),
+            ("/body/0/align", json!("justify"), "body.0"),
+            ("/body/1/look", json!("zebra"), "body.1"),
+            ("/body/1/header_row", json!("yes"), "body.1"),
+            ("/body/1/columns", json!([]), "body.1"),
+            ("/body/1/rows", json!([]), "body.1"),
+            ("/body/1/columns/0/width", json!(0), "body.1.columns.0"),
+            ("/body/1/columns/0/width", json!(13), "body.1.columns.0"),
+            (
+                "/body/1/columns/1/align",
+                json!("justify"),
+                "body.1.columns.1",
+            ),
+            (
+                "/body/1/rows/1",
+                json!([{ "content": [] }]),
+                "body.1.rows.1",
+            ),
+            (
+                "/body/1/rows/1/0",
+                json!({ "content": [], "fill": "#000000" }),
+                "body.1.rows.1.0",
+            ),
+            (
+                "/body/1/rows/1/0/content",
+                json!([{ "type": "html" }]),
+                "body.1.rows.1.0.content.0",
+            ),
+        ] {
+            let mut value = designed_example();
+            *value.pointer_mut(pointer).unwrap() = content;
+            if path == "format" {
+                for key in DESIGN_KEYS {
+                    value.as_object_mut().unwrap().remove(*key);
+                }
+            }
+            designed_refused(&value, path);
+        }
+        let mut value = designed_example();
+        value.as_object_mut().unwrap().remove("style");
+        designed_refused(&value, "style");
+        let mut value = designed_example();
+        value["watermark"] = json!("RASCUNHO");
+        designed_refused(&value, "watermark");
     }
 }

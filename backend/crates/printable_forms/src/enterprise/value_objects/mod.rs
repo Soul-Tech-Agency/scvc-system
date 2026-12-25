@@ -1,5 +1,6 @@
 pub mod document_catalog;
 pub mod document_definition;
+pub mod document_design;
 pub mod document_values;
 pub mod print_sources;
 pub mod render_tree;

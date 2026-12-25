@@ -58,6 +58,27 @@ pub struct DocumentLimits {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DesignedWeights {
+    pub table_cell: u64,
+    pub image: u64,
+    pub header: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DesignedLimits {
+    pub header_title: usize,
+    pub header_subtitle: usize,
+    pub footer_text: usize,
+    pub images: usize,
+    pub image_width_mm: CountRange,
+    pub table_columns: usize,
+    pub table_rows: usize,
+    pub table_cells: usize,
+    pub document_cells: usize,
+    pub weights: DesignedWeights,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lengths {
     pub name: usize,
 }
@@ -66,6 +87,7 @@ pub struct Lengths {
 pub struct TemplateLimits {
     pub lengths: Lengths,
     pub document: DocumentLimits,
+    pub designed: DesignedLimits,
 }
 
 impl TemplateLimits {
@@ -110,6 +132,22 @@ impl TemplateLimits {
                     signature_line: 200,
                     blank: 12,
                 },
+            },
+        },
+        designed: DesignedLimits {
+            header_title: 60,
+            header_subtitle: 120,
+            footer_text: 120,
+            images: 10,
+            image_width_mm: CountRange { min: 10, max: 160 },
+            table_columns: 6,
+            table_rows: 60,
+            table_cells: 200,
+            document_cells: 400,
+            weights: DesignedWeights {
+                table_cell: 60,
+                image: 500,
+                header: 200,
             },
         },
     };
@@ -196,6 +234,29 @@ mod tests {
             (200, 1_000)
         );
         assert!(limits.number.default_decimals <= limits.number.max_decimals);
+    }
+
+    #[test]
+    fn the_designed_limits_are_the_initial_values_of_the_adr() {
+        assert_eq!(
+            TemplateLimits::CURRENT.designed,
+            DesignedLimits {
+                header_title: 60,
+                header_subtitle: 120,
+                footer_text: 120,
+                images: 10,
+                image_width_mm: CountRange { min: 10, max: 160 },
+                table_columns: 6,
+                table_rows: 60,
+                table_cells: 200,
+                document_cells: 400,
+                weights: DesignedWeights {
+                    table_cell: 60,
+                    image: 500,
+                    header: 200,
+                },
+            }
+        );
     }
 
     #[test]

@@ -53,6 +53,7 @@ pub struct RenderTree {
 pub enum CutReason {
     RenderBudget,
     PageBreaks,
+    OtherFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,13 @@ impl Bounded {
 
     pub fn cut_reason(&self) -> Option<CutReason> {
         self.cut
+    }
+
+    pub fn cut_for(self, reason: CutReason) -> Self {
+        Bounded {
+            cut: Some(reason),
+            ..self
+        }
     }
 
     pub fn into_whole(self) -> Result<RenderTree, CutReason> {

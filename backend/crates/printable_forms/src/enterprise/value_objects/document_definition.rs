@@ -1,6 +1,10 @@
+use uuid::Uuid;
+
+use super::document_design::{DocumentDesign, HeaderLogo, ImageBlock, TableBlock};
 use super::variable_key::VariableKey;
 
 pub const DOCUMENT_FORMAT: u64 = 1;
+pub const DESIGNED_FORMAT: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataSource {
@@ -217,6 +221,8 @@ pub enum BodyBlock {
         items: Vec<Vec<Inline>>,
     },
     PageBreak,
+    Image(ImageBlock),
+    Table(TableBlock),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -304,6 +310,7 @@ pub struct DocumentDefinition {
     pub free_fields: Vec<FreeField>,
     pub body: Vec<BodyBlock>,
     pub signatures: Option<Vec<SignatureLine>>,
+    pub design: Option<DocumentDesign>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +327,21 @@ impl DocumentDefinition {
             free_fields: Vec::new(),
             body: Vec::new(),
             signatures: None,
+            design: None,
+        }
+    }
+
+    pub fn format(&self) -> u64 {
+        match self.design {
+            None => DOCUMENT_FORMAT,
+            Some(_) => DESIGNED_FORMAT,
+        }
+    }
+
+    pub fn into_designed(self) -> Self {
+        DocumentDefinition {
+            design: Some(self.design.unwrap_or(DocumentDesign::CLASSICO)),
+            ..self
         }
     }
 
@@ -339,7 +361,16 @@ impl DocumentDefinition {
                         }
                     }
                 }
-                BodyBlock::PageBreak => {}
+                BodyBlock::Table(table) => {
+                    for (r, row) in table.rows.iter().enumerate() {
+                        for (c, cell) in row.iter().enumerate() {
+                            for (j, node) in cell.iter().enumerate() {
+                                nodes.push((format!("body.{i}.rows.{r}.{c}.content.{j}"), node));
+                            }
+                        }
+                    }
+                }
+                BodyBlock::PageBreak | BodyBlock::Image(_) => {}
             }
         }
         nodes
@@ -378,13 +409,16 @@ impl DocumentDefinition {
     }
 
     pub fn body_chars(&self) -> usize {
-        self.body_nodes()
+        let design = self.design.as_ref().map_or(0, DocumentDesign::chars);
+        let body: usize = self
+            .body_nodes()
             .into_iter()
             .map(|(_, node)| match node {
                 Inline::Text { text, .. } => text.chars().count(),
                 Inline::Variable { .. } | Inline::FreeField { .. } | Inline::LineBreak => 1,
             })
-            .sum()
+            .sum();
+        body + design
     }
 
     pub fn body_blocks(&self) -> usize {
@@ -392,7 +426,11 @@ impl DocumentDefinition {
             .iter()
             .map(|block| match block {
                 BodyBlock::List { items, .. } => items.len(),
-                BodyBlock::Heading { .. } | BodyBlock::Paragraph { .. } | BodyBlock::PageBreak => 1,
+                BodyBlock::Heading { .. }
+                | BodyBlock::Paragraph { .. }
+                | BodyBlock::PageBreak
+                | BodyBlock::Image(_)
+                | BodyBlock::Table(_) => 1,
             })
             .sum()
     }
@@ -402,6 +440,42 @@ impl DocumentDefinition {
             .iter()
             .filter(|block| matches!(block, BodyBlock::PageBreak))
             .count()
+    }
+
+    pub fn images(&self) -> impl Iterator<Item = (usize, &ImageBlock)> {
+        self.body
+            .iter()
+            .enumerate()
+            .filter_map(|(i, block)| match block {
+                BodyBlock::Image(image) => Some((i, image)),
+                _ => None,
+            })
+    }
+
+    pub fn tables(&self) -> impl Iterator<Item = (usize, &TableBlock)> {
+        self.body
+            .iter()
+            .enumerate()
+            .filter_map(|(i, block)| match block {
+                BodyBlock::Table(table) => Some((i, table)),
+                _ => None,
+            })
+    }
+
+    pub fn image_ids(&self) -> Vec<(String, Uuid)> {
+        let logo = self
+            .design
+            .iter()
+            .filter_map(|design| design.header.as_ref())
+            .filter_map(|header| match header.logo {
+                HeaderLogo::Template(id) => id.map(|id| ("header.logo.logo_id".to_string(), id)),
+                HeaderLogo::Company | HeaderLogo::None => None,
+            });
+        logo.chain(
+            self.images()
+                .map(|(i, image)| (format!("body.{i}.image_id"), image.image_id)),
+        )
+        .collect()
     }
 
     pub fn has_text(&self) -> bool {

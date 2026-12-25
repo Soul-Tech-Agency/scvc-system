@@ -1,10 +1,10 @@
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::{
-    BodyBlock, DocumentDefinition, FreeFieldId, Inline, Marks, PlainInline,
+    BodyBlock, DOCUMENT_FORMAT, DocumentDefinition, FreeFieldId, Inline, Marks, PlainInline,
 };
 use crate::enterprise::value_objects::document_values::DocumentValues;
 use crate::enterprise::value_objects::render_tree::{
-    Bounded, RenderBlock, RenderSignature, RenderTree, Run,
+    Bounded, CutReason, RenderBlock, RenderSignature, RenderTree, Run,
 };
 use crate::enterprise::value_objects::template_limits::DocumentLimits;
 use crate::enterprise::value_objects::variable_key::VariableKey;
@@ -122,8 +122,8 @@ impl Builder<'_> {
             .collect()
     }
 
-    fn block(&self, block: &BodyBlock) -> RenderBlock {
-        match block {
+    fn block(&self, block: &BodyBlock) -> Option<RenderBlock> {
+        Some(match block {
             BodyBlock::Heading {
                 level,
                 align,
@@ -147,7 +147,8 @@ impl Builder<'_> {
                 items: items.iter().map(|item| self.inline(item)).collect(),
             },
             BodyBlock::PageBreak => RenderBlock::PageBreak,
-        }
+            BodyBlock::Image(_) | BodyBlock::Table(_) => return None,
+        })
     }
 }
 
@@ -160,7 +161,7 @@ pub fn build_render_tree(
     let blocks = definition
         .body
         .iter()
-        .map(|block| builder.block(block))
+        .filter_map(|block| builder.block(block))
         .collect();
     let signatures = definition.signatures.as_ref().map(|lines| {
         lines
@@ -171,7 +172,12 @@ pub fn build_render_tree(
             })
             .collect()
     });
-    RenderTree::bound(blocks, signatures, limits)
+    let bounded = RenderTree::bound(blocks, signatures, limits);
+    if definition.format() == DOCUMENT_FORMAT {
+        bounded
+    } else {
+        bounded.cut_for(CutReason::OtherFormat)
+    }
 }
 
 #[cfg(test)]
@@ -183,7 +189,6 @@ mod tests {
     use crate::enterprise::value_objects::document_definition::{Align, DataSource, FreeFieldType};
     use crate::enterprise::value_objects::document_values::FreeValue;
     use crate::enterprise::value_objects::print_sources::{ContractPrint, RecordPrint};
-    use crate::enterprise::value_objects::render_tree::CutReason;
     use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
     const LIMITS: DocumentLimits = TemplateLimits::CURRENT.document;
@@ -421,6 +426,22 @@ mod tests {
                 RenderBlock::PageBreak
             ]
         );
+    }
+
+    #[test]
+    fn a_designed_definition_is_never_whole_in_the_first_layout() {
+        let old = ac_72();
+        assert!(
+            build_render_tree(&old, RenderValues::Bracketed, &LIMITS)
+                .into_whole()
+                .is_ok()
+        );
+        for definition in [old.into_designed(), designed()] {
+            assert_eq!(
+                build_render_tree(&definition, RenderValues::Bracketed, &LIMITS).into_whole(),
+                Err(CutReason::OtherFormat)
+            );
+        }
     }
 
     fn contract_definition(chips: Vec<Inline>) -> DocumentDefinition {

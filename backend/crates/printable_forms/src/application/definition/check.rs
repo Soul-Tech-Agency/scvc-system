@@ -1,11 +1,14 @@
+use std::collections::HashSet;
+
 use serde_json::Value;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Detailed, DetailedStatus, PathMessage, UseCaseError};
+use uuid::Uuid;
 
-use super::json::parse_document_definition;
+use super::json::{document_definition_json, parse_any_definition, parse_document_definition};
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::enterprise::services::document_validation::{
-    LevelOneRefusal, check_level_one, check_level_two, incomplete_items,
+    LevelOneRefusal, check_level_one, check_level_two, images_not_found, incomplete_items,
 };
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
@@ -46,6 +49,53 @@ pub fn check_document_level_one(
 ) -> Result<DocumentDefinition, UseCaseError> {
     let definition =
         parse_document_definition(value).map_err(|details| invalid_definition(details, route))?;
+    level_one(definition, company_kind, route, fonts)
+}
+
+pub fn check_any_level_one(
+    value: &Value,
+    company_kind: CompanyKind,
+    route: DefinitionRoute<'_>,
+    fonts: &dyn FontCoverage,
+    company_images: &HashSet<Uuid>,
+) -> Result<DocumentDefinition, UseCaseError> {
+    let definition =
+        parse_any_definition(value).map_err(|details| invalid_definition(details, route))?;
+    let definition = level_one(definition, company_kind, route, fonts)?;
+    let missing = images_not_found(&definition, company_images);
+    if missing.is_empty() {
+        Ok(definition)
+    } else {
+        Err(invalid_definition(missing, route))
+    }
+}
+
+pub fn convert_to_designed(
+    value: &Value,
+    company_kind: CompanyKind,
+    fonts: &dyn FontCoverage,
+    company_images: &HashSet<Uuid>,
+) -> Result<Value, UseCaseError> {
+    let check = |value: &Value| {
+        check_any_level_one(
+            value,
+            company_kind,
+            DefinitionRoute::BuilderPreview,
+            fonts,
+            company_images,
+        )
+    };
+    let converted = document_definition_json(&check(value)?.into_designed());
+    check(&converted)?;
+    Ok(converted)
+}
+
+fn level_one(
+    definition: DocumentDefinition,
+    company_kind: CompanyKind,
+    route: DefinitionRoute<'_>,
+    fonts: &dyn FontCoverage,
+) -> Result<DocumentDefinition, UseCaseError> {
     let stored = match route {
         DefinitionRoute::DraftSave { stored } => stored,
         DefinitionRoute::BuilderPreview | DefinitionRoute::Publish => None,
@@ -80,11 +130,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::application::definition::json::document_definition_json;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::enterprise::services::document_validation::{
-        FREE_FIELD_IN_TEXT, FREE_FIELD_REMOVED, TOO_MANY_PAGES_ON_PUBLISH, UNPRINTABLE_TEXT,
+        FREE_FIELD_IN_TEXT, FREE_FIELD_REMOVED, IMAGE_NOT_FOUND, TOO_MANY_PAGES_ON_PUBLISH,
+        UNPRINTABLE_TEXT,
     };
+    use crate::enterprise::services::fixtures::designed;
 
     fn definition(source: &str, role: Option<&str>, chip: Value) -> Value {
         json!({
@@ -424,5 +475,66 @@ mod tests {
             ]
         );
         assert_eq!(publish_problems(&parsed, &[]).len(), 4);
+    }
+
+    #[test]
+    fn converts_to_the_designed_format_keeping_text_variables_and_free_fields() {
+        let mut value = with_field("f_localent");
+        value["signatures"] = json!({ "lines": [
+            { "label": [ { "type": "text", "text": "PRODUTOR" } ], "caption": [] } ] });
+        let converted = convert_to_designed(
+            &value,
+            CompanyKind::Farm,
+            &FakeFontCoverage::default(),
+            &HashSet::new(),
+        )
+        .unwrap();
+        let mut expected = value.clone();
+        expected["format"] = json!(2);
+        expected["style"] = json!({ "preset": "classico", "accent": "#111111",
+            "font": "dejavu_sans", "section": "plain", "spacing": "normal" });
+        assert_eq!(converted, expected);
+        assert_eq!(
+            convert_to_designed(
+                &converted,
+                CompanyKind::Farm,
+                &FakeFontCoverage::default(),
+                &HashSet::new(),
+            )
+            .unwrap(),
+            converted
+        );
+    }
+
+    #[test]
+    fn a_designed_definition_needs_the_images_of_the_company() {
+        let value = document_definition_json(&designed());
+        let check = |images: HashSet<Uuid>| {
+            check_any_level_one(
+                &value,
+                CompanyKind::GrainMerchant,
+                DefinitionRoute::BuilderPreview,
+                &FakeFontCoverage::default(),
+                &images,
+            )
+        };
+        let images = HashSet::from([Uuid::from_u128(11), Uuid::from_u128(12)]);
+        assert_eq!(check(images).unwrap(), designed());
+        let refused = detailed(check(HashSet::new()).unwrap_err());
+        assert_eq!(refused.message, IMAGE_NOT_FOUND);
+    }
+
+    #[test]
+    fn the_document_check_reads_only_the_first_format() {
+        let refused = detailed(
+            check_document_level_one(
+                &document_definition_json(&DocumentDefinition::empty().into_designed()),
+                CompanyKind::Farm,
+                DefinitionRoute::Publish,
+                &FakeFontCoverage::default(),
+            )
+            .unwrap_err(),
+        );
+        assert!(refused.details.iter().any(|detail| detail.path == "format"));
     }
 }
