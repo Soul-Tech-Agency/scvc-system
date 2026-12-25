@@ -120,7 +120,7 @@ export function ScaleRemovalBlock({
               <Button
                 type="button"
                 variant="outline"
-                className="text-foreground max-sm:h-11 max-sm:w-full"
+                className="text-foreground max-sm:w-full"
                 aria-label={`${revertLabel(ticket)}: ticket ${code}`}
                 onClick={() => onDecide("revert")}
               >
@@ -130,7 +130,7 @@ export function ScaleRemovalBlock({
             <Button
               type="button"
               variant="outline"
-              className="text-foreground max-sm:h-11 max-sm:w-full"
+              className="text-foreground max-sm:w-full"
               aria-label={`Manter no sistema: ticket ${code}`}
               onClick={() => onDecide("keep")}
             >
@@ -140,7 +140,7 @@ export function ScaleRemovalBlock({
               <Button
                 type="button"
                 variant="outline"
-                className="text-foreground max-sm:h-11 max-sm:w-full"
+                className="text-foreground max-sm:w-full"
                 aria-label={`Corrigir ticket: ticket ${code}`}
                 onClick={() => onDecide("keep-correct")}
               >

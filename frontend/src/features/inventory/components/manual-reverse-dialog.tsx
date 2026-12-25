@@ -389,7 +389,6 @@ export function ManualReverseDialog({
                 variant="outline"
                 disabled={reverse.isPending}
                 onClick={goBack}
-                className="max-sm:h-11"
               >
                 {TEXTS.back}
               </Button>
@@ -398,7 +397,6 @@ export function ManualReverseDialog({
                 pending={reverse.isPending}
                 pendingLabel={TEXTS.pending}
                 onClick={() => void confirmNegative()}
-                className="max-sm:h-11"
               >
                 {TEXTS.confirmNegative}
               </PendingButton>
@@ -452,7 +450,7 @@ export function ManualReverseDialog({
               </div>
               <DialogFooter>
                 {blocked ? (
-                  <Button type="button" onClick={() => onOpenChange(false)} className="max-sm:h-11">
+                  <Button type="button" onClick={() => onOpenChange(false)}>
                     {TEXTS.close}
                   </Button>
                 ) : (
@@ -462,7 +460,6 @@ export function ManualReverseDialog({
                       variant="outline"
                       disabled={pending}
                       onClick={() => onOpenChange(false)}
-                      className="max-sm:h-11"
                     >
                       {TEXTS.cancel}
                     </Button>
@@ -470,7 +467,6 @@ export function ManualReverseDialog({
                       ref={confirmButton}
                       variant="destructive"
                       pendingLabel={TEXTS.pending}
-                      className="max-sm:h-11"
                     >
                       {TEXTS.confirm}
                     </SubmitButton>
