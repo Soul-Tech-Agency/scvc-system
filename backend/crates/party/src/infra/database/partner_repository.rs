@@ -591,6 +591,14 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(partner.id())
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "UPDATE party.write_idempotency SET request_hash = repeat('0', 64)
+             WHERE company_id = $1 AND record_id = $2",
+        )
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .execute(&mut *tx)
+        .await?;
         let deleted = sqlx::query("DELETE FROM party.partners WHERE id = $1 AND company_id = $2")
             .bind(partner.id())
             .bind(partner.company_id())

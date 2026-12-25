@@ -68,7 +68,7 @@ A partner's fiscal document: a CPF or CNPJ (`document`), an optional `state_regi
 
 ## Retries of a register
 
-`POST /partners` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `party.write_idempotency` for 7 days. The same key and body again answers 200 with the partner it saved, with or without a document, and saves nothing: no other partner or action. A caller with `partner:read` gets the partner as it is now. Without it, the partner is shown only while it still has exactly the data of the request, so the answer never tells anything the caller didn't send; one changed since answers 422 `idempotency_key_reused`. A partner removed or purged since answers 422 `idempotency_record_removed`. The table keeps the SHA-256 of the request and the partner's id, never the request.
+`POST /partners` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `party.write_idempotency` for 7 days. The same key and body again answers 200 with the partner it saved, with or without a document, and saves nothing: no other partner or action. A caller with `partner:read` gets the partner as it is now. Without it, the partner is shown only while it still has exactly the data of the request, so the answer never tells anything the caller didn't send; one changed since answers 422 `idempotency_key_reused`. A partner removed since answers 422 `idempotency_record_removed`. The table keeps the SHA-256 of the request and the partner's id, never the request. The purge of a partner overwrites that SHA-256 with zeros and keeps the key, so a late retry answers `idempotency_key_reused` and doesn't register the person again.
 
 ## Errors
 
