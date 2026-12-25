@@ -3,7 +3,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
+use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, name_in_use};
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, conflict, period_lock};
@@ -68,7 +68,8 @@ impl RegisterAccountUseCase {
             account.opening_on(),
             changes,
         )
-        .await?;
+        .await
+        .map_err(name_in_use)?;
 
         Ok(RegisterAccountResponse {
             data: AccountView {

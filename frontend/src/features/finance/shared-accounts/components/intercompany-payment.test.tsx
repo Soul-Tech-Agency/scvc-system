@@ -76,7 +76,7 @@ async function open(title: Title, options: Parameters<typeof renderPage>[1] = {}
 }
 
 async function pickOffered(dialog: HTMLElement) {
-  await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
   await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
 }
 
@@ -89,7 +89,7 @@ describe("inter-company payment in the settlement dialog", () => {
     serveOwn();
     serveOffered([CARD_OFFER]);
     const dialog = await open(aTitle());
-    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(account).toHaveTextContent("Sicredi Principal"));
 
     await userEvent.click(account);
@@ -106,7 +106,7 @@ describe("inter-company payment in the settlement dialog", () => {
     serveOwn();
     serveOffered([]);
     const dialog = await open(aTitle());
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     const list = await screen.findByRole("listbox");
     expect(within(list).queryByText("Desta companhia")).not.toBeInTheDocument();
   });
@@ -123,7 +123,7 @@ describe("inter-company payment in the settlement dialog", () => {
     const dialog = await open(aTitle(), {
       membership: restrictedTo("account:read", "settlement:create", "title:read"),
     });
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await screen.findByRole("listbox");
 
     expect(asked).toBe(false);
@@ -187,7 +187,7 @@ describe("inter-company payment in the settlement dialog", () => {
 
     const text = await within(dialog).findByText(message);
     const control = {
-      account: () => within(dialog).getByRole("combobox", { name: "Pagar com a conta" }),
+      account: () => within(dialog).getByRole("combobox", { name: "Pagar com" }),
       date: () => within(dialog).getByRole("textbox", { name: "Data da baixa" }),
       amount: () => within(dialog).getByRole("textbox", { name: "Valor pago" }),
     };
@@ -226,7 +226,7 @@ describe("inter-company payment in the settlement dialog", () => {
     const dialog = await open(aTitle());
     await pickOffered(dialog);
 
-    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC · Fazenda São Carlos"));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Cartão SCVC · Fazenda São Carlos"));
     expect(probed).toEqual([]);
   });
 
@@ -249,7 +249,7 @@ describe("inter-company payment in the settlement dialog", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
     expect(await within(dialog).findByText("Esta conta não está disponível para esta companhia.")).toBeInTheDocument();
-    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(account).not.toHaveTextContent("Cartão SCVC"));
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
@@ -271,13 +271,13 @@ describe("inter-company payment in the settlement dialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Energia de setembro" });
     await pickOffered(dialog);
-    expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC");
+    expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Cartão SCVC");
 
     fireEvent.click(screen.getByRole("button", { name: "Perder permissão", hidden: true }));
 
     await waitFor(() => expect(within(dialog).queryByText("Conta de outra companhia")).not.toBeInTheDocument());
     await waitFor(() =>
-      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).not.toHaveTextContent("Cartão SCVC"),
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).not.toHaveTextContent("Cartão SCVC"),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled());
@@ -328,7 +328,7 @@ describe("inter-company payment in the settlement dialog", () => {
       }),
     );
     const dialog = await open(aTitle());
-    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(account).toHaveTextContent("Sicredi Principal"));
     await waitFor(() => expect(within(dialog).queryByText("Conta de outra companhia")).not.toBeInTheDocument());
 
@@ -398,7 +398,7 @@ describe("inter-company payment in the settlement dialog", () => {
       }),
     );
     const dialog = await open(aTitle({ origin: "intercompany_payable" }));
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await screen.findByRole("listbox");
 
     expect(asked).toBe(false);

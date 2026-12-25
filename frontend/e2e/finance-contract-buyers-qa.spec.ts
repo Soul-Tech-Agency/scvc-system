@@ -221,6 +221,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await expect(confirm).toBeVisible();
     await expect(confirm.getByRole("button", { name: "Descartar" })).toBeVisible();
     await expect.poll(() => confirm.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await expect(confirm).toHaveCSS("pointer-events", "auto");
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(dialog).toBeVisible();

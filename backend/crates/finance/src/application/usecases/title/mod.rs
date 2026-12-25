@@ -104,6 +104,12 @@ pub fn label_ids<'a>(
     );
     ids.accounts
         .extend(settlements.iter().filter_map(Settlement::account_id));
+    ids.settlement_cards.extend(
+        settlements
+            .iter()
+            .filter(|settlement| settlement.account_id().is_some())
+            .map(Settlement::id),
+    );
     ids.offsets
         .extend(settlements.iter().filter_map(Settlement::offset_id));
     ids

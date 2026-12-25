@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, PaymentCardData, present};
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
 use crate::application::usecases::settlement::list::{
@@ -34,6 +34,8 @@ pub struct RegisterSettlementBody {
     #[schema(example = 1)]
     installment_number: i16,
     account_id: Uuid,
+    /// Paid with this debit card (ADR 0053 D3): `account_id` must be the bank account it debits now
+    card_id: Option<Uuid>,
     #[schema(example = 1_098_000)]
     amount: i64,
     #[serde(default)]
@@ -53,6 +55,10 @@ pub struct UpdateSettlementBody {
     #[schema(example = 4)]
     version: Option<i64>,
     account_id: Option<Uuid>,
+    /// Absent keeps the card, `null` clears it; a new `account_id` without it clears it too
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    card_id: Option<Option<Uuid>>,
     #[schema(example = 5_000_000)]
     amount: Option<i64>,
     #[schema(example = 0)]
@@ -97,6 +103,9 @@ pub struct SettlementData {
     /// The account's name, also when the account was removed; `null` for an offset or when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
+    /// The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one
+    #[schema(required = true)]
+    card: Option<PaymentCardData>,
     #[schema(required = true)]
     offset: Option<SettlementOffsetData>,
     /// Kind `offset`: its offset's id, `null` otherwise
@@ -138,6 +147,9 @@ impl SettlementData {
                 .account_id()
                 .and_then(|id| labels.account(id))
                 .map(str::to_string),
+            card: labels
+                .settlement_card(settlement.id())
+                .map(PaymentCardData::from),
             offset: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))
@@ -222,8 +234,8 @@ pub struct SettlementListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The title or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id` (`card_account_changed`)", body = ErrorBody),
         (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`), a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -242,6 +254,7 @@ pub async fn register(
                     version: body.version,
                     installment_number: body.installment_number,
                     account_id: body.account_id,
+                    card_id: body.card_id,
                     amount: body.amount,
                     interest: body.interest,
                     discount: body.discount,
@@ -375,8 +388,8 @@ pub async fn remove(
         (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written", body = ErrorBody),
         (status = 422, description = "A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -395,6 +408,7 @@ pub async fn update(
                     id,
                     version: body.version,
                     account_id: body.account_id,
+                    card_id: body.card_id,
                     amount: body.amount,
                     interest: body.interest,
                     discount: body.discount,

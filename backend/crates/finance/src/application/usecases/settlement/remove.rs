@@ -145,6 +145,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,
@@ -209,6 +210,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,

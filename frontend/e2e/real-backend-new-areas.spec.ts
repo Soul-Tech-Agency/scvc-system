@@ -415,7 +415,7 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
     await page.getByRole("button", { name: "Dar baixa" }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await page.getByRole("option", { name: /Caixa E2E/ }).click();
     await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.500,00");
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
