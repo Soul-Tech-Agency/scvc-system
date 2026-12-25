@@ -35,8 +35,8 @@ export function AppHeader({
           </TooltipTrigger>
           <TooltipContent>{MENU_TOGGLE_LABEL}</TooltipContent>
         </Tooltip>
-        <div className="flex min-w-0 items-center @max-[18rem]/header:flex-1">{companySwitcher}</div>
-        <div className="ml-auto flex items-center @max-[18rem]/header:w-full @max-[18rem]/header:justify-end">{userMenu}</div>
+        <div className="flex min-w-0 items-center @max-[18rem]/header:order-last @max-[18rem]/header:w-full">{companySwitcher}</div>
+        <div className="ml-auto flex items-center">{userMenu}</div>
       </div>
     </header>
   );

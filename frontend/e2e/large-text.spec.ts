@@ -61,6 +61,8 @@ for (const width of [360, 320]) {
       expect(overlaps).toEqual([]);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     }).toPass({ timeout: 5_000 });
+    const company = page.getByRole("banner").getByText(owner.name, { exact: true });
+    expect((await company.boundingBox())?.width ?? 0).toBeGreaterThan(60);
     expect(await brokenWords(page.getByRole("link", { name: "Cooperativa Principal" }))).toEqual([]);
     expect(await brokenWords(page.getByRole("link", { name: "Caixa da balança" }))).toEqual([]);
   });
