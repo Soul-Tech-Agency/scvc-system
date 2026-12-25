@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -25,6 +26,7 @@ import {
   type RegisterPurchaseRequestBody,
 } from "../api/purchase-requests";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
+import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
 import { chosenText, quantityText } from "../lib/labels";
 import { requestHref } from "../lib/paths";
 import { statusBlock } from "../lib/status-block";
@@ -32,7 +34,8 @@ import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog, type QuoteTask, type Unanswered } from "./quote-dialog";
 import { QuoteSheet, type QuoteAction } from "./quote-sheet";
-import { ChoiceMark, ChosenBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
+import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
+import { ExpenseLine, useExpenseRights } from "./request-expense";
 
 export type TaskPurchases = { nextStep: boolean; openRequests: readonly string[] };
 
@@ -42,14 +45,14 @@ const CLOSED = ["bought", "canceled"];
 const EDITABLE = ["quoting", "rejected"];
 const DECIDED = ["awaiting_approval", "approved", "rejected", "bought", "canceled"];
 
-type Rights = { add: boolean; edit: boolean; remove: boolean; buy: boolean; openRequest: boolean };
+type Rights = { add: boolean; edit: boolean; remove: boolean; buy: boolean; openRequest: boolean; expense: ExpenseRights };
 
 type Opened =
   | { kind: "add" }
   | { kind: "sheet" | "edit" | "remove" | "mark"; quote: Quote }
   | { kind: "buy"; face: BuyFace; quote: Quote | null };
 
-type NextStep = { label: string; face: BuyFace; quote: Quote | null };
+type NextStep = { label: string; face: BuyFace; quote: Quote | null } | { label: string; href: string };
 
 function markedQuote(request: PurchaseRequest): Quote | null {
   if (!EDITABLE.includes(request.status)) return null;
@@ -57,6 +60,8 @@ function markedQuote(request: PurchaseRequest): Quote | null {
 }
 
 function nextStepOf(request: PurchaseRequest, rights: Rights, approvalRequired: boolean | undefined): NextStep | null {
+  const kind = launchKind(request, rights.expense);
+  if (kind) return { label: "Lançar despesa", href: launchHref(kind, request.id) };
   if (!rights.buy) return null;
   if (request.status === "approved") return { label: "Marcar compra", face: "approved", quote: null };
   const quote = markedQuote(request);
@@ -301,6 +306,7 @@ function ItemCard({
             {request.item}
           </h3>
           <RequestStatusBadge status={request.status} />
+          <ExpenseBadge request={request} />
         </div>
         <p className="text-sm text-muted-foreground">
           {`${quantityText(request)} · `}
@@ -315,8 +321,13 @@ function ItemCard({
       {rows.length > 0 ? <QuoteRows request={request} rows={rows} canMark={editable && rights.edit} open={open} /> : null}
       {chosen ? <p className="text-sm wrap-anywhere">{chosen}</p> : null}
       {decided ? <p className="text-sm font-medium wrap-anywhere">{decided}</p> : null}
+      {request.expense ? <ExpenseLine request={request} /> : null}
       <div className="flex flex-wrap gap-2 empty:hidden max-md:flex-col">
-        {step ? (
+        {step && "href" in step ? (
+          <Button asChild variant={isPrimary ? "default" : "outline"} className="max-md:h-11">
+            <Link href={step.href}>{step.label}</Link>
+          </Button>
+        ) : step ? (
           <Button
             type="button"
             variant={isPrimary ? "default" : "outline"}
@@ -388,6 +399,7 @@ export function TaskQuotes({
   const canCreateQuote = useCan("quote:create");
   const canUpdateQuote = useCan("quote:update");
   const canRemoveQuote = useCan("quote:delete");
+  const expense = useExpenseRights();
   const canSee = responsible || (canReadRequests && canReadQuotes);
   const canStart = responsible || (canCreateRequest && canCreateQuote);
   const list = useTaskRequests(task.id, canSee);
@@ -401,6 +413,7 @@ export function TaskQuotes({
     remove: canRemoveQuote,
     buy: canUpdateQuote,
     openRequest: canReadRequests,
+    expense: { title: expense.title && canReadRequests, input_purchase: expense.input_purchase && canReadRequests },
   };
   const approvalRequired = settings.data?.approval_required;
   const requests = list.requests ?? [];

@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { useWaitWindow } from "@/lib/wait-window";
 
 import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
 
@@ -76,10 +77,24 @@ export function usePurchaseRequestCount(params: PurchaseRequestListParams, enabl
 }
 
 export function usePurchaseRequest(id: string) {
-  return useQuery({
+  return useQuery(purchaseRequestQueryOptions(id));
+}
+
+function purchaseRequestQueryOptions(id: string) {
+  return queryOptions({
     queryKey: purchaseRequestKeys.detail(id),
     queryFn: ({ signal }) => fetchPurchaseRequest(id, signal),
   });
+}
+
+export function useRequestAwaitingExpense(id: string, waiting: boolean) {
+  const wait = useWaitWindow();
+  const query = useQuery({
+    ...purchaseRequestQueryOptions(id),
+    refetchInterval: wait.refetchWhile((request: PurchaseRequest) => waiting && request.pending_expense),
+    refetchIntervalInBackground: false,
+  });
+  return { ...query, timedOut: wait.timedOut, restart: wait.restart };
 }
 
 export function useProcurementSettings({ enabled = true }: { enabled?: boolean } = {}) {

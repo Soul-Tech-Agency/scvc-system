@@ -1,7 +1,9 @@
-import { Ban, CheckCircle2, CircleDashed, CircleDot, Clock, Store, ThumbsUp, TrendingDown, XCircle } from "lucide-react";
+import { Ban, CheckCircle2, CircleDashed, CircleDot, Clock, FilePlus2, Store, ThumbsUp, TrendingDown, Undo2, XCircle } from "lucide-react";
 
+import { useCan } from "@/lib/account/active-company-context";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 
+import type { PurchaseRequest } from "../api/purchase-requests";
 import { STATUS_LABELS, isRequestStatus, type RequestStatus } from "../lib/labels";
 
 const STATUS_STYLE: Record<RequestStatus, { variant: StatusBadgeVariant; icon: typeof Ban }> = {
@@ -29,6 +31,20 @@ const CHOICE_MARKS: Partial<Record<RequestStatus, { variant: StatusBadgeVariant;
   approved: { variant: "success", icon: ThumbsUp, label: "Aprovada" },
   bought: { variant: "success", icon: CheckCircle2, label: "Comprada" },
 };
+
+export function useSeesExpense(): boolean {
+  const canReadQuotes = useCan("quote:read");
+  const canCreateTitle = useCan("title:create");
+  const canCreatePurchase = useCan("input_purchase:create");
+  return canReadQuotes || canCreateTitle || canCreatePurchase;
+}
+
+export function ExpenseBadge({ request }: { request: Pick<PurchaseRequest, "pending_expense" | "expense"> }) {
+  const sees = useSeesExpense();
+  if (!sees) return null;
+  if (request.expense?.recorded === false) return <StatusBadge variant="secondary" icon={Undo2} label="Despesa desfeita" />;
+  return request.pending_expense ? <StatusBadge variant="warning" icon={FilePlus2} label="Falta lançar" /> : null;
+}
 
 export function ChosenBadge() {
   return <StatusBadge variant="info" icon={CircleDot} label="Escolhida" />;

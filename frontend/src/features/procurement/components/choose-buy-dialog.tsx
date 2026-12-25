@@ -220,7 +220,7 @@ function BuyForm({
   };
 
   const consequence = isBuy(face)
-    ? "Ao marcar, o pedido passa para Comprado."
+    ? "Ao marcar, o pedido passa para Comprado e fica em «Falta lançar» até o financeiro lançar a despesa."
     : `O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. ${noticeSentence(canApprove)}`;
 
   return (

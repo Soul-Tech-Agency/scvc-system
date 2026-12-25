@@ -2,7 +2,9 @@
 
 import { CheckCircle2, Clock, Info, Store, TriangleAlert, XCircle } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { parseAsString, useQueryState } from "nuqs";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { LinkedText } from "@/components/shared/external-link";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -26,11 +28,13 @@ import { useMediaQuery } from "@/lib/use-media-query";
 
 import {
   useProcurementSettings,
+  useRequestAwaitingExpense,
   useUnmark,
-  usePurchaseRequest,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
+import { purchaseRequestKeys } from "../api/keys";
+import { expenseState } from "../lib/expense";
 import { chosenText, hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
 import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, taskText } from "../lib/paths";
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
@@ -41,7 +45,8 @@ import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog } from "./quote-dialog";
 import { QuoteFacts, hasOwnTerms } from "./quote-facts";
-import { ChoiceMark, ChosenBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
+import { RequestExpense } from "./request-expense";
+import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { TextLink } from "@/components/shared/text-link";
 
 type Opened =
@@ -500,7 +505,19 @@ function moreEntries(request: PurchaseRequest, can: Permissions, open: (opened: 
   ];
 }
 
-function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefresh: () => void }) {
+function RequestView({
+  request,
+  launched,
+  timedOut,
+  onArrived,
+  onRefresh,
+}: {
+  request: PurchaseRequest;
+  launched: boolean;
+  timedOut: boolean;
+  onArrived: () => void;
+  onRefresh: () => void;
+}) {
   const can = usePermissions();
   const settings = useProcurementSettings();
   const unmark = useUnmark(request.id);
@@ -511,6 +528,13 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
   const [announcement, setAnnouncement] = useState("");
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const blockHeading = useRef<HTMLHeadingElement>(null);
+
+  const arrived = launched && !request.pending_expense;
+  const [cameFromLaunch] = useState(launched);
+  const arrival = cameFromLaunch && !request.pending_expense ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
+  useEffect(() => {
+    if (arrived) onArrived();
+  }, [arrived, onArrived]);
 
   const open = (next: Opened) => {
     setFocusNext(null);
@@ -557,7 +581,12 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
       <DocumentTitle title={title} />
       <PageHeader
         title={title}
-        badges={<RequestStatusBadge status={request.status} />}
+        badges={
+          <>
+            <RequestStatusBadge status={request.status} />
+            <ExpenseBadge request={request} />
+          </>
+        }
         description={`${request.requested_by} pediu em ${formatCalendarDate(request.requested_on)}`}
         breadcrumb={<PageBreadcrumb trail={[{ label: "Pedidos de compra", href: REQUESTS_PATH }]} current={title} />}
         primaryAction={!isDesktop && buttons.length > 0 ? <div className="flex flex-col gap-2">{buttons}</div> : null}
@@ -590,6 +619,7 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
           </AlertDescription>
         </Alert>
       ) : null}
+      <RequestExpense request={request} waiting={launched} timedOut={timedOut} onRefresh={onRefresh} />
       <RequestDetails request={request} canSeeProduct={can.product} canSeeTask={can.task} />
       {can.seePrices && request.quotes !== null ? (
         <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} unmark={() => void takeOff()} />
@@ -600,7 +630,7 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
         </p>
       ) : null}
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement || arrival}
       </p>
       <QuoteDialog
         request={request}
@@ -685,7 +715,14 @@ function RequestSkeleton() {
 
 export function PurchaseRequestPage({ id }: { id: string }) {
   const canRead = useCan("purchase_request:read");
-  const request = usePurchaseRequest(id);
+  const queryClient = useQueryClient();
+  const [expense, setExpense] = useQueryState("despesa", parseAsString);
+  const launched = expense === "lancada";
+  const { restart, timedOut, ...request } = useRequestAwaitingExpense(id, launched);
+  const onArrived = useCallback(() => {
+    void setExpense(null);
+    void queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.lists() });
+  }, [queryClient, setExpense]);
   if (!canRead || (isApiError(request.error) && request.error.status === 403)) return <ForbiddenState />;
   if (isApiError(request.error) && request.error.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
@@ -705,6 +742,17 @@ export function PurchaseRequestPage({ id }: { id: string }) {
       </div>
     );
   }
-  return <RequestView request={request.data} onRefresh={() => void request.refetch()} />;
+  return (
+    <RequestView
+      request={request.data}
+      launched={launched}
+      timedOut={timedOut}
+      onArrived={onArrived}
+      onRefresh={() => {
+        restart();
+        void request.refetch();
+      }}
+    />
+  );
 }
 
