@@ -2141,6 +2141,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/transactions",
                     "/intercompany-payments",
                     "/accounts/{id}/transfer",
+                    "/input-purchases",
                     "/fixations",
                     "/freights",
                 ]

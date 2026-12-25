@@ -509,6 +509,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterInputPurchaseRequest {
+                retry: None,
                 supplier_id: kit.supplier,
                 invoice_number: None,
                 purchased_on: date("2026-10-10"),

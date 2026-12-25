@@ -492,3 +492,87 @@ async fn the_key_of_a_fixation_removed_since_is_refused(pool: PgPool) {
 
     assert_eq!(refused, "idempotency_record_removed");
 }
+
+async fn cash(http: &Http) -> Value {
+    owner_posts(
+        http,
+        &http.kit.owner(),
+        "/accounts",
+        json!({ "name": "Caixa", "kind": "cash", "opening_balance": 5_000_000, "opening_on": "2026-01-01" }),
+    )
+    .await["id"]
+        .clone()
+}
+
+async fn input_purchase(http: &Http) -> Case {
+    let account = cash(http).await;
+    let body = |cost: i64| {
+        json!({
+            "supplier_id": http.kit.supplier, "invoice_number": "4521",
+            "purchased_on": "2026-03-10", "category_id": http.kit.expense().id(),
+            "items": [{ "product_id": http.kit.diesel.id, "quantity": 2_000_000, "cost": cost }],
+            "paid_from": { "account_id": account, "settled_on": "2026-03-10" }
+        })
+    };
+    Case {
+        uri: "/input-purchases",
+        permission: "input_purchase:create",
+        table: "finance.input_purchases",
+        body: body(1_200_000),
+        other: body(1_300_000),
+    }
+}
+
+retries!(input_purchase);
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_input_purchase_pays_and_stocks_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = input_purchase(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let hidden = case.repeated(&http, &clerk, key).await;
+    let reader = reader(&clerk, &["input_purchase:create", "input_purchase:read"]);
+    let shown = case.repeated(&http, &reader, key).await;
+
+    assert_eq!(saved["data"]["title_status"], "settled");
+    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(hidden["data"]["title_status"], Value::Null);
+    assert_eq!(hidden["data"]["items"], saved["data"]["items"]);
+    assert_eq!(
+        http.count("SELECT count(*) FROM finance.settlements").await,
+        1
+    );
+    assert_eq!(
+        http.count("SELECT sum(amount)::bigint FROM finance.transactions")
+            .await,
+        1_200_000
+    );
+    assert_eq!(
+        http.count(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'InputPurchaseRegistered'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_an_input_purchase_undone_since_is_refused(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = input_purchase(&http).await;
+    for status in ["canceled", "reverted"] {
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+        case.saved(&http, &clerk, Some(key)).await;
+        sqlx::query("UPDATE finance.input_purchases SET status = $1")
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let refused = case.refused(&http, &clerk, key, &case.body).await;
+
+        assert_eq!(refused, "idempotency_record_removed", "{status}");
+    }
+}
