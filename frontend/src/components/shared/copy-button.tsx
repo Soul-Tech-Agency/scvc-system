@@ -56,7 +56,7 @@ export function CopyButton({
         variant="outline"
         aria-label={accessibleName}
         data-autofocus={autoFocus ? "" : undefined}
-        className="max-sm:h-11 max-sm:w-full sm:self-start"
+        className="max-sm:w-full sm:self-start"
         onClick={() => void copy()}
       >
         {copied ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}

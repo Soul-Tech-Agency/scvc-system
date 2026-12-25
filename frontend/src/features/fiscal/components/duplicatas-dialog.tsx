@@ -355,14 +355,12 @@ export function DuplicatasDialog({
             variant="outline"
             disabled={pending}
             onClick={() => onOpenChange(false)}
-            className="max-sm:h-11"
           >
             {DUPLICATAS_TEXTS.cancel}
           </Button>
           <SubmitButton
             pendingLabel={DUPLICATAS_TEXTS.creating}
             disabled={partnerMissing}
-            className="max-sm:h-11"
           >
             {title}
           </SubmitButton>

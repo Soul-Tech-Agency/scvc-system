@@ -242,10 +242,10 @@ function LinkFarmForm({
         {found}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={LINK_FARM_TEXTS.pending} className="max-sm:h-11">
+        <SubmitButton pendingLabel={LINK_FARM_TEXTS.pending}>
           {LINK_FARM_LABEL}
         </SubmitButton>
       </DialogFooter>
@@ -297,7 +297,7 @@ function LinkFarmBody({
           className="p-0 md:p-0"
         />
         <DialogFooter>
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={onCancel}>
+          <Button type="button" variant="outline" onClick={onCancel}>
             {CLOSE_LABEL}
           </Button>
         </DialogFooter>

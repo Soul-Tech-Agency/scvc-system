@@ -135,7 +135,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
         </Button>
         <span className="text-muted-foreground">{weekdayLong(date)}</span>
       </div>
-      <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" disabled={date === today} onClick={() => onChange(today)}>
+      <Button type="button" variant="outline" className="max-md:w-full" disabled={date === today} onClick={() => onChange(today)}>
         Hoje
       </Button>
     </div>
@@ -317,7 +317,7 @@ function DayView() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="group self-start max-md:h-11"
+                  className="group self-start"
                   aria-label={`Mostrar os diaristas sem marcação neste dia (${absent.length})`}
                 >
                   <ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" />

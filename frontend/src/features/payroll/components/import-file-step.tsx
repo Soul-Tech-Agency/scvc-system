@@ -146,15 +146,15 @@ export function ImportFileStep({
       ) : null}
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted-foreground">{IMPORT_FILE_TEXTS.template}</span>
-        <DownloadButton fetchFile={fetchImportTemplate} className="max-md:h-11">
+        <DownloadButton fetchFile={fetchImportTemplate}>
           {IMPORT_FILE_TEXTS.downloadTemplate}
         </DownloadButton>
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           Cancelar
         </Button>
-        <SubmitButton pendingLabel={IMPORT_FILE_TEXTS.reading} className="max-sm:h-11">
+        <SubmitButton pendingLabel={IMPORT_FILE_TEXTS.reading}>
           Continuar
         </SubmitButton>
       </div>

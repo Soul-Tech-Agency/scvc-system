@@ -212,7 +212,7 @@ function ThirdParties({ control }: { control: Control<ChargeProfileInput, unknow
             <Button
               type="button"
               variant="ghost"
-              className="max-md:h-11 sm:mt-6"
+              className="sm:mt-6"
               disabled={fields.length === 1}
               aria-label={`${CHARGE_PROFILE_DIALOG_TEXTS.removeEntity} a entidade ${index + 1}`}
               onClick={() => {
@@ -231,7 +231,6 @@ function ThirdParties({ control }: { control: Control<ChargeProfileInput, unknow
           ref={addButton}
           type="button"
           variant="outline"
-          className="max-md:h-11"
           onClick={() => {
             focusIndex.current = fields.length;
             append({ entity: "", rate: null });

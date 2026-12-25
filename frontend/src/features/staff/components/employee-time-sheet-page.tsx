@@ -85,7 +85,7 @@ function MonthBlock({
 }) {
   const monthWord = spokenMonth(sheet.month).split(" de ")[0];
   const spoken = spokenMonth(sheet.month);
-  const button = "max-sm:h-11 max-sm:w-full";
+  const button = "max-sm:w-full";
   const print = (variant: "default" | "outline", label: string) => (
     <Button asChild variant={variant} className={button}>
       <Link href={printHref(employeeId, sheet.month)} aria-label={`${label} de ${spoken}`}>
@@ -201,7 +201,7 @@ function SheetView({ id }: { id: string }) {
           canReadEmployees ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Button type="button" variant="outline" className="max-sm:w-full">
                   Mais ações
                   <ChevronDown aria-hidden="true" data-icon="inline-end" />
                 </Button>

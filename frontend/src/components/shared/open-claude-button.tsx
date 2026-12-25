@@ -139,12 +139,12 @@ export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwn
                 <li>{OPEN_CLAUDE_TEXTS.signInStep(company.name)}</li>
               </ol>
               <DialogFooter>
-                <Button asChild variant="outline" className="max-sm:h-11">
+                <Button asChild variant="outline">
                   <Link href={ASSISTANT_CONNECTIONS_PATH} onClick={close}>
                     {OPEN_CLAUDE_TEXTS.connections}
                   </Link>
                 </Button>
-                <Button asChild className="max-sm:h-11">
+                <Button asChild>
                   <a href={CLAUDE_URL} target="_blank" rel="noopener noreferrer">
                     {OPEN_CLAUDE_TEXTS.label} <span className="sr-only">{NEW_TAB_TEXT}</span>
                   </a>
@@ -153,7 +153,7 @@ export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwn
             </>
           ) : (
             <DialogFooter>
-              <Button asChild className="max-sm:h-11">
+              <Button asChild>
                 <Link href={COMPANY_SETTINGS_PATH} onClick={close}>
                   {OPEN_CLAUDE_TEXTS.enable}
                 </Link>

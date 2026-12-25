@@ -168,7 +168,7 @@ function HarvestRecordsList() {
   };
 
   const createLink = canCreate ? (
-    <Button asChild className="max-sm:h-11 max-sm:w-full">
+    <Button asChild className="max-sm:w-full">
       <Link href={newHarvestRecordInHarvestPath(harvestId)}>{HARVEST_RECORDS_TEXTS.create}</Link>
     </Button>
   ) : null;

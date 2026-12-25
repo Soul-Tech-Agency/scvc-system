@@ -81,7 +81,7 @@ describe("CamerasPage", () => {
     serveCameras([PORTARIA]);
     renderGrid();
     expect(await screen.findAllByRole("button", { name: "Mais ações da câmera Portaria" })).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Assistir Portaria" })).toHaveClass("h-11", "flex-1");
+    expect(screen.getByRole("link", { name: "Assistir Portaria" })).toHaveClass("h-12", "flex-1");
   });
 
   it("hides the page when the feature is off, even for a member holding a stored camera permission", async () => {

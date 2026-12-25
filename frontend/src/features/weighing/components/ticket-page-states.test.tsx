@@ -802,12 +802,12 @@ describe("TicketPage on a phone", () => {
     expect(within(producer).getByRole("button", { name: "Vincular: Produtor" })).toHaveClass("w-full");
   });
 
-  it("gives the status block's buttons the full width and 44 px", async () => {
+  it("gives the status block's buttons the full width and 48 px", async () => {
     show(aTicket({ stock_status: "reverted" }));
 
     const block = await findStatus("Lançamento desfeito");
     const button = within(block).getByRole("button", { name: "Relançar no estoque" });
-    expect(button).toHaveClass("max-sm:h-11");
+    expect(button).toHaveClass("h-12");
     expect(button).toHaveClass("max-sm:w-full");
   });
 });

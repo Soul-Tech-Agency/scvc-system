@@ -124,13 +124,11 @@ export function TaxProfileDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {TAX_PROFILE_DIALOG_TEXTS.cancel}
             </Button>
             <SubmitButton
               pendingLabel={profile ? TAX_PROFILE_DIALOG_TEXTS.saving : TAX_PROFILE_DIALOG_TEXTS.registering}
-              className="max-sm:h-11"
             >
               {profile ? TAX_PROFILE_DIALOG_TEXTS.save : TAX_PROFILE_DIALOG_TEXTS.register}
             </SubmitButton>

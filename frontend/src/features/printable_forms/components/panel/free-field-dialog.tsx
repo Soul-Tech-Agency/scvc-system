@@ -175,10 +175,10 @@ function FreeFieldForm({
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.saving : FREE_FIELD_DIALOG_TEXTS.creating} className="max-sm:h-11">
+        <SubmitButton pendingLabel={mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.saving : FREE_FIELD_DIALOG_TEXTS.creating}>
           {mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.save : mode === "create-insert" ? FREE_FIELD_DIALOG_TEXTS.createInsert : FREE_FIELD_DIALOG_TEXTS.create}
         </SubmitButton>
       </DialogFooter>

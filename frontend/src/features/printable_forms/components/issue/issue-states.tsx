@@ -36,7 +36,7 @@ export function NoRecordPermission({ kind, contractPartner = false }: { kind: "c
       title={title}
       description={text}
       action={
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={TEMPLATES_PATH}>{TEXTS.backToTemplates}</Link>
         </Button>
       }
