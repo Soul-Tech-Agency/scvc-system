@@ -127,13 +127,17 @@ impl RegisterTitleUseCase {
         title: Title,
         replayed: bool,
     ) -> Result<RegisterTitleResponse, UseCaseError> {
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&title), &[]),
-        )
-        .await?;
+        let hides_settlements = replayed && !actor.has("title:read");
+        let title = if hides_settlements {
+            title.without_settlements()
+        } else {
+            title
+        };
+        let mut ids = label_ids(std::iter::once(&title), &[]);
+        if hides_settlements {
+            ids.not_charged_amounts.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterTitleResponse {
             data: TitleView {
                 title,

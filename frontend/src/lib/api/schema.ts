@@ -65988,7 +65988,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty; nothing is saved */
+            /** @description The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty, and its amounts as if nothing was settled for a caller without `title:read`; nothing is saved */
             200: {
                 headers: {
                     [name: string]: unknown;
