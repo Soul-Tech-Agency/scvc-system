@@ -1,0 +1,310 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+import { seriousAxeViolations } from "@/test/axe";
+import { setCoarsePointer } from "@/test/match-media";
+import { renderInCompany } from "@/test/render";
+
+import type { Card, Catalog, Formula, MetricLeaf } from "../../api/types";
+import type { Readable } from "../../lib/validation";
+import { aCatalog, BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
+import { fakeDashboard } from "../../test/dashboard-server";
+import { FormulaBar } from "./formula-bar";
+
+const CASH: Formula = { op: "sub", args: [{ op: "add", args: [BALANCE, RECEIVABLE] }, PAYABLE] };
+const ALL: Readable = { accounts: true, products: true, harvests: true };
+const stock = (params: MetricLeaf["params"] = {}): MetricLeaf => ({
+  metric: "inventory.stock",
+  params: { product_id: IDS.soy, owner: "company", harvest: "current", unit: "sc", ...params },
+});
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
+
+function open(formula: Formula | null = null, props: { catalog?: Catalog; readable?: Readable; submitted?: boolean } = {}) {
+  const fake = fakeDashboard();
+  const onChange = vi.fn<(formula: Formula | null) => void>();
+  const user = userEvent.setup();
+  const bar = (submitted: boolean) => (
+    <FormulaBar
+      formula={formula}
+      title="Caixa projetado"
+      format="auto"
+      catalog={props.catalog ?? aCatalog()}
+      readable={props.readable ?? ALL}
+      submitted={submitted}
+      onChange={onChange}
+    />
+  );
+  const view = renderInCompany(bar(props.submitted ?? false));
+  return { fake, onChange, user, submit: () => view.rerender(bar(true)) };
+}
+
+const field = () => screen.getByRole("textbox", { name: "Conta" });
+const figure = (name: string) => within(field()).getByRole("img", { name });
+const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
+const press = (key: string, init = {}) => fireEvent.keyDown(field(), { key, ...init });
+const paste = (text: string, html = "") =>
+  fireEvent.paste(field(), {
+    clipboardData: { getData: (type: string) => (type === "text/html" ? html : text), types: ["text/plain"], files: [], items: [] },
+  });
+const formulasAsked = (fake: ReturnType<typeof fakeDashboard>) =>
+  fake.callsTo("preview").map((call) => (call.body as { card: Card }).card.formula);
+const result = () => screen.getByRole("region", { name: "Prévia do card" });
+
+describe("FormulaBar", () => {
+  it("lists the names that have what was typed, and writes the one chosen with the keyboard (AC-87, AC-96)", async () => {
+    const { onChange } = open();
+    paste("a");
+    paste(" receber");
+    expect(optionNames()).toEqual(["A receber em aberto R$", "Vencidos a receber R$"]);
+    press("Escape");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    press("z", { ctrlKey: true });
+    expect(field()).toHaveTextContent(/^=$/);
+
+    paste("em aberto");
+    expect(optionNames()).toEqual(["A receber em aberto R$", "A pagar em aberto R$"]);
+    const [first, second] = screen.getAllByRole("option");
+    expect(field()).toHaveAttribute("aria-activedescendant", first.id);
+    expect(second).toHaveAttribute("aria-posinset", "2");
+    expect(second).toHaveAttribute("aria-setsize", "2");
+    expect(screen.getByText("Escolha o número. 2 números")).toHaveAttribute("role", "status");
+    expect(await seriousAxeViolations()).toEqual([]);
+
+    press("ArrowDown");
+    expect(field()).toHaveAttribute("aria-activedescendant", second.id);
+    press("Enter");
+    expect(figure("A pagar em aberto")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(PAYABLE);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByText("A pagar em aberto", { selector: "[role=status]" })).toBeInTheDocument();
+  });
+
+  it("reads what is typed key by key", async () => {
+    const { user, onChange } = open();
+    await user.tab();
+    expect(field()).toHaveFocus();
+    await waitFor(() => expect(document.getSelection()?.anchorOffset).toBe(1));
+    await user.keyboard("2+3");
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [{ const: "2" }, { const: "3" }] }));
+  });
+
+  it("opens the list by a button, for a touch too, and asks for the product and the harvest (AC-87)", async () => {
+    setCoarsePointer(true);
+    const { user, onChange } = open();
+    await user.click(screen.getByRole("button", { name: "Número" }));
+    expect(field()).not.toHaveFocus();
+    expect(screen.getAllByRole("option")).toHaveLength(aCatalog().metrics.length);
+    await user.click(screen.getByRole("option", { name: "Estoque sc" }));
+    expect(screen.getByRole("listbox", { name: "Escolha o produto" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Soja sc" }));
+    expect(optionNames()).toEqual([
+      "Todas as safras em andamento ",
+      "Safra atual, 1ª safra (verão) ",
+      "Safra atual, 2ª safra (safrinha) ",
+      "Safra atual, 3ª safra ",
+      "Safra atual, Sem tipo ",
+      "Soja 2026/27 01/09/2026 a 31/08/2027 · 1ª safra",
+      "Soja 2025/26 01/09/2025 a 31/08/2026 · 1ª safra",
+    ]);
+    await user.click(screen.getByRole("option", { name: "Safra atual, Sem tipo" }));
+    expect(figure("Estoque · Soja · safra atual, sem tipo")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(stock({ season: "none" }));
+  });
+
+  it("finds a product by typing its name after the metric, and never offers all the harvests in a longer formula", async () => {
+    const { onChange } = open({ const: "2" });
+    paste("*estoque");
+    press("Enter");
+    paste("soj");
+    expect(optionNames()).toEqual(["Soja sc"]);
+    press("Enter");
+    expect(optionNames()).not.toContain("Todas as safras em andamento ");
+    press("Enter");
+    expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [{ const: "2" }, stock({ season: "first" })] });
+  });
+
+  it("shows the result half a second after the last change, once, and dims the last one while the text can't be read (AC-88)", async () => {
+    const { fake } = open();
+    fake.preview = () => ({ value: "77000.00" });
+    paste("[Saldo das contas]+[A receber em aberto]");
+    paste("-[A pagar em aberto]");
+    expect(fake.callsTo("preview")).toHaveLength(0);
+    expect(await within(result()).findByText("R$ 77.000,00")).toBeInTheDocument();
+    expect(formulasAsked(fake)).toEqual([CASH]);
+    expect(screen.getByText("Prévia: R$ 77.000,00")).toHaveAttribute("role", "status");
+
+    paste("+");
+    expect(within(result()).getByText("R$ 77.000,00").closest("[data-slot=card-content]")).toHaveClass("opacity-60");
+    expect(screen.queryByText("Prévia: R$ 77.000,00")).not.toBeInTheDocument();
+    expect(await screen.findByText("Falta um número depois de +.")).toBeInTheDocument();
+    expect(formulasAsked(fake)).toEqual([CASH]);
+  });
+
+  it("never lets an older answer replace a newer one (AC-88)", async () => {
+    const { fake } = open({ const: "1" });
+    fake.preview = (card) => ({ value: card && "const" in card.formula ? `${card.formula.const}.00` : "0.00" });
+    const releaseOlder = fake.hold("preview");
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(1));
+    const releaseNewer = fake.hold("preview");
+    paste("2");
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(2));
+    releaseNewer();
+    expect(await within(result()).findByText("R$ 12,00")).toBeInTheDocument();
+    await act(async () => {
+      releaseOlder();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(within(result()).getByText("R$ 12,00")).toBeInTheDocument();
+  });
+
+  it("underlines the first problem, ties it to the field and takes the cursor there (AC-90)", async () => {
+    const { user, onChange } = open();
+    paste("2+*3");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const message = await screen.findByRole("alert");
+    expect(message).toHaveTextContent("Falta um número depois de +.");
+    expect(field()).toHaveAttribute("aria-invalid", "true");
+    expect(field()).toHaveAttribute("aria-describedby", message.id);
+    expect(field().querySelector("[data-formula-error]")).toHaveTextContent(/^\+$/);
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(await seriousAxeViolations()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Ir para o erro" }));
+    expect(field()).toHaveFocus();
+    paste("5");
+    expect(field()).toHaveTextContent("=2+5*3");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(field()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows no problem in a new formula until it is submitted", () => {
+    const { submit } = open();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    submit();
+    expect(screen.getByRole("alert")).toHaveTextContent("Falta um número depois de =.");
+  });
+
+  it("shows the server's message when it refuses the formula", async () => {
+    const { fake } = open();
+    fake.fail("preview", { status: 422, code: "invalid", message: "Este produto não tem safra.", field: "card/formula" });
+    paste("1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este produto não tem safra.");
+    expect(screen.queryByRole("button", { name: "Ir para o erro" })).not.toBeInTheDocument();
+  });
+
+  it("shows a division by zero as a result, not as a problem (AC-91)", async () => {
+    const { fake, onChange } = open();
+    fake.preview = () => ({ state: "division_by_zero", value: null, unit: null });
+    paste("1/0");
+    expect(onChange).toHaveBeenLastCalledWith({ op: "div", args: [{ const: "1" }, { const: "0" }] });
+    expect(await within(result()).findByText("Divisão por zero.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("warns of mixed units and still gives the formula (AC-92)", async () => {
+    const { fake, onChange } = open();
+    fake.preview = () => ({ unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "none"] }] });
+    paste("[Saldo das contas]+1");
+    expect(await screen.findByText(/combina unidades diferentes/)).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [BALANCE, { const: "1" }] });
+  });
+
+  it("names a figure without permission, never what it hides, and keeps the rest editable (AC-93)", async () => {
+    const catalog = aCatalog({ products: [], harvests: [] });
+    catalog.metrics = catalog.metrics.filter((metric) => metric.id !== "inventory.stock");
+    const { onChange, user } = open(stock({ season: "first" }), {
+      catalog,
+      readable: { accounts: true, products: false, harvests: false },
+    });
+    const chip = figure("Estoque · nome oculto · safra atual, 1ª safra · sem permissão");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("Você não tem permissão para ver este nome."));
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    expect(screen.getByText("Você não pode ver este dado agora.")).toBeInTheDocument();
+    paste("*2");
+    expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [stock({ season: "first" }), { const: "2" }] });
+    paste("+estoque");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(screen.getByText("Nenhum número encontrado.")).toBeInTheDocument();
+  });
+
+  it("opens a stored formula as text and gives the same tree back when a change is undone (AC-94)", async () => {
+    const nested: Formula = { op: "add", args: [{ op: "add", args: [BALANCE, { const: "1" }] }, { const: "2.50" }] };
+    const { onChange, fake } = open(nested);
+    expect(field()).toHaveTextContent("=Saldo das contas+1+2,50");
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(formulasAsked(fake)).toEqual([nested]));
+    paste("0");
+    expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [BALANCE, { const: "1" }, { const: "2.500" }] });
+    press("z", { ctrlKey: true });
+    expect(onChange.mock.lastCall?.[0]).toBe(nested);
+    press("y", { ctrlKey: true });
+    expect(field()).toHaveTextContent("=Saldo das contas+1+2,500");
+  });
+
+  it("marks a product removed since, without a problem that blocks it (AC-95)", () => {
+    open(stock({ product_id: IDS.gone, season: "first" }), { submitted: true });
+    expect(figure("Estoque · não encontrado · safra atual, 1ª safra")).toHaveAttribute("data-problem", "gone");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("changes a figure's filters with today's fields and rewrites the text", async () => {
+    const { user, onChange } = open({ op: "mul", args: [stock({ season: "first" }), { const: "2" }] });
+    expect(screen.queryByRole("button", { name: "Filtros" })).not.toBeInTheDocument();
+    await user.click(figure("Estoque · Soja · safra atual, 1ª safra"));
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("combobox", { name: "Unidade" }));
+    await user.click(await screen.findByRole("option", { name: "Quilos (kg)" }));
+    expect(figure("Estoque · Soja · safra atual, 1ª safra · em quilos")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "De quem é o estoque" }));
+    await user.click(await screen.findByRole("option", { name: "De terceiros" }));
+    expect(figure("Estoque · Soja · safra atual, 1ª safra · de terceiros · em quilos")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith({
+      op: "mul",
+      args: [stock({ season: "first", unit: "kg", owner: "third_parties" }), { const: "2" }],
+    });
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("asks for the harvest type when a second number comes, at the figure (AC-90)", async () => {
+    const { user, onChange } = open(stock());
+    paste("*2");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Escolha o tipo de safra para Soja.");
+    await user.click(screen.getByRole("button", { name: "Ir para o erro" }));
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("combobox", { name: "Tipo da safra" }));
+    await user.click(await screen.findByRole("option", { name: "3ª safra" }));
+    expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [stock({ season: "third" }), { const: "2" }] });
+  });
+
+  it("pastes plain text only, on one line, with known names as figures", () => {
+    const { onChange } = open();
+    paste("= [Saldo das contas]\n\u200b* 2", '<b onclick="x()">[A pagar em aberto]</b>');
+    expect(field()).toHaveTextContent("=Saldo das contas * 2");
+    expect(figure("Saldo das contas")).toBeInTheDocument();
+    expect(field().querySelector("b")).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [BALANCE, { const: "2" }] });
+  });
+
+  it("copies a figure as its name, without its ids", async () => {
+    const { user } = open(stock({ season: "first" }));
+    await user.click(figure("Estoque · Soja · safra atual, 1ª safra"));
+    const copied: Record<string, string> = {};
+    const setData = (type: string, value: string) => void (copied[type] = value);
+    fireEvent.copy(field(), { clipboardData: { setData, clearData: () => undefined } });
+    expect(copied["text/plain"]).toBe("[Estoque · Soja · safra atual, 1ª safra]");
+    expect(copied["text/html"]).toContain("Estoque");
+    expect(copied["text/html"]).not.toContain(IDS.soy);
+  });
+
+  it("keeps Enter from breaking the line and leaves Escape to the page when no list is open", () => {
+    open({ const: "1" });
+    expect(press("Enter")).toBe(false);
+    expect(field()).toHaveTextContent(/^=1$/);
+    expect(press("Escape")).toBe(true);
+  });
+});

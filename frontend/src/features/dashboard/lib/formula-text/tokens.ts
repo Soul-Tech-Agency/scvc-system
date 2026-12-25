@@ -12,7 +12,7 @@ export type Token = Place & { text: string } & (
     | { kind: "figure"; leaf: MetricLeaf }
   );
 
-const FIGURE = "\uFFFC";
+export const FIGURE_CHARACTER = "\uFFFC";
 const TOKEN =
   /\s+|([\d.,]+)|(\[[^[\]\uFFFC]*\]?)|(\p{L}[\p{L}\p{M}\p{N}_]*(?:[ \u00a0]+\p{L}[\p{L}\p{M}\p{N}_]*)*)|([-−+*×/÷])|(\()|(\))|(<=|>=|<>|[<>=;])|([^])/gu;
 const KINDS = ["number", "name", "word", "operator", "open", "close", "later", "symbol"] as const;
@@ -31,7 +31,7 @@ export function tokenize(text: FormulaText): Token[] {
   let length = 0;
   const source = (typeof text === "string" ? [text] : text)
     .map((piece) => {
-      const part = typeof piece === "string" ? piece : FIGURE;
+      const part = typeof piece === "string" ? piece : FIGURE_CHARACTER;
       if (typeof piece !== "string") figures.set(length, piece);
       length += part.length;
       return part;

@@ -10,3 +10,19 @@ export const FORMULA_ERRORS = {
   tooDeep:
     "A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar.",
 };
+
+export const FIGURE_WORDS = {
+  untyped: "sem tipo",
+  due: (date: string) => `até ${date}`,
+  gone: "não encontrado",
+  locked: "sem permissão",
+  hidden: "nome oculto",
+  hiddenHelp: "Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso.",
+};
+
+export const FORMULA_BAR = {
+  label: "Conta",
+  goToError: "Ir para o erro",
+  filters: "Filtros",
+  optionCount: (count: number) => (count === 1 ? "1 opção" : `${count} opções`),
+};
