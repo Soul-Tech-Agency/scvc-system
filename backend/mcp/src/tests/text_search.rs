@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::writes::{Shared, write_api};
 use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_over};
-use crate::api::{TIMEOUT, NO_ANSWER};
+use crate::api::{NO_ANSWER, TIMEOUT};
 use crate::catalog::OPENAPI;
 use crate::privacy::{Employees, drop_hidden_matches, searched_operations};
 

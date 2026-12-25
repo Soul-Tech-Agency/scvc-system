@@ -855,6 +855,7 @@ impl Assistant {
             return Err(ToolFailure {
                 status: Some(StatusCode::CONFLICT),
                 message: message.to_owned(),
+                fixed: false,
             });
         }
         let previewed: Vec<Value> = items

@@ -443,8 +443,8 @@ where
     }
 }
 
-/// The optional `Idempotency-Key` header, a UUID, of a route that reads no body: any body sent is
-/// ignored and leaves the hash as it is.
+/// The optional `Idempotency-Key` header, a UUID, of a route whose body may differ between the
+/// retries of one request: the body isn't part of the hash.
 #[derive(Debug, Clone)]
 pub struct IdempotentRequest(pub Option<RequestKey>);
 

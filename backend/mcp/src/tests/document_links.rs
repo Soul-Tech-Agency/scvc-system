@@ -3,12 +3,15 @@
 //! refused by the document get as an unknown one is, whatever else it is linked to, and so is one
 //! whose links cannot all be read. The API leaves them out first; this is the second barrier.
 
+use std::collections::HashSet;
+
 use axum::Router;
 use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json};
 use axum::routing::get;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{FULL, Server, TOKEN, WRITER, fake_api, server_with};
 use crate::privacy::{Employees, UNAVAILABLE};
@@ -260,7 +263,12 @@ async fn a_notice_keeps_its_ordinary_repetition() {
 #[test]
 fn a_title_s_documents_and_the_result_of_a_write_follow_the_same_rule() {
     let mut employees = Employees::default();
-    employees.add_payroll(&[json!(PAYROLL_TITLE), json!(PAYROLL_SETTLEMENT)], &[]);
+    employees.set_payroll(
+        [PAYROLL_TITLE, PAYROLL_SETTLEMENT]
+            .map(|id| Uuid::parse_str(id).unwrap())
+            .into(),
+        HashSet::new(),
+    );
     let mut groups = json!({ "data": {
         "own": [document(BY_BOTH), document(TRIO)],
         "settlements": [{ "settlement_id": PLAIN_TITLE, "documents": [document(PAIR)] }],

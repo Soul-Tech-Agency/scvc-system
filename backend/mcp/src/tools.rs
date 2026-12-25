@@ -15,8 +15,8 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{
-    Api, ApiError, Identity, MAX_RESPONSE_BYTES, REFUSED, TOO_LARGE, TOO_MANY, ToolFailure,
-    NO_ANSWER,
+    Api, ApiError, Identity, MAX_RESPONSE_BYTES, NO_ANSWER, REFUSED, TOO_LARGE, TOO_MANY,
+    ToolFailure,
 };
 use crate::attach;
 use crate::catalog::{Catalog, Operation};
