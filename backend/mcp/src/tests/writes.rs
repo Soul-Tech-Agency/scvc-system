@@ -78,14 +78,15 @@ pub(super) async fn write(
     if batch.trim_start_matches("batch=") != batch_sha256(items.as_array().unwrap())
         || previewed != sent
     {
-        let saved = ledger
-            .answers
-            .values()
-            .any(|(status, _)| status.is_success());
+        let partly_saved = ledger.answers.len() < items.as_array().unwrap().len()
+            && ledger
+                .answers
+                .values()
+                .any(|(status, _)| status.is_success());
         return error(
             StatusCode::CONFLICT,
             "confirmation_changed",
-            if saved {
+            if partly_saved {
                 PARTLY_SAVED
             } else {
                 "O lote mudou depois da prévia. Gere uma nova prévia."
