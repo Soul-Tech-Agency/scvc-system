@@ -1561,6 +1561,27 @@ mod ledger_and_totals {
             };
             assert_eq!(shape(&real), shape(&fake), "{filter:?}");
             assert_eq!(real.total, fake.total, "{filter:?}");
+
+            let total = u32::try_from(real.total).unwrap();
+            for number in 1..=total + 1 {
+                let one = pg
+                    .repositories
+                    .transactions
+                    .list(
+                        pg.company_id(),
+                        &filter,
+                        &PageRequest::new(Some(number), Some(1)).unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let expected: Vec<EntryShape> = shape(&real)
+                    .into_iter()
+                    .skip(usize::try_from(number - 1).unwrap())
+                    .take(1)
+                    .collect();
+                assert_eq!(shape(&one), expected, "{filter:?}, page {number}");
+                assert_eq!(one.total, real.total, "{filter:?}, page {number}");
+            }
         }
 
         let statement = pg
