@@ -42,7 +42,9 @@ type RegisterPath =
   | "/shareholder-reference-prices"
   | "/partners"
   | "/purchase-requests"
-  | "/purchase-requests/{id}/quotes";
+  | "/purchase-requests/{id}/quotes"
+  | "/tasks"
+  | "/observations";
 type Confirmation = { flag: string; code: string; button: string };
 
 export function serveRegister(path: RegisterPath, data: Body, confirmation?: Confirmation) {

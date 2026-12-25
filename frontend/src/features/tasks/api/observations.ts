@@ -1,6 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { observationKeys, tasksKeys, type ObservationListParams } from "./keys";
@@ -22,8 +23,19 @@ export async function fetchObservation(id: string, signal?: AbortSignal): Promis
   return toObservation(dataOf(await api.GET("/observations/{id}", { params: { path: { id } }, signal })).data);
 }
 
-export async function registerObservation(body: RegisterObservationBody): Promise<Observation> {
-  return toObservation(dataOf(await writeApi.POST("/observations", { body })).data);
+export const REGISTER_OBSERVATION_PATH = "/observations";
+
+export async function registerObservation(
+  body: RegisterObservationBody,
+  key: string,
+  companyId?: string,
+): Promise<{ observation: Observation; alreadySaved: boolean }> {
+  const result = await writeApi.POST(REGISTER_OBSERVATION_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { observation: toObservation(dataOf(result).data), alreadySaved: result.response.status === 200 };
 }
 
 export async function updateObservation(id: string, body: UpdateObservationBody): Promise<Observation> {
@@ -48,13 +60,18 @@ export function useObservation(id: string) {
   });
 }
 
-export function useRegisterObservation() {
+export function useRegisterObservation(taskId?: string) {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_OBSERVATION_PATH, taskId);
   return useMutation({
-    mutationFn: registerObservation,
-    onSuccess: (observation) => {
+    mutationFn: ({ answerLost, ...body }: RegisterObservationBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerObservation(body, key, companyId), answerLost)),
+    onSuccess: ({ observation }) => {
       queryClient.setQueryData(observationKeys.detail(observation.id), observation);
       return queryClient.invalidateQueries({ queryKey: tasksKeys.all });
+    },
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: tasksKeys.all });
     },
   });
 }

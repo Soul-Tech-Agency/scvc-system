@@ -1309,6 +1309,7 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
         responsible_ids: Some(vec![joao]),
         priority: None,
         deadline: None,
+        retry: None,
     };
     let usecase = Arc::new(register());
     let owner = Arc::new(owner);
