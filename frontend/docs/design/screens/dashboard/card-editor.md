@@ -15,7 +15,7 @@ Create a card or change one, with the live result in front of the member. One jo
 Desktop (1280 px): the form on the left (`max-w-2xl`), the preview sticky on the right.
 
 ```
-Dashboard / Novo card                                                          
+Dashboard / Novo card
 Novo card
 Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 
