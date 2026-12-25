@@ -24,6 +24,8 @@ const MOST_CALLS_PER_PRODUCT: usize = 5;
 
 pub struct SuggestDashboardRequest {
     pub version: i32,
+    /// Whether the suggestions take the place of every stored card.
+    pub replace: bool,
     pub company_kind: CompanyKind,
 }
 
@@ -56,9 +58,10 @@ impl SuggestDashboardUseCase {
         let user_id = member(actor)?;
         let stored =
             read_version(&self.dashboard_repository, actor, user_id, request.version).await?;
-        if stored
-            .as_ref()
-            .is_some_and(|stored| !stored.layout().is_empty())
+        if !request.replace
+            && stored
+                .as_ref()
+                .is_some_and(|stored| !stored.layout().is_empty())
         {
             return Err(UseCaseError::Conflict {
                 code: "dashboard_not_empty",

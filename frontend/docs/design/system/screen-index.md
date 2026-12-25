@@ -79,8 +79,8 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
 | Totais dos contratos (block of the list: sale, purchase, and situation per safra and product; farm: sale only; #70 slice 1) | `/comercial/contratos` | `screens/finance/contracts-totals.md` |
-| Card "Contratos: compra e venda" on the Resumo (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
-| Vias assinadas do contrato (section of the contract, mark and filter of the list, "Resumo" page with the counter, menu entry Resumo in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
+| Card "Contratos: compra e venda" on the Dashboard (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
+| Vias assinadas do contrato (section of the contract, mark and filter of the list, "Dashboard" page with the counter, menu entry Dashboard in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |

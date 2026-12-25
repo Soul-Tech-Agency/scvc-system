@@ -54,6 +54,8 @@ The first that applies to any leaf, in this order:
 
 ## Suggestions
 
-Only for a dashboard without cards (409 `dashboard_not_empty`), in this order, each only when the member reads the metric, the kind has it, and it has a value today: accounts' balance, receivable, payable, "Caixa projetado", then per grain product by name own stock, contracts to deliver and to receive, receiving capacity and average purchase price, and last the negative balances. A farm gets no contracts.
+Only for a dashboard without cards (409 `dashboard_not_empty`), unless the member asks to replace them (below), in this order, each only when the member reads the metric, the kind has it, and it has a value today: accounts' balance, receivable, payable, "Caixa projetado", then per grain product by name own stock, contracts to deliver and to receive, receiving capacity and average purchase price, and last the negative balances. A farm gets no contracts.
 
 The list stops at 24 cards, or before it needs more than 48 calls, with `meta.truncated`. When nothing applies, nothing is written. A source that fails is a 500 and nothing is written.
+
+**`replace: true`** puts the suggestions in the place of every stored card, the unsupported ones included, in one write and one version step. The list is ready before the write, so a failure leaves the cards as they were. When nothing applies, the answer is the stored layout with the same version. The audit's `.suggest` has the cards removed in `before`.

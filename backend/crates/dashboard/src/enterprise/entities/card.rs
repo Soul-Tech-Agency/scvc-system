@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use serde_json::{Map, Value};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -11,6 +12,10 @@ use crate::enterprise::value_objects::formula::{Formula, invalid};
 
 pub const NUMBER: &str = "number";
 
+/// What a later version writes in a card. This one keeps each as it is stored, whatever its
+/// value, and never uses, answers or accepts it.
+pub const LATER_FIELDS: [&str; 3] = ["grid", "model", "phone"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     id: Uuid,
@@ -18,6 +23,7 @@ pub struct Card {
     width: u8,
     format: CardFormat,
     formula: Formula,
+    later_fields: Map<String, Value>,
 }
 
 impl Card {
@@ -39,6 +45,7 @@ impl Card {
             width,
             format,
             formula: formula.within_limits(field.formula)?,
+            later_fields: Map::new(),
         })
     }
 
@@ -49,6 +56,14 @@ impl Card {
             width: 1,
             format: CardFormat::Auto,
             formula,
+            later_fields: Map::new(),
+        }
+    }
+
+    pub fn with_later_fields(self, later_fields: Map<String, Value>) -> Self {
+        Self {
+            later_fields,
+            ..self
         }
     }
 
@@ -70,6 +85,10 @@ impl Card {
 
     pub fn formula(&self) -> &Formula {
         &self.formula
+    }
+
+    pub fn later_fields(&self) -> &Map<String, Value> {
+        &self.later_fields
     }
 }
 

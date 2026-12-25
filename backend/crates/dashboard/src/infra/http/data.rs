@@ -695,3 +695,15 @@ pub struct DashboardVersionInput {
     #[schema(minimum = 0)]
     pub version: i32,
 }
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardSuggestionsInput {
+    /// The version read; 0 without a stored dashboard.
+    #[schema(minimum = 0)]
+    pub version: i32,
+    /// Whether the suggestions take the place of every stored card, the `unsupported` ones
+    /// included. Without it, a dashboard with cards is refused.
+    #[serde(default)]
+    pub replace: bool,
+}

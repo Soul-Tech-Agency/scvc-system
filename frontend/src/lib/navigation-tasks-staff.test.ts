@@ -49,7 +49,8 @@ describe("tasks and staff entries", () => {
         .flatMap((each) => each.items)
         .map((item) => item.label);
     expect(labels()).toEqual(["Início", "Meu ponto", "Minhas tarefas"]);
-    expect(labels("product:read")).toEqual(expect.arrayContaining(["Resumo", "Produtos", "Dados da companhia"]));
+    expect(labels("product:read")).toEqual(expect.arrayContaining(["Produtos", "Dados da companhia"]));
+    expect(labels("product:read", "stock_balance:read")).toContain("Dashboard");
   });
 
   it("shows each entry for its own permission", () => {
