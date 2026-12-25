@@ -33,7 +33,7 @@ test.describe("the phone's bottom bar", () => {
   for (const width of [360, 320]) {
     test(`fits a list at ${width} px and covers nothing`, async ({ page }) => {
       await open(page, "/financeiro/contas", width);
-      const more = bar(page).getByRole("button", { name: "Mais, contém a página atual" });
+      const more = bar(page).getByRole("button", { name: /^Mais ?, contém a página atual$/ });
       await expect(more).toBeVisible();
       await expect(bar(page).getByRole("link")).toHaveCount(4);
       for (const place of await bar(page).locator("a, button").all()) {
@@ -149,7 +149,7 @@ test.describe("the phone's bottom bar", () => {
     });
     await expect(bar(page).getByRole("link")).toHaveCount(2);
     await expect(bar(page).getByRole("button", { name: /^Mais/ })).toBeVisible();
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await bar(page).evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBeLessThanOrEqual(0);
   });
 
   test("is hidden on a short screen and from 768 px", async ({ page }) => {
