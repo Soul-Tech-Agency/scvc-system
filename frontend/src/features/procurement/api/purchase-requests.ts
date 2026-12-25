@@ -59,6 +59,17 @@ export function usePurchaseRequests(params: PurchaseRequestListParams, { enabled
   });
 }
 
+const TASK_REQUESTS_MAX = 100;
+
+export function useTaskRequests(taskId: string, enabled: boolean) {
+  const query = usePurchaseRequests({ task_id: taskId, per_page: TASK_REQUESTS_MAX }, { enabled });
+  return { ...query, requests: query.data?.data.map(withQuotes) };
+}
+
+function withQuotes(row: PurchaseRequestListItem): PurchaseRequest {
+  return { ...row, quotes: row.quotes ?? null };
+}
+
 export function usePurchaseRequestCount(params: PurchaseRequestListParams, enabled: boolean) {
   const query = usePurchaseRequests({ ...params, per_page: 1 }, { enabled });
   return { ...query, count: query.data?.meta.total };
@@ -71,8 +82,12 @@ export function usePurchaseRequest(id: string) {
   });
 }
 
-export function useProcurementSettings() {
-  return useQuery({ queryKey: procurementKeys.settings(), queryFn: ({ signal }) => fetchProcurementSettings(signal) });
+export function useProcurementSettings({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: procurementKeys.settings(),
+    queryFn: ({ signal }) => fetchProcurementSettings(signal),
+    enabled,
+  });
 }
 
 export function useUpdateProcurementSettings() {

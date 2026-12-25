@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Info } from "lucide-react";
 import { useId, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -159,7 +159,7 @@ function ProblemAlert({ problem, onRefresh }: { problem: Problem; onRefresh: () 
   );
 }
 
-type DialogProps = Callbacks & { task: Task; open: boolean; onOpenChange: (open: boolean) => void };
+type DialogProps = Callbacks & { task: Task; notices?: readonly string[]; open: boolean; onOpenChange: (open: boolean) => void };
 
 function SimpleStatusDialog({
   task,
@@ -246,7 +246,21 @@ function SimpleStatusDialog({
   );
 }
 
-function ConcludeDialog({ task, open, onOpenChange, ...callbacks }: DialogProps) {
+function Notices({ texts }: { texts: readonly string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <Alert variant="info">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {texts.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ConcludeDialog({ task, notices = [], open, onOpenChange, ...callbacks }: DialogProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const noteId = `${id}-note`;
@@ -308,6 +322,7 @@ function ConcludeDialog({ task, open, onOpenChange, ...callbacks }: DialogProps)
               }}
             />
           ) : null}
+          <Notices texts={notices} />
           <fieldset disabled={pending} className="flex flex-col gap-2">
             {other ? (
               <Field data-invalid={dateError ? true : undefined}>
@@ -369,7 +384,7 @@ function ConcludeDialog({ task, open, onOpenChange, ...callbacks }: DialogProps)
   );
 }
 
-function CancelTaskDialog({ task, open, onOpenChange, ...callbacks }: DialogProps) {
+function CancelTaskDialog({ task, notices = [], open, onOpenChange, ...callbacks }: DialogProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const [wasOpen, setWasOpen] = useState(open);
@@ -431,6 +446,7 @@ function CancelTaskDialog({ task, open, onOpenChange, ...callbacks }: DialogProp
               }}
             />
           ) : null}
+          <Notices texts={notices} />
           {problem?.close ? null : (
             <fieldset disabled={pending} className="flex flex-col gap-2">
               <Field data-invalid={reasonError ? true : undefined}>
@@ -472,10 +488,11 @@ function CancelTaskDialog({ task, open, onOpenChange, ...callbacks }: DialogProp
 
 export function TaskStatusDialogs({
   task,
+  notices,
   dialog,
   onClose,
   ...callbacks
-}: Callbacks & { task: Task | null; dialog: StatusAction | null; onClose: () => void }) {
+}: Callbacks & { task: Task | null; notices?: readonly string[]; dialog: StatusAction | null; onClose: () => void }) {
   if (!task) return null;
   const props = (action: StatusAction) => ({
     task,
@@ -490,8 +507,8 @@ export function TaskStatusDialogs({
       <SimpleStatusDialog action="start" {...props("start")} />
       <SimpleStatusDialog action="back_to_do" {...props("back_to_do")} />
       <SimpleStatusDialog action="reopen" {...props("reopen")} />
-      <ConcludeDialog {...props("conclude")} />
-      <CancelTaskDialog {...props("cancel")} />
+      <ConcludeDialog notices={notices} {...props("conclude")} />
+      <CancelTaskDialog notices={notices} {...props("cancel")} />
     </>
   );
 }

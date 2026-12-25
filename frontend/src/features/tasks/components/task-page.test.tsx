@@ -124,4 +124,30 @@ describe("TaskPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
+
+  it("leaves the green button to the purchase's next step and warns about an open request (AC-13)", async () => {
+    serveMe();
+    serveTask(aTask({ status: "in_progress", description: "Ver https://loja.example/camera." }));
+    serveTaskObservations([]);
+    renderPage(
+      <TaskPage
+        id={TASK_ID}
+        renderPurchases={(task, onChange) => (
+          <button type="button" onClick={() => onChange({ nextStep: true, openRequests: ["020/2026"] })}>
+            {`Compras da ${task.number}`}
+          </button>
+        )}
+      />,
+    );
+
+    expect(await screen.findByRole("link", { name: "https://loja.example/camera (abre em outra aba)" })).toHaveAttribute("rel", "noopener noreferrer");
+    const conclude = screen.getAllByRole("button", { name: "Concluir" })[0];
+    expect(conclude).toHaveAttribute("data-variant", "default");
+    await userEvent.click(screen.getByRole("button", { name: "Compras da 12" }));
+    expect(conclude).toHaveAttribute("data-variant", "outline");
+    await userEvent.click(conclude);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("O pedido de compra 020/2026 continua aberto em Compras.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
+  });
 });

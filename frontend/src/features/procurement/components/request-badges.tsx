@@ -20,8 +20,8 @@ export function RequestStatusBadge({ status }: { status: string }) {
   return <StatusBadge variant={style.variant} icon={style.icon} label={STATUS_LABELS[status]} />;
 }
 
-export function LowestBadge() {
-  return <StatusBadge variant="success" icon={TrendingDown} label="Menor preço" />;
+export function LowestBadge({ ofModel = false }: { ofModel?: boolean }) {
+  return <StatusBadge variant="success" icon={TrendingDown} label={ofModel ? "Menor preço do modelo" : "Menor preço"} />;
 }
 
 const CHOICE_MARKS: Partial<Record<RequestStatus, { variant: StatusBadgeVariant; icon: typeof Ban; label: string }>> = {

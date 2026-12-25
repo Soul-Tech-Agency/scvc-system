@@ -2,9 +2,10 @@
 
 import { MoreHorizontal, Plus } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
+import { LinkedText } from "@/components/shared/external-link";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
@@ -63,6 +64,11 @@ export const TASK_PAGE_TEXTS = {
   actionsGroup: "Ações da tarefa",
 };
 
+export type TaskPurchases = { nextStep: boolean; openRequests: readonly string[] };
+export type RenderPurchases = (task: Task, onChange: (purchases: TaskPurchases) => void) => ReactNode;
+
+const NO_PURCHASES: TaskPurchases = { nextStep: false, openRequests: [] };
+
 const OBSERVATIONS_PAGE = 20;
 
 function newObservationHref(id: string): string {
@@ -98,7 +104,9 @@ function ObservationRow({ observation }: { observation: Observation }) {
         <ObservationSituationBadge situation={observation.situation} />
         <span className="text-sm text-muted-foreground tabular-nums">{`${when(observation)} · ${author}`}</span>
       </div>
-      <p className="line-clamp-3 whitespace-pre-line">{observation.text}</p>
+      <p className="line-clamp-3">
+        <LinkedText text={observation.text} />
+      </p>
       {opened ? (
         <TextLink href={taskHref(opened.id)} className="self-start text-sm">
           {`Abriu a tarefa nº ${opened.number} · ${TASK_STATUS_LABELS[opened.status]}`}
@@ -227,18 +235,26 @@ function TaskDetails({ task }: { task: Task }) {
       <LabeledValue
         label="Descrição"
         className="md:col-span-2"
-        value={task.description ? <span className="whitespace-pre-line">{task.description}</span> : null}
+        value={task.description ? <LinkedText text={task.description} /> : null}
       />
       <LabeledValue
         label="Anotações"
         className="md:col-span-2"
-        value={task.notes ? <span className="whitespace-pre-line">{task.notes}</span> : null}
+        value={task.notes ? <LinkedText text={task.notes} /> : null}
       />
     </LabeledValueList>
   );
 }
 
-function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
+function TaskView({
+  task,
+  onRefresh,
+  renderPurchases,
+}: {
+  task: Task;
+  onRefresh: () => void;
+  renderPurchases?: RenderPurchases;
+}) {
   const canRead = useCan("task:read");
   const canUpdate = useCan("task:update");
   const canCreateObservation = useCan("observation:create");
@@ -246,6 +262,7 @@ function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
   const [dialog, setDialog] = useState<StatusAction | null>(null);
   const [changed, setChanged] = useState(false);
   const [status, setStatus] = useState("");
+  const [purchases, setPurchases] = useState(NO_PURCHASES);
 
   const actions = statusActionsFor(task, { canUpdate });
   const primary = primaryOf(actions, task);
@@ -272,7 +289,12 @@ function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
     ) : null;
   const primaryButton = (className: string) =>
     primary ? (
-      <Button type="button" className={className} onClick={() => open(primary)}>
+      <Button
+        type="button"
+        variant={purchases.nextStep ? "outline" : "default"}
+        className={className}
+        onClick={() => open(primary)}
+      >
         {STATUS_ACTION_LABELS[primary]}
       </Button>
     ) : null;
@@ -314,6 +336,7 @@ function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
       </p>
       <div className="flex flex-col gap-8 scroll-mb-24">
         <TaskDetails task={task} />
+        {renderPurchases?.(task, setPurchases)}
         <TaskObservations task={task} canRecord={canRecord} />
       </div>
       {hasBar ? (
@@ -328,6 +351,7 @@ function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
       ) : null}
       <TaskStatusDialogs
         task={task}
+        notices={purchases.openRequests.map((number) => `O pedido de compra ${number} continua aberto em Compras.`)}
         dialog={dialog}
         onClose={() => setDialog(null)}
         onChanged={(next, action) => {
@@ -361,7 +385,7 @@ function TaskSkeleton() {
   );
 }
 
-export function TaskPage({ id }: { id: string }) {
+export function TaskPage({ id, renderPurchases }: { id: string; renderPurchases?: RenderPurchases }) {
   const task = useTask(id);
   if (task.isPending) return <TaskSkeleton />;
   if (isApiError(task.error) && (task.error.status === 403 || task.error.status === 404)) return <ForbiddenState />;
@@ -372,5 +396,5 @@ export function TaskPage({ id }: { id: string }) {
       </div>
     );
   }
-  return <TaskView task={task.data} onRefresh={() => void task.refetch()} />;
+  return <TaskView task={task.data} onRefresh={() => void task.refetch()} renderPurchases={renderPurchases} />;
 }
