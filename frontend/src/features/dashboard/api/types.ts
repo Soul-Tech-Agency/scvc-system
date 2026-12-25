@@ -2,7 +2,6 @@ import type { components } from "@/lib/api/schema";
 
 type Schemas = components["schemas"];
 
-/** The formulas this screen reads; a card with another one is not a `Card` (`isKnownCard`). */
 export type Formula =
   | Schemas["DashboardMetricFormulaData"]
   | Schemas["DashboardConstantFormulaData"]
