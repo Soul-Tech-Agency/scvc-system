@@ -12,6 +12,7 @@ export const REMOVED_ACCOUNTS_TEXTS = {
   restoring: "Restaurando…",
   restoreDescription:
     "Ela volta para a lista de contas, com os lançamentos que já tinha, e pode ser usada de novo.",
+  shareAgain: "Se outra companhia usava esta conta, compartilhe de novo.",
   nameInUseHint: "Mude o nome da outra conta e tente de novo.",
   restored: "Conta restaurada.",
   emptyTitle: "Nenhuma conta removida",

@@ -1678,7 +1678,7 @@
             }
           },
           "409": {
-            "description": "Another account of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)",
+            "description": "Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -94197,9 +94197,15 @@
           {
             "type": "object",
             "required": [
-              "version"
+              "version",
+              "shared"
             ],
             "properties": {
+              "shared": {
+                "type": "boolean",
+                "description": "Whether it was offered to another company when it was removed; the restore withdraws that",
+                "example": false
+              },
               "version": {
                 "type": "integer",
                 "format": "int64",

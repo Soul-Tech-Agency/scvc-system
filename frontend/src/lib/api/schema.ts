@@ -15220,6 +15220,11 @@ export interface components {
         };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
+             * @description Whether it was offered to another company when it was removed; the restore withdraws that
+             * @example false
+             */
+            shared: boolean;
+            /**
              * Format: int64
              * @description The version `POST /accounts/{id}/restore` expects
              * @example 1
@@ -20946,7 +20951,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another account of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`) */
+            /** @description Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

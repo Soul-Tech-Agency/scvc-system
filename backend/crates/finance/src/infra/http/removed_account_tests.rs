@@ -36,6 +36,7 @@ async fn a_removed_account_is_listed_apart_and_comes_back_once(pool: PgPool) {
     let row = &listed["data"][0];
     assert_eq!(row["id"], old["id"]);
     assert!(row["deleted_at"].is_string());
+    assert_eq!(row["shared"], false);
     let restore = format!("/accounts/{}/restore", id(&old));
     let body = Some(json!({ "version": row["version"] }));
     assert_eq!(

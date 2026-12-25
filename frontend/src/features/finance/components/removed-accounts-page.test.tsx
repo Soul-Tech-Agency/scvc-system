@@ -22,10 +22,12 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const bank: RemovedAccount = {
   ...anAccount({ balance: 0, deleted_at: "2026-12-20T15:00:00Z" }),
   version: 4,
+  shared: false,
 };
 const cash: RemovedAccount = {
   ...aCashBox({ balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }),
   version: 2,
+  shared: false,
 };
 
 function serveRemoved(rows: () => RemovedAccount[]) {
@@ -130,6 +132,20 @@ describe("RemovedAccountsPage", () => {
     renderPage(<RemovedAccountsPage />);
     const dialog = await openDialog("Caixa da balança");
     expect(within(dialog).getByText(/O saldo dela, .*4\.800,00, volta a contar no saldo total\./)).toBeInTheDocument();
+  });
+
+  it("asks to share again only the account that was shared", async () => {
+    serveRemoved(() => [bank, { ...cash, shared: true }]);
+    renderPage(<RemovedAccountsPage />);
+
+    const plain = await openDialog("Sicredi Principal");
+    expect(within(plain).queryByText(/compartilhe de novo/)).not.toBeInTheDocument();
+    await userEvent.click(within(plain).getByRole("button", { name: "Cancelar" }));
+    const shared = await openDialog("Caixa da balança");
+
+    expect(
+      within(shared).getByText(/no saldo total\. Se outra companhia usava esta conta, compartilhe de novo\.$/),
+    ).toBeInTheDocument();
   });
 
   it("explains a name already in use inside the dialog", async () => {

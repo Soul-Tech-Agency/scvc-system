@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountView, RemovedAccountView,
 };
 use crate::enterprise::entities::account::Account;
 
@@ -117,7 +117,7 @@ impl AccountRepository for FakeFinance {
         &self,
         company_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<AccountView>, RepositoryError> {
+    ) -> Result<Page<RemovedAccountView>, RepositoryError> {
         let state = self.state();
         let mut accounts: Vec<&Account> = state
             .accounts
@@ -128,7 +128,14 @@ impl AccountRepository for FakeFinance {
         Ok(paginate(
             accounts
                 .into_iter()
-                .map(|account| view(&state, account))
+                .map(|account| RemovedAccountView {
+                    view: view(&state, account),
+                    shared: state.account_offers.iter().any(|offer| {
+                        offer.account_company_id() == company_id
+                            && offer.account_id() == account.id()
+                            && !offer.is_withdrawn()
+                    }),
+                })
                 .collect(),
             page,
         ))

@@ -38,6 +38,12 @@ pub struct AccountView {
     pub close: AccountCloseView,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedAccountView {
+    pub view: AccountView,
+    pub shared: bool,
+}
+
 #[async_trait]
 pub trait AccountRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError>;
@@ -70,7 +76,7 @@ pub trait AccountRepository: Send + Sync {
         &self,
         company_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<AccountView>, RepositoryError>;
+    ) -> Result<Page<RemovedAccountView>, RepositoryError>;
 
     async fn names(
         &self,

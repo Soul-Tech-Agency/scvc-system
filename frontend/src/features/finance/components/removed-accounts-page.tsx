@@ -211,9 +211,13 @@ function RemovedAccountsList() {
         onOpenChange={setOpen}
         title={restoreAccountTitle(target?.name ?? "")}
         description={
-          target && target.balance !== 0
-            ? `${TEXTS.restoreDescription} ${restoredBalanceText(target.balance)}`
-            : TEXTS.restoreDescription
+          [
+            TEXTS.restoreDescription,
+            target && target.balance !== 0 ? restoredBalanceText(target.balance) : null,
+            target?.shared ? TEXTS.shareAgain : null,
+          ]
+            .filter(Boolean)
+            .join(" ")
         }
         variant="default"
         confirmLabel={TEXTS.restore}

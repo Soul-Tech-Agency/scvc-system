@@ -1,6 +1,6 @@
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 
-use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::account_repository::RemovedAccountView;
 use crate::application::usecases::{Repositories, page};
 
 pub struct ListRemovedAccountsRequest {
@@ -9,7 +9,7 @@ pub struct ListRemovedAccountsRequest {
 }
 
 pub struct ListRemovedAccountsResponse {
-    pub data: Vec<AccountView>,
+    pub data: Vec<RemovedAccountView>,
     pub meta: PageMeta,
 }
 
@@ -81,7 +81,7 @@ mod tests {
         let names: Vec<&str> = response
             .data
             .iter()
-            .map(|view| view.account.name())
+            .map(|row| row.view.account.name())
             .collect();
         assert_eq!(names, ["Caixa antigo", "Banco antigo"]);
         assert_eq!(response.meta.total, 2);

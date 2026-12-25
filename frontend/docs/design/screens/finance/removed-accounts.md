@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/contas/removidas` · **Layout:** App · **Users:** the owner and whoever may remove an account · **Permission to open:** owner or `account:delete` · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account usecases: list removed, restore). Contract: `src/infra/http/account.rs` (`finance_account_removed_list`, `finance_account_restore`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8. Texts approved by the user on 2026-12-24.
+Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account usecases: list removed, restore). Contract: `src/infra/http/account.rs` (`finance_account_removed_list`, `finance_account_restore`). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.9 (accounts), 7.1, 8. Texts approved by the user on 2026-12-24 and 2026-12-25.
 
 ## Purpose
 
@@ -54,7 +54,7 @@ The order is the API's, the latest removed first. The screen requests `per_page=
 | Open the list | loads the removed accounts | `GET /accounts/removed?page=1&per_page=100` |
 | Restaurar | the confirmation below | `POST /accounts/{id}/restore` with the `version` of the row |
 
-**Restaurar confirmation:** title "Restaurar a conta {nome}?"; text "Ela volta para a lista de contas, com os lançamentos que já tinha, e pode ser usada de novo."; with a balance other than zero, also "O saldo dela, {valor}, volta a contar no saldo total."; buttons "Cancelar" and "Restaurar".
+**Restaurar confirmation:** title "Restaurar a conta {nome}?"; text "Ela volta para a lista de contas, com os lançamentos que já tinha, e pode ser usada de novo."; with a balance other than zero, also "O saldo dela, {valor}, volta a contar no saldo total."; when the row's `shared` is true, also "Se outra companhia usava esta conta, compartilhe de novo."; buttons "Cancelar" and "Restaurar".
 
 ## States and texts
 

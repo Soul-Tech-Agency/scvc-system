@@ -888,6 +888,7 @@ async fn a_restored_account_is_not_offered_and_its_past_payments_read_the_same(p
         .await
         .unwrap();
     let listed = api.read(api.farm, "/accounts/removed").await;
+    assert_eq!(listed["data"][0]["shared"], true);
 
     let (status, body) = api
         .call(

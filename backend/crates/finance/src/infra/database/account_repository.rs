@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountView, RemovedAccountView,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -56,6 +56,13 @@ struct AccountRow {
     first_close_month: Option<NaiveDate>,
     close_settings_version: i64,
     last_closed_month: Option<NaiveDate>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RemovedAccountRow {
+    #[sqlx(flatten)]
+    account: AccountRow,
+    shared: bool,
 }
 
 impl AccountRow {
@@ -210,11 +217,16 @@ impl AccountRepository for PgAccountRepository {
         &self,
         company_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<AccountView>, RepositoryError> {
-        let items = sqlx::query_as::<_, AccountRow>(concat!(
+    ) -> Result<Page<RemovedAccountView>, RepositoryError> {
+        let items = sqlx::query_as::<_, RemovedAccountRow>(concat!(
+            "SELECT r.*, EXISTS (
+               SELECT 1 FROM finance.account_offers o
+               WHERE o.account_company_id = r.company_id AND o.account_id = r.id
+                 AND o.withdrawn_at IS NULL) AS shared
+             FROM (",
             select_accounts!(),
-            " WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL
-              ORDER BY a.deleted_at DESC, a.id LIMIT $2 OFFSET $3"
+            " WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL) r
+              ORDER BY r.deleted_at DESC, r.id LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
         .bind(page.limit())
@@ -222,8 +234,13 @@ impl AccountRepository for PgAccountRepository {
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .map(AccountRow::into_view)
-        .collect::<Result<_, _>>()?;
+        .map(|row| {
+            Ok(RemovedAccountView {
+                view: row.account.into_view()?,
+                shared: row.shared,
+            })
+        })
+        .collect::<Result<_, RepositoryError>>()?;
         let total: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.accounts
              WHERE company_id = $1 AND deleted_at IS NOT NULL",

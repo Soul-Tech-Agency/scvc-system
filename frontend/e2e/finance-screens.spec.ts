@@ -107,8 +107,8 @@ test.describe("Contas e caixa", () => {
 
   test("restores a removed account", { tag: "@visual" }, async ({ page }) => {
     let removed = [
-      { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4 },
-      { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2 },
+      { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+      { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
     ];
     let body: unknown = null;
     await openAs(
@@ -136,6 +136,7 @@ test.describe("Contas e caixa", () => {
     await page.getByRole("button", { name: "Restaurar a conta Itaú Antigo" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Restaurar a conta Itaú Antigo?" });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Se outra companhia usava esta conta, compartilhe de novo\.$/)).toBeVisible();
     await expectAccessible(page);
     await dialog.getByRole("button", { name: "Restaurar" }).click();
 
@@ -149,8 +150,8 @@ test.describe("Contas e caixa", () => {
     test(`fits the accounts and the removed accounts at 768 px with the menu ${menu}`, async ({ page }) => {
       await page.setViewportSize({ width: 768, height: 1024 });
       const removed = [
-        { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4 },
-        { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2 },
+        { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+        { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
       ];
       await openAs(
         page,

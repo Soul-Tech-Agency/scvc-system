@@ -200,6 +200,9 @@ pub struct RemovedAccountData {
     /// The version `POST /accounts/{id}/restore` expects
     #[schema(example = 1)]
     version: i64,
+    /// Whether it was offered to another company when it was removed; the restore withdraws that
+    #[schema(example = false)]
+    shared: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -460,9 +463,10 @@ pub async fn list_removed(
         data: response
             .data
             .iter()
-            .map(|view| RemovedAccountData {
-                account: AccountData::from(view),
-                version: view.account.version(),
+            .map(|row| RemovedAccountData {
+                account: AccountData::from(&row.view),
+                version: row.view.account.version(),
+                shared: row.shared,
             })
             .collect(),
         meta: response.meta,
@@ -483,7 +487,7 @@ pub async fn list_removed(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it isn't removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
