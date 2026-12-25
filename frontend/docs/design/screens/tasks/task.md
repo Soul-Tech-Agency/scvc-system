@@ -63,7 +63,10 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 
 - Each file: a photo's thumbnail or an icon, the name, "Foto · 1,2 MB · quem enviou · quando", and "Ver" (a photo in the viewer, a PDF in another tab) or "Baixar" (Word, Excel). The menu has "Baixar" and, for who may remove it, "Remover", which asks first.
 - A responsible or `task:update` sends: "Adicionar arquivo" with a mouse; "Tirar foto" and "Escolher arquivo" on a touch screen; the camera in the phone's bar. The files go one at a time, in parts, and continue from where they stopped. A photo is reduced on the device and loses its location.
-- While a file is sent, "Mantenha esta tela aberta até terminar." shows at every width: a link to another screen stops the sending without asking, and coming back with the browser's Back goes on with it.
+- While a file is sent, "Mantenha esta tela aberta até terminar." shows at every width.
+  - **"Sair", another company, "Criar companhia" and "Companhias removidas"** ask first: "Sair sem terminar o envio?", with "Voltar" and "Sair desta tela". The sending goes on while the question is open, and stops when the member leaves.
+  - **Closing or reloading the tab** shows the browser's own question.
+  - **A link to another screen** stops the sending without asking. With the browser's Back the row is there again and goes on by itself from the parts already sent. Opening the task any other way may show no row: choosing the same file again within 24 hours goes on from those parts.
 - When the answer to a sending is lost, the list is read again first: a file already there counts as sent; otherwise the row offers "Tentar de novo".
 - With 20 files the buttons are off, the phone's camera included. Without files, a reader sees no block.
 

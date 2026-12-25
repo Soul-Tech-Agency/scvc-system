@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEndSession } from "@/lib/account/end-session";
 import { setActiveCompanyId } from "@/lib/active-company";
+import { leavePage } from "@/lib/leaving";
 import { notify } from "@/lib/notify";
 import { openSessionGate } from "@/lib/session-gate";
 import { seriousAxeViolations } from "@/test/axe";
@@ -254,6 +255,53 @@ describe("TaskFiles", () => {
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(await section.findByRole("button", { name: "Ver orcamento.pdf" })).toBeInTheDocument();
     expect(uploads.canceled).toEqual([]);
+  });
+
+  it("asks before Sair or a company switch while it sends, and closing the tab asks too", async () => {
+    const { section, uploads } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    const leave = vi.fn();
+    const closing = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const part = gate();
+    uploads.onPart = () => part.wait;
+    await userEvent.upload(await chooser(), [fileOf(500, "orcamento.pdf"), fileOf(300, "nota.pdf")]);
+    await waitFor(() => expect(uploads.partCalls).toHaveLength(1));
+
+    act(() => leavePage(leave));
+    const question = within(await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" }));
+    expect(question.getByText("O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo.")).toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
+    expect(closing()).toBe(true);
+    await userEvent.click(question.getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(leave).not.toHaveBeenCalled();
+
+    act(() => leavePage(leave));
+    await userEvent.click(await screen.findByRole("button", { name: "Sair desta tela" }));
+    expect(leave).toHaveBeenCalledOnce();
+
+    part.open();
+    expect(await section.findByRole("button", { name: "Ver nota.pdf" })).toBeInTheDocument();
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledTimes(2);
+    expect(closing()).toBe(false);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("doesn't ask on another screen after leaving by a link", async () => {
+    const { section, uploads } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    uploads.onPart = () => never;
+    await userEvent.upload(await chooser(), fileOf(500, "orcamento.pdf"));
+    await waitFor(() => expect(uploads.partCalls).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Outra tela" }));
+    const leave = vi.fn();
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it("stops for good when the screen is left in the middle, keeping what was sent on the server", async () => {

@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { FileSpreadsheet, FileText, Image as ImageIcon } from "lucide-react";
-import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -15,7 +15,9 @@ import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissi
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { DOWNLOAD_LIFETIME_MS, formatFileSize, saveBlob } from "@/lib/files";
 import { formatDateTimeText } from "@/lib/formatters";
+import { askBeforeLeaving } from "@/lib/leaving";
 import { notify } from "@/lib/notify";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 
 import {
   fetchTaskFile,
@@ -46,6 +48,7 @@ export const FILES_TEXTS = {
   remove: "Remover",
   removed: "Arquivo removido.",
   irreversible: "Esta ação não pode ser desfeita.",
+  leaving: "O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo.",
 };
 
 const PDF_TYPE = "application/pdf";
@@ -121,6 +124,8 @@ export function TaskFiles({ taskId, canWork, addRef }: { taskId: string; canWork
   const [viewing, setViewing] = useState<number | null>(null);
   const [removing, setRemoving] = useState<TaskFile | null>(null);
   const [removed, setRemoved] = useState(false);
+  const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
+  const [moving, setMoving] = useState(0);
   const lastKey = useRef(0);
   const rows = files.data ?? [];
   const photos = rows.filter((file) => file.kind === "photo");
@@ -134,6 +139,8 @@ export function TaskFiles({ taskId, canWork, addRef }: { taskId: string; canWork
     heading.current?.scrollIntoView?.({ block: "nearest" });
   };
   useImperativeHandle(addRef, () => add);
+  const isSending = moving > 0;
+  useEffect(() => (isSending ? askBeforeLeaving((leave) => setLeaving({ leave })) : undefined), [isSending]);
 
   if (files.data?.length === 0 && !canWork) return null;
 
@@ -222,6 +229,7 @@ export function TaskFiles({ taskId, canWork, addRef }: { taskId: string; canWork
                 const now = await rereadTaskFiles(queryClient, taskId);
                 return now.some(({ id, name, size_bytes }) => !known.has(id) && name === sent.name && size_bytes === sent.size);
               }}
+              onMoving={(started) => setMoving((count) => count + (started ? 1 : -1))}
               onSent={(alreadyThere) => {
                 if (alreadyThere) notify.info(FILES_TEXTS.alreadyThere);
                 else notify.success(taskFileKind(file) === "photo" ? FILES_TEXTS.photoSent : FILES_TEXTS.sent);
@@ -270,6 +278,16 @@ export function TaskFiles({ taskId, canWork, addRef }: { taskId: string; canWork
         index={viewing}
         onIndexChange={setViewing}
         onClose={() => setViewing(null)}
+      />
+      <ConfirmDialog
+        open={leaving !== null}
+        onOpenChange={(isOpen) => (isOpen ? undefined : setLeaving(null))}
+        title={UPLOAD_TEXTS.leaveTitle}
+        description={FILES_TEXTS.leaving}
+        confirmLabel={UPLOAD_TEXTS.leave}
+        cancelLabel={UPLOAD_TEXTS.back}
+        variant="default"
+        onConfirm={() => leaving?.leave()}
       />
       <ConfirmDialog
         open={removing !== null}

@@ -19,6 +19,7 @@ export function TaskFileSending({
   file,
   turn,
   wasSaved,
+  onMoving,
   onSent,
   onStopped,
   onLeft,
@@ -27,6 +28,7 @@ export function TaskFileSending({
   file: File;
   turn: boolean;
   wasSaved: (sent: File) => Promise<boolean>;
+  onMoving: (moving: boolean) => void;
   onSent: (alreadyThere: boolean) => void;
   onStopped: (error: unknown) => void;
   onLeft: (mayBeSaved: boolean) => void;
@@ -36,6 +38,17 @@ export function TaskFileSending({
   const [asking, setAsking] = useState(false);
   const kind = taskFileKind(file);
   const view = stopped ?? upload.view ?? plainView("waiting", file.size);
+
+  const moving = isMoving(view);
+  const reportMoving = useRef(onMoving);
+  useEffect(() => {
+    reportMoving.current = onMoving;
+  });
+  useEffect(() => {
+    if (!moving) return;
+    reportMoving.current(true);
+    return () => reportMoving.current(false);
+  }, [moving]);
 
   const unfinished = useRef(false);
   const send = async () => {
@@ -100,7 +113,7 @@ export function TaskFileSending({
       onAsking={setAsking}
       onRemove={() => onLeft(false)}
     >
-      {isMoving(view) ? <p className="text-sm text-muted-foreground max-md:hidden">{UPLOAD_TEXTS.keepOpen}</p> : null}
+      {moving ? <p className="text-sm text-muted-foreground max-md:hidden">{UPLOAD_TEXTS.keepOpen}</p> : null}
       <UploadQueueFooter uploads={[{ key: "file", name: file.name, view }]} />
     </UploadFileRow>
   );
