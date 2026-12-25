@@ -96,6 +96,7 @@ describe("RemovedAccountsPage", () => {
   });
 
   it("restores an account with the version of its row and returns the focus to the heading", async () => {
+    setActiveCompanyId(aCompany().id);
     let restored = false;
     const sent: unknown[] = [];
     serveRemoved(() => (restored ? [] : [bank]));
@@ -259,6 +260,34 @@ describe("RemovedAccountsPage", () => {
 
     await waitFor(() => expect(listed).toEqual([COMPANY_A.id, COMPANY_A.id]));
     expect(restored).toEqual([COMPANY_A.id]);
+  });
+
+  it("says nothing about a restore that ends after the company changed", async () => {
+    setActiveCompanyId(COMPANY_A.id);
+    const { listed } = serveTwoCompanies();
+    const sentIn: (string | null)[] = [];
+    let release = () => {};
+    const answer = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post("/accounts/{id}/restore", async ({ request, response }) => {
+        sentIn.push(request.headers.get("X-Company-Id"));
+        await answer;
+        return response(200).json({ data: anAccount() });
+      }),
+    );
+    const success = vi.spyOn(notify, "success").mockClear();
+    renderPage(<PageInTheActiveCompany />);
+    const dialog = await openDialog("Sicredi Principal");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(sentIn).toEqual([COMPANY_A.id]));
+
+    act(() => setActiveCompanyId(COMPANY_B.id));
+    expect(await screen.findByText("Caixa da balança")).toBeInTheDocument();
+    release();
+
+    await waitFor(() => expect(listed).toEqual([COMPANY_A.id, COMPANY_B.id, COMPANY_B.id]));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(success).not.toHaveBeenCalled();
   });
 
   it("closes the page when the list answers 403", async () => {

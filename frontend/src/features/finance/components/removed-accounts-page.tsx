@@ -15,6 +15,7 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
@@ -62,6 +63,7 @@ function RestoreButton({
 }
 
 function RemovedAccountsList() {
+  const companyId = useActiveCompany()?.company.id;
   const pagination = usePaginationParams();
   const accounts = useRemovedAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
   const restore = useRestoreAccount();
@@ -222,7 +224,7 @@ function RemovedAccountsList() {
           if (!target) return;
           const current = accounts.data?.data.find((account) => account.id === target.id) ?? target;
           await restore.mutateAsync({ id: current.id, version: current.version });
-          notify.success(TEXTS.restored);
+          if (getActiveCompanyId() === companyId) notify.success(TEXTS.restored);
           setRowGone(true);
         }}
         onError={(error) => {

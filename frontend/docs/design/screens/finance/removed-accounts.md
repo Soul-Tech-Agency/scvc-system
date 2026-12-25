@@ -65,7 +65,7 @@ The order is the API's, the latest removed first. The screen requests `per_page=
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Restoring | "Restaurando…" |
-| Success | toast "Conta restaurada."; the row leaves the list |
+| Success | toast "Conta restaurada.", only while the company of the restore is still the active one; the row leaves the list |
 | 409 `account_name_in_use` | inside the dialog, the API's message and "Mude o nome da outra conta e tente de novo." |
 | 409 `conflict` | toast with the API's message; the list is read again and the dialog stays open, so a second try uses the new version |
 | 404 `not_found` | toast with the API's message; the dialog closes and the list is read again |
