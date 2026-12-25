@@ -325,7 +325,7 @@ for (const dataset of DATASETS) {
       await page.getByRole("option", { name: new RegExp(`^${broker}`) }).click();
       await page.getByRole("textbox", { name: /Comissão por saca/ }).fill("0,10");
       await page.getByRole("button", { name: "Cadastrar contrato" }).click();
-      await expect(page.getByText(INTERNAL_TEXT)).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: /^Não recebemos a resposta do servidor\./ })).toBeFocused();
       await expect(page.getByRole("textbox", { name: /Comissão por saca/ })).toHaveValue("0,10");
       await expect(page.getByRole("button", { name: "Cadastrar contrato" })).toBeEnabled();
     });

@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ErrorBody};
+use shared_kernel::http::{ApiJson, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
@@ -138,25 +138,27 @@ pub struct DuplicateCheckBodyData {
     operation_id = "weighing_manual_ticket_register",
     tag = "weighing",
     security(("session" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per ticket, sent again with every retry of the same request. For 7 days, the same key and body answer the ticket the first request saved, and save nothing")),
     request_body(
         content = RegisterManualTicketBody,
         description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the ticket the first request saved, as it is now for a caller with `ticket:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and no number is used", body = TicketBody),
         (status = 201, description = "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0)", body = TicketBody),
-        (status = 400, description = "Malformed request or unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, unknown field or invalid `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product, partner, or harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): ManualTicketState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterManualTicketBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterManualTicketBody>,
 ) -> Result<(StatusCode, Json<TicketBody>), UseCaseError> {
     let response = usecases
         .register
@@ -178,11 +180,17 @@ pub async fn register(
                 reason_text: body.reason_text,
                 source_document: body.source_document,
                 weight_confirmed: body.weight_confirmed.unwrap_or(false),
+                retry,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TicketBody::new(&response.data, &response.labels, &actor)),
     ))
 }

@@ -34,9 +34,10 @@ use crate::application::usecases::sharing::remove_offer::{
 use crate::application::usecases::sharing::{OfferedAccountView, Sharing, SharingLinkView};
 use crate::infra::database::repositories;
 
-type SharingState = State<Arc<Sharing>>;
+pub type SharingState = State<Arc<Sharing>>;
 
-/// The sharing routes and the inter-company payments' (ADR 0025 S1-A, S1-B). `app` merges this router beside `router`, with the party ownership port.
+/// The sharing routes, the inter-company payments' (ADR 0025 S1-A, S1-B) and the account restore,
+/// which withdraws the account's offers. `app` merges this router beside `router`, with the party ownership port.
 pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
     let state = Sharing {
         repositories: repositories(&pool),
@@ -51,6 +52,7 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
             delete(remove_offer),
         )
         .route("/offered-accounts", get(list_offered))
+        .route("/accounts/{id}/restore", post(super::account::restore))
         .route(
             "/intercompany-payments",
             get(super::intercompany::list).post(super::intercompany::register),

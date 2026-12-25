@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { aScale } from "@/features/weighing/test/factories";
+import { aScale, aTicket } from "@/features/weighing/test/factories";
 import { aMember, errorBody, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems } from "./support/axe";
@@ -58,6 +58,58 @@ test.describe("Balança with the keyboard only", () => {
     await expect(name).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(name).toHaveAccessibleDescription(/Informe o nome da balança\./);
+  });
+
+  test("goes back to the save button when a confirmed weight is refused while the focus is in the dialog", async ({ page }) => {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const ticket = aTicket({
+      id: "f5",
+      scale_code: "M-12",
+      stock_status: "reverted",
+      stock_movement_id: null,
+      discounts: [],
+      origin: "manual",
+      manual: {
+        number: 12,
+        reason: "other_scale",
+        reason_text: null,
+        source_document: "8841",
+        created_by_user_id: user.id,
+        created_by_name: user.name,
+        via_assistant: false,
+      },
+    });
+    await openAs(
+      page,
+      "/balanca/tickets/f5/corrigir",
+      weighing({
+        "GET /tickets/*": () => ({ status: 200, body: { data: ticket } }),
+        "PATCH /tickets/*": async () => {
+          await waiting;
+          return { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") };
+        },
+      }),
+    );
+    await page.getByRole("textbox", { name: "Peso bruto" }).fill("62300");
+    await page.getByRole("textbox", { name: "Motivo da correção" }).fill("Peso digitado errado");
+    const save = page.getByRole("button", { name: "Salvar correção" });
+    await save.focus();
+    await page.keyboard.press("Enter");
+    const confirm = page.getByRole("button", { name: "Confirmar e salvar" });
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("button", { name: "Salvando…" })).toBeDisabled();
+    await dialog.getByRole("heading").click();
+    await expect(dialog).toBeFocused();
+    answer();
+
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(save).toBeFocused();
   });
 
   test("changes the responsible by keyboard from the list of eligible members", async ({ page }) => {

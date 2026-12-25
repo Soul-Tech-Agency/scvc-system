@@ -140,6 +140,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: cash.id(),
                     to_account_id: bank.id(),
                     amount: 100,
@@ -250,6 +251,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: cash.id(),
                     to_account_id: bank.id(),
                     amount: 100,

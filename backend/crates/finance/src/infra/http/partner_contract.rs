@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -330,27 +330,30 @@ const CONTRACT_SHAPE: &str = "A partner contract (contrato de sócio): a sale of
         content = RegisterPartnerContractBody,
         description = "The seller must be a current sócio of the finance settings whose partner exists (see `finance_partner_contract_eligible_sellers`); the buyer any partner of the company but the seller; a `Grain` product and a harvest of its crop; a quantity above 0; a fixed `price_per_sack` of 0 or more (at most R$ 100 bilhões); a delivery period whose end is not before its start. Without `number`, it gets the next one of the partner contracts' sequence when saved; with it, the typed one, trimmed"
     ),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per partner contract, sent again with every retry of the same request. For 7 days, the same key and body answer the partner contract the first request saved, and save nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the partner contract the first request saved, as it is now, or as it was registered for a caller without `partner_contract:read`; nothing is saved", body = PartnerContractBody),
         (status = 201, description = CONTRACT_SHAPE, body = PartnerContractBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in, or not a member's session (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner_contract:create`, or an assistant connection (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The buyer, the product, or the harvest doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another partner contract, not removed, has the typed number, compared trimmed and without case (`partner_contract_number_in_use`, \"Já existe um contrato de sócio com o número {número}.\"), or a change at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The seller is not a current sócio (`partner_contract_seller_not_shareholder`, \"Só um sócio cadastrado nas configurações pode ser o vendedor.\"), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`; the buyer as the seller: `buyer_id`, \"O comprador não pode ser o próprio vendedor.\")", body = ErrorBody),
+        (status = 422, description = "The seller is not a current sócio (`partner_contract_seller_not_shareholder`, \"Só um sócio cadastrado nas configurações pode ser o vendedor.\"), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`; the buyer as the seller: `buyer_id`, \"O comprador não pode ser o próprio vendedor.\"); the `Idempotency-Key` already saved a partner contract with another body, or one changed since for a caller without `partner_contract:read` (`idempotency_key_reused`), or that partner contract was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterPartnerContractBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterPartnerContractBody>,
 ) -> Result<(StatusCode, Json<PartnerContractBody>), UseCaseError> {
     let response =
         RegisterPartnerContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterPartnerContractRequest {
+                    retry,
                     number: body.number,
                     seller_id: body.seller_id,
                     buyer_id: body.buyer_id,
@@ -364,10 +367,12 @@ pub async fn register(
                 },
             )
             .await?;
-    Ok((
-        StatusCode::CREATED,
-        self::body(&response.data, &response.labels),
-    ))
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, self::body(&response.data, &response.labels)))
 }
 
 #[utoipa::path(

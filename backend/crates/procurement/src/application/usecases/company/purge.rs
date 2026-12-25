@@ -48,6 +48,7 @@ impl PurgeCompanyProcurementUseCase {
         .after(json!({
             "purchase_requests": counts.purchase_requests,
             "quotes": counts.quotes,
+            "request_marks": counts.request_marks,
             "settings": counts.settings,
         }));
         let purged = self
@@ -74,7 +75,11 @@ mod tests {
     #[tokio::test]
     async fn purges_every_record_of_the_company_and_only_of_it() {
         let kit = Kit::new();
-        kit.quoted();
+        let (mut marked, [a, ..]) = kit.quoted_request();
+        marked
+            .mark_quote(a, None, None, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&marked);
         kit.require_approval();
         let other = Kit::new();
         let foreign = other.new_request(1, "Areia");
@@ -94,6 +99,7 @@ mod tests {
 
         assert_eq!(counts.purchase_requests, 1);
         assert_eq!(counts.quotes, 3);
+        assert_eq!(counts.request_marks, 1);
         assert_eq!(counts.settings, 1);
         let state = kit.store.state();
         assert_eq!(state.requests.len(), 1);

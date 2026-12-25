@@ -144,6 +144,20 @@ describe("AccountsPage", () => {
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it("links to the removed accounts for whoever may remove one", async () => {
+    serveAccounts([anAccount()]);
+    const { unmount } = renderPage(<AccountsPage />, { membership: restrictedTo("account:read", "account:delete") });
+    expect(await screen.findByRole("link", { name: "Contas removidas" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas/removidas",
+    );
+    unmount();
+
+    renderPage(<AccountsPage />, { membership: restrictedTo("account:read", "account:update") });
+    expect(await screen.findByRole("link", { name: "Sicredi Principal" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Contas removidas" })).not.toBeInTheDocument();
+  });
+
   it("offers the row actions the owner may use, in the spec's order", async () => {
     serveAccounts([anAccount({ balance: 0 }), aCashBox()]);
     renderPage(<AccountsPage />);
@@ -207,7 +221,7 @@ describe("AccountsPage", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Remover a conta Caixa da balança?" });
     expect(
       within(dialog).getByText(
-        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Esta ação não pode ser desfeita.",
+        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));

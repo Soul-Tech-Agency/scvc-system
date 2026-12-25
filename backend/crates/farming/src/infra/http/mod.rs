@@ -9,6 +9,8 @@ mod harvest_record_tests;
 mod planting;
 mod property;
 #[cfg(test)]
+mod register_retry_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;

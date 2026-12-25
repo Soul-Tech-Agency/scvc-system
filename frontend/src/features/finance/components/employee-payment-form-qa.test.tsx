@@ -4,7 +4,6 @@ import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentMonthInBrasilia } from "@/lib/month";
-import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { aPartner } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -248,15 +247,12 @@ describe("EmployeePaymentFormPage QA", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
-  it("keeps what was typed on a network failure", async () => {
+  it("keeps what was typed when the answer was lost", async () => {
     setup(() => HttpResponse.error() as unknown as Response);
-    const error = vi.spyOn(notify, "error");
     renderPage(<EmployeePaymentFormPage />);
     await fillSalary();
     await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
-    );
+    expect(await screen.findByText("Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários");
     expect(screen.getByRole("button", { name: "Registrar pagamento" })).toBeEnabled();
   });

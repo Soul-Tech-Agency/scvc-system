@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -20,6 +20,9 @@ use crate::application::usecases::card::bill_to_close::{
 use crate::application::usecases::card::get_bill::{GetCardBillRequest, GetCardBillUseCase};
 use crate::application::usecases::card::list_bills::{ListCardBillsRequest, ListCardBillsUseCase};
 use crate::application::usecases::card::pay_bill::{PayCardBillRequest, PayCardBillUseCase};
+use crate::application::usecases::card::purchase_bills::{
+    GetPurchaseBillsRequest, GetPurchaseBillsResponse, GetPurchaseBillsUseCase,
+};
 use crate::application::usecases::card::remove_payment::{
     RemoveCardBillPaymentRequest, RemoveCardBillPaymentUseCase,
 };
@@ -287,16 +290,20 @@ pub async fn get(
     tag = "finance",
     description = "Pays all or part of a credit card's bill from a bank or cash account. It is no expense: the purchases already are; only `interest` is one.",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The bill's id")),
+    params(
+        ("id" = Uuid, Path, description = "The bill's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing"),
+    ),
     request_body = PayCardBillBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the payment the first request saved, whatever the bill has open now; nothing is saved", body = CardBillPaymentBody),
         (status = 201, description = "The payment only, never the bill", body = CardBillPaymentBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The bill, the account or the category doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening", body = ErrorBody),
+        (status = 422, description = "More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was undone since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -304,7 +311,7 @@ pub async fn pay(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<PayCardBillBody>,
+    IdempotentJson(body, retry): IdempotentJson<PayCardBillBody>,
 ) -> Result<(StatusCode, Json<CardBillPaymentBody>), UseCaseError> {
     let response = PayCardBillUseCase::new(finance.repositories.clone())
         .handle(
@@ -317,11 +324,17 @@ pub async fn pay(
                 expected_open_amount: body.expected_open_amount,
                 interest: body.interest,
                 interest_category_id: body.interest_category_id,
+                retry,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(CardBillPaymentBody {
             data: response.data.into(),
         }),
@@ -389,5 +402,110 @@ pub async fn to_close(
         .await?;
     Ok(Json(CardBillToCloseBody {
         data: response.data.into(),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CardPurchaseBillsQuery {
+    /// What the card would pay, in cents: amount + interest − discount
+    #[param(example = 120_000)]
+    amount: i64,
+    #[param(example = "2026-01-20")]
+    settled_on: NaiveDate,
+    /// 1 when absent
+    #[param(minimum = 1, maximum = 99, example = 3)]
+    installments: Option<i16>,
+}
+
+/// One installment and the bill it would enter
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardPurchaseBillData {
+    #[schema(example = 1)]
+    installment: i16,
+    #[schema(example = "2026-01")]
+    month: String,
+    closes_on: NaiveDate,
+    due_on: NaiveDate,
+    #[schema(example = 40_000)]
+    amount: i64,
+    /// The bill holds something and nothing of it is open: the purchase opens it again
+    paid: bool,
+    /// The month was already checked against the printed bill: the purchase is refused
+    closed: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardPurchaseBillsData {
+    /// In installment order
+    bills: Vec<CardPurchaseBillData>,
+    /// `POST /settlements` would answer `period_closed`: a bill here is closed, or the month of
+    /// `settled_on` is
+    refused: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardPurchaseBillsBody {
+    data: CardPurchaseBillsData,
+}
+
+impl From<GetPurchaseBillsResponse> for CardPurchaseBillsData {
+    fn from(response: GetPurchaseBillsResponse) -> Self {
+        Self {
+            bills: response
+                .data
+                .into_iter()
+                .map(|bill| CardPurchaseBillData {
+                    installment: bill.installment,
+                    month: bill.month.format("%Y-%m").to_string(),
+                    closes_on: bill.closes_on,
+                    due_on: bill.due_on,
+                    amount: bill.amount,
+                    paid: bill.paid,
+                    closed: bill.closed,
+                })
+                .collect(),
+            refused: response.refused,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/cards/{id}/purchase-bills",
+    operation_id = "finance_card_purchase_bills",
+    tag = "finance",
+    description = "The bills a purchase would enter, by the rule `POST /settlements` uses, before it is saved. Nothing is written, and nothing is held: the register checks again.",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The credit card's id"), CardPurchaseBillsQuery),
+    responses(
+        (status = 200, description = "One bill per installment", body = CardPurchaseBillsBody),
+        (status = 400, description = "Malformed id or query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such card in the company, or a debit card (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purchase_bills(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<CardPurchaseBillsQuery>,
+) -> Result<Json<CardPurchaseBillsBody>, UseCaseError> {
+    let response = GetPurchaseBillsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            GetPurchaseBillsRequest {
+                card_id: id,
+                amount: query.amount,
+                settled_on: query.settled_on,
+                installments: query.installments,
+            },
+        )
+        .await?;
+    Ok(Json(CardPurchaseBillsBody {
+        data: response.into(),
     }))
 }

@@ -3,6 +3,7 @@ pub mod category;
 pub mod contract_print;
 pub mod fiscal_note;
 pub mod operation;
+pub mod payable_payment;
 pub mod planting;
 pub mod sale;
 pub mod scheduled_salary;

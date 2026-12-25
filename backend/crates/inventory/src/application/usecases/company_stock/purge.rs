@@ -58,6 +58,7 @@ impl PurgeCompanyStockUseCase {
                 "harvests": purged.harvests,
                 "stock_balances": purged.balances,
                 "movements": purged.movements,
+                "write_idempotency": purged.write_idempotency,
             }))
         };
         let purged = self
@@ -83,6 +84,7 @@ mod tests {
             harvests: 1,
             balances: 3,
             movements: 4,
+            write_idempotency: 1,
         }
     }
 

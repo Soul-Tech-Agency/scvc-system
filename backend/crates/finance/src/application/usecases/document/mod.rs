@@ -608,6 +608,7 @@ mod tests {
                 company_id,
                 true,
                 payroll,
+                shared_kernel::AssistantReach::Member,
                 Uuid::now_v7()
             ))
             .is_err()

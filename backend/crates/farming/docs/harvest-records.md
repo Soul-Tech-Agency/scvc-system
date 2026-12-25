@@ -39,6 +39,10 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 - The API takes and answers weights in grams; the screens type and show kg and sacas.
 - A record carries its plantio's `field_name`, `property_name`, and `harvest_name`, and `destination_name`.
 
+## Retries of a register
+
+`POST /harvest-records` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `farming.write_idempotency` for 7 days. The same key and body again answers 200 with the colheita it saved, and saves nothing: no other colheita or action. A caller with `field_harvest:read` gets the colheita as it is now. Without it, one corrected since answers `idempotency_key_reused`. A colheita removed since answers `idempotency_record_removed`.
+
 ## Errors
 
 `invalid` messages: a weight of 0 or below "Informe o peso."; a peso líquido above 100 t "O peso não pode passar de 100 toneladas."; a peso final above the peso líquido "O peso final não pode passar do peso líquido."; a date in the future "A data não pode ser no futuro.". A removed talhão answers `field_removed` (see `docs/fields-and-plantings.md`).

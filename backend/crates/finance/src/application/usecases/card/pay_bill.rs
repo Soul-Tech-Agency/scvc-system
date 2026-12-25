@@ -1,6 +1,7 @@
 use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -12,7 +13,9 @@ use crate::application::repositories::traits::credit_card_repository::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::transaction::transaction_json;
-use crate::application::usecases::{Repositories, conflict, invalid, rule};
+use crate::application::usecases::{
+    Repositories, attempt_of, conflict, invalid, record_removed, rule,
+};
 use crate::enterprise::entities::credit_card::BillPayment;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -30,10 +33,13 @@ pub struct PayCardBillRequest {
     pub expected_open_amount: i64,
     pub interest: i64,
     pub interest_category_id: Option<Uuid>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct PayCardBillResponse {
     pub data: BillPaymentView,
+    /// The payment an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct PayCardBillUseCase {
@@ -58,6 +64,47 @@ impl PayCardBillUseCase {
         request: PayCardBillRequest,
     ) -> Result<PayCardBillResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        let (data, replayed) = match outcome {
+            Outcome::Saved(payment) => (payment, false),
+            Outcome::Replayed(id) => (self.saved(actor, id).await?, true),
+        };
+        Ok(PayCardBillResponse { data, replayed })
+    }
+
+    /// The payment a replay shows. It never changes; only who reads the bill learns whether its
+    /// receipt came since.
+    async fn saved(&self, actor: &Actor, id: Uuid) -> Result<BillPaymentView, UseCaseError> {
+        let repository = &self.repositories.credit_cards;
+        let payment = repository
+            .payment(actor.company_id(), id)
+            .await?
+            .ok_or_else(record_removed)?;
+        let mut view = repository
+            .bill(actor.company_id(), payment.bill_id)
+            .await?
+            .and_then(|detail| detail.payments.into_iter().find(|view| view.id == id))
+            .filter(|view| !view.reversed)
+            .ok_or_else(record_removed)?;
+        if !actor.has("title:read") {
+            view.missing_receipt = true;
+        }
+        Ok(view)
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &PayCardBillRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<BillPaymentView, UseCaseError> {
         capped_money("amount", request.amount)?;
         capped_money("interest", request.interest)?;
         if request.amount <= 0 {
@@ -96,7 +143,7 @@ impl PayCardBillUseCase {
             ));
         }
         account.check_date(request.paid_on, "paid_on")?;
-        let interest_category = self.interest_category(actor, &request).await?;
+        let interest_category = self.interest_category(actor, request).await?;
         if bill.open_amount != request.expected_open_amount {
             return Err(open_changed());
         }
@@ -185,6 +232,7 @@ impl PayCardBillUseCase {
             "/interest/description",
         ]);
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), payment_id));
         changes.credit.locks.push(lock);
         changes.credit.payments.push(PaymentChange::Paid {
             payment,
@@ -207,17 +255,15 @@ impl PayCardBillUseCase {
                 _ => error,
             })?;
 
-        Ok(PayCardBillResponse {
-            data: BillPaymentView {
-                id: payment_id,
-                amount: request.amount,
-                interest: request.interest,
-                paid_on: request.paid_on,
-                account_id: account.id(),
-                account_name: account.name().to_string(),
-                reversed: false,
-                missing_receipt: true,
-            },
+        Ok(BillPaymentView {
+            id: payment_id,
+            amount: request.amount,
+            interest: request.interest,
+            paid_on: request.paid_on,
+            account_id: account.id(),
+            account_name: account.name().to_string(),
+            reversed: false,
+            missing_receipt: true,
         })
     }
 

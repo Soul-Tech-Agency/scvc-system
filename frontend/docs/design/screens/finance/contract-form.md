@@ -264,8 +264,20 @@ The register body is `kind` (`purchase`, `sale`), `number` (only when the person
 | Read-only (edit with only `contract:read`, or a closed contract) | the fields as `LabeledValue`s (the adicional of a purchase contract a fixar as its own row), no buttons except an `outline` "Voltar" to the contract (full width on a phone), and the `Alert` above |
 | A picker without permission | "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras"); a required one keeps the button disabled with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver contratos", in another tab (only with `contract:read`), and the button "Registrar outro"; what was typed stays |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/contracts`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- A repeated one doesn't open the contract of the answer: "Registrar outro" registers with a new key, and a contract already corrected answers `idempotency_key_reused`, with the message above. The key is never renewed without that button.
+- After a lost answer or an earlier record the contracts are read again.
+- With `contract:create` only: who can't read them gets no link, and goes to the home (`/`) instead of the list or the contract.
 
 ## Responsive
 
@@ -279,6 +291,7 @@ The register body is `kind` (`purchase`, `sale`), `number` (only when the person
 - "Número do contrato" has its visible label; the line "Sugerido pelo sistema." and the helper are tied to it by `aria-describedby` and are not announced as alerts; the placeholder "Buscando o próximo número…" is not its label. When the suggestion arrives, a polite status says "Número sugerido: 004/2026." (the number is not private).
 - The `Collapsible` "Corretor (opcional)" is a button with `aria-expanded`; the kind of commission is a `fieldset` with real radios. Its fields appear and go away politely ("Campos da comissão por saca mostrados", "…do percentual mostrados", "…do valor fixo mostrados"), and choosing or clearing a broker says "Campos do corretor mostrados" or "Campos do corretor ocultos". The sentence of the commission is plain text tied to the group.
 - "Padrão de classificação" is a `fieldset` (6.21) that appears and goes away with the kind ("Campos do padrão de classificação mostrados" / "…ocultos"); the notice that the standard of the company was applied is plain text under its legend.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver contratos" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

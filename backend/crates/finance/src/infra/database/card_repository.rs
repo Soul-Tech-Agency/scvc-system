@@ -169,6 +169,21 @@ impl CardRepository for PgCardRepository {
         .await?)
     }
 
+    async fn label(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<CardLabel>, RepositoryError> {
+        let row: Option<LabelRow> = sqlx::query_as(
+            "SELECT id, id, name, kind FROM finance.cards WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(labels(row.into_iter().collect())?.remove(&id))
+    }
+
     async fn of_transactions(
         &self,
         company_id: Uuid,

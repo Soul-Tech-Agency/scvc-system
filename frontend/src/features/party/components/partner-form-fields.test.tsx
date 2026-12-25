@@ -4,6 +4,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { aPartner, aPartnerDetail, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -383,8 +384,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     );
   });
 
-  it("shows a server failure in a toast and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+  it("says that a server failure lost the answer and keeps what was typed", async () => {
     server.use(
       http.post("/partners", ({ response }) =>
         response(500).json(errorBody("internal", "Erro interno. Tente novamente.")),
@@ -395,7 +395,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     await fillRequired();
     await userEvent.click(registerButton());
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(field("Nome")).toHaveValue("João da Silva");
     expect(field("CPF ou CNPJ (opcional)")).toHaveValue("529.982.247-25");
     expect(screen.getByRole("checkbox", { name: "Produtor" })).toBeChecked();
@@ -409,9 +409,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     await fillRequired();
     await userEvent.click(registerButton());
 
-    expect(
-      await screen.findByText("Sem conexão com o servidor. Confira a internet e tente de novo."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(field("Nome")).toHaveValue("João da Silva");
   });
 

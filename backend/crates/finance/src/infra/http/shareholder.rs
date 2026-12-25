@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -530,20 +530,22 @@ pub async fn get(
         content = ReferencePriceBody,
         description = "A new reference price for the sócio and grain product (append-only; the latest is current). Shown only: posts nothing"
     ),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per price, sent again with every retry of the same request. For 7 days, the same key and body answer the price the first request saved, and save nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the price the first request saved; nothing is saved", body = ReferencePriceResponseBody),
         (status = 201, description = "The stored price", body = ReferencePriceResponseBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The product doesn't exist in the company (`not_found`), or the company is not a grain merchant (`not_found`)", body = ErrorBody),
-        (status = 422, description = "A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`)", body = ErrorBody),
+        (status = 422, description = "A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`); the `Idempotency-Key` already saved a price with another body (`idempotency_key_reused`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn set_reference_price(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<ReferencePriceBody>,
+    IdempotentJson(body, retry): IdempotentJson<ReferencePriceBody>,
 ) -> Result<(StatusCode, Json<ReferencePriceResponseBody>), UseCaseError> {
     let response = SetShareholderReferencePriceUseCase::new(
         finance.repositories.clone(),
@@ -552,6 +554,7 @@ pub async fn set_reference_price(
     .handle(
         &actor,
         SetShareholderReferencePriceRequest {
+            retry,
             partner_id: body.partner_id,
             product_id: body.product_id,
             price_per_sack: body.price_per_sack,
@@ -559,8 +562,13 @@ pub async fn set_reference_price(
     )
     .await?;
     let price = response.data;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(ReferencePriceResponseBody {
             data: ReferencePriceData {
                 id: price.id(),

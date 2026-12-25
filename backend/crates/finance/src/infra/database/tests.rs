@@ -190,6 +190,7 @@ fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettleme
     RegisterSettlementRequest {
         card_id: None,
         installments: None,
+        retry: None,
         title_id,
         version: None,
         installment_number: 1,
@@ -430,6 +431,8 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                         amount: 1_000,
                     }],
                     planting_id: None,
+                    retry: None,
+                    purchase_request_id: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -467,6 +470,7 @@ async fn fixations_racing_on_one_contract_never_pass_its_quantity(pool: PgPool) 
         let contract = pg.sale_contract(1_000);
         pg.save_contract(&contract).await;
         let request = || RegisterFixationRequest {
+            retry: None,
             contract_id: contract.id(),
             quantity: sacks(600),
             price_per_sack: 13_000,
@@ -3273,6 +3277,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            retry: None,
             confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
@@ -3739,6 +3744,7 @@ mod withholdings {
             .handle(
                 &pg.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![funrural.id(), senar.id()]),
                     ..purchase_request(&pg, "2026-03-10", true)
                 },
@@ -4068,6 +4074,7 @@ mod contract_numbers {
 
     fn sale(pg: &Pg) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: "sale".to_string(),
             number: None,
             partner_id: pg.kit.buyer,
@@ -4657,6 +4664,7 @@ mod quality_standards {
 
     fn sale(pg: &Pg, items: Option<Vec<QualityItemInput>>) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: "sale".to_string(),
             number: None,
             partner_id: pg.kit.buyer,
@@ -5134,6 +5142,7 @@ mod brokerages {
             .handle(
                 &pg.owner(),
                 RegisterContractRequest {
+                    retry: None,
                     kind: "sale".to_string(),
                     number: None,
                     partner_id: pg.kit.buyer,
@@ -5489,6 +5498,7 @@ mod brokerages {
             .handle(
                 &pg.owner(),
                 RegisterContractRequest {
+                    retry: None,
                     kind: "sale".to_string(),
                     number: None,
                     partner_id: pg.kit.buyer,
@@ -6616,6 +6626,8 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
             },
         ],
         planting_id,
+        retry: None,
+        purchase_request_id: None,
     };
     let spraying = register
         .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
@@ -6662,6 +6674,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         .handle(
             &owner,
             RegisterTransactionRequest {
+                retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
                 amount: 80_000,
@@ -6843,6 +6856,8 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
             },
         ],
         planting_id: Some(talhao),
+        retry: None,
+        purchase_request_id: None,
     };
     let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(
@@ -6892,6 +6907,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         .handle(
             &owner,
             RegisterTransactionRequest {
+                retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
                 amount: 80_000,
@@ -7889,6 +7905,8 @@ mod barter {
                 amount: 85_000,
             }],
             planting_id: None,
+            retry: None,
+            purchase_request_id: None,
         };
         let bare = register
             .handle(&pg.owner(), request("Energia 10/2026", None))

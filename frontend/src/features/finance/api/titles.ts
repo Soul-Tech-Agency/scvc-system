@@ -9,6 +9,7 @@ import {
 
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -62,8 +63,19 @@ export async function fetchTitle(id: string, signal?: AbortSignal, companyId?: s
   ).data;
 }
 
-export async function registerTitle(body: RegisterTitleBody): Promise<TitleDetail> {
-  return dataOf(await api.POST("/titles", { body })).data;
+export const REGISTER_TITLE_PATH = "/titles";
+
+export async function registerTitle(
+  body: RegisterTitleBody,
+  key: string,
+  companyId?: string,
+): Promise<{ title: TitleDetail; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_TITLE_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { title: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function updateTitle(id: string, body: UpdateTitleBody): Promise<TitleDetail> {
@@ -144,16 +156,22 @@ function keepTitle(queryClient: QueryClient, title: TitleDetail, companyId: stri
   queryClient.setQueryData(inCompany(titleKeys.detail(title.id), companyId), title);
 }
 
-export function useRegisterTitle() {
+export function useRegisterTitle(kind: RegisterTitleBody["kind"]) {
   const queryClient = useQueryClient();
+  const { companyId: company, send } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   return useMutation({
-    mutationFn: registerTitle,
-    onMutate: () => getActiveCompanyId() ?? undefined,
-    onSuccess: (title, _body, companyId) => {
+    mutationFn: ({ answerLost, ...body }: RegisterTitleBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerTitle(body, key, company), answerLost)),
+    onMutate: () => company ?? getActiveCompanyId() ?? undefined,
+    onSuccess: ({ title, alreadySaved }, _body, companyId) => {
+      if (alreadySaved) return queryClient.invalidateQueries({ queryKey: titleKeys.all });
       keepTitle(queryClient, title, companyId);
       return queryClient.invalidateQueries({ queryKey: titleKeys.lists() });
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: titleKeys.lists() });
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

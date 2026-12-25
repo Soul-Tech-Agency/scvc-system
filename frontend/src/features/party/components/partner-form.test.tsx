@@ -506,6 +506,31 @@ describe("PartnerEditPage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it("stays where the member went when the answer of an edit comes after leaving", async () => {
+    const success = vi.spyOn(notify, "success");
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let sent = 0;
+    server.use(
+      http.get("/partners/{id}", ({ response }) => response(200).json({ data: aPartnerDetail(full) })),
+      http.patch("/partners/{id}", async ({ response }) => {
+        sent += 1;
+        await waiting;
+        return response(200).json({ data: aPartner() });
+      }),
+    );
+    const view = renderEdit();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Nome" }), " Neto");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(sent).toBe(1));
+    view.unmount();
+    answer();
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("offers Tentar de novo when loading fails", async () => {
     let fail = true;
     server.use(

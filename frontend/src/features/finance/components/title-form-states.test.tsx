@@ -20,6 +20,8 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 const cpfl = aPartner({ id: PARTNER_ID, name: "CPFL", types: ["customer"] });
 
@@ -59,30 +61,28 @@ function renderPayable() {
 describe("TitleCreatePage: API failures", () => {
   beforeEach(() => resetNavigation());
 
-  it("shows a network failure in a toast and keeps what was typed", async () => {
+  it("shows a lost answer in an Alert at the top and keeps what was typed", async () => {
     setup();
     server.use(http.post("/titles", () => HttpResponse.error()));
-    const error = vi.spyOn(notify, "error");
     renderPayable();
     await fillPayable();
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("1.840,00");
     expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("1.840,00");
     expect(screen.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
   });
 
-  it("shows a 500 in a toast and keeps the form", async () => {
+  it("shows a 500 as a lost answer and keeps the form", async () => {
     setup();
     server.use(http.post("/titles", ({ response }) => response(500).json(errorBody("internal", INTERNAL))));
-    const error = vi.spyOn(notify, "error");
     renderPayable();
     await fillPayable();
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
   });
 

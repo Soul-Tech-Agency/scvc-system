@@ -203,6 +203,7 @@ impl Pg {
                 RegisterSettlementRequest {
                     card_id: None,
                     installments: None,
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,
@@ -226,6 +227,7 @@ impl Pg {
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: self.employee,
                     kind: Some(kind.to_string()),
                     reference_month: Some(month.to_string()),
@@ -390,6 +392,7 @@ impl Pg {
             self.ports.stock.clone(),
             self.ports.members.clone(),
             self.ports.plantings.clone(),
+            self.ports.purchase_requests.clone(),
             Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         )
         .into_iter()

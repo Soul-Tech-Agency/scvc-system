@@ -22,7 +22,8 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyDataCounts, RepositoryError> {
-        let (properties, fields, plantings, applications, harvest_records): (
+        let (properties, fields, plantings, applications, harvest_records, write_idempotency): (
+            i64,
             i64,
             i64,
             i64,
@@ -34,7 +35,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM farming.fields WHERE company_id = $1),
                (SELECT count(*) FROM farming.plantings WHERE company_id = $1),
                (SELECT count(*) FROM farming.applications WHERE company_id = $1),
-               (SELECT count(*) FROM farming.harvest_records WHERE company_id = $1)",
+               (SELECT count(*) FROM farming.harvest_records WHERE company_id = $1),
+               (SELECT count(*) FROM farming.write_idempotency WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -45,6 +47,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             plantings,
             applications,
             harvest_records,
+            write_idempotency,
         })
     }
 
@@ -67,6 +70,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM farming.plantings WHERE company_id = $1",
             "DELETE FROM farming.fields WHERE company_id = $1",
             "DELETE FROM farming.properties WHERE company_id = $1",
+            "DELETE FROM farming.write_idempotency WHERE company_id = $1",
         ] {
             sqlx::query(statement)
                 .bind(company_id)

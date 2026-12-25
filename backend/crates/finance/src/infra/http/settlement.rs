@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -253,28 +253,31 @@ pub struct SettlementListQuery {
     tag = "finance",
     description = "Registers a settlement (baixa) of an installment. The settlement date is the payment date (see `settled_on`).",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per settlement, sent again with every retry of the same request. For 7 days, the same key and body answer the settlement the first request saved, and save nothing")),
     request_body = RegisterSettlementBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the settlement the first request saved, as it is now with `settlement:read`, and as it was registered without it; nothing is saved", body = SettlementBody),
         (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it", body = SettlementBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)", body = ErrorBody),
-        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterSettlementBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterSettlementBody>,
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
     let response =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterSettlementRequest {
+                    retry,
                     title_id: body.title_id,
                     version: body.version,
                     installment_number: body.installment_number,
@@ -288,8 +291,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(SettlementBody {
             data: SettlementData::new(&response.data, &response.labels),
         }),

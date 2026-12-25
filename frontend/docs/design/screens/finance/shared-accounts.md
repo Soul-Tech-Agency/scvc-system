@@ -30,7 +30,7 @@ flowchart TD
 
 ## Entry points
 
-- **"Contas e caixa"** (`accounts.md`): an `outline` button "Contas entre companhias" (`Building2` icon) in the `PageHeader` actions, beside "Nova conta", **only for an owner**. On a phone it goes under "Nova conta", full width.
+- **"Contas e caixa"** (`accounts.md`): an `outline` button "Contas entre companhias" (`Building2` icon) in the `PageHeader` actions, beside "Nova conta", **only for an owner**. On a phone it goes above "Nova conta", full width.
 - **The settlement dialog** never links here (the member who pays may not be an owner).
 - No menu item: the page is rare (set once), and the menu stays as it is.
 

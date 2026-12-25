@@ -119,6 +119,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
+| Contas removidas (lista e restaurar) | `/financeiro/contas/removidas` | `screens/finance/removed-accounts.md` |
 | Cadastrar, editar ou remover cartão (#146) | `/financeiro/contas/cartoes/novo`, `/financeiro/contas/cartoes/{id}` | `screens/finance/cards.md` |
 | Ver as faturas do cartão e uma fatura (#146) | `/financeiro/contas/cartoes/{id}/faturas`, `/financeiro/contas-a-pagar/faturas/{id}` | `screens/finance/card-bills.md` |
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |

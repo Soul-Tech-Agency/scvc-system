@@ -26,7 +26,7 @@ describe("manual tickets API", () => {
     queryClient.setQueryData(ticketKeys.list({}), { data: [], meta: { page: 1, per_page: 20, total: 0 } });
     const { result } = renderHook(() => useRegisterManualTicket(), { wrapper });
 
-    const ticket = await result.current.mutateAsync({
+    const { ticket } = await result.current.mutateAsync({
       direction: "inbound",
       product_id: "p1",
       partners: { producer: "pj" },

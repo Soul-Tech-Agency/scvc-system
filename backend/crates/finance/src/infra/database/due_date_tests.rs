@@ -57,6 +57,7 @@ impl Case {
                 RegisterSettlementRequest {
                     card_id: None,
                     installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: number,

@@ -10,6 +10,7 @@ use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
+use crate::application::queries::payable_payment::{PayableExpense, PayablePayment};
 use crate::application::queries::planting::PlantingExpense;
 use crate::application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
@@ -466,6 +467,69 @@ pub async fn find_harvests_with_closing_in_force(
     .await?)
 }
 
+pub(super) const PAYABLE_PAYMENTS: &str = "WITH expenses AS (
+       SELECT t.id AS title_id, t.id AS expense_id, false AS by_input_purchase
+       FROM finance.titles t
+       WHERE t.company_id = $1 AND t.id = ANY($2)
+         AND t.kind = 'payable' AND t.deleted_at IS NULL
+       UNION ALL
+       SELECT t.id, t.origin_id, true
+       FROM finance.titles t
+       WHERE t.company_id = $1 AND t.origin = 'input_purchase' AND t.origin_id = ANY($3)
+         AND t.kind = 'payable' AND t.deleted_at IS NULL
+     )
+     SELECT e.expense_id, e.by_input_purchase, i.amount,
+            i.settled - n.amount AS settled_amount
+     FROM expenses e
+     CROSS JOIN LATERAL (
+       SELECT SUM(amount)::bigint AS amount, SUM(settled)::bigint AS settled
+       FROM finance.installments
+       WHERE title_id = e.title_id
+       HAVING COUNT(*) > 0
+     ) i
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(SUM(s.amount), 0)::bigint AS amount
+       FROM finance.settlements s
+       JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+       WHERE s.company_id = $1 AND s.title_id = e.title_id
+         AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+         AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged')
+     ) n";
+
+pub async fn find_payable_payments(
+    pool: &PgPool,
+    company_id: Uuid,
+    expenses: &[PayableExpense],
+) -> Result<HashMap<PayableExpense, PayablePayment>, RepositoryError> {
+    if expenses.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let (mut title_ids, mut input_purchase_ids) = (Vec::new(), Vec::new());
+    for expense in expenses {
+        match expense {
+            PayableExpense::Title(id) => title_ids.push(*id),
+            PayableExpense::InputPurchase(id) => input_purchase_ids.push(*id),
+        }
+    }
+    let rows: Vec<(Uuid, bool, i64, i64)> = sqlx::query_as(PAYABLE_PAYMENTS)
+        .bind(company_id)
+        .bind(&title_ids)
+        .bind(&input_purchase_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, by_input_purchase, amount, settled_amount)| {
+            let expense = if by_input_purchase {
+                PayableExpense::InputPurchase(id)
+            } else {
+                PayableExpense::Title(id)
+            };
+            (expense, PayablePayment::of(amount, settled_amount))
+        })
+        .collect())
+}
+
 pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,
@@ -497,15 +561,19 @@ pub async fn find_settlement_title_id(
 }
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category), their settlements, the entries of a credit card that paid them and the links of the
-/// restricted documents to the bills' payments, removed ones included, for the assistant (#111,
-/// AC-8c; ADR 0053).
+/// category), the input purchases that generated them, their settlements, the entries of a credit
+/// card that paid them and the links of the restricted documents to the bills' payments, removed
+/// ones included, for the assistant (#111, AC-8c; ADR 0053).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<Uuid>, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+         UNION ALL
+         SELECT t.origin_id FROM finance.titles t
+         JOIN finance.payroll_titles p ON p.title_id = t.id AND p.company_id = t.company_id
+         WHERE t.company_id = $1 AND t.origin = 'input_purchase'
          UNION ALL
          SELECT s.id FROM finance.settlements s
          JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
@@ -1510,9 +1578,25 @@ mod tests {
         settle(&pool, company_id, energy_title, account_id).await;
         let payroll_settlement = settle(&pool, company_id, payroll_title, account_id).await;
 
+        let payroll_purchase = Uuid::now_v7();
+        let energy_purchase = Uuid::now_v7();
+        for (title_id, purchase) in [
+            (payroll_title, payroll_purchase),
+            (energy_title, energy_purchase),
+        ] {
+            sqlx::query(
+                "UPDATE finance.titles SET origin = 'input_purchase', origin_id = $2 WHERE id = $1",
+            )
+            .bind(title_id)
+            .bind(purchase)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
         let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
         found.sort();
-        let mut expected = vec![payroll_title, payroll_settlement];
+        let mut expected = vec![payroll_title, payroll_purchase, payroll_settlement];
         expected.sort();
         assert_eq!(found, expected);
         assert_eq!(

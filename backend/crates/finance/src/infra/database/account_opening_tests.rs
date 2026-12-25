@@ -253,6 +253,7 @@ async fn an_opening_date_racing_a_new_transaction_never_leaves_a_row_before_it(p
             register.handle(
                 &owner,
                 RegisterTransactionRequest {
+                    retry: None,
                     account_id: account.id(),
                     direction: "out".to_string(),
                     amount: 100,

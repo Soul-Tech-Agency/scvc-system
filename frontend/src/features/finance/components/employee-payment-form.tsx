@@ -3,11 +3,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
@@ -22,19 +22,31 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
+  REGISTER_EMPLOYEE_PAYMENT_PATH,
   useEmploymentKind,
   useRegisterEmployeePayment,
   useScheduledSalaryLaunched,
@@ -121,6 +133,7 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     employee_id: "employee",
@@ -556,7 +569,7 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
 }
 
 function EmployeePaymentForm() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const [month] = useState(() => currentMonthInBrasilia());
@@ -566,10 +579,15 @@ function EmployeePaymentForm() {
     defaultValues: defaultsOf(today, defaultReferenceMonth("salary", month)),
   });
   const register = useRegisterEmployeePayment();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [repeatAnother, setRepeatAnother] = useState(false);
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
+  const canReadPayments = useCan("employee_payment:read");
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -625,10 +643,10 @@ function EmployeePaymentForm() {
 
   const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
-    let id: string;
-    let duplicate: SalaryDuplicate | null = null;
+    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
-      const created = await register.mutateAsync({
+      saved = await register.mutateAsync({
+        answerLost: answerLost.current,
         employee_id: valid.employee_id,
         kind: valid.kind,
         reference_month: valid.reference_month,
@@ -640,24 +658,43 @@ function EmployeePaymentForm() {
           ? { due_on: valid.payment.dueOn }
           : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
       });
-      id = created.data.id;
-      duplicate = created.salary_duplicate ?? null;
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
+    answerLost.current = false;
+    setRepeatAnother(false);
+    if (outcome.signedOut()) return;
+    const { alreadySaved } = saved;
+    const duplicate = saved.salary_duplicate ?? null;
     const doneText = salaryDuplicateDone(duplicate);
+    if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
     else if (duplicate) notify.success(doneText, { duration: LONG_TOAST_DURATION });
-    else notify.success(doneText);
-    if (!context.another) {
-      router.push(employeePaymentPath(id));
+    else if (!alreadySaved) notify.success(doneText);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(OPERATION_PATHS.employeePayments);
+      return;
+    }
+    if (!context.another && !repeatAnother) {
+      router.push(alreadySaved ? OPERATION_PATHS.employeePayments : employeePaymentPath(saved.data.id));
       return;
     }
     const kept = form.getValues();
-    announcement.current = `${doneText} Formulário limpo.`;
+    announcement.current = [
+      alreadySaved ? ALREADY_SAVED_MESSAGE : null,
+      !alreadySaved || duplicate ? doneText : null,
+      "Formulário limpo.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     form.reset(defaultsOf(today, month, kept));
     kindTouched.current = true;
     monthTouched.current = true;
@@ -695,7 +732,17 @@ function EmployeePaymentForm() {
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
       fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
       render: ({ goToStep }) => (
-        <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+        <>
+          <EarlierRecordActions
+            href={canReadPayments ? OPERATION_PATHS.employeePayments : undefined}
+            label="Ver pagamentos a funcionários"
+            onRegisterAsNew={() => {
+              renewKey();
+              answerLost.current = false;
+            }}
+          />
+          <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+        </>
       ),
     },
   ];
@@ -715,6 +762,7 @@ function EmployeePaymentForm() {
         onCancel={() => router.push(OPERATION_PATHS.employeePayments)}
         apiErrors={API_ERRORS}
         submitDisabled={blockers.length > 0}
+        restartOnSave={repeatAnother ? { announcement: () => announcement.current } : undefined}
         another={{
           label: EMPLOYEE_PAYMENT_FORM_TEXTS.another,
           pendingLabel: EMPLOYEE_PAYMENT_FORM_TEXTS.pending,
@@ -727,6 +775,7 @@ function EmployeePaymentForm() {
 
 export function EmployeePaymentFormPage() {
   const canCreate = useCan("employee_payment:create");
+  const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -739,7 +788,7 @@ export function EmployeePaymentFormPage() {
           />
         }
       />
-      <EmployeePaymentForm />
+      <EmployeePaymentForm key={companyId} />
     </div>
   );
 }

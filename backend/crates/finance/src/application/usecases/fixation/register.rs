@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -13,7 +14,8 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::FixationPool;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, product_name, rule, system_category,
+    Labels, Ports, Repositories, attempt_of, load_labels, product_name, record_removed, rule,
+    system_category,
 };
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -24,11 +26,14 @@ pub struct RegisterFixationRequest {
     pub quantity: i64,
     pub price_per_sack: i64,
     pub fixed_on: NaiveDate,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterFixationResponse {
     pub data: FixationView,
     pub labels: Labels,
+    /// The fixation an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterFixationUseCase {
@@ -50,6 +55,34 @@ impl RegisterFixationUseCase {
         request: RegisterFixationRequest,
     ) -> Result<RegisterFixationResponse, UseCaseError> {
         actor.require("fixation:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let fixation = self
+                    .repositories
+                    .fixations
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, fixation, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterFixationRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterFixationResponse, UseCaseError> {
         capped_money("price_per_sack", request.price_per_sack)?;
 
         let contract = self
@@ -141,32 +174,42 @@ impl RegisterFixationUseCase {
             }))
             .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books))),
         );
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), fixation.id()));
         changes.fixations.push(fixation.clone());
         changes.touched_contracts.push(contract);
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
-        let used_quantity = self
-            .repositories
-            .fixations
-            .used(actor.company_id(), &[fixation.id()])
-            .await?
-            .get(&fixation.id())
-            .copied()
-            .unwrap_or(0);
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&fixation)),
-        )
-        .await?;
+        self.respond(actor, fixation, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        fixation: Fixation,
+        replayed: bool,
+    ) -> Result<RegisterFixationResponse, UseCaseError> {
+        let mut ids = label_ids(std::iter::once(&fixation));
+        let used_quantity = if replayed && !actor.has("fixation:read") {
+            ids.titles.clear();
+            0
+        } else {
+            self.repositories
+                .fixations
+                .used(actor.company_id(), &[fixation.id()])
+                .await?
+                .get(&fixation.id())
+                .copied()
+                .unwrap_or(0)
+        };
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterFixationResponse {
             data: FixationView {
                 fixation,
                 used_quantity,
             },
             labels,
+            replayed,
         })
     }
 }
@@ -186,6 +229,7 @@ mod tests {
 
     fn request(contract_id: Uuid, sacks_count: i64) -> RegisterFixationRequest {
         RegisterFixationRequest {
+            retry: None,
             contract_id,
             quantity: sacks(sacks_count),
             price_per_sack: 13_000,
@@ -402,6 +446,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFixationRequest {
+                    retry: None,
                     price_per_sack: 13_500,
                     fixed_on: date("2026-03-12"),
                     ..request(contract.id(), 300)
@@ -481,6 +526,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFixationRequest {
+                    retry: None,
                     contract_id: contract.id(),
                     quantity: 60_000,
                     price_per_sack: 1,
@@ -670,6 +716,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFixationRequest {
+                    retry: None,
                     contract_id: contract.id(),
                     quantity: sacks(500),
                     price_per_sack: 6_500,
@@ -728,6 +775,7 @@ mod tests {
             .unwrap();
         let usecase = RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let fix = |quantity: i64, price: i64, fixed_on: &str| RegisterFixationRequest {
+            retry: None,
             contract_id: contract.id(),
             quantity: sacks(quantity),
             price_per_sack: price,

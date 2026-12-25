@@ -66,6 +66,7 @@ impl Api {
             ports.stock,
             ports.members,
             ports.plantings,
+            ports.purchase_requests,
             notes.clone(),
         );
         Self {

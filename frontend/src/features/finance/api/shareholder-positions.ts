@@ -2,12 +2,15 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { SHAREHOLDER_ACCOUNT_POST, SHAREHOLDER_ACCOUNT_READ } from "@/lib/permissions";
 
 import { FINANCE_SCOPE, titleKeys } from "./keys";
 import type { TitleWithPaymentAccount } from "./titles";
+
+export const REFERENCE_PRICE_PATH = "/shareholder-reference-prices";
 
 type Schemas = components["schemas"];
 
@@ -43,8 +46,17 @@ export async function fetchShareholderPosition(partnerId: string, signal?: Abort
   ).data;
 }
 
-export async function setReferencePrice(body: ReferencePriceInput): Promise<ReferencePrice> {
-  return dataOf(await api.POST("/shareholder-reference-prices", { body })).data;
+export async function setReferencePrice(body: ReferencePriceInput, key: string, companyId?: string) {
+  const result = await api.POST(REFERENCE_PRICE_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { price: dataOf(result).data, alreadySaved: result.response.status === 200 };
+}
+
+export function referencePriceForm(partnerId: string, productId: string): string {
+  return `${partnerId}:${productId}`;
 }
 
 export async function markBill(body: BillMarkInput): Promise<BillMark> {
@@ -91,10 +103,17 @@ function refreshAfterWrite(queryClient: QueryClient, titleId?: string) {
 
 export function useSetReferencePrice() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REFERENCE_PRICE_PATH);
   return useMutation({
-    mutationFn: setReferencePrice,
+    mutationFn: ({ answerLost, ...body }: ReferencePriceInput & { answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(referencePriceForm(body.partner_id, body.product_id));
+      return send(async (key) => refuseUnexpectedRepeat(await setReferencePrice(body, key, companyId), answerLost));
+    },
     onSuccess: () => refreshAfterWrite(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterWrite(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

@@ -214,6 +214,22 @@ impl SharingRepository for PgSharingRepository {
         Ok(rows.into_iter().map(|row| offer_of(row).offer).collect())
     }
 
+    async fn live_offers_of_account(
+        &self,
+        account_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Vec<AccountOffer>, RepositoryError> {
+        let rows: Vec<OfferRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_OFFERS} WHERE o.account_company_id = $1 AND o.account_id = $2
+               AND o.withdrawn_at IS NULL ORDER BY o.link_id, o.id"
+        )))
+        .bind(account_company_id)
+        .bind(account_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|row| offer_of(row).offer).collect())
+    }
+
     async fn offer_state(
         &self,
         offered_to_company_id: Uuid,

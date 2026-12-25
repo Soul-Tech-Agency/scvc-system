@@ -1471,6 +1471,7 @@ The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are f
 | `POST`, `PATCH /settlements` with `card_id` | C1 | as today |
 | `GET /payables` | C2 | `title:read` |
 | `GET /cards/{id}/bills`, `GET /card-bills/{id}` | C2 | `title:read` |
+| `GET /cards/{id}/purchase-bills` | C2 | `settlement:create` |
 | `GET /accounts/{id}/bill-to-close/{month}` | C2 | as closing the month |
 | `POST /card-bills/{id}/payments` | C2 | `settlement:create` |
 | `DELETE /card-bill-payments/{id}` | C2 | `settlement:delete` |

@@ -146,6 +146,7 @@ mod tests {
                 RegisterSettlementRequest {
                     card_id: None,
                     installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,

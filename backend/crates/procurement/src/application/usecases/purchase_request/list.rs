@@ -5,12 +5,15 @@ use uuid::Uuid;
 use crate::application::repositories::traits::purchase_request_repository::{
     PurchaseRequestFilter, RequestSearch,
 };
-use crate::application::usecases::{Labels, Ports, Repositories, labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, authorize, general_list_labels, labels,
+};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
 pub struct ListPurchaseRequestsRequest {
+    pub task_id: Option<Uuid>,
     pub page: Option<u32>,
     pub per_page: Option<u32>,
     pub statuses: Vec<String>,
@@ -46,7 +49,13 @@ impl ListPurchaseRequestsUseCase {
         actor: &Actor,
         request: ListPurchaseRequestsRequest,
     ) -> Result<ListPurchaseRequestsResponse, UseCaseError> {
-        actor.require("purchase_request:read")?;
+        authorize(
+            &self.ports,
+            actor,
+            &["purchase_request:read"],
+            request.task_id,
+        )
+        .await?;
 
         let page = PageRequest::new(request.page, request.per_page)?;
         let statuses = request
@@ -75,12 +84,21 @@ impl ListPurchaseRequestsUseCase {
             product_id: request.product_id,
             search,
         };
-        let found = self
-            .repositories
-            .requests
-            .list(actor.company_id(), &filter, &page)
-            .await?;
-        let labels = labels(&self.ports, actor, &found.items.iter().collect::<Vec<_>>()).await?;
+        let requests = &self.repositories.requests;
+        let company_id = actor.company_id();
+        let found = match request.task_id {
+            Some(task_id) => {
+                requests
+                    .list_of_task(company_id, task_id, &filter, &page)
+                    .await?
+            }
+            None => requests.list(company_id, &filter, &page).await?,
+        };
+        let listed: Vec<&PurchaseRequest> = found.items.iter().collect();
+        let labels = match request.task_id {
+            Some(_) => labels(&self.ports, actor, &listed).await?,
+            None => general_list_labels(&self.ports, actor, &listed).await?,
+        };
         Ok(ListPurchaseRequestsResponse {
             meta: PageMeta::new(&page, found.total),
             data: found.items,
@@ -103,6 +121,7 @@ mod tests {
 
     fn request() -> ListPurchaseRequestsRequest {
         ListPurchaseRequestsRequest {
+            task_id: None,
             page: None,
             per_page: None,
             statuses: Vec::new(),
@@ -470,8 +489,8 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!hidden.labels.shows_prices());
-        assert!(shown.labels.shows_prices());
+        assert!(!hidden.labels.shows_prices(&hidden.data[0]));
+        assert!(shown.labels.shows_prices(&shown.data[0]));
     }
 
     #[tokio::test]

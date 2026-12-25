@@ -58,6 +58,7 @@ impl PurgeCompanyDataUseCase {
             "participant_aliases": counts.participant_aliases,
             "product_aliases": counts.product_aliases,
             "discount_aliases": counts.discount_aliases,
+            "write_idempotency": counts.write_idempotency,
         }));
         let purged = self
             .company_data_repository
@@ -113,6 +114,7 @@ mod tests {
                 participant_aliases: 2,
                 product_aliases: 1,
                 discount_aliases: 1,
+                write_idempotency: 0,
             })
         );
         assert_eq!(again.data, None);

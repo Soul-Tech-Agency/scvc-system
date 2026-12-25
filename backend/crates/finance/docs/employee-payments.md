@@ -57,7 +57,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `employee_payment:create` | see Employee payments and EmployeePayment; the request has either `due_on` or `paid_from` |
+| register | owner or `employee_payment:create` | see Employee payments and EmployeePayment; the request has either `due_on` or `paid_from`; with an `Idempotency-Key`, the same request again answers the payment it saved (see Routes) |
 | get / list | owner or `employee_payment:read` | filters: `employee_id`, `kind`, `status`, `origin`, and a range of months (`from_month`, `to_month`, as `yyyy-mm`); ordered by `reference_month DESC, created_at DESC, id DESC`; `meta.totals.amount` is the sum of the filtered payments `Registered` |
 | summary | owner or `employee_payment:read` | `EmployeePaymentSummaryUseCase`: for a range of months (both required), each employee and month as `{ employee_id, employee_name, month, total, by_kind: { <kind>: amount }, days }`, of the payments `Registered`; `days` is the sum of its `DailyWage` payments' days (a decimal, `0` when none), ordered by month, then name |
 | cancel | owner or `employee_payment:delete` | `CancelEmployeePaymentUseCase`: only while its payable has no settlement (`title_has_settlements`); the payment becomes `Canceled` and its payable is removed, in one transaction |
@@ -68,6 +68,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 The standard routes `/employee-payments` (register, get, list), plus `POST /employee-payments/{id}/cancel` and `GET /employee-payments/summary?from_month=&to_month=`.
 
 - `POST /employee-payments` takes `employee_id`, `kind`, `reference_month` (`yyyy-mm`), `amount`, `days` (only for `daily_wage`, as a decimal: `4.5`), `category_id`, `notes`, and either `due_on` or `paid_from: { account_id, settled_on }`. Both, or neither, answers 422 `invalid` on `due_on`.
+- `POST /employee-payments` takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again, with no other payable, settlement, action or cancelation of an automatic Salário. A caller with `employee_payment:read` gets the payable's fields as they are now, and `salary_duplicate` with `outcome: warning` while an automatic launch of that month still stands (`null` otherwise; the launches the first request canceled show in the list). Without it, `salary_duplicate` and the payable's fields are `null`. A payment canceled since answers `idempotency_record_removed`.
 - Responses embed `employee_name` (`PartnerDirectory.names`), `category_name`, `days` (a `Diária`'s, as a decimal; `null` for the other types), and the payable's `title_id`, `title_status`, `open_amount`, `title_next_due_on` (its installment's due date while open, `null` once settled), and `title_overdue` (open and past due, Brasília's today), as a title carries them (Title routes in `docs/titles-and-settlements.md`). A canceled payment carries the payable's fields as `null`.
 
 ## Errors

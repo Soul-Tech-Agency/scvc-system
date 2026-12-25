@@ -24,6 +24,7 @@ use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
@@ -82,6 +83,7 @@ impl Q {
             Arc::new(FakeStockDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakePlantingDirectory::default()),
+            Arc::new(FakePurchaseRequestDirectory::default()),
             Arc::new(InMemoryFileStorage::default()),
         );
         let mut q = Self {

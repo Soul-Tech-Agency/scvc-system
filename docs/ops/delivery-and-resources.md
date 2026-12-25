@@ -30,7 +30,7 @@ The Maestro classifies every request before it starts and writes the track in `d
 
 - Reversible decision: the Maestro decides, records it in `docs/delivery/decisions.md`, and tells the user in the summary.
 - Questions to the user: batched in one message, each with the Maestro's recommendation. The user answers "ok" or corrects.
-- Screen texts: only the main screens go to the user; the PO approves the rest.
+- Screen texts never hold the work (user, 2026-12-25): they follow the texts guide, get their review with the code, and go in without waiting for the user, who brings improvements while using the system. List the new texts in the PR.
 
 ## 5. Measurement
 

@@ -6,21 +6,29 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
   financeAccountKeys,
   inCompany,
+  removedAccountKeys,
   transactionKeys,
   type AccountListParams,
+  type RemovedAccountListParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import type { AccountDetailData } from "./correction-contract";
+import { REGISTER_TRANSACTION_PATH, refreshAfterMoney } from "./transactions";
 
 export type Account = components["schemas"]["AccountData"];
 export type AccountDetail = AccountDetailData;
 export type AccountPage = components["schemas"]["AccountListBody"];
+export type RemovedAccount = components["schemas"]["RemovedAccountData"];
+export type RemovedAccountPage = components["schemas"]["RemovedAccountListBody"];
+export type RestoreAccountBody = components["schemas"]["RestoreAccountBody"];
 export type RegisterAccountBody = components["schemas"]["RegisterAccountBody"];
 export type UpdateAccountBody = components["schemas"]["UpdateAccountBody"];
 export type TransferBody = components["schemas"]["TransferBody"];
@@ -56,9 +64,41 @@ export async function removeAccount(id: string): Promise<Account> {
   return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id } } })).data;
 }
 
-export async function transferBetweenAccounts(id: string, body: TransferBody): Promise<Transfer> {
-  const result = await api.POST("/accounts/{id}/transfer", { params: { path: { id } }, body });
+export async function fetchRemovedAccounts(
+  companyId: string | undefined,
+  params: RemovedAccountListParams,
+  signal?: AbortSignal,
+): Promise<RemovedAccountPage> {
+  return dataOf(
+    await api.GET("/accounts/removed", { params: { query: params }, signal, headers: companyHeaders(companyId) }),
+  );
+}
+
+export async function restoreAccount(
+  companyId: string | undefined,
+  id: string,
+  body: RestoreAccountBody,
+): Promise<Account> {
+  const result = await api.POST("/accounts/{id}/restore", {
+    params: { path: { id } },
+    body,
+    headers: companyHeaders(companyId),
+  });
   return dataOf(result).data;
+}
+
+export async function transferBetweenAccounts(
+  id: string,
+  body: TransferBody,
+  key: string,
+  companyId?: string,
+): Promise<{ transfer: Transfer; alreadySaved: boolean }> {
+  const result = await api.POST("/accounts/{id}/transfer", {
+    params: { path: { id } },
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  return { transfer: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export function accountListQueryOptions(params: AccountListParams = ALL_ACCOUNTS_PARAMS, companyId?: string) {
@@ -131,20 +171,49 @@ export function useRemoveAccount() {
   return useMutation({
     mutationFn: removeAccount,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: removedAccountKeys.all }),
+      ]),
+  });
+}
+
+export function useRemovedAccounts(params: RemovedAccountListParams) {
+  const companyId = useActiveCompany()?.company.id;
+  return useQuery({
+    queryKey: removedAccountKeys.list(companyId, params),
+    queryFn: ({ signal }) => fetchRemovedAccounts(companyId, params, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRestoreAccount() {
+  const companyId = useActiveCompany()?.company.id;
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) => restoreAccount(companyId, id, { version }),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+        queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
+      ]),
   });
 }
 
 export function useTransfer() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_TRANSACTION_PATH);
   return useMutation({
-    mutationFn: ({ from, body }: { from: string; body: TransferBody }) =>
-      transferBetweenAccounts(from, body),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
-        queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
-      ]),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    mutationFn: ({ from, answerLost, body }: { from: string; answerLost?: boolean; body: TransferBody }) =>
+      send(async (key) =>
+        refuseUnexpectedRepeat(await transferBetweenAccounts(from, body, key, companyId), answerLost),
+      ),
+    onSuccess: () => refreshAfterMoney(queryClient),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterMoney(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }

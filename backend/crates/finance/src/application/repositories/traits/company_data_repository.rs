@@ -40,6 +40,7 @@ pub struct CompanyFinanceCounts {
     pub document_satellites: i64,
     pub document_idempotency: i64,
     pub fiscal_notes: i64,
+    pub write_idempotency: i64,
     /// ADR 0025: the links where the company is a side.
     pub sharing_links: i64,
     /// The offers on those links, of either company.
