@@ -32,6 +32,7 @@ fn require_reader(actor: &Actor) -> Result<(), UseCaseError> {
 async fn views_in_order(
     documents: &Documents,
     company_id: Uuid,
+    hidden_partners: &[Uuid],
     ids: &[Uuid],
 ) -> Result<Vec<DocumentView>, UseCaseError> {
     if ids.is_empty() {
@@ -40,7 +41,7 @@ async fn views_in_order(
     let mut found: HashMap<Uuid, DocumentView> = documents
         .repositories
         .documents
-        .views(company_id, ids)
+        .views(company_id, ids, hidden_partners)
         .await?
         .into_iter()
         .map(|view| (view.document.id(), view))
@@ -122,13 +123,21 @@ impl ListDocumentsUseCase {
             q: search_term(request.q.as_deref()),
             duplicate: request.duplicate,
         };
+        let hidden_partners = self.documents.hidden_partners(actor).await?;
         let (ids, total) = self
             .documents
             .repositories
             .documents
-            .list(actor.company_id(), &filter, visibility(actor), &page)
+            .list(
+                actor.company_id(),
+                &filter,
+                visibility(actor),
+                &hidden_partners,
+                &page,
+            )
             .await?;
-        let views = views_in_order(&self.documents, actor.company_id(), &ids).await?;
+        let views =
+            views_in_order(&self.documents, actor.company_id(), &hidden_partners, &ids).await?;
         let visibility = visibility(actor);
         let views = views
             .into_iter()
@@ -248,11 +257,17 @@ impl TitleDocumentsUseCase {
             .find(company_id, title_id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
+        let hidden_partners = self.documents.hidden_partners(actor).await?;
         let summary = self
             .documents
             .repositories
             .documents
-            .title_documents(company_id, &[title_id])
+            .title_documents(
+                company_id,
+                &[title_id],
+                &hidden_partners,
+                visibility.payroll,
+            )
             .await?
             .remove(&title_id)
             .unwrap_or_default();
@@ -263,11 +278,12 @@ impl TitleDocumentsUseCase {
             .documents
             .of_title(company_id, title_id)
             .await?;
-        let views: Vec<DocumentView> = views_in_order(&self.documents, company_id, &ids)
-            .await?
-            .into_iter()
-            .filter(|view| document_seen(visibility, view))
-            .collect();
+        let views: Vec<DocumentView> =
+            views_in_order(&self.documents, company_id, &hidden_partners, &ids)
+                .await?
+                .into_iter()
+                .filter(|view| document_seen(visibility, view))
+                .collect();
         let all = answers(&self.documents, actor, views, true).await?;
         let on = |target: LinkTarget| -> Vec<DocumentAnswer> {
             all.iter()
@@ -355,7 +371,8 @@ impl SettlementDocumentsUseCase {
             .of_settlement(company_id, settlement_id)
             .await?;
         let visibility = visibility(actor);
-        let views = views_in_order(&self.documents, company_id, &ids)
+        let hidden_partners = self.documents.hidden_partners(actor).await?;
+        let views = views_in_order(&self.documents, company_id, &hidden_partners, &ids)
             .await?
             .into_iter()
             .filter(|view| document_seen(visibility, view))
@@ -426,6 +443,7 @@ impl DuplicatesUseCase {
             &self.documents,
             actor.company_id(),
             visibility(actor),
+            &self.documents.hidden_partners(actor).await?,
             &matches,
         )
         .await

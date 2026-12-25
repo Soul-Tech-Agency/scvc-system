@@ -29,6 +29,7 @@ pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
+mod payroll_records;
 pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;

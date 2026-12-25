@@ -43,6 +43,9 @@ impl GetRequestRecordUseCase {
             .request_record_repository
             .find_by_id(actor.company_id(), request.id)
             .await?
+            .filter(|record| {
+                actor.caller().assistant_connection_id().is_none() || !record.is_about_a_document()
+            })
             .ok_or(UseCaseError::NotFound("request_record"))?;
 
         let data = name_actors(
@@ -67,7 +70,7 @@ mod tests {
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
     use crate::application::repositories::fakes::request_record_repository::FakeRequestRecordRepository;
     use crate::application::usecases::fixtures::{
-        minutes_ago, owner_of, request_record, restricted_in,
+        minutes_ago, owner_of, request_record, request_record_fields, restricted_in,
     };
 
     fn usecase(
@@ -198,6 +201,30 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::Forbidden("request_record:read"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_documents_record_is_not_found_through_an_assistant_connection() {
+        let company_id = Uuid::now_v7();
+        let mut fields = request_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.route = "/documents/{id}".to_owned();
+        let id = fields.id;
+        let usecase = usecase(
+            vec![RequestRecord::new(fields).unwrap()],
+            FakeActorDirectory::default(),
+        );
+        let owner = owner_of(company_id);
+        let request = || GetRequestRecordRequest { id };
+        assert!(usecase.handle(&owner, request()).await.is_ok());
+        let through_assistant = owner.with_assistant_connection(Uuid::now_v7());
+        assert!(matches!(
+            usecase.handle(&through_assistant, request()).await,
+            Err(UseCaseError::NotFound("request_record"))
         ));
     }
 }

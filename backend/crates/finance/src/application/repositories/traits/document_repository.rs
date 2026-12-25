@@ -164,6 +164,7 @@ pub struct NewDocument {
     pub links: Vec<DocumentLink>,
     /// The caller holds Folha: a restricted document may answer as the "same bytes" one.
     pub see_restricted: bool,
+    pub hidden_partners: Vec<Uuid>,
 }
 
 /// Who owns an `Idempotency-Key`: a session's user or an integration key, whose ids may
@@ -256,7 +257,6 @@ pub struct TitleDocuments {
 pub struct SettlementDocuments {
     pub documents: i64,
     pub receipt_missing: bool,
-    pub restricted: bool,
 }
 
 /// A settlement as the documents views show it, reversed ones included.
@@ -310,6 +310,7 @@ pub trait DocumentRepository: Send + Sync {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError>;
 
     async fn list(
@@ -317,6 +318,7 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
+        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError>;
 
@@ -361,12 +363,14 @@ pub trait DocumentRepository: Send + Sync {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError>;
 
     async fn by_access_key(
         &self,
         company_id: Uuid,
         access_key: &str,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError>;
 
     /// Whether a version was saved, waiting for a save of it still in flight (the `Unsaved`
@@ -446,10 +450,13 @@ pub trait DocumentRepository: Send + Sync {
         document_id: Uuid,
     ) -> Result<Vec<DocumentVersion>, RepositoryError>;
 
+    /// `restricted` is read only without `sees_restricted`; with it, it is always false.
     async fn title_documents(
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
+        hidden_partners: &[Uuid],
+        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError>;
 
     async fn settlement_documents(

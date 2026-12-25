@@ -117,6 +117,16 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
             .collect())
     }
 
+    async fn employee_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        Ok(
+            crate::middleware::employee_partner_ids(&self.pool, company_id)
+                .await?
+                .into_iter()
+                .map(|partner| partner.id)
+                .collect(),
+        )
+    }
+
     async fn summaries(
         &self,
         company_id: Uuid,
