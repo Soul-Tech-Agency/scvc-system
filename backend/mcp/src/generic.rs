@@ -464,8 +464,15 @@ impl Assistant {
             else {
                 return Ok(None);
             };
-            let mut child =
-                find(&record[key]).ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
+            let listed = match catalog.read_at(rest, &identity.scope) {
+                Some(list) if record[key].is_null() => {
+                    self.fetch(identity, employees, list, &prepared.path_args)
+                        .await?
+                }
+                _ => None,
+            };
+            let mut child = find(listed.as_ref().unwrap_or(&record[key]))
+                .ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
             if child.get("version").is_none_or(Value::is_null) && !record["version"].is_null() {
                 child["version"] = record["version"].clone();
             }

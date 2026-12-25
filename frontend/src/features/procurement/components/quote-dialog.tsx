@@ -1,49 +1,99 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
+import { ErrorAlert } from "@/components/shared/error-state";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NameInput } from "@/components/shared/name-input";
+import { QuantityInput } from "@/components/shared/quantity-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { useMe } from "@/lib/account/queries";
+import { NETWORK_ERROR_CODE, errorMessage, isApiError } from "@/lib/api/api-error";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
+import { usePoliteText } from "@/lib/use-polite-text";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { procurementKeys } from "../api/keys";
 import {
   fetchStoreNames,
+  useRegisterPurchaseRequest,
   useRegisterQuote,
   useRemoveQuote,
   useUpdateQuote,
   type PurchaseRequest,
   type Quote,
+  type RegisterPurchaseRequestBody,
   type UpdateQuoteBody,
 } from "../api/purchase-requests";
-import { lowestAnnouncement, perUnit, quantityText, requestSummary } from "../lib/labels";
+import { PURCHASE_UNITS, TEXT_MAX, lowestAnnouncement, perUnit, quantityText, requestSummary } from "../lib/labels";
 import { quoteTotal } from "../lib/quote-total";
+import type { RequestChange } from "../lib/request-changes";
+import { useFrozenRequest } from "../lib/use-frozen-request";
 import { quoteSchema, type QuoteInput, type QuoteValues } from "../schemas/procurement-schemas";
-import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
+import { BACK_LABEL, CONFLICT_SHOWN, ChangedAlert, StaleAlert, useStaleError } from "./stale-alert";
 
-export type QuoteRequest = Pick<PurchaseRequest, "id" | "number" | "item" | "quantity" | "unit" | "version">;
+export type QuoteTask = { id: string; title: string };
+export type Unanswered = "saved" | "not_saved" | "unknown";
 
-const API_ERRORS: ApiErrorOptions<QuoteInput> = { fallback: "toast" };
+const LONG_TEXT_MAX = 2000;
 
-const EMPTY: QuoteInput = { store_name: "", product_unit_price: null, service_unit_price: null };
+const QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = { fallback: "toast", codes: CONFLICT_SHOWN };
+
+const FIRST_QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = {
+  fallback: "toast",
+  codes: CONFLICT_SHOWN,
+  fields: {
+    quantity: "amount",
+    unit: "amount",
+    ...Object.fromEntries(
+      (["store_name", "link", "model", "product_unit_price", "service_unit_price", "freight", "quantity", "notes"] as const).map(
+        (name) => [`quote.${name}`, name],
+      ),
+    ),
+  },
+};
+
+export const MARK_FELL = "Cotação corrigida. Como a loja ou o valor mudou, escolha de novo.";
+
+type FormControl = Control<QuoteInput, unknown, QuoteValues>;
 
 function cents(value: QuoteInput["product_unit_price"]): number {
   return value === null || isInvalidNumber(value) ? 0 : value;
+}
+
+function typedQuantity(value: QuoteInput["quantity"]): string | null {
+  return typeof value === "string" && /[1-9]/.test(value) ? value : null;
+}
+
+function defaultsOf(request: PurchaseRequest | null, quote: Quote | null, task: QuoteTask | null): QuoteInput {
+  return {
+    item: request?.item ?? task?.title ?? "",
+    amount: { quantity: request?.quantity ?? null, unit: request?.unit ?? null },
+    store_name: quote?.store_name ?? "",
+    link: quote?.link ?? "",
+    model: quote?.model ?? "",
+    product_unit_price: quote?.product_unit_price ?? null,
+    service_unit_price: quote?.service_unit_price ?? null,
+    freight: quote?.freight || null,
+    quantity: quote?.quantity ?? null,
+    notes: quote?.notes ?? "",
+  };
 }
 
 const BLANK_PRICE = (
@@ -57,109 +107,318 @@ function blankNote(saved: number | undefined, typed: QuoteInput["product_unit_pr
   return saved !== undefined && saved > 0 && typed === null ? BLANK_PRICE : undefined;
 }
 
-function TotalLine({ request, control, id }: { request: QuoteRequest; control: ReturnType<typeof useForm<QuoteInput, unknown, QuoteValues>>["control"]; id: string }) {
-  const [product, service] = useWatch({ control, name: ["product_unit_price", "service_unit_price"] });
+function TotalLine({ control, id }: { control: FormControl; id: string }) {
+  const [amount, own, product, service, freight] = useWatch({
+    control,
+    name: ["amount", "quantity", "product_unit_price", "service_unit_price", "freight"],
+  });
   const productCents = cents(product);
   const serviceCents = cents(service);
-  const total = quoteTotal(request.quantity, productCents, serviceCents);
-  const visible = (productCents > 0 || serviceCents > 0) && total !== null;
+  const freightCents = cents(freight);
+  const quantity = typedQuantity(own) ?? typedQuantity(amount.quantity);
+  const total = quantity === null ? null : quoteTotal(quantity, productCents, serviceCents, freightCents);
+  const text = (productCents > 0 || serviceCents > 0) && total !== null ? `Total da loja: ${formatMoney(total)}` : "";
+  const announced = usePoliteText(text);
   return (
-    <div id={id} className="flex flex-col gap-0.5 text-sm">
-      {visible ? (
-        <>
-          <span className="font-semibold tabular-nums">{`Total da loja: ${formatMoney(total)}`}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {`${quantityText(request)} × (${formatMoney(productCents)} + ${formatMoney(serviceCents)})`}
-          </span>
-        </>
-      ) : null}
+    <div className="text-sm">
+      <div id={id} className="flex flex-col gap-0.5">
+        {text && quantity !== null ? (
+          <>
+            <span className="font-semibold tabular-nums">{text}</span>
+            <span className="text-muted-foreground tabular-nums">
+              {`${amount.unit ? quantityText({ quantity, unit: amount.unit }) : quantity} × (${formatMoney(productCents)} + ${formatMoney(serviceCents)})${freightCents > 0 ? ` + frete ${formatMoney(freightCents)}` : ""}`}
+            </span>
+          </>
+        ) : null}
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {announced}
+      </p>
     </div>
   );
 }
 
-function QuoteForm({
-  request,
-  quote,
-  onDone,
-  onClose,
-  onRefresh,
+function PriceField({
+  control,
+  name,
+  label,
+  unit,
+  note,
+  description,
+  totalId,
 }: {
-  request: QuoteRequest;
-  quote: Quote | null;
-  onDone: (saved: PurchaseRequest, focusStore: string | null) => void;
-  onClose: () => void;
-  onRefresh: () => void;
+  control: FormControl;
+  name: "product_unit_price" | "service_unit_price" | "freight";
+  label: string;
+  unit?: string;
+  note?: React.ReactNode;
+  description?: string;
+  totalId: string;
 }) {
-  const register = useRegisterQuote(request.id);
-  const update = useUpdateQuote(request.id);
+  const spoken = name === "service_unit_price" ? "Preço da mão de obra" : label;
+  return (
+    <FormField
+      control={control}
+      name={name}
+      label={label}
+      note={note}
+      description={description}
+      render={({ field, controlProps }) => (
+        <MoneyInput
+          {...controlProps}
+          {...(unit ? { "aria-label": `${spoken}, ${unit}`, suffix: unit } : {})}
+          aria-describedby={[controlProps["aria-describedby"], totalId].filter(Boolean).join(" ")}
+          name={field.name}
+          ref={field.ref}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+}
+
+function ItemFields({ control }: { control: FormControl }) {
+  return (
+    <>
+      <FormField
+        control={control}
+        name="item"
+        label="O que comprar"
+        render={({ field, controlProps }) => (
+          <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} className="max-sm:h-11" />
+        )}
+      />
+      <FormField
+        control={control}
+        name="amount"
+        label="Quantidade"
+        render={({ field, controlProps, fieldState }) => (
+          <QuantityInput
+            {...controlProps}
+            base="decimal"
+            units={PURCHASE_UNITS}
+            stackOnPhone
+            name={field.name}
+            ref={field.ref}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            unitInvalid={fieldState.error?.message === DECIMAL_QUANTITY_MESSAGES.unit}
+          />
+        )}
+      />
+    </>
+  );
+}
+
+function MoreFields({ control, startOpen, children }: { control: FormControl; startOpen: boolean; children?: React.ReactNode }) {
+  const [opened, setOpened] = useState(startOpen);
+  const { errors } = useFormState({ control, name: ["quantity", "notes", "service_unit_price"] });
+  const { unit } = useWatch({ control, name: "amount" });
+  const open = opened || Boolean(errors.quantity || errors.notes || errors.service_unit_price);
+  return (
+    <Collapsible open={open} onOpenChange={setOpened}>
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+          <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
+          Mais campos
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 pt-2">
+        <FormField
+          control={control}
+          name="quantity"
+          label="Quantidade nesta loja"
+          description="Preencha só se for diferente, como em um kit."
+          render={({ field, controlProps }) => (
+            <QuantityInput
+              {...controlProps}
+              base="decimal"
+              units={PURCHASE_UNITS.filter((option) => option.value === unit)}
+              unitLabel="Unidade nesta loja"
+              name={field.name}
+              ref={field.ref}
+              value={{ quantity: field.value, unit }}
+              onChange={(next) => field.onChange(next.quantity)}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        {children}
+        <FormField
+          control={control}
+          name="notes"
+          label="Anotação"
+          render={({ field, controlProps }) => (
+            <Textarea
+              {...controlProps}
+              {...field}
+              rows={2}
+              maxLength={LONG_TEXT_MAX}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.stopPropagation();
+              }}
+            />
+          )}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function changesOf(quote: Quote, values: QuoteValues): UpdateQuoteBody {
+  const next = {
+    store_name: values.store_name,
+    link: values.link,
+    model: values.model,
+    product_unit_price: values.product_unit_price ?? 0,
+    service_unit_price: values.service_unit_price ?? 0,
+    freight: values.freight ?? 0,
+    quantity: values.quantity,
+    notes: values.notes,
+  };
+  return Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== quote[name as keyof typeof next]));
+}
+
+function newQuoteBody(values: QuoteValues) {
+  return {
+    store_name: values.store_name,
+    product_unit_price: values.product_unit_price ?? 0,
+    service_unit_price: values.service_unit_price ?? 0,
+    ...(values.link ? { link: values.link } : {}),
+    ...(values.model ? { model: values.model } : {}),
+    ...(values.freight ? { freight: values.freight } : {}),
+    ...(values.quantity ? { quantity: values.quantity } : {}),
+    ...(values.notes ? { notes: values.notes } : {}),
+  };
+}
+
+type FormProps = {
+  request: PurchaseRequest | null;
+  quote: Quote | null;
+  changes: readonly RequestChange[];
+  marked: boolean;
+  task: QuoteTask | null;
+  onUnanswered?: (body: RegisterPurchaseRequestBody) => Promise<Unanswered>;
+  onDone: (saved: PurchaseRequest | null, focusStore: string | null) => void;
+  onKept: (saved: PurchaseRequest) => void;
+  onClose: () => void;
+  onRefresh: (keep: boolean) => void;
+};
+
+function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone, onKept, onClose, onRefresh }: FormProps) {
+  const registerRequest = useRegisterPurchaseRequest();
+  const register = useRegisterQuote(request?.id ?? "");
+  const update = useUpdateQuote(request?.id ?? "");
+  const me = useMe();
   const canSuggest = useCan("quote:read");
-  const stale = useStaleError({ notFoundToast: true, onNotFound: onRefresh });
+  const stale = useStaleError({ notFoundToast: true, onNotFound: () => onRefresh(false), version: request?.version, keepsForm: true });
   const again = useRef(false);
   const [status, setStatus] = useState("");
-  const [version, setVersion] = useState(request.version);
+  const [unanswered, setUnanswered] = useState<{ body: RegisterPurchaseRequestBody; message: string } | null>(null);
   const totalId = useId();
-  const unit = perUnit(request.unit);
   const form = useForm<QuoteInput, unknown, QuoteValues>({
     resolver: zodResolver(quoteSchema),
     mode: "onTouched",
-    defaultValues: quote
-      ? { store_name: quote.store_name, product_unit_price: quote.product_unit_price, service_unit_price: quote.service_unit_price }
-      : EMPTY,
+    defaultValues: defaultsOf(request, quote, task),
+    values: defaultsOf(request, quote, task),
+    resetOptions: { keepDirtyValues: true },
   });
-
-  const [product, service] = useWatch({ control: form.control, name: ["product_unit_price", "service_unit_price"] });
+  const [amount, product, service] = useWatch({ control: form.control, name: ["amount", "product_unit_price", "service_unit_price"] });
+  const unit = amount.unit ? perUnit(amount.unit) : undefined;
   const priced = cents(product) > 0 || cents(service) > 0;
 
+  const requestId = request?.id;
   useEffect(() => {
-    form.setFocus("store_name");
-  }, [form]);
+    form.setFocus(requestId ? "store_name" : "item");
+  }, [form, requestId]);
+
+  const reload = async (body: RegisterPurchaseRequestBody, error: unknown): Promise<boolean> => {
+    const outcome = (await onUnanswered?.(body)) ?? "unknown";
+    setUnanswered(outcome === "unknown" ? { body, message: errorMessage(error) } : null);
+    if (outcome !== "saved") return false;
+    notify.success("Cotação adicionada.");
+    onDone(null, null);
+    return true;
+  };
+
+  const registerFirst = async (values: QuoteValues) => {
+    const body: RegisterPurchaseRequestBody = {
+      task_id: task?.id,
+      item: values.item,
+      quantity: values.amount.quantity,
+      unit: values.amount.unit,
+      requested_by: me.data?.name ?? "",
+      quote: newQuoteBody(values),
+    };
+    try {
+      const saved = await registerRequest.mutateAsync(body);
+      notify.success("Cotação adicionada.");
+      onDone(saved, null);
+    } catch (error) {
+      if (isApiError(error) && error.code === NETWORK_ERROR_CODE && (await reload(body, error))) return;
+      throw error;
+    }
+  };
 
   const onSubmit = async (values: QuoteValues) => {
-    const product = values.product_unit_price ?? 0;
-    const service = values.service_unit_price ?? 0;
-    if (quote) {
-      const body: UpdateQuoteBody = {
-        ...(values.store_name !== quote.store_name ? { store_name: values.store_name } : {}),
-        ...(product !== quote.product_unit_price ? { product_unit_price: product } : {}),
-        ...(service !== quote.service_unit_price ? { service_unit_price: service } : {}),
-      };
+    if (request && quote) {
+      const body = changesOf(quote, values);
       if (Object.keys(body).length === 0) {
         onClose();
         return;
       }
       await stale.run(async () => {
-        const saved = await update.mutateAsync({ quoteId: quote.id, body: { ...body, version } });
-        notify.success("Cotação corrigida.");
+        const saved = await update.mutateAsync({ quoteId: quote.id, body: { ...body, version: request.version } });
+        notify.success(marked && saved.mark === null ? MARK_FELL : "Cotação corrigida.");
         onDone(saved, quote.id);
       });
+      return;
+    }
+    if (!request) {
+      await stale.run(() => registerFirst(values));
       return;
     }
     const keepOpen = again.current;
     again.current = false;
     await stale.run(async () => {
-      const saved = await register.mutateAsync({
-        store_name: values.store_name,
-        product_unit_price: product,
-        service_unit_price: service,
-        version,
-      });
+      const saved = await register.mutateAsync({ ...newQuoteBody(values), version: request.version });
       if (!keepOpen) {
-        notify.success("Cotação registrada.");
+        notify.success(task ? "Cotação adicionada." : "Cotação registrada.");
         onDone(saved, saved.quotes?.at(-1)?.id ?? null);
         return;
       }
-      setVersion(saved.version);
+      onKept(saved);
       const lowest = lowestAnnouncement(saved.quotes ?? []);
-      setStatus(
-        [`Cotação da ${values.store_name} registrada. Formulário limpo.`, lowest].filter(Boolean).join(" "),
-      );
-      form.reset(EMPTY);
+      setStatus([`Cotação da ${values.store_name} registrada. Formulário limpo.`, lowest].filter(Boolean).join(" "));
+      form.reset(defaultsOf(request, null, task));
       form.setFocus("store_name");
     });
   };
 
+  const labor = (
+    <PriceField
+      control={form.control}
+      name="service_unit_price"
+      label="Mão de obra"
+      unit={unit}
+      totalId={totalId}
+      note={priced ? blankNote(quote?.service_unit_price, service) : undefined}
+      description="Pode ficar em R$ 0,00 o que a loja não cobra. Informe pelo menos um dos dois."
+    />
+  );
+
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+    <Form
+      form={form}
+      onSubmit={onSubmit}
+      apiErrors={request ? QUOTE_ERRORS : FIRST_QUOTE_ERRORS}
+      warnOnLeave={false}
+      className="gap-4"
+    >
+      {request ? null : <ItemFields control={form.control} />}
       <FormField
         control={form.control}
         name="store_name"
@@ -182,53 +441,53 @@ function QuoteForm({
       />
       <FormField
         control={form.control}
-        name="product_unit_price"
-        label="Preço do produto"
-        note={priced ? blankNote(quote?.product_unit_price, product) : undefined}
+        name="link"
+        label="Link"
         render={({ field, controlProps }) => (
-          <MoneyInput
-            {...controlProps}
-            aria-label={`Preço do produto, ${unit}`}
-            aria-describedby={[controlProps["aria-describedby"], totalId].filter(Boolean).join(" ")}
-            name={field.name}
-            ref={field.ref}
-            value={field.value}
-            onChange={field.onChange}
-            onBlur={field.onBlur}
-            suffix={unit}
-          />
+          <Input {...controlProps} {...field} inputMode="url" autoComplete="off" maxLength={LONG_TEXT_MAX} className="max-sm:h-11" />
         )}
       />
       <FormField
         control={form.control}
-        name="service_unit_price"
-        label="Mão de obra"
-        note={priced ? blankNote(quote?.service_unit_price, service) : undefined}
-        description="Pode ficar em R$ 0,00 o que a loja não cobra. Informe pelo menos um dos dois."
+        name="model"
+        label="Produto ou modelo"
         render={({ field, controlProps }) => (
-          <MoneyInput
-            {...controlProps}
-            aria-label={`Preço da mão de obra, ${unit}`}
-            aria-describedby={[controlProps["aria-describedby"], totalId].filter(Boolean).join(" ")}
-            name={field.name}
-            ref={field.ref}
-            value={field.value}
-            onChange={field.onChange}
-            onBlur={field.onBlur}
-            suffix={unit}
-          />
+          <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} className="max-sm:h-11" />
         )}
       />
-      <TotalLine request={request} control={form.control} id={totalId} />
+      <PriceField
+        control={form.control}
+        name="product_unit_price"
+        label="Preço por unidade"
+        unit={unit}
+        totalId={totalId}
+        note={priced ? blankNote(quote?.product_unit_price, product) : undefined}
+      />
+      {task ? null : labor}
+      <PriceField control={form.control} name="freight" label="Frete" totalId={totalId} />
+      <MoreFields
+        control={form.control}
+        startOpen={Boolean(quote && (quote.quantity || quote.notes || (task && quote.service_unit_price > 0)))}
+      >
+        {task ? labor : null}
+      </MoreFields>
+      <TotalLine control={form.control} id={totalId} />
       <p role="status" className="sr-only">
         {status}
       </p>
-      <StaleAlert message={stale.message} onRefresh={onRefresh} />
+      <ChangedAlert changes={changes} />
+      <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
+      {unanswered ? (
+        <ErrorAlert
+          message={unanswered.message}
+          onRetry={() => void reload(unanswered.body, new Error(unanswered.message))}
+        />
+      ) : null}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
           {BACK_LABEL}
         </Button>
-        {quote ? null : (
+        {quote || !request ? null : (
           <SubmitButton
             variant="secondary"
             pendingLabel="Salvando…"
@@ -242,6 +501,7 @@ function QuoteForm({
         )}
         <SubmitButton
           pendingLabel="Salvando…"
+          disabled={unanswered !== null}
           onClick={() => {
             again.current = false;
           }}
@@ -255,23 +515,30 @@ function QuoteForm({
 }
 
 export function QuoteDialog({
-  request,
-  quote = null,
+  request: live,
+  quote: liveQuote = null,
+  marked = false,
+  task = null,
   open,
   onOpenChange,
   onSaved,
+  onUnanswered,
   onRefresh,
   onCloseAutoFocus,
 }: {
-  request: QuoteRequest | null;
+  request: PurchaseRequest | null;
   quote?: Quote | null;
+  marked?: boolean;
+  task?: QuoteTask | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved?: (saved: PurchaseRequest, quoteId: string | null) => void;
+  onSaved?: (saved: PurchaseRequest | null, quoteId: string | null) => void;
+  onUnanswered?: (body: RegisterPurchaseRequestBody) => Promise<Unanswered>;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const { request, quote, changes, keepWithNext, adopt } = useFrozenRequest(live, liveQuote, open);
   const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -283,15 +550,21 @@ export function QuoteDialog({
       >
         <DialogHeader>
           <DialogTitle>{quote ? "Corrigir cotação" : "Adicionar cotação"}</DialogTitle>
-          <DialogDescription>{request ? requestSummary(request) : ""}</DialogDescription>
+          <DialogDescription>{request ? requestSummary(request) : (task?.title ?? "")}</DialogDescription>
         </DialogHeader>
-        {open && request ? (
+        {open && (request || task) ? (
           <QuoteForm
             request={request}
             quote={quote}
+            changes={changes}
+            marked={marked}
+            task={task}
+            onUnanswered={onUnanswered}
+            onKept={adopt}
             onClose={close}
-            onRefresh={() => {
-              close();
+            onRefresh={(keep) => {
+              if (keep) keepWithNext();
+              else close();
               onRefresh();
             }}
             onDone={(saved, quoteId) => {
@@ -306,8 +579,8 @@ export function QuoteDialog({
 }
 
 export function RemoveQuoteDialog({
-  request,
-  quote,
+  request: live,
+  quote: liveQuote,
   open,
   onOpenChange,
   onRemoved,
@@ -322,6 +595,7 @@ export function RemoveQuoteDialog({
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
+  const { request, quote } = useFrozenRequest(live, liveQuote, open);
   const remove = useRemoveQuote(request.id);
   const last = (request.quotes?.length ?? 0) === 1;
   return (
@@ -329,7 +603,7 @@ export function RemoveQuoteDialog({
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
-      title={quote ? `Remover a cotação da ${quote.store_name}?` : ""}
+      title={quote ? `Remover a cotação (${quote.store_name})?` : ""}
       description={[
         "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.",
         last ? "Este é o último: o pedido volta para Aguardando." : null,
@@ -339,9 +613,10 @@ export function RemoveQuoteDialog({
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       cancelLabel={BACK_LABEL}
-      codes={["conflict", "purchase_request_choice_made", "purchase_request_bought", "purchase_request_canceled"]}
+      codes={["purchase_request_choice_made", "purchase_request_bought", "purchase_request_canceled"]}
+      blockingCodes={{ conflict: null }}
       onError={(error) => {
-        if (isApiError(error) && error.status === 404) onRefresh();
+        if (isApiError(error) && (error.status === 404 || error.code === "conflict")) onRefresh();
       }}
       onConfirm={async () => {
         if (!quote) return;

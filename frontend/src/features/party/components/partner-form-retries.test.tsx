@@ -37,6 +37,7 @@ const partner: RegisterCase = {
   submit: "Cadastrar parceiro",
   done: "Parceiro cadastrado.",
   link: { name: "Ver parceiros (abre em outra aba)", href: "/parceiros" },
+  trail: "Parceiros",
   withoutList: ["partner:create"],
   detail: "/parceiros",
   list: "/parceiros",

@@ -275,6 +275,41 @@ async fn ac14c_a_reverted_input_purchase_answers_for_the_account_it_keeps(pool: 
 }
 
 #[sqlx::test]
+async fn a_purchase_redone_after_it_was_read_refuses_the_expense_of_the_old_value(pool: PgPool) {
+    let world = World::start(pool).await;
+    let request = world.bought().await;
+    let path = format!("/purchase-requests/{request}");
+    let seen = world.ok("GET", &path, None).await["version"].clone();
+    let payable = |amount: i64, version: &Value| {
+        let mut body = world.payable_of(&request, amount);
+        body["purchase_request_version"] = version.clone();
+        body
+    };
+
+    world
+        .ok("POST", &format!("{path}/undo-buy"), Some(json!({})))
+        .await;
+    world
+        .ok(
+            "POST",
+            &format!("{path}/buy"),
+            Some(json!({ "store_name": "Loja C", "amount": 2 * TOTAL, "bought_by": "Ana" })),
+        )
+        .await;
+    let (status, refused) = world
+        .call("POST", "/titles", Some(payable(TOTAL, &seen)))
+        .await;
+    let now = world.ok("GET", &path, None).await["version"].clone();
+    let title = world
+        .ok("POST", "/titles", Some(payable(2 * TOTAL, &now)))
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "purchase_request_changed");
+    assert_eq!(title["purchase_request_id"], request.as_str());
+}
+
+#[sqlx::test]
 async fn a_payable_naming_the_request_is_its_expense_from_the_register_to_the_last_payment(
     pool: PgPool,
 ) {

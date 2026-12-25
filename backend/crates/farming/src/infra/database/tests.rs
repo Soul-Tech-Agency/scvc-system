@@ -891,7 +891,7 @@ async fn the_planting_yields_leave_out_a_field_without_a_colheita(pool: PgPool) 
     for (seed, final_grams) in [(&s, 60_000), (&s, 1_500), (&other, 9_000)] {
         let record = harvest_record(seed, 1_000_000, final_grams);
         records
-            .register(&record, &action(seed.company_id, record.id()))
+            .register(&record, &action(seed.company_id, record.id()), None)
             .await
             .unwrap();
     }

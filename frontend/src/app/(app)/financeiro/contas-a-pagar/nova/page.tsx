@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { FreshPage } from "@/components/shared/fresh-page";
-import { TitleCreatePage } from "@/features/finance/components/title-form";
+
+import { PayableCreateView } from "./payable-create-view";
 
 export const metadata: Metadata = { title: "Nova conta a pagar" };
 
@@ -10,7 +11,7 @@ export default function PayableCreateRoute() {
   return (
     <FreshPage>
       <Suspense>
-        <TitleCreatePage kind="payable" />
+        <PayableCreateView />
       </Suspense>
     </FreshPage>
   );

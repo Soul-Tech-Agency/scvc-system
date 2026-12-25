@@ -120,7 +120,7 @@ Call: `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[
 |---|---|---|
 | Cadastrar contrato de sócio (pending "Cadastrando…") | 201: toast "Contrato de sócio {número} cadastrado." and goes to its page | `POST /partner-contracts` |
 | Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to its page | `PATCH /partner-contracts/{id}` with `{ version, …changed fields }` |
-| Cancelar | back to where the person came from; the leave guard of 6.20 asks first when something was typed | none |
+| Cancelar | back to where the person came from; the leave guard of 6.20 asks first when something was typed; a new one without `partner_contract:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **Submitting:**
 - **Double submit:** the button is disabled from the first click until the answer.

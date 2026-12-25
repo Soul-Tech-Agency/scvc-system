@@ -222,7 +222,7 @@ The API lets some things change only while nothing happened to the contract. The
 | Cadastrar contrato de serviço (pending "Cadastrando…") | 201: toast "Contrato de serviço {número} cadastrado." and goes to the contract's page | `POST /service-contracts` (`finance_service_contract_register`): the body has exactly the fields of the table (`number` only when typed; never `waives_withdrawal_fee` or `waives_withdrawal_fee_until`: the API answers 400 since W1), `payment_term_days` or `payment_due_on` as the modality says, `lines[]` with `base_moisture` only for the per-point line; **never a trading field and never a read-only one** (AC-4) |
 | Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to the contract's page | `PATCH /service-contracts/{id}` (`finance_service_contract_update`) with `{ version, …changed fields }` |
 | Continuar, Voltar, Conferir, Editar (new) | as 6.20 | none |
-| Cancelar | back to the list (new) or to the contract (edit); the leave guard of 6.3 asks first | none |
+| Cancelar | back to the list (new) or to the contract (edit); the leave guard of 6.3 asks first; a new one without `service_contract:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The first service contract a company ever registers also makes two ordinary categories, "Receita de limpeza" and "Receita de secagem" (AC-13); the form says nothing about it, and the statement's category field offers them (`service-statement-form.md`).
 

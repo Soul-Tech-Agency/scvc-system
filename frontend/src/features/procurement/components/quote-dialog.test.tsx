@@ -19,12 +19,12 @@ configure({ asyncUtilTimeout: 5_000 });
 const BLANK = "Este campo ficou em branco e será salvo como R$ 0,00.";
 
 function renderDialog(quote: Quote | null) {
-  renderPage(<QuoteDialog request={quoting()} quote={quote} open onOpenChange={() => {}} onRefresh={() => {}} />, {
+  renderPage(<QuoteDialog request={quoting(quote ? { quotes: [quote] } : {})} quote={quote} open onOpenChange={() => {}} onRefresh={() => {}} />, {
     membership: BUYER,
   });
 }
 
-const product = () => screen.findByRole("textbox", { name: "Preço do produto, por saco" });
+const product = () => screen.findByRole("textbox", { name: "Preço por unidade, por saco" });
 const service = () => screen.findByRole("textbox", { name: "Preço da mão de obra, por saco" });
 
 describe("QuoteDialog", () => {
@@ -74,7 +74,7 @@ describe("QuoteDialog", () => {
     await user.clear(await product());
     expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(await screen.findByText("Informe o preço do produto ou do serviço.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe o preço por unidade.")).toBeInTheDocument();
     expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
   });
 

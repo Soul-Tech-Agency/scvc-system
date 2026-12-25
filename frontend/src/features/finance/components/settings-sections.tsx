@@ -52,7 +52,7 @@ export const SETTINGS_SECTION_TEXTS = {
   confirmLabel: "Mudar sócios",
   termsTitle: "Prazos de pagamento",
   termsSentence:
-    "Servem só para calcular a folga na capacidade de recebimento. Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
+    "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   buyer: "Prazo do comprador",
   buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
   producer: "Prazo do produtor",
@@ -62,7 +62,7 @@ export const SETTINGS_SECTION_TEXTS = {
     "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
-    "O painel só calcula a folga quando os dois prazos estão informados. Os prazos não mudam o vencimento das contas.",
+    "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
   businessDays: "dias úteis",
   notInformed: "Não informado",
   saved: "Alterações salvas.",
