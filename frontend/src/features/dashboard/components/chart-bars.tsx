@@ -43,7 +43,7 @@ function NameAndValue({
     <>
       <span
         data-card-clamp={clamps ? "" : undefined}
-        className={cn("min-w-0 flex-1 wrap-anywhere", className, clamps && "lg:line-clamp-1")}
+        className={cn("min-w-0 flex-1 wrap-anywhere", className, clamps && "lg:line-clamp-1 lg:break-all")}
       >
         {name}
       </span>
@@ -115,7 +115,7 @@ function Bar({ value, high, low, isRest }: { value: number; high: number; low: n
         />
       )}
       {low < 0 ? (
-        <span className="absolute -inset-y-1 border-l border-input" style={{ left: percent(low) }} />
+        <span className="absolute top-0 -bottom-0.5 border-l border-input" style={{ left: percent(low) }} />
       ) : null}
     </span>
   );
@@ -166,7 +166,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
             >
               <span
                 data-card-clamp={fills ? "" : undefined}
-                className={cn("wrap-anywhere", fills && "lg:line-clamp-1")}
+                className={cn("wrap-anywhere", fills && "lg:line-clamp-1 lg:break-all")}
               >
                 {name}
               </span>
