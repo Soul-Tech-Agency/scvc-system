@@ -93,7 +93,7 @@ test.describe("Sending a baixa again after the answer was lost", () => {
   async function openDialog(page: Page, amount: string) {
     await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toContainText("Sicredi Principal");
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toContainText("Sicredi Principal");
     await dialog.getByRole("textbox", { name: "Valor pago" }).fill(amount);
     return dialog;
   }

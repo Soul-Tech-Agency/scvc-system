@@ -12,9 +12,10 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 
+import { cardKeys } from "../api/keys";
 import { useTitle, type Title } from "../api/titles";
-import { TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts, serveTitle } from "../test/helpers";
+import { CASH_ID, TITLE_ID, aCashBox, aDebitCard, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -30,7 +31,7 @@ const CONFLICT = "Esta conta foi alterada por outra pessoa. Atualize e tente de 
 const TOTAL = 184_000;
 const OFFERED_ID = "01960000-0000-7000-8000-0000000000c9";
 
-type Body = { title_id: string; amount: number; version: number };
+type Body = { title_id: string; account_id: string; card_id?: string; amount: number; version: number };
 type Answer = "sent" | "dropped" | "dropped before saving";
 
 function serveSettlements(kind: "payable" | "receivable" = "payable") {
@@ -118,7 +119,7 @@ async function openDialog() {
   await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
   const dialog = await screen.findByRole("dialog", { name: /^Dar baixa em/ });
   await waitFor(() =>
-    expect(within(dialog).getByRole("combobox", { name: /Pagar com a conta|Receber na conta/ })).toHaveTextContent(
+    expect(within(dialog).getByRole("combobox", { name: /Pagar com|Receber na conta/ })).toHaveTextContent(
       "Sicredi Principal",
     ),
   );
@@ -312,7 +313,7 @@ describe("SettlementDialog: sending again", () => {
     renderPage(<Page />);
     const dialog = await openDialog();
     await lose(world, dialog);
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
     await give(dialog);
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
@@ -327,13 +328,72 @@ describe("SettlementDialog: sending again", () => {
     const info = vi.spyOn(notify, "info");
     renderPage(<Page />);
     const dialog = await openDialog();
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
     await lose(world, dialog);
     await give(dialog);
     await closed();
 
     expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.saved.size).toBe(1);
+  });
+
+  async function openWithCard() {
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    const dialog = await screen.findByRole("dialog", { name: /^Dar baixa em/ });
+    await pickPayer(dialog, /^Cartão da oficina/);
+    return dialog;
+  }
+
+  async function pickPayer(dialog: HTMLElement, option: RegExp) {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  }
+
+  it("says a baixa paid with a card was already saved, and moves the money once", async () => {
+    const world = serveSettlements();
+    serveCards([aDebitCard()]);
+    const info = vi.spyOn(notify, "info");
+    renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog);
+    await give(dialog);
+    await closed();
+
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.sent[0].body.card_id).toBe(aDebitCard().id);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.paid).toBe(TOTAL);
+  });
+
+  it.each([
+    ["another card is chosen", null],
+    ["the card changed account", [aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" })]],
+    ["the card was removed", []],
+  ])("asks after a lost answer when %s", async (_case, cardsNow) => {
+    const world = serveSettlements();
+    serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
+    serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog);
+    if (cardsNow === null) {
+      await pickPayer(dialog, /^Cartão do posto/);
+    } else {
+      serveCards(cardsNow);
+      await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    }
+    if (cardsNow?.length === 0) {
+      const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+      await waitFor(() => expect(field).not.toHaveTextContent("Cartão da oficina"));
+      await give(dialog);
+      expect(world.sent).toHaveLength(1);
+      await pickPayer(dialog, /^Sicredi Principal/);
+    }
+    await give(dialog);
+
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    expect(world.sent[1].key).toBe(world.sent[0].key);
     expect(world.saved.size).toBe(1);
   });
 
@@ -502,7 +562,7 @@ describe("SettlementDialog: sending again", () => {
   });
 
   async function chooseOffered(dialog: HTMLElement) {
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
   }
 

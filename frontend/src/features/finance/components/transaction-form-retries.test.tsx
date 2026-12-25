@@ -227,11 +227,14 @@ describe("TransactionFormPage: sending again", () => {
     await lose(world, submit);
     unmount();
 
-    start();
+    const { queryClient } = start();
     await type();
     await lose(world, submit);
+    const read = vi.spyOn(queryClient, "invalidateQueries");
     await press(submit);
     await alertSays(ALREADY_SAVED);
+    const keys = read.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([financeAccountKeys.all, transactionKeys.all]));
     expect(screen.getByRole("link", { name: "Ver lançamentos (abre em outra aba)" })).toBeInTheDocument();
     expect(info).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();

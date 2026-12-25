@@ -137,7 +137,7 @@ const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registra
 async function fillSettlement(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
-  await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toContainText("Caixa Reenvio");
+  await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toContainText("Caixa Reenvio");
   await dialog.getByRole("textbox", { name: "Valor pago" }).fill("500,00");
   return dialog.getByRole("button", { name: "Dar baixa", exact: true });
 }
@@ -310,6 +310,50 @@ test("the comprovante of a baixa whose answer was lost goes once, to the baixa s
   expect(await world.money()).toEqual({ movements: 3, balance: -150_000 });
 });
 
+test("a baixa paid with a card whose answer was lost pays once, also after a reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  const world = await setup(page);
+  const bankId = await world.create("/accounts", {
+    name: "Banco do cartão",
+    kind: "bank",
+    opening_balance: 0,
+    opening_on: "2026-01-01",
+    bank: { bank_code: "001", branch: "0001", number: "0000-0" },
+  });
+  const cardId = await world.create("/cards", {
+    kind: "debit",
+    name: "Cartão da oficina",
+    brand: "Bandeira Exemplo",
+    last_digits: "0042",
+    bank_account_id: bankId,
+  });
+  const titleId = await world.newTitle();
+  const paid = async () => ({
+    cards: (await world.read<{ card: Row | null }[]>("/transactions?per_page=100")).map(({ card }) => card?.id),
+    balance: await world.balance(bankId),
+  });
+  const after = (count: number) => ({ cards: Array(count).fill(cardId), balance: -50_000 * count });
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, `/financeiro/contas-a-pagar/${titleId}`);
+    await sendTwice(page, {
+      path: "/settlements",
+      reload,
+      afterReload: REUSED,
+      fill: async () => {
+        await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
+        const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
+        await choose(dialog, page, "Pagar com", /^Cartão da oficina/);
+        await dialog.getByRole("textbox", { name: "Valor pago" }).fill("500,00");
+        return dialog.getByRole("button", { name: "Dar baixa", exact: true });
+      },
+    });
+    expect(await paid()).toEqual(after(saved));
+  }
+  await registerAsNew(page);
+  await expect(page.getByText("Baixa registrada.")).toBeVisible();
+  expect(await paid()).toEqual(after(3));
+});
+
 test("a payment from another company's account whose answer was lost pays once, also after a reload", async ({ page }) => {
   test.setTimeout(120_000);
   const world = await setup(page);
@@ -333,7 +377,7 @@ test("a payment from another company's account whose answer was lost pays once, 
       afterReload: REUSED,
       fill: async () => {
         const submit = await fillSettlement(page);
-        await choose(page.getByRole("dialog"), page, "Pagar com a conta", /Cartão Parceira/);
+        await choose(page.getByRole("dialog"), page, "Pagar com", /Cartão Parceira/);
         return submit;
       },
     });

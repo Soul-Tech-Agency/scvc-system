@@ -105,7 +105,7 @@ The transfer, desktop:
 
 ## Sending again
 
-The three kinds follow `title-form.md`, "Sending again", with one key for the form (`/transactions`): changing the kind or an account after a lost answer is an edit, and keeps it. A transfer is one record with two sides: one key covers both, and "Registrar como novo" makes both again. After a lost answer the lançamentos and the accounts are read again, so both balances are current. If the form was left before the answer, the three tell it in a toast.
+The three kinds follow `title-form.md`, "Sending again", with one key for the form (`/transactions`): changing the kind or an account after a lost answer is an edit, and keeps it. A transfer is one record with two sides: one key covers both, and "Registrar como novo" makes both again. After a lost answer, or when the record was already saved, the lançamentos and the accounts are read again, so both balances are current. If the form was left before the answer, the three tell it in a toast.
 
 - **A 200 in any other case** (the form was reloaded or opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't clear the form or leave it: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver lançamentos" and "Registrar como novo". The key is kept until "Registrar como novo".
 - **Known limit:** while a key is pending, a second lançamento identical to the first on purpose is taken as the first sent again. In the form that lost the first answer it gets the toast, and sending it once more registers it; in a form opened again, "Registrar como novo" registers it.

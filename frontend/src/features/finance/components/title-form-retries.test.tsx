@@ -175,11 +175,13 @@ describe("TitleCreatePage: sending again", () => {
     await loseAnswer(world);
     first.unmount();
 
-    open();
+    const { queryClient } = open();
     await fill();
     await loseAnswer(world);
+    const read = vi.spyOn(queryClient, "invalidateQueries");
     await press(SUBMIT);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(read).toHaveBeenCalledWith({ queryKey: titleKeys.lists() });
     expect(info).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);

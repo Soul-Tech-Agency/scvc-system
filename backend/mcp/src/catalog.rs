@@ -258,7 +258,7 @@ impl Catalog {
                 };
                 let ok = &operation["responses"]["200"];
                 let created = &operation["responses"]["201"];
-                let result = if ok.is_null() || created.is_null() {
+                let result = if ok.is_null() || created.is_null() || !takes_retries(operation) {
                     ok
                 } else {
                     created
@@ -449,6 +449,15 @@ fn expand<'a>(doc: &'a Value, schema: &'a Value, depth: usize, path: &mut Vec<&'
     }
 }
 
+/// Whether the operation answers a retry with its 200 (`Idempotency-Key`).
+fn takes_retries(operation: &Value) -> bool {
+    operation["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|param| param["in"] == "header" && param["name"] == "Idempotency-Key")
+}
+
 fn resolve(doc: &Value, schema: &Value) -> Value {
     let resolved = match schema["$ref"]
         .as_str()
@@ -514,6 +523,16 @@ mod tests {
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
         }
+    }
+
+    #[test]
+    fn an_operation_without_retries_is_summed_up_by_its_200() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+
+        assert_eq!(
+            json!(catalog().get("weighing_ticket_register").unwrap().summary),
+            doc["paths"]["/tickets"]["post"]["responses"]["200"]["description"]
+        );
     }
 
     #[test]

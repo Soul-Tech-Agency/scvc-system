@@ -52,8 +52,9 @@ pub struct Transfer {
     pub transfer_id: Uuid,
     pub outgoing: Transaction,
     pub incoming: Transaction,
-    pub from_account_name: String,
-    pub to_account_name: String,
+    /// `None` for an account purged since.
+    pub from_account_name: Option<String>,
+    pub to_account_name: Option<String>,
 }
 
 pub struct TransferBetweenAccountsResponse {
@@ -128,15 +129,13 @@ impl TransferBetweenAccountsUseCase {
         })
     }
 
-    async fn account_name(&self, actor: &Actor, id: Uuid) -> Result<String, UseCaseError> {
+    async fn account_name(&self, actor: &Actor, id: Uuid) -> Result<Option<String>, UseCaseError> {
         Ok(self
             .repositories
             .accounts
             .find_any(actor.company_id(), id)
             .await?
-            .ok_or(UseCaseError::NotFound("account"))?
-            .name()
-            .to_string())
+            .map(|account| account.name().to_string()))
     }
 
     async fn save(
@@ -188,8 +187,8 @@ impl TransferBetweenAccountsUseCase {
             transfer_id,
             outgoing,
             incoming,
-            from_account_name: from.name().to_string(),
-            to_account_name: to.name().to_string(),
+            from_account_name: Some(from.name().to_string()),
+            to_account_name: Some(to.name().to_string()),
         })
     }
 }
