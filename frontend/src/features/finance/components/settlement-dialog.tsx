@@ -356,6 +356,18 @@ function SettlementForm({
     if (isEarlierRecordError(error.code)) void refresh();
   };
 
+  const placeNotFound = async (error: ApiError) => {
+    const titleStillThere = await queryClient
+      .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
+      .then(() => true)
+      .catch((reason: unknown) => !isNotFound(reason));
+    if (titleStillThere) return;
+    notify.error(error.message);
+    void refresh();
+    onCancel();
+    throw error;
+  };
+
   const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
     let alreadySaved: boolean;
     try {
@@ -380,18 +392,7 @@ function SettlementForm({
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
           void readTitle();
         }
-        if (isNotFound(error)) {
-          const titleStillThere = await queryClient
-            .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
-            .then(() => true)
-            .catch((reason: unknown) => !isNotFound(reason));
-          if (!titleStillThere) {
-            notify.error(error.message);
-            void refresh();
-            onCancel();
-            throw error;
-          }
-        }
+        if (isNotFound(error)) await placeNotFound(error);
         if (error.code === "account_not_offered" || isNotFound(error)) {
           form.setValue("account", null);
           void queryClient.invalidateQueries({ queryKey: OFFERED_KEY });
@@ -455,9 +456,15 @@ function SettlementForm({
           void queryClient.invalidateQueries({ queryKey: cardKeys.all });
         }
         if (isNotFound(error)) {
-          notify.error(error.message);
-          void refresh();
-          onCancel();
+          await placeNotFound(error);
+          form.setValue("account", null);
+          void queryClient.invalidateQueries({ queryKey: cardKeys.all });
+          void queryClient.invalidateQueries({ queryKey: financeAccountKeys.all });
+          throw new ApiError({
+            status: 422,
+            code: "account_not_offered",
+            message: INTERCOMPANY_TEXTS.notAvailable,
+          });
         }
       }
       throw error;
