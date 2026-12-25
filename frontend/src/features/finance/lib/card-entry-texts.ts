@@ -70,7 +70,7 @@ export function carriedText(carry: { amount: number; parts: number; first_due_on
 }
 
 export function toCarryText(open: number): string {
-  return `Falta pagar ${formatMoney(open)}. Tudo isso sai desta fatura e entra na próxima.`;
+  return `Falta pagar ${formatMoney(open)}. Tudo isso vai para a próxima fatura ou, em partes iguais, para as próximas.`;
 }
 
 export function shiftText(shift: number): string | null {
