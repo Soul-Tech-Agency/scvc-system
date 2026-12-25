@@ -576,11 +576,11 @@ function EmployeeCreate() {
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
       if (error.code === "employee_exists") {
-        const message =
-          answerLostFor.current === person.id
-            ? `${person.name} já está em Funcionários. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou.`
-            : `O cadastro de ${person.name} foi salvo. ${error.message}`;
-        throw new ApiError({ ...error, message });
+        if (answerLostFor.current !== person.id) throw error;
+        throw new ApiError({
+          ...error,
+          message: `${person.name} já está em Funcionários. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou.`,
+        });
       }
       const employeeText = lost ? "não sabemos se o funcionário também foi" : "o funcionário não";
       throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas ${employeeText}. ${error.message}` });

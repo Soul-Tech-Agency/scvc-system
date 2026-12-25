@@ -157,7 +157,7 @@ flowchart TD
 |---|---|
 | Submitting | the button "Cadastrando…" (or "Salvando…") with `Spinner`; the step disabled |
 | 409 `partner_document_in_use` (no `field`) | under the CPF, with the focus on it: "Já existe um parceiro com este CPF nesta companhia." and the line "Confira o CPF; se estiver certo, peça a quem tem acesso a Parceiros para marcá-lo como Funcionário." |
-| 409 `employee_exists` | `Alert` destructive in the step of the button: "O cadastro de {nome} foi salvo. {mensagem da API}", and the link "Ver os funcionários" (`/funcionarios?parceiro={partner_id}&situacao=todos`); without `employee:read`, "Peça a quem vê Funcionários para conferir." instead of the link |
+| 409 `employee_exists` | `Alert` destructive in the step of the button: the API's message alone, "Esta pessoa já é funcionário ativo desta companhia.", and the link "Ver os funcionários" (`/funcionarios?parceiro={partner_id}&situacao=todos`); without `employee:read`, "Peça a quem vê Funcionários para conferir." instead of the link |
 | 409 `employee_exists` for the person whose `POST /employees` got no answer in this same form | the same, with "{nome} já está em Funcionários. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou." |
 | 422 `partner_not_employee` | `Alert` destructive in step 2 with the API's message, "Marque esta pessoa como Funcionário no cadastro de parceiros." (it should not happen: the form sets the type) |
 | 422 `invalid` | the API's message under the field in `field`, back to its step (6.20) |
