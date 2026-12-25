@@ -7974,6 +7974,8 @@ export interface components {
              * @description `null` for what was already owed when the card started and for the rest of another bill
              */
             occurred_on: string | null;
+            /** @description Of a payroll title or category, or a refund of one, whoever reads it */
+            payroll: boolean;
             reversed: boolean;
             /** Format: uuid */
             settlement_id: string | null;

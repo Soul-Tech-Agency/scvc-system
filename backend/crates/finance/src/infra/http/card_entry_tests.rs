@@ -1033,6 +1033,29 @@ async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: Pg
 
     api.bought_as("Impostos", &card, 5_000, "2026-02-21").await;
     let bill = api.bill_due(&card, "2026-03-05").await;
+    for (granted, refund) in [
+        (reads, "Pagamento de pessoal"),
+        (None, "Reembolso no cartão"),
+    ] {
+        let (_, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        let lines: BTreeSet<(&str, bool)> = answer["data"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| {
+                (
+                    line["description"].as_str().unwrap(),
+                    line["payroll"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            BTreeSet::from([(refund, true), ("Outra conta", false)])
+        );
+    }
     api.pay(&bill, payment(&bank, 1, 4_800, "2026-03-05")).await;
     let restricted = async |granted: Option<&'static [&'static str]>| {
         let (_, answer) = api
