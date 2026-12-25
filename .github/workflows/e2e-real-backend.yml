@@ -173,6 +173,9 @@ jobs:
           path: ${{ runner.temp }}/built
           merge-multiple: true
 
+      - name: Start Postgres
+        run: bash .github/scripts/start-postgres.sh scvc-ci-real-backend 5432
+
       - name: Set the clock to the day the specs are dated for
         if: matrix.clock
         env:
@@ -181,9 +184,6 @@ jobs:
           awk -v now="$(date +%s)" '{ printf "%d\n", now - $1 }' /proc/uptime > "$RUNNER_TEMP/started-at"
           sudo timedatectl set-ntp false
           sudo date --utc --set "$CLOCK"
-
-      - name: Start Postgres
-        run: bash .github/scripts/start-postgres.sh scvc-ci-real-backend 5432
 
       - name: Start the API (it runs the migrations first)
         working-directory: backend
