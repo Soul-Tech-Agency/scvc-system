@@ -89,14 +89,7 @@ impl Http {
 
     async fn save_categories(&self, kit: &Kit) {
         let mut changes = audited();
-        changes.categories = kit
-            .store
-            .state()
-            .categories
-            .clone()
-            .into_iter()
-            .map(Stored::New)
-            .collect();
+        changes.categories = vec![Stored::New(kit.expense())];
         repositories(&self.pool)
             .unit_of_work
             .commit(changes)
