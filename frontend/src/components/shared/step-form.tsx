@@ -49,6 +49,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { addressSettled } from "@/lib/address-settled";
 import {
   draftKey,
   draftSnapshot,
@@ -78,6 +80,7 @@ export const RESTART_DIALOG = {
   confirm: RESTART_LABEL,
 };
 export const DRAFT_SAVE_DELAY_MS = 1_000;
+export const ADDRESS_WAIT_LIMIT_MS = 1_500;
 
 export function draftSavedText(savedAt: string): string {
   return `Guardado em ${formatDateTimeText(savedAt)}.`;
@@ -709,6 +712,9 @@ function StepFormSteps<
     await form
       .handleSubmit(
         async (submitted) => {
+          const companyAtClick = getActiveCompanyId();
+          await addressSettled(ADDRESS_WAIT_LIMIT_MS);
+          if (getActiveCompanyId() !== companyAtClick) return;
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";

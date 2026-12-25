@@ -89,6 +89,23 @@ async function goToThirdPage(page: Page, hold: () => Promise<void>): Promise<voi
   await next.click();
 }
 
+async function goToLastStep(page: Page, harvest: string, hold: () => Promise<void>): Promise<void> {
+  await walkToDelivery(page, harvest);
+  await hold();
+  await page.getByRole("button", { name: "Voltar", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Troca por insumos (opcional)" })).toBeVisible();
+  await continueTo(page, "Entrega");
+  await continueTo(page, "Corretor e classificação (opcional)");
+}
+
+async function checkTheCompanyLater(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const later = Date.now() + 60_000;
+    Date.now = () => later;
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
 const emptyPage = () => ({ status: 200, body: { data: [], meta: { page: 3, per_page: 20, total: 80, totals: COMMISSION_TOTALS } } });
 
 test.describe("The page always reaches the sign-in when the session ends", () => {
@@ -100,12 +117,7 @@ test.describe("The page always reaches the sign-in when the session ends", () =>
       SIGN_IN,
       { "POST /contracts": lost },
     );
-    await walkToDelivery(page, world.harvest.name);
-    await hold();
-    await page.getByRole("button", { name: "Voltar", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 2, name: "Troca por insumos (opcional)" })).toBeVisible();
-    await continueTo(page, "Entrega");
-    await continueTo(page, "Corretor e classificação (opcional)");
+    await goToLastStep(page, world.harvest.name, hold);
     const answer = page.waitForResponse((response) => response.status() === 401);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
     await answer;
@@ -205,13 +217,71 @@ test.describe("The page always follows the company", () => {
     await goToThirdPage(page, hold);
     gone = true;
     const answer = page.waitForResponse((response) => new URL(response.url()).pathname === "/company" && response.status() === 404);
-    await page.evaluate(() => {
-      const later = Date.now() + 60_000;
-      Date.now = () => later;
-      window.dispatchEvent(new Event("visibilitychange"));
-    });
+    await checkTheCompanyLater(page);
     await answer;
     await letTheAddressLand();
     await expect(page).toHaveURL(/\/companhias\?retorno=%2Ffinanceiro%2Fcomissoes%3Fpagina%3D3$/);
+  });
+
+  for (const listed of [true, false]) {
+    test(`from the notice of a removed company that ${listed ? "is still" : "is no longer"} in the list of companies`, async ({ page }) => {
+      const removed = aCompany({
+        id: owner.id,
+        purge: {
+          status: "scheduled",
+          purge_at: "2099-01-10T12:00:00Z",
+          requested_by: "u1",
+          requested_by_name: "Luan Dias",
+        },
+      });
+      let gone = false;
+      const { hold, letTheAddressLand } = await openHeld(page, LIST, PICKER, {
+        ...commissionPages(emptyPage),
+        "GET /companies": () => ({ status: 200, body: pageOf(gone && !listed ? [farm] : [removed, farm]) }),
+        "GET /company": () =>
+          gone
+            ? { status: 404, body: errorBody("not_found", "Registro não encontrado.") }
+            : { status: 200, body: { data: removed } },
+      });
+      await goToThirdPage(page, hold);
+      gone = true;
+      await checkTheCompanyLater(page);
+      await page.getByRole("alertdialog").getByRole("button", { name: "Escolher outra companhia" }).click();
+      await letTheAddressLand();
+      await expect(page).toHaveURL(/\/companhias(\?retorno=[^&]*)?$/);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    });
+  }
+});
+
+test.describe("The page always leaves the form after a save", () => {
+  const RECORD = `/comercial/contratos/${worldOf(SHORT).purchaseFixed.id}`;
+
+  test("when the save is answered while the step is still going to the address", async ({ page }) => {
+    test.slow();
+    const { world, arrivals, hold, letTheAddressLand } = await openHeld(page, "/comercial/contratos/novo?tipo=sale", RECORD, {});
+    await goToLastStep(page, world.harvest.name, hold);
+    await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+    await letTheAddressLand();
+    await expect(page).toHaveURL(new RegExp(`${RECORD}$`));
+    expect(arrivals).toHaveLength(1);
+  });
+
+  test("and a double click while the step is still going to the address sends one save", async ({ page }) => {
+    test.slow();
+    let saves = 0;
+    const { world, hold, letTheAddressLand } = await openHeld(page, "/comercial/contratos/novo?tipo=sale", RECORD, {
+      "POST /contracts": () => {
+        saves += 1;
+        return { status: 201, body: { data: worldOf(SHORT).purchaseFixed } };
+      },
+    });
+    await goToLastStep(page, world.harvest.name, hold);
+    await page.getByRole("button", { name: "Cadastrar contrato" }).dblclick();
+    await expect(page.getByRole("button", { name: "Cadastrando…" })).toBeDisabled();
+    expect(saves).toBe(0);
+    await letTheAddressLand();
+    await expect(page).toHaveURL(new RegExp(`${RECORD}$`));
+    expect(saves).toBe(1);
   });
 });
