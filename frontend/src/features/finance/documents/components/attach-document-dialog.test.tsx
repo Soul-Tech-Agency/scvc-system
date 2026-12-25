@@ -198,7 +198,7 @@ describe("AttachDocumentDialog", () => {
     await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
     await chooseType(root, "Outro");
     await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
-    expect(await within(root).findByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toBeInTheDocument();
+    expect(await within(root).findByText("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.")).toBeInTheDocument();
     expect(within(root).getByText("a.pdf")).toBeInTheDocument();
     expect(within(root).getByRole("button", { name: "Anexar" })).toBeEnabled();
   });

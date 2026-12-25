@@ -1,4 +1,7 @@
 import { isApiError } from "@/lib/api/api-error";
+import { isUploadError, percentOf } from "@/lib/api/chunked-upload";
+
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 
 import type { DuplicateHit } from "../api/types";
 import { FILE_MESSAGES } from "./labels";
@@ -15,6 +18,8 @@ export const ATTACH_TEXTS = {
 
 export type AttachFailure =
   | { kind: "network"; message: string }
+  | { kind: "canceled"; message: string }
+  | { kind: "interrupted"; message: string; percent: number }
   | { kind: "forbidden"; message: string }
   | { kind: "gone"; message: string }
   | { kind: "duplicate"; message: string; hits: DuplicateHit[] }
@@ -33,8 +38,14 @@ function hitsOf(error: unknown): DuplicateHit[] {
 }
 
 export function classifyAttachError(error: unknown): AttachFailure {
+  if (error instanceof DOMException && error.name === "AbortError") return { kind: "canceled", message: UPLOAD_TEXTS.canceled };
   if (!isApiError(error)) return { kind: "alert", message: "Erro interno. Tente novamente." };
   const { code, status, message, field } = error;
+  if (isUploadError(error)) {
+    if (error.outcome === "interrupted") return { kind: "interrupted", message, percent: percentOf(error.snapshot) };
+    if (error.outcome === "refused") return { kind: "field", field: "file", message };
+    return { kind: "alert", message };
+  }
   if (code === "network") return { kind: "network", message };
   if (status === 403) return { kind: "forbidden", message: ATTACH_TEXTS.forbidden };
   if (status === 404) return { kind: "gone", message: ATTACH_TEXTS.notFound };

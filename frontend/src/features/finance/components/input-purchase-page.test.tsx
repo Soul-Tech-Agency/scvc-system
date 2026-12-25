@@ -85,6 +85,9 @@ describe("InputPurchasePage", () => {
     serveNoInvoices();
     serveInputPurchase(() => anInputPurchase({ title_has_settlements: true, title_status: "partial" }));
     serveMovements(() => [entry]);
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
     renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
     expect(
       await screen.findByText(
@@ -93,7 +96,7 @@ describe("InputPurchasePage", () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" });
-    expect(dialog).toHaveTextContent("A conta a pagar desta compra tem baixa.");
+    expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa\./)).toBeInTheDocument();
   });
 
   it("explains a canceled and an undone purchase", async () => {

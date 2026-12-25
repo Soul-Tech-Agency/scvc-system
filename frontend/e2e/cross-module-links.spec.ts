@@ -70,7 +70,7 @@ test.describe("ticket to freight, across weighing and finance", () => {
 
     await expect(page).toHaveURL(new RegExp(`/financeiro/fretes\\?ticket=${posted.id}$`));
     await expect(page.getByRole("heading", { level: 1, name: "Fretes" })).toBeVisible();
-    expect(calls.some((call) => call.startsWith("GET /freights"))).toBe(true);
+    await expect.poll(() => calls.some((call) => call.startsWith("GET /freights"))).toBe(true);
   });
 
   test("offers only the freight links the permissions allow", async ({ page }) => {

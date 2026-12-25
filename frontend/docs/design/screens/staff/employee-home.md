@@ -74,6 +74,7 @@ Phone, 360 px (the design; wider screens only center it):
 - **A night shift:** an Entrada still open from yesterday is listed first, under the line "Em andamento desde ontem, 22:00.", and the next punch is a Saída. After 24 hours it is "Marcação incompleta" and the next punch starts a new Entrada.
 - **Ponto de hoje, with no punch yet:** "Você ainda não registrou o ponto hoje."
 - Each punch row is the role word, then the time at the right (`text-lg`, `tabular-nums`), with the mark `Ajustado` (6.9, staff) when a manager changed or added it. A pair over 12 hours shows the mark **Jornada com mais de 12 horas** under its Saída, and the day still counts it in full. A disregarded punch is not listed here (it is in "Meu ponto").
+- **The result of a tap is always seen:** when its `Alert` appears, the page scrolls it to the middle of the screen, so on a short phone (360 × 560) it is never behind the sticky bar.
 - Desktop and tablet (from 768 px): the same column, `max-w-md`, centered; the button is not sticky but sits at the end of the column.
 
 ## Components

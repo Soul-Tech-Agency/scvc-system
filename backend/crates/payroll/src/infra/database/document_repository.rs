@@ -109,6 +109,24 @@ async fn insert_link(conn: &mut PgConnection, link: &RunDocument) -> Result<(), 
     Ok(())
 }
 
+impl LinkRow {
+    fn into_pair(self, company_id: Uuid) -> Result<(RunDocument, Document), RepositoryError> {
+        let document = self.document.into_document().map_err(corrupt)?;
+        let link = RunDocument::restore(
+            self.link_id,
+            company_id,
+            self.run_id,
+            document.id(),
+            self.attached_by,
+            self.attached_at,
+            self.detached_at
+                .zip(self.detached_by)
+                .map(|(at, by)| Stamp { at, by }),
+        );
+        Ok((link, document))
+    }
+}
+
 #[async_trait]
 impl DocumentRepository for PgDocumentRepository {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
@@ -141,21 +159,7 @@ impl DocumentRepository for PgDocumentRepository {
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(|row| {
-                let document = row.document.into_document().map_err(corrupt)?;
-                let link = RunDocument::restore(
-                    row.link_id,
-                    company_id,
-                    row.run_id,
-                    document.id(),
-                    row.attached_by,
-                    row.attached_at,
-                    row.detached_at
-                        .zip(row.detached_by)
-                        .map(|(at, by)| Stamp { at, by }),
-                );
-                Ok((link, document))
-            })
+            .map(|row| row.into_pair(company_id))
             .collect()
     }
 
@@ -171,6 +175,46 @@ impl DocumentRepository for PgDocumentRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn attach_once(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "SELECT 1 FROM payroll.runs WHERE company_id = $1 AND id = $2 FOR NO KEY UPDATE",
+        )
+        .bind(link.company_id())
+        .bind(link.run_id())
+        .execute(&mut *tx)
+        .await?;
+        let attached: Option<LinkRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT l.id AS link_id, l.run_id, l.attached_by, l.attached_at, l.detached_at,
+                    l.detached_by, {DOCUMENT_COLUMNS}
+             FROM payroll.run_documents l
+             JOIN payroll.documents d ON d.company_id = l.company_id AND d.id = l.document_id
+             WHERE l.company_id = $1 AND l.run_id = $2 AND l.detached_at IS NULL
+               AND d.sha256 = $3 AND d.purged_at IS NULL
+             ORDER BY l.attached_at, l.id
+             LIMIT 1"
+        )))
+        .bind(link.company_id())
+        .bind(link.run_id())
+        .bind(document.sha256())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(attached) = attached {
+            tx.rollback().await?;
+            return attached.into_pair(link.company_id()).map(Some);
+        }
+        insert_document(&mut tx, document).await?;
+        insert_link(&mut tx, link).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(None)
     }
 
     async fn is_saved(
@@ -248,7 +292,7 @@ mod tests {
         unsaved: Unsaved,
     }
 
-    async fn in_flight(pool: &PgPool) -> InFlight {
+    async fn in_flight(pool: &PgPool, staged: bool) -> InFlight {
         let (company_id, run_id) = (Uuid::now_v7(), Uuid::now_v7());
         sqlx::query(
             "INSERT INTO payroll.runs (id, company_id, competence, run_type, created_by, created_at)
@@ -272,6 +316,13 @@ mod tests {
         .unwrap();
         let link = RunDocument::new(company_id, run_id, document.id(), company_id, Utc::now());
         let mut attach = pool.begin().await.unwrap();
+        if staged {
+            sqlx::query("SELECT 1 FROM payroll.runs WHERE id = $1 FOR NO KEY UPDATE")
+                .bind(run_id)
+                .execute(&mut *attach)
+                .await
+                .unwrap();
+        }
         insert_document(&mut attach, &document).await.unwrap();
         insert_link(&mut attach, &link).await.unwrap();
         let key = document.storage_key();
@@ -286,6 +337,7 @@ mod tests {
                 },
                 files,
                 &document,
+                None,
             ),
             storage,
             key,
@@ -295,27 +347,29 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn a_commit_in_progress_is_waited_for_before_its_file_is_judged(pool: PgPool) {
         migrate(&pool).await;
-        for commits in [true, false] {
-            let flight = in_flight(&pool).await;
-            let confirmation = tokio::spawn(flight.unsaved.confirm());
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            assert!(!confirmation.is_finished());
+        for staged in [true, false] {
+            for commits in [true, false] {
+                let flight = in_flight(&pool, staged).await;
+                let confirmation = tokio::spawn(flight.unsaved.confirm());
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                assert!(!confirmation.is_finished(), "staged: {staged}");
 
-            if commits {
-                flight.attach.commit().await.unwrap();
-            } else {
-                flight.attach.rollback().await.unwrap();
+                if commits {
+                    flight.attach.commit().await.unwrap();
+                } else {
+                    flight.attach.rollback().await.unwrap();
+                }
+
+                assert_eq!(confirmation.await.unwrap(), commits, "staged: {staged}");
+                assert_eq!(flight.storage.object(&flight.key).is_some(), commits);
             }
-
-            assert_eq!(confirmation.await.unwrap(), commits);
-            assert_eq!(flight.storage.object(&flight.key).is_some(), commits);
         }
     }
 
     #[sqlx::test(migrations = false)]
     async fn a_commit_that_outlasts_the_wait_keeps_the_file(pool: PgPool) {
         migrate(&pool).await;
-        let flight = in_flight(&pool).await;
+        let flight = in_flight(&pool, true).await;
 
         assert!(!flight.unsaved.confirm().await);
 

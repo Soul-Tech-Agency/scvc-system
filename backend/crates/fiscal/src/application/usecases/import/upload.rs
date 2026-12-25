@@ -65,6 +65,59 @@ pub struct UploadImportFileUseCase {
     deps: Arc<ImportDeps>,
 }
 
+/// An object stored before its row. Until `saved`, dropping it (an early return, or the request
+/// was interrupted) deletes the object in the background, only when the database has no record.
+struct Unsaved {
+    deps: Arc<ImportDeps>,
+    company_id: Uuid,
+    import_id: Uuid,
+    file_id: Uuid,
+    key: String,
+    done: bool,
+}
+
+impl Unsaved {
+    fn saved(mut self) {
+        self.done = true;
+    }
+
+    /// For an object that surely has no record.
+    async fn discard(mut self) {
+        if self.deps.storage.delete(&self.key).await.is_err() {
+            tracing::warn!(import_file_id = %self.file_id, code = "import_object_orphan", "staged object left for the company purge");
+        }
+        self.done = true;
+    }
+
+    async fn discard_unless_saved(mut self) {
+        delete_unrecorded(
+            &self.deps,
+            self.company_id,
+            self.import_id,
+            self.file_id,
+            std::slice::from_ref(&self.key),
+        )
+        .await;
+        self.done = true;
+    }
+}
+
+impl Drop for Unsaved {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let deps = self.deps.clone();
+            let (company_id, import_id, file_id) = (self.company_id, self.import_id, self.file_id);
+            let key = std::mem::take(&mut self.key);
+            runtime.spawn(async move {
+                delete_unrecorded(&deps, company_id, import_id, file_id, &[key]).await;
+            });
+        }
+    }
+}
+
 pub fn media_of(media: MediaType) -> Option<ImportMedia> {
     match media {
         MediaType::Xml => Some(ImportMedia::Xml),
@@ -217,6 +270,14 @@ impl UploadImportFileUseCase {
                 })
                 .boxed()
         };
+        let unsaved = Unsaved {
+            deps: self.deps.clone(),
+            company_id: actor.company_id(),
+            import_id: batch.id,
+            file_id,
+            key: key.clone(),
+            done: false,
+        };
         let stored = self.deps.storage.put(&key, counted).await;
         let (size, sha256, kept, over) = {
             let mut state = tally.lock().map_err(|_| too_large(media))?;
@@ -233,7 +294,7 @@ impl UploadImportFileUseCase {
             )
         };
         if let Err(error) = stored {
-            self.forget(&key, file_id).await;
+            unsaved.discard().await;
             return Err(if over { too_large(media) } else { error });
         }
 
@@ -250,7 +311,7 @@ impl UploadImportFileUseCase {
                     .iter()
                     .any(|entry| entry.import_id == batch.id && entry.request_hash != sha256)
                 {
-                    self.forget(&key, file_id).await;
+                    unsaved.discard().await;
                     return Err(idempotency_reused());
                 }
                 Some((caller, idempotency_key))
@@ -358,23 +419,17 @@ impl UploadImportFileUseCase {
         let changes = match changed {
             Ok(changes) => changes,
             Err(error) => {
-                delete_unrecorded(
-                    &self.deps,
-                    actor.company_id(),
-                    batch.id,
-                    file_id,
-                    std::slice::from_ref(&key),
-                )
-                .await;
+                unsaved.discard_unless_saved().await;
                 return Err(error);
             }
         };
         let (answer, shown) = match changes.found {
             Some(same) => {
-                self.forget(&key, file_id).await;
+                unsaved.discard().await;
                 (UploadAnswer::SameBytes, same)
             }
             None => {
+                unsaved.saved();
                 let inserted = changes.inserts.into_iter().next().unwrap_or(row);
                 let answer = if inserted.media == ImportMedia::Zip {
                     UploadAnswer::Expanding
@@ -391,11 +446,5 @@ impl UploadImportFileUseCase {
             answer,
             data: row_json(&shown, &enrichment, &documents),
         })
-    }
-
-    async fn forget(&self, key: &str, file_id: Uuid) {
-        if self.deps.storage.delete(key).await.is_err() {
-            tracing::warn!(import_file_id = %file_id, code = "import_object_orphan", "staged object left for the company purge");
-        }
     }
 }

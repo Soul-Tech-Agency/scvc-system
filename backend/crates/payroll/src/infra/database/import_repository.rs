@@ -266,6 +266,7 @@ mod tests {
                 Record::Import(Arc::new(PgImportRepository::new(pool.clone()))),
                 storage.clone(),
                 &document,
+                None,
             );
             let mut holder = pool.begin().await.unwrap();
             sqlx::query("LOCK TABLE outbox.events IN ACCESS EXCLUSIVE MODE")

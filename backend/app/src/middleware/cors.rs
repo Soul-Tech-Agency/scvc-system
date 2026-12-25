@@ -21,6 +21,7 @@ pub fn layer(allowed_origins: &[HeaderValue]) -> CorsLayer {
             HeaderName::from_static("x-company-id"),
             // Sent by the document uploads and the invoice-import file uploads to retry safely.
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("part-sha256"),
         ])
         .expose_headers([
             HeaderName::from_static(request_id::HEADER),

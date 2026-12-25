@@ -185,7 +185,7 @@ function AccessForm({
         if (!canReadMembers) {
           return fieldError(`${error.message} Peça a quem vê Membros para ligar a conta a este funcionário.`);
         }
-        const members = await queryClient.fetchQuery({ queryKey: memberKeys.all, queryFn: ({ signal }) => fetchMembers(signal), staleTime: 0 });
+        const members = await queryClient.fetchQuery({ queryKey: memberKeys.all, queryFn: ({ signal }) => fetchMembers(signal), staleTime: 0, networkMode: "always" });
         const member = members.find((item) => item.phone === contact);
         if (!member) return fieldError(error.message);
         return link(member.user_id, false);

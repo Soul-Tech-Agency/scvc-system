@@ -265,7 +265,7 @@ describe("PurchasePage", () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de Soja?" });
-    expect(within(dialog).getByText(/A conta a pagar desta compra tem baixa/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compra estornada."));
     expect(reversed).toEqual([MOVEMENT]);

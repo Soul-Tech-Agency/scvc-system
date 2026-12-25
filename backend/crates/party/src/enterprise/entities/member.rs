@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::Permission;
 use uuid::Uuid;
@@ -84,6 +85,11 @@ impl Member {
         self.created_at
     }
 
+    /// The day the membership began, in Brasília.
+    pub fn joined_on(&self) -> NaiveDate {
+        joined_on(self.created_at)
+    }
+
     pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
         self.deleted_at
     }
@@ -112,6 +118,11 @@ impl Member {
             self.deleted_at = Some(Utc::now());
         }
     }
+}
+
+/// The Brasília day of a membership's `created_at`: the one a termination is compared with.
+pub fn joined_on(created_at: DateTime<Utc>) -> NaiveDate {
+    created_at.with_timezone(&Sao_Paulo).date_naive()
 }
 
 fn check_access(role: Role, permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
@@ -208,6 +219,19 @@ mod tests {
             permissions(values),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_day_a_member_joined_is_brasilias() {
+        for (created_at, day) in [
+            ("2026-10-01T02:59:59Z", "2026-09-30"),
+            ("2026-10-01T03:00:00Z", "2026-10-01"),
+        ] {
+            assert_eq!(
+                joined_on(created_at.parse().unwrap()),
+                day.parse::<NaiveDate>().unwrap()
+            );
+        }
     }
 
     #[test]

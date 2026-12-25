@@ -145,10 +145,14 @@ function TodayPunches({ view }: { view: TodayView }) {
   );
 }
 
+function bringIntoView(element: HTMLElement | null) {
+  element?.scrollIntoView?.({ block: "center" });
+}
+
 function OutcomeAlert({ outcome }: { outcome: Outcome }) {
   if (outcome.kind === "registered") {
     return (
-      <Alert variant="success" role="status">
+      <Alert ref={bringIntoView} variant="success" role="status">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>{`Ponto registrado às ${formatTime(outcome.punch.punched_at)}.`}</AlertTitle>
         <AlertDescription>{outcome.punch.role === "entrada" ? "Entrada" : "Saída"}</AlertDescription>
@@ -156,7 +160,7 @@ function OutcomeAlert({ outcome }: { outcome: Outcome }) {
     );
   }
   return (
-    <Alert variant="destructive" role="alert">
+    <Alert ref={bringIntoView} variant="destructive" role="alert">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{outcome.title}</AlertTitle>
       <AlertDescription>{outcome.text}</AlertDescription>

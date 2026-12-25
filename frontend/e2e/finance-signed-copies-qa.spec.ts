@@ -111,7 +111,7 @@ test.describe("Vias assinadas do contrato", () => {
     await sheet.locator('input[type="file"]').first().setInputFiles(PDF);
     await sheet.getByRole("button", { name: "Enviar" }).click();
     await expect(sheet.getByRole("button", { name: /^Reenviar/ })).toBeVisible();
-    await expect(sheet.getByText(/Sem conexão com o servidor/)).toBeVisible();
+    await expect(sheet.getByText(/O envio foi interrompido. Verifique a conexão e envie o arquivo de novo./)).toBeVisible();
     expect(state.attachments).toHaveLength(0);
     await expectAccessible(page);
   });
