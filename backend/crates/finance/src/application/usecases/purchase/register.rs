@@ -140,7 +140,7 @@ impl RegisterPurchaseUseCase {
         if purchase.value().is_some() != priced || withheld != requested {
             return Err(key_reused());
         }
-        Ok(purchase.as_registered())
+        Ok(purchase.without_later_events())
     }
 
     async fn save(

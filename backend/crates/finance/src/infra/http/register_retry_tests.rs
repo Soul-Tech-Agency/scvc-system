@@ -240,6 +240,14 @@ fn reader(actor: &Actor, granted: &[&str]) -> Actor {
     user(actor.user_id().unwrap(), actor.company_id(), granted)
 }
 
+/// The record of an answer, but `created_at`: the first answer has more digits than the database
+/// keeps.
+fn record(answer: &Value) -> Value {
+    let mut data = answer["data"].clone();
+    assert!(data.as_object_mut().unwrap().remove("created_at").is_some());
+    data
+}
+
 fn uri_of(uri: &str, answer: &Value) -> String {
     format!("{uri}/{}", answer["data"]["id"].as_str().unwrap())
 }
@@ -278,7 +286,7 @@ async fn a_replayed_freight_shows_its_payable_only_to_who_reads(pool: PgPool) {
     let reader = reader(&clerk, &["freight:create", "freight:read"]);
     let shown = case.repeated(&http, &reader, key).await;
 
-    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(record(&shown), record(&saved));
     assert!(saved["data"]["title_id"].is_string());
     assert_eq!(hidden["data"]["title_id"], Value::Null);
     assert_eq!(hidden["data"]["payment"], saved["data"]["payment"]);
@@ -456,7 +464,7 @@ async fn a_replayed_fixation_prices_the_waiting_sales_once(pool: PgPool) {
 
     assert_eq!(saved["data"]["used_quantity"], 60 * SACK);
     assert_eq!(saved["data"]["receivable_amount"], 780_000);
-    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(record(&shown), record(&saved));
     assert_eq!(hidden["data"]["id"], saved["data"]["id"]);
     assert_eq!(hidden["data"]["used_quantity"], 0);
     assert_eq!(hidden["data"]["receivable_id"], Value::Null);
@@ -540,7 +548,7 @@ async fn a_replayed_input_purchase_pays_and_stocks_once(pool: PgPool) {
     let shown = case.repeated(&http, &reader, key).await;
 
     assert_eq!(saved["data"]["title_status"], "settled");
-    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(record(&shown), record(&saved));
     assert_eq!(hidden["data"]["title_status"], Value::Null);
     assert_eq!(hidden["data"]["items"], saved["data"]["items"]);
     assert_eq!(
@@ -651,7 +659,7 @@ async fn a_replayed_salary_cancels_the_automatic_one_once(pool: PgPool) {
         saved["salary_duplicate"]["canceled_payment_ids"],
         json!([launch])
     );
-    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(record(&shown), record(&saved));
     assert_eq!(shown["salary_duplicate"], Value::Null);
     assert_eq!(case.rows(&http).await, before);
     assert_eq!(
@@ -696,7 +704,7 @@ async fn a_replayed_salary_warns_of_a_paid_automatic_one_only_who_reads(pool: Pg
 
     assert_eq!(saved["salary_duplicate"]["outcome"], "warning");
     assert_eq!(shown["salary_duplicate"], saved["salary_duplicate"]);
-    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(record(&shown), record(&saved));
     assert_eq!(hidden["salary_duplicate"], Value::Null);
     assert_eq!(hidden["data"]["title_id"], Value::Null);
     assert_eq!(hidden["data"]["title_status"], Value::Null);
@@ -791,13 +799,13 @@ async fn a_replayed_purchase_moves_the_grain_and_withholds_once(pool: PgPool) {
     assert_eq!(saved["data"]["gross_value"], 1_200_000);
     assert_eq!(saved["data"]["withheld_value"], 19_560);
     assert_eq!(saved["data"]["title_amount"], 1_180_440);
-    let mut expected = saved["data"].clone();
+    let mut expected = record(&saved);
     for (field, value) in expected.as_object_mut().unwrap() {
         if field.starts_with("title_") {
             *value = Value::Null;
         }
     }
-    assert_eq!(hidden["data"], expected);
+    assert_eq!(record(&hidden), expected);
     assert!(shown["data"]["stock_movement_id"].is_string());
     assert_eq!(shown["data"]["competence"], "2026-04-01");
     assert_eq!(shown["data"]["title_id"], saved["data"]["title_id"]);
@@ -808,7 +816,8 @@ async fn a_replayed_purchase_moves_the_grain_and_withholds_once(pool: PgPool) {
     );
     assert_eq!(
         http.count(
-            "SELECT sum(amount)::bigint FROM finance.titles WHERE origin = 'monthly_withholding'"
+            "SELECT sum(i.amount)::bigint FROM finance.installments i
+             JOIN finance.titles t ON t.id = i.title_id WHERE t.origin = 'monthly_withholding'"
         )
         .await,
         19_560
