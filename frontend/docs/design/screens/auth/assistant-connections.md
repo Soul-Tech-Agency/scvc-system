@@ -101,7 +101,7 @@ Order: last used first, never-used last.
 | State | What the person sees |
 |---|---|
 | Loading | 3 skeleton blocks (or rows) under the real title |
-| Empty (own view) | `Empty` icon `Bot`, title "Nenhum assistente conectado", text "Para conectar, abra o Claude, adicione o Marco e escolha as companhias." no button in the app, because the connection starts in Claude |
+| Empty (own view) | `Empty` icon `Bot`, title "Nenhum assistente conectado", text "Para conectar, abra o Claude, adicione o Marco e escolha as companhias." no "Conectar" button, because the connection starts in Claude. With the assistant on and an address from the API, `ConnectorAddress` (`system/app-shell.md` 3.3) shows under the text |
 | Empty (company view) | "Nenhum membro conectou um assistente nesta companhia." |
 | Assistant off for the active company | the `Alert` of the layout; the lists show what exists |
 | Error | `Alert` `destructive` with the API's message and "Tentar de novo" |
@@ -135,6 +135,6 @@ AC-1 (the connection shows the member, the date, each company, and what it may d
 - **Cause for a company that was removed.** The PO fixed three causes (AC-48). `company_removed` has none; proposed "A empresa foi removida". `member` shows "Removida por você" (own removal), also not in AC-48. PO to confirm or change.
 - **"Meus" is not filtered by the active company.** `view=own` returns the member's connections whichever company is active (ADR 0005 Decision 5); backend to confirm.
 - **Member's name.** The owner's list reads `GET /members` and matches `user_id`; the API gives no `user_name`.
-- **Connecting from the app.** Connecting starts in Claude, so there is no "Conectar" button; the empty state tells the steps in one sentence. The address of the MCP server (`MCP_PUBLIC_URL`) shows in a `font-mono` line with a copy button once S10 gives it.
+- **Connecting from the app.** Connecting starts in Claude, so there is no "Conectar" button; the empty state tells the steps in one sentence. The address of the MCP server comes in `connector_url` of `GET /assistant-connections` (2026-12-24) and shows under it.
 - **Widening a connection.** A connection never changes its scope or companies (AC-32, AC-49): to add a company or go to "Acesso completo", the member connects again in Claude and consents again. No "Ampliar" button. Say if the PO wants a hint "Para incluir outra empresa, conecte de novo no Claude." under the companies.
 - **Audit link.** The audit lists filter by connection (`audit/change-records.md`); a row action "Ver o que fez" is not specified here.

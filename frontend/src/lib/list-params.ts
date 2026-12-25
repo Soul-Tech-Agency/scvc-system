@@ -9,6 +9,7 @@ import {
 import { useCallback, useMemo } from "react";
 
 import { cleanSearch } from "@/lib/normalize-search";
+import { useRememberedFilters } from "@/lib/remembered-filters";
 
 export const PAGE_SIZES = [20, 50, 100] as const;
 
@@ -109,6 +110,7 @@ export function useListFilters<TParsers extends UseQueryStatesKeysMap>(
 ): ListFilters<TParsers> {
   const [filters, setValues] = useQueryStates(parsers);
   const resetPage = useResetPage();
+  const { forget } = useRememberedFilters();
 
   const setFilters = useCallback(
     (patch: Partial<Nullable<Values<TParsers>>>) => {
@@ -119,9 +121,10 @@ export function useListFilters<TParsers extends UseQueryStatesKeysMap>(
   );
 
   const clearFilters = useCallback(() => {
+    forget();
     void setValues(null);
     resetPage();
-  }, [setValues, resetPage]);
+  }, [forget, setValues, resetPage]);
 
   const activeKeys = useMemo(
     () =>

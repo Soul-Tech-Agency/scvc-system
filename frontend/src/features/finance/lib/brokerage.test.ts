@@ -15,7 +15,7 @@ import {
   qualitySummary,
   sameItemName,
 } from "./quality";
-import { brokerageCommissionsPath, contractCommissionsPath, originPath, qualityStandardPath } from "./paths";
+import { brokerageCommissionsPath, contractCommissionsPath, originPath } from "./paths";
 import { generatedTitleHint, titleOriginLabel } from "./labels";
 
 function plain(text: string): string {
@@ -101,7 +101,6 @@ describe("quality texts", () => {
     );
     expect(qualityItemCountText(1)).toBe("1 item");
     expect(qualityItemCountText(5)).toBe("5 itens");
-    expect(qualityStandardPath("p")).toBe("/comercial/padroes-de-classificacao/p");
   });
 
   it("compares names ignoring case and spaces, and suggests the laudo's items", () => {

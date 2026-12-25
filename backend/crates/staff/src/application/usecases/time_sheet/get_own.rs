@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
 use super::{Documents, SheetSources, TimeSheetView, time_sheet};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -17,6 +18,7 @@ pub struct GetOwnTimeSheetRequest {
 pub struct GetOwnTimeSheetResponse {
     pub data: TimeSheetView,
     pub server_time: DateTime<Utc>,
+    pub last_punch_id: Option<Uuid>,
 }
 
 pub struct GetOwnTimeSheetUseCase {
@@ -42,10 +44,16 @@ impl GetOwnTimeSheetUseCase {
             .await?
             .ok_or_else(not_an_employee)?;
         let month = Month::parse(&request.month)?;
+        let last_punch_id = self
+            .sources
+            .punches
+            .last_valid(actor.company_id(), employee.id())
+            .await?;
         let data = time_sheet(&self.sources, employee, month, Documents::Shown, now).await?;
         Ok(GetOwnTimeSheetResponse {
             data,
             server_time: now,
+            last_punch_id,
         })
     }
 }

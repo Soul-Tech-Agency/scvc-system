@@ -281,7 +281,7 @@ mod tests {
                 chrono::Utc::now(),
             )),
         )
-        .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+        .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
         .await
         .unwrap()
         .data;

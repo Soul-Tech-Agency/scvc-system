@@ -48,7 +48,10 @@ async function workspace(page: Page): Promise<Workspace> {
       { timeout: 20_000, intervals: [500, 1_000, 2_000] },
     )
     .toBe(201);
-  await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  await page.addInitScript((id) => {
+    window.localStorage.setItem("active_company_id", id);
+    window.sessionStorage.setItem("active_company_id", id);
+  }, companyId);
   return { owner, companyId, request };
 }
 
@@ -339,12 +342,12 @@ function inDays(days: number): string {
 }
 
 test.describe("The weighing, finance, commercial, and purge areas against the real API", () => {
-  test("registers a scale as a grain merchant, starts at the Resumo, and lists the scale", async ({ page }) => {
+  test("registers a scale as a grain merchant, starts at the Dashboard, and lists the scale", async ({ page }) => {
     test.setTimeout(120_000);
     await workspace(page);
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await page.goto("/balanca/tickets");
     await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
 
@@ -412,7 +415,7 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
     await page.getByRole("button", { name: "Dar baixa" }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await page.getByRole("option", { name: /Caixa E2E/ }).click();
     await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.500,00");
     await dialog.getByRole("button", { name: "Dar baixa" }).click();

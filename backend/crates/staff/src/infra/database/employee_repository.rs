@@ -210,6 +210,27 @@ impl EmployeeRepository for PgEmployeeRepository {
         .transpose()
     }
 
+    async fn find_upcoming_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        sqlx::query_as::<_, EmployeeRow>(concat!(
+            select_employees!(),
+            " WHERE company_id = $1 AND user_id = $2 AND deleted_at IS NULL AND admitted_on > $3
+              ORDER BY admitted_on, id
+              LIMIT 1"
+        ))
+        .bind(company_id)
+        .bind(user_id)
+        .bind(today)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(EmployeeRow::into_employee)
+        .transpose()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

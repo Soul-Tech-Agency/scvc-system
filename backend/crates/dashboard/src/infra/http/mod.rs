@@ -461,7 +461,7 @@ fn used_cards(uses: Vec<CardJson>) -> Result<Vec<Card>, LayoutError> {
 fn one_card() -> UseCaseError {
     invalid(
         "card",
-        "Informe um card novo ou o identificador de um card do painel.",
+        "Informe um card novo ou o identificador de um card do dashboard.",
     )
     .into()
 }

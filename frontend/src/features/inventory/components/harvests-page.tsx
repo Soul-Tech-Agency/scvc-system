@@ -29,11 +29,14 @@ import { cropLabel } from "@/lib/product-categories";
 import type { Harvest, HarvestListParams } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
+import { useCanReadHarvestClosings, useHarvestClosingLinks } from "../api/harvest-closings";
 import { useHarvests } from "../api/harvests";
 import { harvestCountText, harvestSeasonText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import { HARVEST_CLOSING_ENTRY_TEXTS } from "./harvest-closing-notice";
+import { HarvestClosingsList } from "./harvest-closings-list";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CropFilter } from "./stock-filters";
@@ -114,31 +117,37 @@ function useHarvestActions() {
   const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("harvest:delete");
-  return (harvest: Harvest, onRemove: () => void): RowAction[] => [
-    { label: canUpdate ? "Editar" : "Ver", href: `/estoque/safras/${harvest.id}` },
-    { label: "Ver custos", href: `/estoque/safras/${harvest.id}/custos` },
-    ...(canSeeBalances ? [{ label: "Ver saldos", href: `/estoque/saldos?safra=${harvest.id}` }] : []),
-    ...(canSeeMovements
-      ? [{ label: "Ver movimentos", href: `/estoque/movimentos?safra=${harvest.id}` }]
-      : []),
-    ...(canSeeContracts
-      ? [
-          {
-            label: "Ver contratos",
-            href: `/comercial/contratos?safra=${harvest.id}&situacao=todos`,
-          },
-        ]
-      : []),
-    ...(canSeeHistory
-      ? [
-          {
-            label: "Ver histórico",
-            href: `/auditoria/alteracoes?entidade=harvest&registro=${harvest.id}`,
-          },
-        ]
-      : []),
-    ...(canDelete ? [{ label: "Remover", onSelect: onRemove, destructive: true as const }] : []),
-  ];
+  const closingLinks = useHarvestClosingLinks();
+  return (harvest: Harvest, onRemove: () => void): RowAction[] => {
+    const { viewHref, closeHref } = closingLinks(harvest.id);
+    return [
+      { label: canUpdate ? "Editar" : "Ver", href: `/estoque/safras/${harvest.id}` },
+      { label: "Ver custos", href: `/estoque/safras/${harvest.id}/custos` },
+      ...(closeHref ? [{ label: HARVEST_CLOSING_ENTRY_TEXTS.close, href: closeHref }] : []),
+      ...(viewHref ? [{ label: HARVEST_CLOSING_ENTRY_TEXTS.view, href: viewHref }] : []),
+      ...(canSeeBalances ? [{ label: "Ver saldos", href: `/estoque/saldos?safra=${harvest.id}` }] : []),
+      ...(canSeeMovements
+        ? [{ label: "Ver movimentos", href: `/estoque/movimentos?safra=${harvest.id}` }]
+        : []),
+      ...(canSeeContracts
+        ? [
+            {
+              label: "Ver contratos",
+              href: `/comercial/contratos?safra=${harvest.id}&situacao=todos`,
+            },
+          ]
+        : []),
+      ...(canSeeHistory
+        ? [
+            {
+              label: "Ver histórico",
+              href: `/auditoria/alteracoes?entidade=harvest&registro=${harvest.id}`,
+            },
+          ]
+        : []),
+      ...(canDelete ? [{ label: "Remover", onSelect: onRemove, destructive: true as const }] : []),
+    ];
+  };
 }
 
 function HarvestsList() {
@@ -319,5 +328,7 @@ function HarvestsList() {
 
 export function HarvestsPage() {
   const canRead = useCan("harvest:read");
-  return canRead ? <HarvestsList /> : <ForbiddenState />;
+  const canReadClosings = useCanReadHarvestClosings();
+  if (canRead) return <HarvestsList />;
+  return canReadClosings ? <HarvestClosingsList /> : <ForbiddenState />;
 }

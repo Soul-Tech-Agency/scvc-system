@@ -9,6 +9,7 @@ use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -142,6 +143,27 @@ pub fn closed_period_of(error: &RepositoryError) -> Option<ClosedPeriod> {
     }
 }
 
+/// ADR 0053 D2: another account or card of the company took the name before this commit.
+pub const ACCOUNT_NAME_IN_USE: &str = "finance.account_name_in_use";
+/// ADR 0053 D2: a card not removed debits the account being removed or changed to another kind.
+pub const ACCOUNT_HAS_CARD: &str = "finance.account_has_card";
+/// ADR 0053 D3: the payment's card was removed before this commit.
+pub const CARD_GONE: &str = "finance.cards.gone";
+/// ADR 0053 D3: the payment's card debits another account since the use case read it.
+pub const CARD_ACCOUNT_CHANGED: &str = "finance.cards.account_changed";
+/// ADR 0053 D2: the bank account of the card being written is gone or no longer a bank's.
+pub const CARD_ACCOUNT_GONE: &str = "finance.cards.account_gone";
+
+/// ADR 0053 D3: the card a payment's transaction is marked with, or `None` to clear the mark. The
+/// mark keeps the account it was made for, which is the transaction's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardMark {
+    pub transaction_id: Uuid,
+    pub company_id: Uuid,
+    pub account_id: Uuid,
+    pub card_id: Option<Uuid>,
+}
+
 /// What a use case that creates a Salário payment saw of that employee's reference month. The
 /// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
 /// with `SALARY_MONTH_CHANGED` if they differ.
@@ -218,6 +240,10 @@ pub struct Changes {
     pub intercompany_payments: Vec<Stored<IntercompanyPayment>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
+    /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
+    pub cards: Vec<Stored<Card>>,
+    /// Written after the transactions; their cards are locked `FOR SHARE` at the same step.
+    pub card_marks: Vec<CardMark>,
     pub transactions: Vec<Stored<Transaction>>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
@@ -332,6 +358,7 @@ impl Changes {
                     .iter()
                     .map(|change| change.entity().company_id()),
             )
+            .chain(self.cards.iter().map(|change| change.entity().company_id()))
             .chain(self.periods.iter().map(|touch| touch.company_id))
             .chain(
                 self.titles

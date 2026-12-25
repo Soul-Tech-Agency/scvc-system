@@ -51,5 +51,5 @@ export const UPLOAD_TEXTS = {
   remove: "Remover da lista",
   cancelNamed: (name: string) => `Cancelar envio de ${name}`,
   retryNamed: (name: string) => `Tentar de novo o envio de ${name}`,
-  restartNamed: (name: string) => `Enviar de novo o envio de ${name}`,
+  restartNamed: (name: string) => `Enviar ${name} de novo`,
 } as const;

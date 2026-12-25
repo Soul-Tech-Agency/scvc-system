@@ -10,7 +10,7 @@ import {
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { categoryReportKeys, freightKeys, titleKeys, type FreightListParams } from "./keys";
+import { freightKeys, titleKeys, type FreightListParams } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
 export type Freight = components["schemas"]["FreightData"];
@@ -68,7 +68,6 @@ function refreshPayables(queryClient: QueryClient, freights: readonly unknown[])
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: freights }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 

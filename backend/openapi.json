@@ -209,7 +209,7 @@
             }
           },
           "409": {
-            "description": "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)",
+            "description": "Another account or card of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -429,7 +429,7 @@
             }
           },
           "422": {
-            "description": "The balance is not zero (`account_has_balance`)",
+            "description": "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -544,7 +544,7 @@
             }
           },
           "409": {
-            "description": "Another account has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)",
+            "description": "Another account or card has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -554,7 +554,7 @@
             }
           },
           "422": {
-            "description": "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)",
+            "description": "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1056,7 +1056,7 @@
             }
           },
           "422": {
-            "description": "The account has transactions, even removed ones (`account_has_transactions`)",
+            "description": "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2473,7 +2473,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies",
+            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies. `connector_url`, in both views, is the public address a member gives Claude to add the connector, or null when there is none",
             "content": {
               "application/json": {
                 "schema": {
@@ -5840,6 +5840,548 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/cards": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's cards not removed, by name. An account of kind `card` is listed in `GET /accounts`, not here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
+        "operationId": "finance_card_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCardBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The bank account doesn't exist in the company, or was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another account or card of the company has this name (`account_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, or an account that is not of kind `bank`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/cards/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such card in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (soft); the payments made with it keep its name"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such card in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only.",
+        "operationId": "finance_card_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCardBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, or an unknown field such as `kind` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The card or the bank account doesn't exist in the company, or was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card changed since `version`, or at the same time (`conflict`); another account or card of the company has this name (`account_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`), as in `POST /cards`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -9330,7 +9872,7 @@
           }
         ],
         "requestBody": {
-          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract without `quality_items` starts with a copy of its product's classification standard (none when the product has none); with them, it takes those (an empty list for none), in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal",
+          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract takes the `quality_items` typed for it, and has none without them; they come in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal",
           "content": {
             "application/json": {
               "schema": {
@@ -16092,6 +16634,16 @@
               }
             }
           },
+          "422": {
+            "description": "The account is linked to an employee whose admission is still to come (`not_admitted_yet`); the message carries his own admission date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -16252,11 +16804,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed",
+            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed; `meta.last_punch_id` is his latest punch not disregarded, whatever its day, or `null`",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimeSheetBody"
+                  "$ref": "#/components/schemas/OwnTimeSheetBody"
                 }
               }
             }
@@ -20056,7 +20608,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)",
+            "description": "Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -50474,7 +51026,7 @@
         },
         "responses": {
           "200": {
-            "description": "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts registered from then on start with a copy of it; the ones already registered keep theirs",
+            "description": "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts never copy it: each one has only the items typed for it",
             "content": {
               "application/json": {
                 "schema": {
@@ -56039,7 +56591,7 @@
             }
           },
           "404": {
-            "description": "The title or the account doesn't exist in the company, or was removed (`not_found`)",
+            "description": "The title, the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56049,7 +56601,7 @@
             }
           },
           "409": {
-            "description": "The title changed since `version`, or at the same time (`conflict`)",
+            "description": "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id` (`card_account_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56374,7 +56926,7 @@
             }
           },
           "404": {
-            "description": "No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`)",
+            "description": "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56384,7 +56936,7 @@
             }
           },
           "409": {
-            "description": "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written",
+            "description": "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written",
             "content": {
               "application/json": {
                 "schema": {
@@ -63003,6 +63555,22 @@
             "$ref": "#/components/parameters/XCompanyId"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RegisterOwnPunchBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed",
@@ -63015,7 +63583,7 @@
             }
           },
           "400": {
-            "description": "No active company (`company_required`)",
+            "description": "No active company (`company_required`) or a malformed body (`bad_request`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -63035,7 +63603,7 @@
             }
           },
           "409": {
-            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again",
+            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again. Or his latest punch isn't `last_punch_id` any more (`punches_changed`): nothing is recorded, read the sheet again",
             "content": {
               "application/json": {
                 "schema": {
@@ -70200,6 +70768,84 @@
           }
         }
       },
+      "CardBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardData"
+          }
+        }
+      },
+      "CardData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "brand",
+          "last_digits",
+          "bank_account_id",
+          "bank_account_name",
+          "version"
+        ],
+        "properties": {
+          "bank_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bank_account_name": {
+            "type": "string",
+            "example": "Banco Exemplo"
+          },
+          "brand": {
+            "type": "string",
+            "example": "Bandeira Exemplo"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "debit"
+          },
+          "last_digits": {
+            "type": "string",
+            "example": "0000"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão Exemplo"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Concurrency token for `PATCH /cards/{id}`",
+            "example": 0
+          }
+        }
+      },
+      "CardListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "CatalogBody": {
         "type": "object",
         "required": [
@@ -72881,6 +73527,13 @@
           "meta"
         ],
         "properties": {
+          "connector_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://mcp.example.com/mcp"
+          },
           "data": {
             "type": "array",
             "items": {
@@ -85526,6 +86179,42 @@
           }
         }
       },
+      "OwnSheetMeta": {
+        "type": "object",
+        "required": [
+          "server_time",
+          "last_punch_id"
+        ],
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The employee's latest punch not disregarded, whatever its day; sent back as `last_punch_id` when he punches"
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OwnTimeSheetBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OwnSheetMeta"
+          }
+        }
+      },
       "OwnerBalanceData": {
         "type": "object",
         "required": [
@@ -87541,6 +88230,29 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PaymentCardData": {
+        "type": "object",
+        "description": "The card of a payment or a statement line (ADR 0053 D3); its last digits come only from `/cards`",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "debit"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão Exemplo"
           }
         }
       },
@@ -91803,6 +92515,44 @@
         },
         "additionalProperties": false
       },
+      "RegisterCardBody": {
+        "type": "object",
+        "description": "A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2)",
+        "required": [
+          "kind",
+          "name",
+          "brand",
+          "last_digits",
+          "bank_account_id"
+        ],
+        "properties": {
+          "bank_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The account of kind `bank` the card debits"
+          },
+          "brand": {
+            "type": "string",
+            "example": "Bandeira Exemplo"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`debit`",
+            "example": "debit"
+          },
+          "last_digits": {
+            "type": "string",
+            "description": "The last 4 digits only",
+            "example": "0000",
+            "pattern": "^[0-9]{4}$"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão Exemplo"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterCategoryBody": {
         "type": "object",
         "required": [
@@ -92859,6 +93609,20 @@
           }
         }
       },
+      "RegisterOwnPunchBody": {
+        "type": "object",
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterPartnerBody": {
         "type": "object",
         "required": [
@@ -93646,6 +94410,14 @@
             "type": "integer",
             "format": "int64",
             "example": 1098000
+          },
+          "card_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Paid with this debit card (ADR 0053 D3): `account_id` must be the bank account it debits now"
           },
           "discount": {
             "type": "integer",
@@ -98563,6 +99335,7 @@
           "kind",
           "account_id",
           "account_name",
+          "card",
           "offset",
           "offset_id",
           "offset_purpose",
@@ -98595,6 +99368,17 @@
           "amount": {
             "type": "integer",
             "format": "int64"
+          },
+          "card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentCardData",
+                "description": "The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -103878,6 +104662,7 @@
           "id",
           "account_id",
           "account_name",
+          "card",
           "direction",
           "amount",
           "occurred_on",
@@ -103921,6 +104706,17 @@
             ],
             "format": "int64",
             "example": 68000
+          },
+          "card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentCardData",
+                "description": "The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "category_id": {
             "type": [
@@ -104325,6 +105121,50 @@
             "example": 14,
             "maximum": 30,
             "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateCardBody": {
+        "type": "object",
+        "properties": {
+          "bank_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For new payments only: the payments already made keep the account they left"
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_digits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last 4 digits only",
+            "example": "0000",
+            "pattern": "^[0-9]{4}$"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The card's version as read",
+            "example": 0
           }
         },
         "additionalProperties": false
@@ -106170,6 +107010,14 @@
             ],
             "format": "int64",
             "example": 5000000
+          },
+          "card_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent keeps the card, `null` clears it; a new `account_id` without it clears it too"
           },
           "discount": {
             "type": [

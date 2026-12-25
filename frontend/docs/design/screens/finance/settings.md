@@ -38,8 +38,7 @@ The page says what each setting does and what saving it will cause, because sett
 | ---------------------------------------------------------------- |
 | Sócios                                                           |
 | O grão guardado para os sócios é da casa, como o da própria      |
-| companhia: não conta como de terceiros na capacidade de          |
-| recebimento nem na posição da safra.                             |
+| companhia: não conta como de terceiros no fechamento de safra.   |
 |                                                                  |
 |   Marco Antonio Martins Ramos                       [ Remover ]  |
 |   Carlos Ribeiro da Silva Neto                      [ Remover ]  |
@@ -102,7 +101,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 - **Needs `partner:read`** to search; an owner always has it. A non-owner never edits.
 - **Empty list** (every company at first): the section's sentence adds "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros." in `text-muted-foreground`.
 
-**Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam." On a farm the sentence leaves out "na conta do que a companhia deve aos produtores, na capacidade de recebimento e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
+**Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra. Os fechamentos de safra que já foram feitos não mudam." On a farm both this text and the sentence of the section say "posição da safra" instead of "fechamento de safra", and this text leaves out "na conta do que a companhia deve aos produtores e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
 
 **Retiradas de sócios sem taxa (#123):** the switch at the end of the section "Sócios" (owner only, applies at once, read-only "Ligado"/"Desligado" for the others) is in `shareholder-withdrawal-exemption.md`, section 1.
 

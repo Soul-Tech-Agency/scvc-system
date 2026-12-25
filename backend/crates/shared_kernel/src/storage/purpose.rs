@@ -174,7 +174,8 @@ impl FromStr for UploadPurpose {
             .find(|purpose| purpose.as_str() == value)
             .ok_or_else(|| DomainError::Invalid {
                 field: "purpose",
-                message: "Tipo de envio inválido.".to_string(),
+                message: "Não foi possível enviar o arquivo. Selecione o arquivo de novo."
+                    .to_string(),
             })
     }
 }

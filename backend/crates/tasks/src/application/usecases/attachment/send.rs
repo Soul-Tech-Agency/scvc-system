@@ -7,7 +7,6 @@ use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::preview::preview;
 use super::{Meter, attachment_state, taken};
 use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
@@ -16,6 +15,7 @@ use crate::enterprise::entities::attachment::{Attachment, AttachmentUpload};
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::brasilia::today;
+use shared_kernel::photo::preview;
 
 const SNIFF_BYTES: usize = 64;
 
@@ -311,7 +311,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::attachment::preview::tests::photo;
+    use crate::application::usecases::attachment::test_photo::photo;
     use crate::application::usecases::fixtures::{World, integration};
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 

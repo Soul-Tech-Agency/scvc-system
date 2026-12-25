@@ -1,0 +1,44 @@
+[
+  {
+    "name": "fixed_price",
+    "company": "full",
+    "record": "purchase_fixed",
+    "free_values": {}
+  },
+  {
+    "name": "to_be_fixed",
+    "company": "full",
+    "record": "purchase_to_be_fixed",
+    "free_values": {}
+  },
+  {
+    "name": "on_delivery",
+    "company": "full",
+    "record": "purchase_on_delivery",
+    "free_values": {}
+  },
+  {
+    "name": "due_date",
+    "company": "full",
+    "record": "purchase_due_date",
+    "free_values": {}
+  },
+  {
+    "name": "term_without_days",
+    "company": "full",
+    "record": "purchase_term_without_days",
+    "free_values": {}
+  },
+  {
+    "name": "blank_registers",
+    "company": "without_profile",
+    "record": "purchase_blank",
+    "free_values": {}
+  },
+  {
+    "name": "without_partner",
+    "company": "blank_address",
+    "record": "purchase_without_partner",
+    "free_values": {}
+  }
+]

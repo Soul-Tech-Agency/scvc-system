@@ -8,7 +8,7 @@ Rules: `backend/crates/weighing/docs/linking.md` (DiscountAlias with its `moistu
 
 The scale applies discounts to a ticket (moisture, impurity, shrinkage, damaged grains, and any other it uses) and sends each with its code and name. A discount kind is not a fixed list: a new one appears here the first time a ticket brings it, with no change to the system.
 
-Discount codes have nothing to link to. They exist so that every kind the scale uses is known and can be totaled by kind. The one thing a person does here is **tell the system which code is the moisture** ("É umidade"). The cost of drying (`screens/drying/cost.md`) counts a ticket with that discount above 0 kg as grain that went through the dryer, so a scale whose moisture code is not marked shows no grain in the dryer.
+Discount codes have nothing to link to. They exist so that every kind the scale uses is known and can be totaled by kind. The one thing a person does here is **tell the system which code is the moisture** ("É umidade"). A service contract that bills drying per moisture point reads the moisture from the discount marked here (`backend/crates/finance/docs/service-contracts.md`), so without a mark that line cannot be worked out.
 
 Several codes of one scale may be marked (a scale can have "Umidade" and "Umidade extra"). Marking changes nothing in a ticket and nothing in the stock: the past and the future tickets are read by the mark at the moment the report is computed.
 
@@ -22,11 +22,12 @@ The ticket correction uses the same codes to let the clerk choose a discount (`t
 | 4 descontos                                                                  |
 | Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui    |
 | sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a      |
-| umidade: é por ele que o custo da secagem sabe quais tickets passaram no     |
-| secador.                                                                     |
+| umidade: é por ele que os contratos de serviço calculam a secagem cobrada    |
+| por ponto de umidade.                                                        |
 |                                                                              |
 | (i) Nenhum desconto está marcado como umidade.                               |
-|     Sem isso, o custo da secagem não conta nenhum grão no secador.           |
+|     Sem isso, os contratos de serviço não conseguem calcular a secagem       |
+|     cobrada por ponto de umidade.                                            |
 |                                                                              |
 | Participantes | Produtos | Descontos                                         |
 |                                                                              |
@@ -55,7 +56,7 @@ A `Switch` is right here, and not a `Checkbox`, because the mark applies at once
 
 ## The notice
 
-An `Alert` (`info`, `role="status"`) between the description and the `SectionNav`: title "Nenhum desconto está marcado como umidade.", text "Sem isso, o custo da secagem não conta nenhum grão no secador." It is drawn when the company has at least one discount code and none is marked. It is read from `GET /discount-aliases?moisture=true&per_page=1` (`meta.total` of 0) and a company-wide `per_page=1` call for the first condition, whatever the filters say. A failed read draws no notice; the list works. Without `discount_alias:update` the second sentence is followed by "Peça a um dono da companhia ou a quem pode editar os descontos para marcar."
+An `Alert` (`info`, `role="status"`) between the description and the `SectionNav`: title "Nenhum desconto está marcado como umidade.", text "Sem isso, os contratos de serviço não conseguem calcular a secagem cobrada por ponto de umidade." It is drawn when the company has at least one discount code and none is marked. It is read from `GET /discount-aliases?moisture=true&per_page=1` (`meta.total` of 0) and a company-wide `per_page=1` call for the first condition, whatever the filters say. A failed read draws no notice; the list works. Without `discount_alias:update` the second sentence is followed by "Peça a um dono da companhia ou a quem pode editar os descontos para marcar."
 
 ## Filters
 
@@ -122,5 +123,4 @@ When the list is filtered to "Só os não marcados" and a row is turned on, it s
 ## Open points
 
 - The `moisture` filter of the list and the `PATCH` are in `backend/crates/weighing/docs/linking.md`; the operation id `weighing_discount_alias_update` follows the module's pattern and is confirmed when the backend is built (the module is in `backend/openapi.json` without them today).
-- Whether this page is worth its place without the drying cost: it now is, because the mark is set here and nowhere else.
-- The page has no way to see which tickets a code touched (the ticket list has no filter by discount). The drying cost report counts them; if the owners ask "which tickets counted as dried?", that is a new filter on tickets, not a change here.
+- The page has no way to see which tickets a code touched (the ticket list has no filter by discount).

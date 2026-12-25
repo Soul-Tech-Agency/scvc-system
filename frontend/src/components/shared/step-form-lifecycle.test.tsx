@@ -2,12 +2,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  ACTIVE_COMPANY_KEY,
-  setActiveCompanyId,
-  subscribeActiveCompany,
-} from "@/lib/active-company";
+import { setActiveCompanyId } from "@/lib/active-company";
 import { clearAllDrafts, DRAFT_PREFIX } from "@/lib/drafts";
+import { otherTabChooses, otherTabSignsOut } from "@/test/other-tab";
 import {
   HARNESS_COMPANY,
   HARNESS_OTHER_COMPANY,
@@ -233,37 +230,23 @@ describe("the draft when the session or the company ends under an open form", ()
     expect(draftKeysInTab()).toEqual([]);
   });
 
-  it("clears the drafts of the company that was left when another tab changes the company", () => {
+  it("keeps the drafts of this tab when another tab changes the company", () => {
+    setActiveCompanyId(HARNESS_COMPANY.id);
     window.sessionStorage.setItem(harnessKey(HARNESS_COMPANY), "{}");
-    window.sessionStorage.setItem(harnessKey(HARNESS_OTHER_COMPANY), "{}");
-    const unsubscribe = subscribeActiveCompany(() => undefined);
 
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: ACTIVE_COMPANY_KEY,
-        oldValue: HARNESS_COMPANY.id,
-        newValue: HARNESS_OTHER_COMPANY.id,
-      }),
-    );
-    unsubscribe();
-
-    expect(draftKeysInTab()).toEqual([harnessKey(HARNESS_OTHER_COMPANY)]);
-  });
-
-  it("keeps the drafts when another tab only chooses the same company again", () => {
-    window.sessionStorage.setItem(harnessKey(HARNESS_COMPANY), "{}");
-    const unsubscribe = subscribeActiveCompany(() => undefined);
-
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: ACTIVE_COMPANY_KEY,
-        oldValue: HARNESS_COMPANY.id,
-        newValue: HARNESS_COMPANY.id,
-      }),
-    );
-    unsubscribe();
+    otherTabChooses(HARNESS_OTHER_COMPANY.id);
 
     expect(draftKeysInTab()).toEqual([harnessKey(HARNESS_COMPANY)]);
+  });
+
+  it("clears every draft of this tab when another tab signs out", () => {
+    setActiveCompanyId(HARNESS_COMPANY.id);
+    window.sessionStorage.setItem(harnessKey(HARNESS_COMPANY), "{}");
+    window.sessionStorage.setItem(harnessKey(HARNESS_OTHER_COMPANY), "{}");
+
+    otherTabSignsOut();
+
+    expect(draftKeysInTab()).toEqual([]);
   });
 
   it("keeps the draft of the same company when the same id is chosen again", async () => {

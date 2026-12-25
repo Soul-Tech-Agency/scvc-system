@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, UseCaseError};
+use chrono::NaiveDate;
+use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use super::EmployeeLabels;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -10,6 +11,13 @@ use crate::application::usecases::{own_employee, today};
 use crate::enterprise::entities::employee::Employee;
 
 pub struct GetOwnEmployeeRequest;
+
+fn not_admitted_yet(admitted_on: NaiveDate) -> DomainError {
+    DomainError::Rule {
+        code: "not_admitted_yet",
+        message: format!("Seu ponto começa em {}.", admitted_on.format("%d/%m/%Y")),
+    }
+}
 
 pub struct GetOwnEmployeeResponse {
     pub data: Employee,
@@ -35,15 +43,36 @@ impl GetOwnEmployeeUseCase {
         }
     }
 
+    async fn without_a_record(
+        &self,
+        actor: &Actor,
+        today: NaiveDate,
+    ) -> Result<UseCaseError, UseCaseError> {
+        let upcoming = match actor.user_id() {
+            Some(user_id) => {
+                self.employee_repository
+                    .find_upcoming_by_user(actor.company_id(), user_id, today)
+                    .await?
+            }
+            None => None,
+        };
+        Ok(
+            upcoming.map_or(UseCaseError::NotFound("employee"), |employee| {
+                not_admitted_yet(employee.admitted_on()).into()
+            }),
+        )
+    }
+
     pub async fn handle(
         &self,
         actor: &Actor,
         _request: GetOwnEmployeeRequest,
     ) -> Result<GetOwnEmployeeResponse, UseCaseError> {
         let today = today();
-        let employee = own_employee(actor, self.employee_repository.as_ref(), today)
-            .await?
-            .ok_or(UseCaseError::NotFound("employee"))?;
+        let Some(employee) = own_employee(actor, self.employee_repository.as_ref(), today).await?
+        else {
+            return Err(self.without_a_record(actor, today).await?);
+        };
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),
             self.partner_directory.as_ref(),
@@ -116,6 +145,34 @@ mod tests {
         assert!(matches!(
             usecase(&world)
                 .handle(&world.jose_actor(), GetOwnEmployeeRequest)
+                .await,
+            Err(UseCaseError::NotFound("employee"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn someone_admitted_on_a_later_date_learns_when_it_starts() {
+        let world = World::new();
+        let upcoming = crate::application::usecases::fixtures::today() + chrono::Duration::days(12);
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_admission(upcoming);
+        });
+
+        let refused = usecase(&world)
+            .handle(&world.jose_actor(), GetOwnEmployeeRequest)
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule { code: "not_admitted_yet", message }))
+                if message == format!("Seu ponto começa em {}.", upcoming.format("%d/%m/%Y"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &user(uuid::Uuid::now_v7(), world.jose_user, &[]),
+                    GetOwnEmployeeRequest
+                )
                 .await,
             Err(UseCaseError::NotFound("employee"))
         ));

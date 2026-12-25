@@ -11,7 +11,6 @@ import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 
 import {
-  categoryReportKeys,
   financeAccountKeys,
   inputPurchaseKeys,
   titleKeys,
@@ -68,7 +67,6 @@ export function useRegisterInputPurchase() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
         queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
         queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),

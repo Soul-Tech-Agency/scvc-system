@@ -1,0 +1,76 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Contrato.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": [
+    {
+      "caption": [
+        [
+          "[Parceiro › Nome]",
+          8
+        ]
+      ],
+      "label": [
+        [
+          "VENDEDOR",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "[Empresa › Razão social]",
+          8
+        ]
+      ],
+      "label": [
+        [
+          "COMPRADORA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "CPF: ",
+          0
+        ],
+        [
+          "[Campos livres › CPF da testemunha]",
+          8
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "[Parceiro › Telefone]",
+          8
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    }
+  ]
+}

@@ -482,6 +482,7 @@ async fn a_payment_and_a_not_charged_of_the_same_amount_at_once_close_it_once(po
         settle.handle(
             &owner,
             RegisterSettlementRequest {
+                card_id: None,
                 title_id: title.id(),
                 version: Some(title.version()),
                 installment_number: 1,
@@ -706,7 +707,7 @@ async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal
         assert_eq!(
             settlements
                 .lines()
-                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id}")))
+                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id};")))
                 .count(),
             1,
             "{settlements}"
@@ -758,7 +759,7 @@ async fn the_export_types_a_creditor_forgiveness_as_perdoado_pelo_credor(pool: P
     assert!(
         settlements
             .lines()
-            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id}"))),
+            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id};"))),
         "{settlements}"
     );
     let offsets = export_file(&pool, &kit, "financeiro/compensacoes.csv").await;

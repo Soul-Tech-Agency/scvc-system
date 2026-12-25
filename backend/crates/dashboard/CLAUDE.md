@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-"Meu painel": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them, and adds ready-made charts of the money and the grain; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
+"Dashboard": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them, and adds ready-made charts of the money and the grain; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
 
 **Not this module's responsibility:** the figures themselves (`finance` and `inventory` own their rules and queries), the "Avisos" of the home page, and any value stored over time.
 
@@ -34,7 +34,7 @@ This file is the module's index: the rules every task here needs are below, and 
 
 | Business term (pt-BR) | Code name |
 |---|---|
-| Meu painel | `Dashboard` |
+| Dashboard | `Dashboard` |
 | Card | `Card` |
 | Gráfico | `ChartCard`, `ReadyChart` |
 | Card de uma versão mais nova | `UnsupportedCard` |

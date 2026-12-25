@@ -32,6 +32,8 @@ The negative balance has the minus sign and `text-destructive` (7.1). The list i
 
 Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, the balance at the right, the actions button at the top right.
 
+The company's debit cards come in a section of their own under this table, and "Novo cartão" (`outline`, `CreditCard`, with `account:create`) is beside "Contas entre companhias": `cards.md`.
+
 ## Components
 
 `PageHeader`, `DataTable` with `mobileRow` (no filters, no pager unless needed), `Badge` (6.9), `Money`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`.

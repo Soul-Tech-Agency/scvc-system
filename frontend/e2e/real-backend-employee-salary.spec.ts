@@ -101,7 +101,10 @@ async function ownerWorld(page: Page, label: string): Promise<World> {
     )
     .toBe(201);
   await page.addInitScript(
-    (id) => window.localStorage.setItem("active_company_id", id),
+    (id) => {
+    window.localStorage.setItem("active_company_id", id);
+    window.sessionStorage.setItem("active_company_id", id);
+  },
     companyId,
   );
   const category = await call(request, "post", companyId, "/categories", {
@@ -259,7 +262,10 @@ async function memberWithId(
     )
     .toBe(201);
   await page.addInitScript(
-    (id) => window.localStorage.setItem("active_company_id", id),
+    (id) => {
+    window.localStorage.setItem("active_company_id", id);
+    window.sessionStorage.setItem("active_company_id", id);
+  },
     w.companyId,
   );
   return { page, memberId: added.body.data.id as string };

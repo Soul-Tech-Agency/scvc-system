@@ -65,7 +65,7 @@ pub fn wrong_kind(field: &'static str) -> DomainError {
 fn stale() -> UseCaseError {
     UseCaseError::Conflict {
         code: "conflict",
-        message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual."
+        message: "O dashboard foi alterado em outra tela. Recarregue para ver a versão atual."
             .to_string(),
     }
 }

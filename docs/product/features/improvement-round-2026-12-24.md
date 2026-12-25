@@ -96,7 +96,7 @@ Never store the full number, the CVV, or the expiry date.
 
 **Rules:**
 - **Debit:** paying with it is paying from its bank account, on the same day. The entry shows which card was used. No separate balance.
-- **Credit, paying an account:** the original account becomes "Paga", with the mark "No cartão {nome}". No money leaves the bank. The amount enters the card's open bill.
+- **Credit, paying an account:** the original account becomes "Paga", with the mark "Com {nome}" (proposed text). No money leaves the bank. The amount enters the card's open bill.
 - **Which bill:** by the purchase date and the closing day. The user can move a purchase to the next bill, because banks differ by a day.
 - **Installments:** a purchase in N installments puts one in each of the next N bills; the cents left over go on the first.
 - **The bill (fatura):** states Aberta, Fechada, Paga, Parcialmente paga, Vencida. Contas a pagar shows one line per bill, with its due date and the list of purchases inside it.

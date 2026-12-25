@@ -210,6 +210,24 @@ impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
         self.with_items(row).await
     }
 
+    async fn is_held_by(
+        &self,
+        token_hash: &SecretHash,
+        owner: ConfirmationOwner,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM auth.assistant_confirmations
+               WHERE token_hash = $1 AND user_id = $2 AND company_id = $3 AND connection_id = $4)",
+        )
+        .bind(token_hash.as_str())
+        .bind(owner.user_id)
+        .bind(owner.company_id)
+        .bind(owner.connection_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn start_item(
         &self,
         confirmation_id: Uuid,
@@ -307,9 +325,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::secret;
-    use crate::enterprise::entities::assistant_confirmation::{
-        Claim, ItemClaim, ItemInput, Refusal,
-    };
+    use crate::enterprise::entities::assistant_confirmation::{Claim, ItemClaim, ItemInput};
     use crate::infra::database::testing::migrate;
 
     fn owner() -> ConfirmationOwner {
@@ -371,6 +387,52 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_confirmation_is_held_only_by_its_member_company_and_connection(pool: PgPool) {
+        let (repository, confirmation) = registered(&pool).await;
+        let own = confirmation.owner;
+        let another = Uuid::now_v7();
+        for (owner, held) in [
+            (own, true),
+            (
+                ConfirmationOwner {
+                    user_id: another,
+                    ..own
+                },
+                false,
+            ),
+            (
+                ConfirmationOwner {
+                    company_id: another,
+                    ..own
+                },
+                false,
+            ),
+            (
+                ConfirmationOwner {
+                    connection_id: another,
+                    ..own
+                },
+                false,
+            ),
+        ] {
+            assert_eq!(
+                repository
+                    .is_held_by(&confirmation.token_hash, owner)
+                    .await
+                    .unwrap(),
+                held,
+                "{owner:?}"
+            );
+        }
+        assert!(
+            !repository
+                .is_held_by(&SecretHash::of("scc_unknown"), own)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn concurrent_starts_of_one_item_give_one_run(pool: PgPool) {
         let (repository, confirmation) = registered(&pool).await;
         let now = Utc::now();
@@ -427,7 +489,7 @@ mod tests {
             found.claim(found.owner, &claim, now),
             Ok(Claim::Replay {
                 status: 201,
-                response: answer
+                response: answer.clone()
             })
         );
         assert!(
@@ -438,7 +500,10 @@ mod tests {
         );
         assert_eq!(
             found.claim(found.owner, &claim, found.expires_at),
-            Err(Refusal::Expired)
+            Ok(Claim::Replay {
+                status: 201,
+                response: answer
+            })
         );
     }
 

@@ -8,8 +8,6 @@ import { useEffect } from "react";
 import { CompanyList, CompanyListSkeleton } from "@/components/shared/company-list";
 import {
   COMPANIES_ERROR,
-  NO_COMPANY_DESCRIPTION,
-  NO_COMPANY_TITLE,
   PICKER_TITLE,
 } from "@/components/shared/company-picker-dialog";
 import { REMOVED_COMPANIES_LABEL } from "@/components/shared/company-switcher";
@@ -20,7 +18,7 @@ import { EXPORTS_LABEL } from "@/components/shared/user-menu";
 import { Button } from "@/components/ui/button";
 import { useSwitchActiveCompany } from "@/lib/account/company-choice";
 import {
-  useCompanies,
+  useCompaniesUntilTheFirst,
   useHasActiveExports,
   useHasRemovedCompanies,
   type Company,
@@ -36,6 +34,9 @@ import {
 } from "@/lib/routes";
 import { useSearchParam } from "@/lib/use-search-param";
 
+export const WAITING_TITLE = "Sua conta está pronta";
+export const WAITING_DESCRIPTION =
+  "Se você vai bater o ponto, avise seu gestor que já se cadastrou. Quando ele liberar, a companhia abre aqui sozinha. Se a companhia é sua, crie agora.";
 const LINK_CLASSES = "h-auto min-h-11 px-0 md:min-h-6";
 
 function AfterCompanyLinks() {
@@ -60,7 +61,7 @@ function AfterCompanyLinks() {
 
 export function CompanyPickerPage({ returnPath }: { returnPath: string | null }) {
   const router = useRouter();
-  const companies = useCompanies();
+  const companies = useCompaniesUntilTheFirst();
   const storedId = useActiveCompanyId();
   const switchCompany = useSwitchActiveCompany();
   const list = companies.data;
@@ -95,8 +96,8 @@ export function CompanyPickerPage({ returnPath }: { returnPath: string | null })
         <div className="rounded-lg border">
           <EmptyState
             icon={Building2}
-            title={NO_COMPANY_TITLE}
-            description={NO_COMPANY_DESCRIPTION}
+            title={WAITING_TITLE}
+            description={WAITING_DESCRIPTION}
             action={
               <Button asChild>
                 <Link href={createHref}>Criar companhia</Link>

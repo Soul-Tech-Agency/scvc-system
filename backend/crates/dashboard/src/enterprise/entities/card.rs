@@ -302,7 +302,7 @@ pub fn check_ids(ids: impl Iterator<Item = Uuid>) -> Result<(), DomainError> {
 }
 
 pub fn too_many_cards() -> DomainError {
-    invalid(CARDS, "O painel tem no máximo 24 cards.")
+    invalid(CARDS, "O dashboard tem no máximo 24 cards.")
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
@@ -27,6 +28,7 @@ import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, pe
 import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
+import { useMemberChipName } from "./member-chip-name";
 import { ObservationSituationBadge } from "./task-badges";
 import { canOpenTask } from "../lib/task-access";
 import { TextLink } from "@/components/shared/text-link";
@@ -166,6 +168,7 @@ function ObservationsList() {
   };
   const observations = useObservations(params);
   const moreChips = useObservationChips(filters, (patch) => setFilters(patch));
+  const authorName = useMemberChipName(filters.autor);
 
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
 
@@ -286,6 +289,7 @@ function ObservationsList() {
                   label="Quem registrou"
                   allLabel="Todos"
                   value={draft.autor}
+                  selected={filters.autor && authorName ? { user_id: filters.autor, name: authorName } : null}
                   onChange={(autor) => change({ autor })}
                 />
               </FilterField>
@@ -311,6 +315,27 @@ function ObservationsList() {
             ...(filters.tarefa
               ? [{ key: "tarefa", label: "Só desta tarefa", onRemove: () => setFilters({ tarefa: null }) }]
               : []),
+            ...phoneChips([
+              {
+                key: "periodo",
+                label: "Período",
+                value: periodChanged ? periodChipValue(period.value) : null,
+                onRemove: () => period.setValue({ preset: filters.tarefa ? "todos" : DEFAULT_PERIOD, from: null, to: null }),
+              },
+              {
+                key: "situacao",
+                label: "Situação",
+                value: SITUATION_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null,
+                onRemove: () => setFilters({ situacao: null }),
+              },
+              {
+                key: "tipo",
+                label: "Registrada em",
+                value: RECORD_OPTIONS.find((option) => option.value === filters.tipo)?.label ?? null,
+                onRemove: () => setFilters({ tipo: null }),
+              },
+              { key: "autor", label: "Quem registrou", value: authorName, onRemove: () => setFilters({ autor: null }) },
+            ]),
             ...moreChips,
           ]}
           filterCount={5}

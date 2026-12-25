@@ -11,7 +11,6 @@ import { createTestQueryClient } from "@/test/render";
 
 import {
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   anAccountDetail,
@@ -31,23 +30,18 @@ import {
   useUpdateAccount,
 } from "./accounts";
 import {
-  fetchCategoryReport,
   registerCategory,
   removeCategory,
   renameCategory,
   useCategories,
-  useCategoryReport,
   useRegisterCategory,
   useRemoveCategory,
   useRenameCategory,
 } from "./categories";
 import {
   categoryKeys,
-  categoryReportKeys,
   financeAccountKeys,
   financeSettingsKeys,
-  harvestPositionKeys,
-  receivingCapacityKeys,
   titleKeys,
   transactionKeys,
   withdrawalKeys,
@@ -87,11 +81,6 @@ describe("finance query keys", () => {
     ]);
     expect(financeAccountKeys.detail("a1")).toEqual(["finance", "accounts", "detail", "a1"]);
     expect(transactionKeys.lists()).toEqual(["finance", "transactions", "list"]);
-    expect(categoryReportKeys.report({ from: "2026-10-01", to: "2026-10-31" })).toEqual([
-      "finance",
-      "category-report",
-      { from: "2026-10-01", to: "2026-10-31" },
-    ]);
     expect(financeSettingsKeys.detail()).toEqual(["finance", "settings", "detail"]);
     expect(titleKeys.all).toEqual(["finance", "titles"]);
   });
@@ -225,7 +214,6 @@ describe("accounts api", () => {
     expect(invalidatedKeys(invalidate)).toEqual([
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
   });
 
@@ -296,7 +284,6 @@ describe("transactions api", () => {
     expect(invalidatedKeys(invalidate)).toEqual([
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
 
     invalidate.mockClear();
@@ -305,7 +292,6 @@ describe("transactions api", () => {
     expect(invalidatedKeys(invalidate)).toEqual([
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
   });
 
@@ -373,14 +359,13 @@ describe("categories api", () => {
 
     const register = renderHook(() => useRegisterCategory(), { wrapper });
     await register.result.current.mutateAsync({ name: "Luz", kind: "expense" });
-    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists(), categoryReportKeys.all]);
+    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists()]);
 
     invalidate.mockClear();
     const rename = renderHook(() => useRenameCategory(), { wrapper });
     await rename.result.current.mutateAsync({ id: "c1", name: "Luz" });
     expect(invalidatedKeys(invalidate)).toEqual([
       categoryKeys.lists(),
-      categoryReportKeys.all,
       transactionKeys.lists(),
       titleKeys.all,
     ]);
@@ -388,26 +373,7 @@ describe("categories api", () => {
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveCategory(), { wrapper });
     await remove.result.current.mutateAsync("c1");
-    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists(), categoryReportKeys.all]);
-  });
-
-  it("reads the report with both dates", async () => {
-    let query = "";
-    server.use(
-      http.get("/finance/reports/categories", ({ request, response }) => {
-        query = new URL(request.url).search;
-        return response(200).json({ data: [aReportLine()] });
-      }),
-    );
-    await expect(fetchCategoryReport({ from: "2026-10-01", to: "2026-10-31" })).resolves.toEqual([
-      aReportLine(),
-    ]);
-    expect(query).toBe("?from=2026-10-01&to=2026-10-31");
-
-    const report = renderHook(() => useCategoryReport({ from: "2026-10-01", to: "2026-10-31" }), {
-      wrapper: wrapperWith(),
-    });
-    await waitFor(() => expect(report.result.current.data).toHaveLength(1));
+    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists()]);
   });
 });
 
@@ -444,6 +410,6 @@ describe("settings api", () => {
     await update.result.current.mutateAsync({ drying_cleaning_fee_per_sack: 300 });
     expect(bodies).toEqual([{ withdrawal_markup_per_sack: 1_200 }, { drying_cleaning_fee_per_sack: 300 }]);
     expect(client.getQueryData(financeSettingsKeys.detail())).toEqual(someSettings());
-    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all, receivingCapacityKeys.all, harvestPositionKeys.all]);
+    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all]);
   });
 });

@@ -2945,7 +2945,7 @@ async fn the_calls_of_a_used_card_count_once_and_those_of_a_side_not_chosen_coun
     refused(
         &api.put(1, &cards).await,
         "cards",
-        "O painel tem dados demais para calcular de uma vez. Remova alguns cards.",
+        "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards.",
     );
 }
 

@@ -65,7 +65,7 @@ An `Alert` (`warning`, `role="status"`) between the page header and the filters,
 
 ### 6.21 Quality items (`QualityItemsField` and `QualityItemsList`)
 
-The classification standard of a grain is a list of items in order, each with a limit. It is typed in two places that must look the same: the company's standard of a product (`screens/finance/quality-standard-form.md`) and a sale contract (`screens/finance/contract-form.md`). Local to `features/finance`. `QualityItemsList` is its read-only form, used by the list of standards, the page of a contract, and the read-only modes.
+The classification standard of a grain is a list of items in order, each with a limit. It is typed on the sale contract (`screens/finance/contract-form.md`). Local to `features/finance`. `QualityItemsList` is its read-only form, used by the page of a contract and the read-only modes.
 
 **How a limit is written** (the read-only form, and the summary of the list):
 
@@ -77,7 +77,7 @@ The classification standard of a grain is a list of items in order, each with a 
 
 There are no minimums: a limit is a maximum, a yes or no, or a text, as the module has it. An item with no limit is not possible.
 
-**The editor.** A group named by its legend ("Itens do padrão" in the standard, "Padrão de classificação" on the contract), a list of rows, and the button "Adicionar item" (`outline`, `Plus`).
+**The editor.** A group named by its legend ("Padrão de classificação" on the contract), a list of rows, and the button "Adicionar item" (`outline`, `Plus`).
 
 ```
 Itens do padrão
@@ -123,9 +123,9 @@ Messages (the API's rules, nothing stricter): "Informe o nome do item." · "Use 
 
 ### 6.24 Harvest figures (`HarvestProductFigures`, `OwnersBalances`)
 
-One product's figures of a harvest, in three groups and in this order: **the result**, **the coverage**, and (optional) **the owners**. Used by the position (`screens/finance/harvest-position.md`, mode `live`), the closing form (`harvest-closing-form.md`, `preview`), and the closing page (`harvest-closing.md`, `kept`): the same words and layout in the three places, so the owner learns to read it once. Local to `features/finance`. In `kept` the links to lists are absent (they would show today's data next to a past picture).
+One product's figures of a harvest, in three groups and in this order: **the result**, **the coverage**, and (optional) **the owners**. Used by the closing form (`harvest-closing-form.md`, mode `preview`) and the closing page (`harvest-closing.md`, `kept`): the same words and layout in both places, so the owner learns to read it once. Local to `features/finance`. In `kept` the links to lists are absent (they would show today's data next to a past picture).
 
-- **The result** is a table: rows Comprado and Vendido with Quantidade (sacas first, kilos under, 7.2) and Preço médio ("R$ 115,50 / sc"), then Ganho por saca and Resultado bruto (the largest figure of the block). A purchase or sale without a price counts in its quantity and is named under it with an icon (`AlertCircle`, `text-warning`): "{x} sc sem preço, fora da média", with a link to the list filtered to that situation in `live` and `preview`. Under the result: "Calculado sobre {x} sc: o grão que a companhia comprou e vendeu." (the smaller of the two priced quantities).
+- **The result** is a table: rows Comprado and Vendido with Quantidade (sacas first, kilos under, 7.2) and Preço médio ("R$ 115,50 / sc"), then Ganho por saca and Resultado bruto (the largest figure of the block). A purchase or sale without a price counts in its quantity and is named under it with an icon (`AlertCircle`, `text-warning`): "{x} sc sem preço, fora da média", with a link to the list filtered to that situation in `preview`. Under the result: "Calculado sobre {x} sc: o grão que a companhia comprou e vendeu." (the smaller of the two priced quantities).
 - **A missing figure says its cause, never "—":** "sem compras com preço", "sem vendas com preço" (for the average, the gain, and the result), "sem preço de compra e de venda" for both; "Valor muito grande" (7.12) for a result that does not fit. A loss is written with the minus sign in `text-destructive` and the badge **Prejuízo** (6.9).
 - **The coverage** is a table with A entregar em contratos de venda, Estoque da companhia na safra, and A receber em contratos de compra, then a status line: the badge (6.9), the sentence ("Faltam 500,00 sc para cobrir as vendas", "500,00 sc sem destino", "Coberto"), and the sum written as text ("2.000,00 − (1.000,00 + 500,00) = 500,00 sc"), never recomputed.
 - **The owners** (`OwnersBalances`) is a table grouped by Da casa (the company and the sócios) and Terceiros, with one row per owner (name, quantity), the totals of each group, and Total no silo. "Estoque da companhia" is the company's own; "Parceiro removido" when the name is gone. Under it: "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`; absent in `kept`, where the group is the sócios' of the closing's day). Without `stock_balance:read` the group is replaced by the line "Quem tem grão no silo aparece para quem pode ver os saldos do estoque."
@@ -134,7 +134,7 @@ One product's figures of a harvest, in three groups and in this order: **the res
 
 ### 6.25 The stop sign and the risk (`screens/finance/receiving-capacity.md`)
 
-Two blocks for a state the person must not miss, drawn from a live figure. Local to the receiving-capacity page, written here because the pattern (a solid alarm) may be used again.
+Two blocks for a state the person must not miss, drawn from a live figure. The page that drew them was removed (user, 2026-12-24); the pattern (a solid alarm) stays here because it may be used again.
 
 | Block | Component | When | Text |
 |---|---|---|---|

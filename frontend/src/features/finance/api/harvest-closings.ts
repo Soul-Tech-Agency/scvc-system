@@ -3,12 +3,12 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { harvestClosingsQueryOptions, type HarvestClosing, type HarvestClosingPage } from "@/lib/records/harvest-closings";
 import type { WaitedQuery } from "@/lib/wait-window";
 
-import { harvestClosingKeys, harvestPositionKeys } from "./keys";
+import { harvestClosingKeys } from "./keys";
 
-export type HarvestClosing = components["schemas"]["HarvestClosingData"];
-export type HarvestClosingPage = components["schemas"]["HarvestClosingListBody"];
+export type { HarvestClosing, HarvestClosingPage };
 export type HarvestClosingPreview = components["schemas"]["HarvestClosingPreviewData"];
 export type ClosingProduct = components["schemas"]["ClosingProductData"];
 export type PreviewProduct = components["schemas"]["PreviewProductData"];
@@ -25,16 +25,6 @@ export async function fetchHarvestClosingPreview(harvestId: string, signal?: Abo
 
 export async function fetchHarvestClosing(id: string, signal?: AbortSignal): Promise<HarvestClosing> {
   return dataOf(await api.GET("/harvest-closings/{id}", { params: { path: { id } }, signal })).data;
-}
-
-export async function fetchHarvestClosings(
-  harvestId: string,
-  perPage: number,
-  signal?: AbortSignal,
-): Promise<HarvestClosingPage> {
-  return dataOf(
-    await api.GET("/harvest-closings", { params: { query: { harvest_id: harvestId, per_page: perPage } }, signal }),
-  );
 }
 
 export async function closeHarvest(body: CloseHarvestBody): Promise<HarvestClosing> {
@@ -67,18 +57,13 @@ export function useHarvestClosing(
 
 export function useHarvestClosings(harvestId: string | null, perPage: number, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: harvestClosingKeys.list(harvestId ?? "", perPage),
-    queryFn: ({ signal }) => fetchHarvestClosings(harvestId ?? "", perPage, signal),
+    ...harvestClosingsQueryOptions(harvestId ?? "", perPage),
     enabled: enabled && harvestId !== null,
-    retry: false,
   });
 }
 
 function refreshClosings(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
-    queryClient.invalidateQueries({ queryKey: harvestPositionKeys.all }),
-  ]);
+  return queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
 }
 
 export function useCloseHarvest() {

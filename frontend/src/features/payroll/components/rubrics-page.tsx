@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 
@@ -276,6 +277,26 @@ function RubricsList() {
               </FilterField>
             </>
           )}
+          chips={phoneChips([
+            {
+              key: "natureza",
+              label: "Natureza",
+              value: filters.natureza ? RUBRIC_NATURE_LABELS[filters.natureza] : null,
+              onRemove: () => setFilters({ natureza: null }),
+            },
+            {
+              key: "categoria",
+              label: "Categoria",
+              value: filters.categoria ? MANAGEMENT_CATEGORY_LABELS[filters.categoria] : null,
+              onRemove: () => setFilters({ categoria: null }),
+            },
+            {
+              key: "situacao",
+              label: "Situação",
+              value: filters.situacao === "ativas" ? null : STATUS_LABELS[filters.situacao],
+              onRemove: () => setFilters({ situacao: null }),
+            },
+          ])}
           filterCount={3}
           activeCount={activeKeys.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}

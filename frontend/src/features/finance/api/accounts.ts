@@ -10,7 +10,6 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   financeAccountKeys,
   inCompany,
   transactionKeys,
@@ -145,7 +144,6 @@ export function useTransfer() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
         queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
       ]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });

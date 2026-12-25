@@ -114,7 +114,7 @@ test.describe("Contas a pagar", () => {
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toContainText("Sicredi Principal");
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toContainText("Sicredi Principal");
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
     await expect(page.getByText("Baixa registrada.")).toBeVisible();

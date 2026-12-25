@@ -1,6 +1,7 @@
 mod account;
 mod attach_targets;
 mod board_price;
+mod card;
 mod category;
 mod commission;
 mod common;
@@ -112,6 +113,11 @@ pub fn router(
             get(account::get)
                 .patch(account::update)
                 .delete(account::remove),
+        )
+        .route("/cards", post(card::register).get(card::list))
+        .route(
+            "/cards/{id}",
+            get(card::get).patch(card::update).delete(card::remove),
         )
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
@@ -783,6 +789,11 @@ pub struct StatementsApiDoc;
         account::remove,
         account::purge,
         account::transfer,
+        card::register,
+        card::list,
+        card::get,
+        card::update,
+        card::remove,
         transaction::register,
         transaction::list,
         transaction::get,
@@ -987,6 +998,12 @@ pub struct StatementsApiDoc;
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
+        card::RegisterCardBody,
+        card::UpdateCardBody,
+        card::CardData,
+        card::CardBody,
+        card::CardListBody,
+        common::PaymentCardData,
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,
         transaction::TransactionData,

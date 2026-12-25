@@ -2,54 +2,52 @@ import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from 
 
 export const RETRY = "Tentar de novo";
 export const ADD_CARD = "Adicionar card";
-export const BACK_TO_PANEL = "Voltar ao painel";
+export const BACK_TO_PANEL = "Voltar ao dashboard";
 export const UNTITLED = {
   name: "sem título",
   at: (position: number) => `sem título (posição ${position})`,
   title: (name: string) => `Card ${name}`,
 };
-export const FULL_PANEL = `O painel tem o máximo de ${MAX_CARDS} cards. Remova um para adicionar outro.`;
-export const BUSY = "O painel está ocupado. Tente de novo em instantes.";
-export const CATALOG_FAILED = "Não foi possível carregar os dados do painel.";
-export const LAYOUT_FAILED = "Não foi possível carregar o seu painel.";
+export const FULL_PANEL = `O dashboard tem o máximo de ${MAX_CARDS} cards. Remova um para adicionar outro.`;
+export const BUSY = "O dashboard está ocupado. Tente de novo em instantes.";
+export const CATALOG_FAILED = "Não foi possível carregar os dados do dashboard.";
+export const LAYOUT_FAILED = "Não foi possível carregar o seu dashboard.";
 
 export const NOTHING_TO_READ = {
-  title: "Você ainda não pode ver dados no painel",
+  title: "Você ainda não pode ver dados no dashboard.",
   description: "Peça a um dono da companhia para liberar o acesso.",
 };
 
 export const PANEL = {
-  page: "Resumo",
-  title: "Meu painel",
-  organizing: "Meu painel · Organizando",
+  page: "Dashboard",
+  title: "Cards",
+  organizing: "Organizando os cards",
   count: (cards: number) => `${cards} de ${MAX_CARDS} cards`,
   updatedAt: (time: string) => `Atualizado às ${time}`,
-  updatedStatus: (time: string) => `Painel atualizado às ${time}.`,
+  updatedStatus: (time: string) => `Dashboard atualizado às ${time}.`,
   refresh: "Atualizar",
   refreshing: "Atualizando…",
-  refreshFailed: "Não foi possível atualizar o painel.",
-  valuesFailed: "Não foi possível calcular os números do painel.",
-  menu: "Mais ações do painel",
+  refreshFailed: "Não foi possível atualizar o dashboard.",
+  valuesFailed: "Não foi possível calcular os números do dashboard.",
+  menu: "Mais ações do dashboard",
   organize: "Organizar cards",
-  clear: "Limpar painel",
-  loading: "Carregando o painel…",
+  restore: "Voltar ao dashboard pronto",
+  loading: "Carregando o dashboard…",
 };
 
-export const EMPTY = {
-  title: "Seu painel está vazio",
-  description: "Monte seu painel com os números que você acompanha.",
-  suggest: "Começar com sugestões",
-  help: "As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois.",
-};
-
-export const SUGGESTIONS = {
-  pending: "Montando seu painel…",
-  added: (count: number) => (count === 1 ? "1 card adicionado." : `${count} cards adicionados.`),
-  truncated: `Nem todas as sugestões couberam: o painel aceita até ${MAX_CARDS} cards. Remova alguns cards para adicionar outros.`,
+export const READY = {
+  pending: "Montando seu dashboard…",
+  failed: "Não foi possível montar o seu dashboard.",
+  noValues: {
+    title: "Ainda não há números para mostrar.",
+    description: "Eles aparecem quando a companhia tiver registros.",
+  },
+  removed: {
+    title: "Na próxima vez que você abrir, o dashboard pronto volta.",
+    description: "Se preferir, volte a ele agora ou adicione um card.",
+  },
+  truncated: `Nem todas as sugestões couberam: o dashboard aceita até ${MAX_CARDS} cards. Remova alguns cards para adicionar outros.`,
   dismiss: "Entendi",
-  none: "Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel.",
-  notEmpty: "Seu painel já tem cards.",
-  failed: "Não foi possível montar o painel. Tente de novo.",
 };
 
 export const CARD_MENU = {
@@ -60,21 +58,20 @@ export const CARD_MENU = {
 
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
-  description: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
+  description: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
+  lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita.",
   confirm: "Remover",
   pending: "Removendo…",
   done: "Card removido.",
 };
 
-export const CLEAR = {
-  title: "Limpar o painel?",
-  description: (cards: number) =>
-    cards === 1
-      ? "O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita."
-      : `Todos os ${cards} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita.`,
-  confirm: "Limpar painel",
-  pending: "Limpando…",
-  done: "Painel limpo.",
+export const RESTORE = {
+  title: "Voltar ao dashboard pronto?",
+  description:
+    "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita.",
+  nothing: "Ainda não há números para o dashboard pronto. Seus cards continuam aqui.",
+  failed: "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui.",
+  unknown: "Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards.",
 };
 
 export const ORGANIZE = {
@@ -97,16 +94,16 @@ export const ORGANIZE = {
 };
 
 export const CONFLICT = {
-  title: "O painel foi alterado em outra tela",
-  message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual.",
+  title: "O dashboard foi alterado em outra tela",
+  message: "O dashboard foi alterado em outra tela. Recarregue para ver a versão atual.",
   orderNotSaved: "A nova ordem não foi salva.",
-  reload: "Recarregar painel",
+  reload: "Recarregar dashboard",
   reloading: "Recarregando…",
 };
 
 export const CARD = {
   loading: "Calculando…",
-  unsupported: "Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.",
+  unsupported: "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.",
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",
@@ -181,9 +178,9 @@ export const EDITOR = {
   invalid: "Corrija os campos marcados.",
   saveFailed: "Não foi possível salvar o card. Tente de novo.",
   notFoundTitle: "Card não encontrado",
-  notFoundDescription: "Ele pode ter sido removido. Volte ao painel e tente de novo.",
-  kept: "O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo.",
-  removedElsewhere: "Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel.",
+  notFoundDescription: "Ele pode ter sido removido. Volte ao dashboard e tente de novo.",
+  kept: "O dashboard mudou em outra tela. O que você digitou foi mantido: confira e salve de novo.",
+  removedElsewhere: "Este card foi removido em outra tela. Ao salvar, ele volta ao fim do dashboard.",
   restored: "Recuperamos o que você digitou.",
 };
 

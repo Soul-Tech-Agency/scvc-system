@@ -476,6 +476,7 @@ mod tests {
                 &punch,
                 Some(&adjustment),
                 Some(&[][..]),
+                None,
                 &action(punch.id()),
             )
             .await
@@ -579,7 +580,13 @@ mod tests {
                 TimePunchAdjustment::new(punch, Adjustment::Add, Some(reason), world.manager_user)
                     .unwrap();
             punches
-                .register(punch, Some(&adjustment), Some(&[][..]), &action(punch.id()))
+                .register(
+                    punch,
+                    Some(&adjustment),
+                    Some(&[][..]),
+                    None,
+                    &action(punch.id()),
+                )
                 .await
                 .unwrap();
         }

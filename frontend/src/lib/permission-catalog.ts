@@ -32,13 +32,13 @@ export function permissionCatalogQueryOptions() {
   });
 }
 
-export function usePermissionCatalog(kind?: CompanyKind) {
+export function usePermissionCatalog(kind?: CompanyKind, held: readonly string[] = []) {
   const activeKind = useActiveCompany()?.company.kind;
   const companyKind = kind ?? activeKind;
   return useQuery({
     ...permissionCatalogQueryOptions(),
     select: (catalog) =>
-      companyKind ? { ...catalog, data: permissionsForKind(catalog.data, companyKind) } : catalog,
+      companyKind ? { ...catalog, data: permissionsForKind(catalog.data, companyKind, held) } : catalog,
   });
 }
 

@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, present};
+use super::common::{FinanceState, PaymentCardData, present};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
@@ -91,6 +91,9 @@ pub struct TransactionData {
     /// The account's name, also when the account was removed; `null` only when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
+    /// The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one
+    #[schema(required = true)]
+    card: Option<PaymentCardData>,
     #[schema(example = "out")]
     direction: String,
     amount: i64,
@@ -135,6 +138,7 @@ impl TransactionData {
             id: transaction.id(),
             account_id: transaction.account_id(),
             account_name: None,
+            card: None,
             direction: transaction.direction().as_str().to_string(),
             amount: transaction.amount(),
             occurred_on: transaction.occurred_on(),
@@ -161,6 +165,9 @@ impl TransactionData {
             account_name: labels
                 .account(entry.transaction.account_id())
                 .map(str::to_string),
+            card: labels
+                .transaction_card(entry.transaction.id())
+                .map(PaymentCardData::from),
             category_id: entry.category_id,
             category_name: entry
                 .category_id

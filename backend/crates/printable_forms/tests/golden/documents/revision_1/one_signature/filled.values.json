@@ -1,0 +1,16 @@
+{
+  "free_fields": {},
+  "record": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "label": "João da Silva",
+    "source": "partner"
+  },
+  "today": "2026-12-21",
+  "variables": {
+    "partner.name": {
+      "group": "Parceiro",
+      "label": "Nome",
+      "text": "João da Silva"
+    }
+  }
+}

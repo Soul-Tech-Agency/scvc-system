@@ -2,7 +2,7 @@
 
 ### 6.23 Printed documents
 
-A few documents are printed: signed records (the monthly time sheet, `screens/staff/time-sheet-print.md`) and reports taken to a meeting (the expense report, `screens/finance/expense-report-print.md`, whose page 1 is a summary that fits one A4 and whose bars print in black and white). The app generates **no PDF**: the browser prints the page (`window.print()` from the button "Imprimir"), so the screen and the paper are one markup, with no second "print version". A printed page is a record and a signature, so it carries its own rules.
+A few documents are printed: signed records (the monthly time sheet, `screens/staff/time-sheet-print.md`) and reports taken to a meeting (the expense report was one until its screens were removed, 2026-12-24: `screens/finance/expense-report-print.md`, whose page 1 is a summary that fits one A4 and whose bars print in black and white). The app generates **no PDF**: the browser prints the page (`window.print()` from the button "Imprimir"), so the screen and the paper are one markup, with no second "print version". A printed page is a record and a signature, so it carries its own rules.
 
 | Rule | Value |
 |---|---|

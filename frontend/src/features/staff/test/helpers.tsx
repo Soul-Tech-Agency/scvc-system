@@ -56,6 +56,11 @@ export function serveOwnEmployee(employee: S["EmployeeData"] | null) {
   );
 }
 
+function lastPunchId(sheet: S["TimeSheetData"]): string | null {
+  const pair = sheet.days.flatMap((day) => day.pairs).at(-1);
+  return pair?.saida?.punch_id ?? pair?.entrada.punch_id ?? null;
+}
+
 export function serveSheet(sheet: S["TimeSheetData"] | ((month: string) => S["TimeSheetData"]), serverTime = SERVER_TIME): Served {
   const record = served();
   const body = (month: string) => ({
@@ -63,11 +68,12 @@ export function serveSheet(sheet: S["TimeSheetData"] | ((month: string) => S["Ti
     meta: { server_time: serverTime },
   });
   server.use(
-    http.get("/employees/{id}/time-sheets/{month}", ({ params, response }) => {
-      record.bodies.push(params.month);
-      return response(200).json(body(String(params.month)));
-    }),
     http.get("/employees/me/time-sheets/{month}", ({ params, response }) => {
+      record.bodies.push(params.month);
+      const { data, meta: read } = body(String(params.month));
+      return response(200).json({ data, meta: { ...read, last_punch_id: lastPunchId(data) } });
+    }),
+    http.get("/employees/{id}/time-sheets/{month}", ({ params, response }) => {
       record.bodies.push(params.month);
       return response(200).json(body(String(params.month)));
     }),

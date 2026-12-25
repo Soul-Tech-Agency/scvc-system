@@ -222,6 +222,7 @@ pub struct AssistantConfirmation {
 pub enum Refusal {
     NotFound,
     Changed,
+    ChangedPartlySaved,
     Expired,
     Used,
     Running,
@@ -321,6 +322,12 @@ impl AssistantConfirmation {
         self.items.iter().all(|item| item.state.finished())
     }
 
+    fn partly_saved(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item.state, ItemState::Done { .. }))
+    }
+
     pub fn approval_state(&self, now: DateTime<Utc>) -> Option<ApprovalState> {
         Some(match self.approval? {
             Approval::Refused => ApprovalState::Refused,
@@ -368,38 +375,47 @@ impl AssistantConfirmation {
         if self.owner != owner {
             return Err(Refusal::NotFound);
         }
-        if now >= self.expires_at {
-            return Err(Refusal::Expired);
-        }
-        if self.approval == Some(Approval::Refused) {
-            return Err(Refusal::Refused);
-        }
-        if self.used() {
-            return Err(Refusal::Used);
-        }
         let item = self
             .items
             .iter()
             .find(|item| item.index == request.index)
             .filter(|item| {
                 request.batch_sha256 == self.batch_sha256 && request.item_sha256 == item.item_sha256
-            })
-            .ok_or(Refusal::Changed)?;
+            });
+        if let Some(ItemState::Done { status, response } | ItemState::Failed { status, response }) =
+            item.map(|item| &item.state)
+        {
+            return Ok(Claim::Replay {
+                status: *status,
+                response: response.clone(),
+            });
+        }
+        let refused = self.approval == Some(Approval::Refused);
+        let item = item.ok_or(if refused {
+            Refusal::Refused
+        } else if self.used() {
+            Refusal::Used
+        } else if self.partly_saved() {
+            Refusal::ChangedPartlySaved
+        } else {
+            Refusal::Changed
+        })?;
+        let running = matches!(item.state, ItemState::Running { .. });
+        if now >= self.expires_at && !running {
+            return Err(Refusal::Expired);
+        }
+        if refused {
+            return Err(Refusal::Refused);
+        }
         if self.approval == Some(Approval::Required) {
             return Err(Refusal::AwaitingApproval);
         }
-        match &item.state {
-            ItemState::Pending => Ok(Claim::Run),
-            ItemState::Running { started_at } if now - *started_at >= RUNNING_LEASE => {
+        match item.state {
+            ItemState::Running { started_at } if now - started_at >= RUNNING_LEASE => {
                 Err(Refusal::Unconfirmed)
             }
             ItemState::Running { .. } => Err(Refusal::Running),
-            ItemState::Done { status, response } | ItemState::Failed { status, response } => {
-                Ok(Claim::Replay {
-                    status: *status,
-                    response: response.clone(),
-                })
-            }
+            _ => Ok(Claim::Run),
         }
     }
 }
@@ -673,7 +689,150 @@ mod tests {
     }
 
     #[test]
-    fn once_every_item_finished_the_token_is_used() {
+    fn a_running_item_keeps_its_answer_after_the_token_expires() {
+        let mut confirmation = issued(&[item("Ana"), item("Bia")]);
+        let started_at = now() + LIFETIME - TimeDelta::minutes(1);
+        confirmation.items[0].state = ItemState::Running { started_at };
+        for (at, refusal) in [
+            (now() + LIFETIME, Refusal::Running),
+            (started_at + RUNNING_LEASE, Refusal::Unconfirmed),
+            (now() + TimeDelta::hours(23), Refusal::Unconfirmed),
+        ] {
+            assert_eq!(
+                confirmation.claim(owner(), &claim_of(&confirmation, 0), at),
+                Err(refusal),
+                "{at}"
+            );
+            assert_eq!(
+                confirmation.claim(owner(), &claim_of(&confirmation, 1), at),
+                Err(Refusal::Expired),
+                "{at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_finished_item_replays_its_answer_after_the_token_expires() {
+        let mut confirmation = issued(&[item("Ana"), item("Bia"), item("Carla")]);
+        let response = json!({ "data": { "id": 1 } });
+        confirmation.items[0].state = ItemState::Done {
+            status: 201,
+            response: response.clone(),
+        };
+        confirmation.items[1].state = ItemState::Failed {
+            status: 422,
+            response: Value::Null,
+        };
+        let at = now() + LIFETIME;
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 0), at),
+            Ok(Claim::Replay {
+                status: 201,
+                response
+            })
+        );
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 1), at),
+            Ok(Claim::Replay {
+                status: 422,
+                response: Value::Null
+            })
+        );
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 2), at),
+            Err(Refusal::Expired)
+        );
+        for stranger in [
+            ConfirmationOwner {
+                user_id: Uuid::from_u128(9),
+                ..owner()
+            },
+            ConfirmationOwner {
+                company_id: Uuid::from_u128(9),
+                ..owner()
+            },
+            ConfirmationOwner {
+                connection_id: Uuid::from_u128(9),
+                ..owner()
+            },
+        ] {
+            assert_eq!(
+                confirmation.claim(stranger, &claim_of(&confirmation, 0), at),
+                Err(Refusal::NotFound)
+            );
+        }
+        let other = item_sha256("POST", "/partners", &item("Davi").body);
+        let changed = ItemClaim {
+            item_sha256: &other,
+            ..claim_of(&confirmation, 0)
+        };
+        assert_eq!(
+            confirmation.claim(owner(), &changed, at),
+            Err(Refusal::ChangedPartlySaved)
+        );
+        let changed_batch = ItemClaim {
+            batch_sha256: &other,
+            ..claim_of(&confirmation, 0)
+        };
+        assert_eq!(
+            confirmation.claim(owner(), &changed_batch, at),
+            Err(Refusal::ChangedPartlySaved)
+        );
+    }
+
+    #[test]
+    fn a_changed_batch_says_that_part_was_saved_only_when_an_item_is_done() {
+        let done = ItemState::Done {
+            status: 201,
+            response: Value::Null,
+        };
+        let failed = ItemState::Failed {
+            status: 422,
+            response: Value::Null,
+        };
+        let running = ItemState::Running { started_at: now() };
+        let pending = ItemState::Pending;
+        let cases = [
+            ([&done, &pending, &pending], Refusal::ChangedPartlySaved),
+            ([&pending, &done, &pending], Refusal::ChangedPartlySaved),
+            ([&done, &running, &pending], Refusal::ChangedPartlySaved),
+            ([&failed, &done, &running], Refusal::ChangedPartlySaved),
+            ([&pending, &pending, &pending], Refusal::Changed),
+            ([&running, &pending, &pending], Refusal::Changed),
+            ([&failed, &pending, &pending], Refusal::Changed),
+            ([&failed, &running, &pending], Refusal::Changed),
+            ([&done, &failed, &done], Refusal::Used),
+        ];
+        let other = item_sha256("POST", "/partners", &item("Davi").body);
+        for (states, refusal) in cases {
+            let mut confirmation = issued(&[item("Ana"), item("Bia"), item("Carla")]);
+            for (item, state) in confirmation.items.iter_mut().zip(states) {
+                item.state = state.clone();
+            }
+            for index in 0..3 {
+                let changed_item = ItemClaim {
+                    item_sha256: &other,
+                    ..claim_of(&confirmation, index)
+                };
+                let changed_batch = ItemClaim {
+                    batch_sha256: &other,
+                    ..claim_of(&confirmation, index)
+                };
+                for claim in [changed_item, changed_batch] {
+                    for at in [now(), now() + LIFETIME] {
+                        assert_eq!(
+                            confirmation.claim(owner(), &claim, at),
+                            Err(refusal),
+                            "{states:?} {index} {at}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn once_every_item_finished_each_replays_and_anything_else_is_used() {
         let mut confirmation = issued(&[item("Ana"), item("Bia")]);
         confirmation.items[0].state = ItemState::Done {
             status: 201,
@@ -683,10 +842,26 @@ mod tests {
             status: 422,
             response: Value::Null,
         };
-        assert_eq!(
-            confirmation.claim(owner(), &claim_of(&confirmation, 0), now()),
-            Err(Refusal::Used)
-        );
+        for at in [now(), now() + LIFETIME] {
+            assert_eq!(
+                confirmation.claim(owner(), &claim_of(&confirmation, 0), at),
+                Ok(Claim::Replay {
+                    status: 201,
+                    response: Value::Null
+                })
+            );
+        }
+        let other = item_sha256("POST", "/partners", &item("Carla").body);
+        let changed = ItemClaim {
+            item_sha256: &other,
+            ..claim_of(&confirmation, 0)
+        };
+        for at in [now(), now() + LIFETIME] {
+            assert_eq!(
+                confirmation.claim(owner(), &changed, at),
+                Err(Refusal::Used)
+            );
+        }
     }
 
     fn summarized(name: &str, lines: &[&str]) -> ItemInput {

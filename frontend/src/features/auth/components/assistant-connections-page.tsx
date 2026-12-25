@@ -6,6 +6,7 @@ import Link from "next/link";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
+import { ConnectorAddress } from "@/components/shared/connector-address";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -357,6 +358,7 @@ function OwnConnections() {
   const rows = [...(connections.data?.data ?? [])].sort((a, b) =>
     (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""),
   );
+  const address = connections.data?.connector_url;
   const actions = useConnectionActions(() => rows.map((row) => row.id));
   const enabled = active?.company.assistant_enabled ?? true;
   const isOwner = active?.membership.role === "owner";
@@ -378,6 +380,7 @@ function OwnConnections() {
             ? `Para conectar, abra o Claude, adicione o ${APP_NAME} e escolha as companhias.`
             : "Nenhum assistente conectado."
         }
+        action={enabled && address ? <ConnectorAddress value={address} className="sm:items-center" /> : undefined}
       />
     );
   } else {

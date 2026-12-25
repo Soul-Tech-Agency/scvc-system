@@ -1,5 +1,7 @@
 # Abrir turno
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/secagem/turnos/novo` (optional `?secador={id}`) · **Layout:** App · **Users:** the dryer's operator on the **phone** at the start of the shift; the office clerk typing a paper sheet later · **Permission to open:** owner or `drying_shift:create` (a person: an integration key cannot open a shift, the operator is a member); the dryer and silo pickers need `dryer:read`, the grain `product:read`; choosing another operator needs no permission (`GET /member-names`, any member) · **Company kind:** grain merchant only
 
 Rules: `backend/crates/drying/docs/drying-log.md` (Shifts, Shift, Usecases: shift open, Routes, Errors). Feature: `docs/product/features/drying-cost.md` (D10, D11; AC-12, AC-14, AC-15, AC-19). Contract: `POST /drying-shifts` (`drying_shift_register`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.3, 6.12, 7.5, 8, 9.

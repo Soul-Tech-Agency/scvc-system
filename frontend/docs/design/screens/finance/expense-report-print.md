@@ -1,5 +1,7 @@
 # Relatório de gastos (a página para imprimir, A4)
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/financeiro/lancamentos`. The data, the API read and the assistants' operation stay. Kept as history.
+
 **Route:** `/financeiro/relatorio-de-gastos/imprimir` with the report's URL parameters (`periodo` and `mes` / `trimestre` / `ano` / `de` and `ate`) · **Layout:** App on the screen; **the printed page shows only the report** · **Users:** the owner or the member who presents to the sócios, printing it or saving it as PDF for the meeting · **Permission to open:** the same as `expense-report.md` (owner or `finance_report:read` [Q-7]; "Pessoal" and the suppliers follow their permissions) · **Company kinds:** both · Desktop (printing)
 
 Rules: `docs/product/features/partner-expense-report.md` @ 00655aeb, slice 2 (AC-20 to AC-23) [Q-6]. Patterns: `design-system.md` 6.23 (printed documents), which the rules below instantiate, and `expense-report.md` for every figure, text and permission. The model is `screens/staff/time-sheet-print.md`.

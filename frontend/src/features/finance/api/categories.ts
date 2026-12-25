@@ -11,11 +11,9 @@ import type { components } from "@/lib/api/schema";
 
 import {
   categoryKeys,
-  categoryReportKeys,
   titleKeys,
   transactionKeys,
   type CategoryListParams,
-  type CategoryReportParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
@@ -50,14 +48,6 @@ export async function removeCategory(id: string): Promise<Category> {
   return dataOf(await api.DELETE("/categories/{id}", { params: { path: { id } } })).data;
 }
 
-export async function fetchCategoryReport(
-  params: CategoryReportParams,
-  signal?: AbortSignal,
-): Promise<CategoryReportLine[]> {
-  const result = await api.GET("/finance/reports/categories", { params: { query: params }, signal });
-  return dataOf(result).data;
-}
-
 export function categoryListQueryOptions(params: CategoryListParams) {
   return queryOptions({
     queryKey: categoryKeys.list(params),
@@ -72,13 +62,6 @@ export function categoryQueryOptions(id: string) {
   });
 }
 
-export function categoryReportQueryOptions(params: CategoryReportParams) {
-  return queryOptions({
-    queryKey: categoryReportKeys.report(params),
-    queryFn: ({ signal }) => fetchCategoryReport(params, signal),
-  });
-}
-
 export function useCategories(
   params: CategoryListParams,
   { enabled = true }: { enabled?: boolean } = {},
@@ -90,27 +73,13 @@ export function useCategory(id: string | null, { enabled = true }: { enabled?: b
   return useQuery({ ...categoryQueryOptions(id ?? ""), enabled: enabled && id !== null });
 }
 
-export function useCategoryReport(
-  params: CategoryReportParams,
-  { enabled = true }: { enabled?: boolean } = {},
-) {
-  return useQuery({
-    ...categoryReportQueryOptions(params),
-    placeholderData: keepPreviousData,
-    enabled,
-  });
-}
-
 export function useRegisterCategory() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerCategory,
     onSuccess: (category) => {
       queryClient.setQueryData(categoryKeys.detail(category.id), category);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
-      ]);
+      return queryClient.invalidateQueries({ queryKey: categoryKeys.lists() });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -124,7 +93,6 @@ export function useRenameCategory() {
       queryClient.setQueryData(categoryKeys.detail(category.id), category);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
         queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       ]);
@@ -138,10 +106,6 @@ export function useRemoveCategory() {
   return useMutation({
     mutationFn: removeCategory,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
-      ]),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
   });
 }

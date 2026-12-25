@@ -104,13 +104,10 @@ async function titles(session: Session): Promise<string[]> {
 }
 
 test.describe("#80 the custom dashboard against the real API", () => {
-  test("goes from the empty dashboard to a new card, and edits it", async ({ page }) => {
+  test("builds the first card in the editor, and edits it", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
-    await open(page, "/painel");
-    await expect(page.getByRole("heading", { name: "Seu painel está vazio" })).toBeVisible();
-    await page.getByRole("link", { name: "Adicionar card" }).click();
-    await expect(page).toHaveURL(/\/painel\/novo$/);
+    await open(page, "/painel/novo");
 
     await page.getByRole("combobox", { name: "Número" }).click();
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
@@ -143,13 +140,54 @@ test.describe("#80 the custom dashboard against the real API", () => {
     });
   });
 
-  test("fills the empty dashboard with the suggestions", async ({ page }) => {
+  test("fills the empty dashboard by itself, once", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
     await open(page, "/painel");
-    await page.getByRole("button", { name: "Começar com sugestões" }).click();
-    await expect(page.getByText(/cards? adicionados?\./).first()).toBeVisible();
-    expect((await titles(session)).length).toBeGreaterThan(0);
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    const filled = await stored(session);
+    expect(filled.cards.length).toBeGreaterThan(0);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    expect(await stored(session)).toEqual(filled);
+  });
+
+  test("fills the dashboard once when two tabs open it at the same time", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const other = await context.newPage();
+    await enter(other, session.companyId);
+    await Promise.all([open(page, "/painel"), open(other, "/painel")]);
+    for (const tab of [page, other]) {
+      await expect(tab.getByRole("button", { name: "Ações do card Saldo das contas" })).toHaveCount(1);
+    }
+    const saved = await titles(session);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(new Set(saved).size).toBe(saved.length);
+  });
+
+  test("goes back to the ready dashboard, in place of the member's cards", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await store(session, [card("Meu card", BALANCE)]);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toBeVisible();
+    await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
+    await page.getByRole("menuitem", { name: "Voltar ao dashboard pronto" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Voltar ao dashboard pronto?" });
+    const restored = page.waitForResponse(
+      (response) =>
+        response.url() === `${API_URL}/dashboard/suggestions` && response.request().method() === "POST",
+    );
+    await confirm.getByRole("button", { name: "Voltar ao dashboard pronto" }).click();
+    expect((await restored).request().postDataJSON()).toMatchObject({ replace: true });
+    expect((await restored).ok()).toBe(true);
+    await expect(confirm).toBeHidden();
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toHaveCount(0);
+    const saved = await titles(session);
+    expect(saved).not.toContain("Meu card");
+    expect(saved.length).toBeGreaterThan(0);
   });
 
   test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
@@ -162,7 +200,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await expect(page.getByText("R$ 1.234,56", { exact: true }).filter({ visible: true })).toBeVisible();
 
     const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
       await page.getByRole("menuitem", { name: "Organizar cards" }).click();
     };
     await organize();
@@ -175,8 +213,8 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await store(session, [second, first, card("De outra aba", PAYABLE)]);
     await page.getByRole("button", { name: "Descer o card Segundo" }).click();
     await page.getByRole("button", { name: "Salvar ordem" }).click();
-    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar dashboard" }).click();
     await expect(conflict).toBeHidden();
     await expect(page.getByRole("button", { name: "Ações do card De outra aba" })).toBeVisible();
     expect(await titles(session)).toEqual(["Segundo", "Primeiro", "De outra aba"]);
@@ -192,8 +230,8 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await title.fill("Título digitado");
     await store(session, [first, card("De outra aba", PAYABLE)]);
     await page.getByRole("button", { name: "Salvar card" }).click();
-    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
+    const conflict = page.getByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
+    await conflict.getByRole("button", { name: "Recarregar dashboard" }).click();
     await expect(conflict).toBeHidden();
     await expect(title).toHaveValue("Título digitado");
     await page.getByRole("button", { name: "Salvar card" }).click();
@@ -201,7 +239,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await titles(session)).toEqual(["Título digitado", "De outra aba"]);
   });
 
-  test("follows the company chosen in another tab, and never mixes the two dashboards", async ({ page, context }) => {
+  test("keeps its company when another tab chooses another one, and never mixes the two dashboards", async ({ page, context }) => {
     test.setTimeout(90_000);
     const first = await ownerWithAccount(page);
     const companyId = await created({ request: first.request }, "/companies", {
@@ -216,7 +254,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
 
     await open(page, "/painel");
     const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
+      await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
       await page.getByRole("menuitem", { name: "Organizar cards" }).click();
     };
     await organize();
@@ -226,14 +264,12 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await other.goto("/entrar");
     await other.evaluate((id) => window.localStorage.setItem("active_company_id", id), companyId);
 
-    await expect(page.getByRole("button", { name: "Ações do card Um da segunda" })).toBeVisible();
-    await expect(page.getByText("Um da primeira")).toHaveCount(0);
-    await organize();
-    await page.getByRole("button", { name: "Descer o card Um da segunda" }).click();
     await page.getByRole("button", { name: "Salvar ordem" }).click();
     await expect(page.getByText("Ordem salva.").first()).toBeVisible();
-    expect(await titles(second)).toEqual(["Dois da segunda", "Um da segunda"]);
-    expect(await titles(first)).toEqual(["Um da primeira", "Dois da primeira"]);
+    await expect(page.getByRole("button", { name: "Ações do card Um da primeira" })).toBeVisible();
+    await expect(page.getByText("Um da segunda")).toHaveCount(0);
+    expect(await titles(first)).toEqual(["Dois da primeira", "Um da primeira"]);
+    expect(await titles(second)).toEqual(["Um da segunda", "Dois da segunda"]);
   });
 
   test("hides the numbers a member may not read", async ({ page, browser }) => {
@@ -246,7 +282,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const member = await enter(other, session.companyId);
 
     await open(other, "/painel");
-    await expect(other.getByText("Você ainda não pode ver dados no painel")).toBeVisible();
+    await expect(other.getByText("Você ainda não pode ver dados no dashboard.")).toBeVisible();
 
     await store(member, [card("Saldo reservado", BALANCE)]);
     const answer = other.waitForResponse(

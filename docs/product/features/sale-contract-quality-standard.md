@@ -4,6 +4,8 @@
 
 Rules: [finance, Quality standards](../../../backend/crates/finance/docs/quality-standards.md) (QualityStandard, QualityItem, On a sale contract), [Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Contract usecases](../../../backend/crates/finance/docs/contracts.md#usecases), [Audit](../../../backend/crates/finance/docs/integration.md#audit), [Public queries](../../../backend/crates/finance/docs/integration.md#public-queries).
 
+> **Changed** (user, 2026-12-24, improvement round item 2): the screens of the company's standard were removed, and a new sale contract no longer copies it. A contract has only the items typed on it; contracts already registered keep theirs. This replaces the row "A new sale contract", AC-2 (without `quality_items`, no items) and AC-4.
+
 ## Problem
 
 The user:

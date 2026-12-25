@@ -353,7 +353,7 @@ describe("DiscountAliasesPage moisture mark", () => {
     const { container } = renderPage(<DiscountAliasesPage />);
 
     expect(await screen.findByText("Nenhum desconto está marcado como umidade.")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Sem isso, o custo da secagem não conta nenhum grão no secador.");
+    expect(screen.getByRole("status")).toHaveTextContent("Sem isso, os contratos de serviço não conseguem calcular a secagem cobrada por ponto de umidade.");
     expect(await seriousAxeViolations(container)).toEqual([]);
 
     const toggle = await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" });

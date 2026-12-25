@@ -19,7 +19,7 @@ The closing:
 
 ```mermaid
 flowchart TD
-    P["Posição da safra: Fechar safra"] --> V["Esta página: prévia do fechamento"]
+    P["Estoque > Safras, na lista ou na safra: Fechar safra"] --> V["Esta página: prévia do fechamento"]
     V --> C{"A safra já foi fechada?"}
     C -->|"sim"| F["Aviso e Ver o fechamento"]
     C -->|"não"| E["Conferir os números, tirar cargas, digitar o preço da sobra"]
@@ -31,7 +31,7 @@ flowchart TD
     H --> I
     I -->|"201"| J["Página do fechamento: sobra Aguardando o estoque"]
     I -->|"422 harvest_already_closed"| F
-    I -->|"409 conflict"| K["Aviso na confirmação e Ver a posição"]
+    I -->|"409 conflict"| K["Aviso na confirmação e Ver a safra"]
     J -->|"HarvestSurplusRecorded"| L["Sobra lançada; tickets lançados de novo como vendas"]
     J -->|"HarvestSurplusRejected"| M["Sobra não lançada no estoque: o que fazer"]
 ```
@@ -44,7 +44,7 @@ Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads
 
 ```
 +------------------------------------------------------------------------------+
-| Posição da safra / Fechar safra                                              |
+| Safras / Soja 2025/26 / Fechar safra                                        |
 |                                                                              |
 | Fechar safra Soja 2025/26                                                    |
 | 01/09/2025 a 30/04/2026                                                      |
@@ -176,7 +176,7 @@ The same sentences appear in the order of the products. The dialog does not repe
 | Open the page | reads the preview. Opening writes nothing. When the preview answers 422 `harvest_already_closed` the page looks for the closing in force to offer the link (below). A member with `finance_report:read` also reads the harvest's closings (`per_page=1`), only to know whether the harvest was closed and reopened before (slice 2) | `GET /harvest-closings/preview?harvest_id=` → the same shape as a closing without `id`, `status`, `closed_at`, and the reopening: `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `partial`, `products` (the figures of the position, `carried_surplus_quantity` and `carried_surplus_value` for the sobra already recorded by reopened closings, `surplus_quantity`, and the lousa in effect: `board_price_id` and `price_per_sack`, both `null` without one), `owners` (the balances per owner as before the sobra, each with `owner_name` and `group`; only for the owner or a member with `stock_balance:read`), `tickets` (the proposed loads, each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, and `customer_name`, `null` without a buyer); a harvest with a closing in force answers 422 `harvest_already_closed` ("A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo."). And, with `finance_report:read`, `GET /harvest-closings?harvest_id=&per_page=1` (`finance_harvest_closing_list`). Owner or `harvest_closing:create` |
 | Fechar safra (the bar) | validates (a price above 0 for every product with a sobra), then opens the confirmation. With nothing wrong it does not call the API yet | none |
 | Fechar safra (the dialog) | closes the harvest. On 201: the dialog closes, the person goes to the closing's page (`/comercial/fechamentos-de-safra/{id}`) and a toast says "Safra fechada." | `POST /harvest-closings` with `{ harvest_id, products: [{ product_id, surplus_price_per_sack, excluded_ticket_ids }] }`: one entry for each product that had proposed loads; the price is sent when the product has a sobra; `excluded_ticket_ids` lists the unchecked ones. The API computes the position and the sobra again at that moment, saves the closing, and publishes `HarvestClosed` when it took tickets, in one transaction. Owner or `harvest_closing:create` |
-| Cancelar | goes back to `/comercial/posicao-da-safra?safra={id}`; nothing was saved, so it asks nothing | none |
+| Cancelar | goes to the harvest, `/estoque/safras/{id}`; nothing was saved, so it asks nothing | none |
 | Voltar para a lousa | puts the lousa's price back in the field | none |
 | Ver vendas (ou compras) sem preço | opens the list already filtered, in a new tab | none |
 
@@ -195,9 +195,10 @@ The closing does not stop at the click: the stock and the scale answer a moment 
 | Submitting | the dialog's button "Fechando…" with `Spinner`; both buttons disabled; the dialog does not close until the API answers |
 | 422 `invalid` on `products.<i>.surplus_price_per_sack` | the dialog closes; the API's message under the price of that product, and focus on it |
 | 422 `invalid` on `products.<i>.excluded_ticket_ids` | an `Alert` `warning` in the dialog: "As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo." The page reads the preview again and resets the checks; the price typed stays |
-| 409 `conflict` (two closings at the same moment, or the harvest changed) | an `Alert` destructive in the dialog with the API's message and the button "Ver a posição" (goes to the position, which then shows the closing if the other request won); the confirm is disabled |
-| 404 `not_found` (the harvest was removed or is another company's) | `Not found` state (6.7): title "Safra não encontrada", text "Ela pode ter sido removida. Escolha outra safra.", button "Voltar para a posição" |
-| Without `safra` in the URL | the person goes to `/comercial/posicao-da-safra`, where the harvest is chosen |
+| 409 `conflict` (two closings at the same moment, or the harvest changed) | an `Alert` destructive in the dialog with the API's message and the button "Ver a safra" (goes to the harvest); the confirm is disabled |
+| 404 `not_found` (the harvest was removed or is another company's) | `Not found` state (6.7): title "Safra não encontrada", text "Ela pode ter sido removida. Escolha outra safra.", button "Voltar para safras" (`/estoque/safras`) |
+| Without `safra` in the URL | the person goes to `/estoque/safras`, where the harvest is chosen |
+| The harvest has nothing to close (no product in the preview) | `Empty` with icon `Sprout`, title "Nada nesta safra ainda", text "Quando houver compras, vendas, contratos ou grão guardado nesta safra, você poderá fechá-la aqui."; no button to close |
 | 403 `forbidden` on the preview | `ForbiddenState`; on the close, a toast with the API's message and the member's permissions are refreshed (section 8) |
 | Without `finance_report:read` (a member with only `harvest_closing:create`; the module means the two to go together) | the preview and the close work and show the figures they keep; the position, the closing's page, and the history are hidden from him (the module answers 403 for them), so there is no "Ver o fechamento", no "Cancelar" back to the position (it goes to the previous page), and after closing the page shows a `Alert` `success` "Safra fechada." with the text "Peça a quem pode ver os relatórios financeiros para abrir o fechamento." instead of going to the closing |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |

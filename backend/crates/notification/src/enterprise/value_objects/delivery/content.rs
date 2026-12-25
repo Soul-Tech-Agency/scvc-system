@@ -87,6 +87,7 @@ pub enum Content {
     MemberAdded {
         company_name: String,
         login_with: LoginWith,
+        app_url: Option<String>,
     },
     CompanyPurgeScheduled {
         company_name: String,
@@ -360,13 +361,18 @@ impl Content {
                 Content::MemberAdded {
                     company_name,
                     login_with,
+                    app_url,
                 },
                 _,
             ) => (
                 format!("Você foi adicionado à companhia {company_name}"),
                 format!(
-                    "Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu {}.",
-                    login_with.text()
+                    "Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu {}{}.",
+                    login_with.text(),
+                    app_url
+                        .as_ref()
+                        .map(|url| format!(" em {url}"))
+                        .unwrap_or_default()
                 ),
             ),
             (
@@ -1601,6 +1607,7 @@ mod tests {
         let content = Content::MemberAdded {
             company_name: "Cerealista Boa Safra".to_string(),
             login_with: LoginWith::EmailOrPhone,
+            app_url: None,
         };
         let expected_body = "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail ou telefone.";
 
@@ -1620,16 +1627,21 @@ mod tests {
             whatsapp_text(&Content::MemberAdded {
                 company_name: "Cerealista Boa Safra".to_string(),
                 login_with,
+                app_url: Some("https://app.example.com".to_string()),
             })
         };
 
         assert_eq!(
             body(LoginWith::Phone),
-            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu telefone."
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu telefone em https://app.example.com."
+        );
+        assert_eq!(
+            body(LoginWith::EmailOrPhone),
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail ou telefone em https://app.example.com."
         );
         assert_eq!(
             body(LoginWith::Email),
-            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail."
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail em https://app.example.com."
         );
     }
 
