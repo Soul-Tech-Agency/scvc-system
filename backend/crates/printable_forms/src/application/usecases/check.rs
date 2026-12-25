@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::definition::json::parse_document_definition;
+use crate::application::definition::json::parse_any_definition;
 use crate::application::ports::check_renderer::CheckRenderer;
 use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::check_repository::{
@@ -82,7 +82,7 @@ fn snapshot_text(group: &Value, key: &str) -> Option<Option<String>> {
 }
 
 fn definition_of(version: &StoredVersion) -> Option<DocumentDefinition> {
-    parse_document_definition(&version.definition)
+    parse_any_definition(&version.definition)
         .ok()
         .filter(|definition| LayoutRevision::of(definition).number() == version.layout_revision)
 }
@@ -351,6 +351,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::application::definition::json::parse_document_definition;
     use crate::enterprise::services::render_tree_builder::build_render_tree;
     use crate::enterprise::value_objects::document_definition::FreeFieldTypeKey;
     use crate::enterprise::value_objects::template_limits::TemplateLimits;

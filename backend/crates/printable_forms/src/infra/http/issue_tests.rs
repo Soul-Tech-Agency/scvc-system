@@ -155,6 +155,10 @@ fn sale_contract() -> ContractPrint {
 }
 
 async fn world(pool: PgPool) -> Arc<World> {
+    world_accepting(pool, true).await
+}
+
+async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
     let mut outbox = sqlx::migrate!("../../app/migrations");
     outbox.dangerous_set_table_name("outbox._sqlx_migrations");
     outbox.create_schema("outbox");
@@ -221,6 +225,7 @@ async fn world(pool: PgPool) -> Arc<World> {
             ),
         },
         typesetter.clone(),
+        designed_format,
     );
     Arc::new(World {
         router,
@@ -401,6 +406,30 @@ impl World {
 fn contract_definition() -> Value {
     let mut definition = document_definition_json(&ac_71(DataSource::PurchaseContract));
     definition["partner_role"] = json!("seller");
+    definition
+}
+
+fn designed_contract() -> Value {
+    let mut definition =
+        document_definition_json(&ac_71(DataSource::PurchaseContract).into_designed());
+    definition["partner_role"] = json!("seller");
+    definition["style"]["font"] = json!("dejavu_sans");
+    definition["header"] = json!({
+        "logo": { "source": "none" }, "title": "Contrato de compra", "subtitle": null
+    });
+    definition["footer"] = json!({ "company": ["name", "document"], "text": null });
+    definition["body"].as_array_mut().unwrap().push(json!({
+        "type": "table", "look": "grid", "header_row": false,
+        "columns": [
+            { "width": 1, "align": "left" }, { "width": 1, "align": "left" },
+            { "width": 1, "align": "left" }
+        ],
+        "rows": [ [
+            { "content": [ { "type": "text", "text": "Vendedor" } ] },
+            { "content": [ { "type": "variable", "key": "partner.name" } ] },
+            { "content": [ { "type": "variable", "key": "partner.document" } ] }
+        ] ]
+    }));
     definition
 }
 
@@ -879,6 +908,114 @@ async fn the_issue_preview_lists_what_is_missing_and_what_is_invalid_without_tak
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_designed_template_is_previewed_published_and_issued_with_its_layout(pool: PgPool) {
+    let world = world(pool.clone()).await;
+    let definition = designed_contract();
+    let drafted = world
+        .call(
+            As::Owner,
+            Method::POST,
+            "/printable-forms/templates/document-preview",
+            Some(json!({ "definition": definition })),
+        )
+        .await;
+    assert_eq!(drafted.status, StatusCode::OK, "{:?}", drafted.json());
+    assert_eq!(drafted.data()["details"], json!([]));
+    assert_eq!(drafted.data()["page_starts"][0], "body.0");
+    let table = definition["body"].as_array().unwrap().len() - 1;
+    assert_eq!(
+        drafted.data()["warnings"][0]["path"],
+        format!("body.{table}.rows.0.2.content.0")
+    );
+
+    let template = world.template("Contrato", definition).await;
+    let revision: Option<i32> =
+        sqlx::query_scalar("SELECT layout_revision FROM printable_forms.template_versions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(revision, Some(2));
+
+    let preview = world
+        .call(
+            As::IssuerAll,
+            Method::POST,
+            &format!("/printable-forms/templates/{template}/issue-preview"),
+            Some(json!({ "template_version": 1, "record_id": uuid(4), "free_values": {} })),
+        )
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.json());
+    let data = preview.data();
+    let pages = data["pages"].as_array().unwrap().len();
+    assert_eq!(data["page_starts"].as_array().unwrap().len(), pages);
+    assert_eq!(data["page_starts"][0], "body.0");
+
+    let issued = world
+        .issue(As::IssuerAll, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{:?}", issued.json());
+    assert_eq!(issued.data()["page_count"], json!(pages));
+}
+
+#[sqlx::test(migrations = false)]
+async fn without_the_designed_format_only_the_builder_preview_takes_it(pool: PgPool) {
+    let accepting = world(pool.clone()).await;
+    let template = accepting.template("Contrato", designed_contract()).await;
+    let world = world_accepting(pool, false).await;
+
+    let limits = world
+        .call(As::Owner, Method::GET, "/printable-forms/limits", None)
+        .await;
+    assert_eq!(limits.data()["designed_format"], false);
+    let drafted = world
+        .call(
+            As::Owner,
+            Method::POST,
+            "/printable-forms/templates/document-preview",
+            Some(json!({ "definition": designed_contract() })),
+        )
+        .await;
+    assert_eq!(drafted.status, StatusCode::OK, "{:?}", drafted.json());
+
+    let first = world.template("Outro", contract_definition()).await;
+    let uri = format!("/printable-forms/templates/{first}/draft");
+    let started = world.call(As::Owner, Method::POST, &uri, None).await;
+    assert!(started.status.is_success());
+    let row_version = started.data()["draft"]["row_version"].clone();
+    let saved = world
+        .call(
+            As::Owner,
+            Method::PUT,
+            &uri,
+            Some(json!({ "definition": designed_contract(), "row_version": row_version })),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(saved.code(), "invalid");
+
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            format!("/printable-forms/templates/{template}/issue-preview"),
+            Some(json!({ "template_version": 1, "record_id": uuid(4), "free_values": {} })),
+        ),
+        (
+            Method::POST,
+            format!("/printable-forms/templates/{template}/draft"),
+            None,
+        ),
+    ] {
+        let reply = world.call(As::Owner, method, &uri, body).await;
+        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{uri}");
+    }
+    let refused = world
+        .issue(As::Owner, template, Some(uuid(4)), json!({}))
+        .await;
+    assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(world.rows().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_archived_template_is_422_template_archived_on_preview_picker_and_issue(pool: PgPool) {
     let world = world(pool).await;
     let template = world.template("Contrato", contract_definition()).await;
@@ -1346,7 +1483,7 @@ async fn the_name_only_template_keeps_the_partner_document_out_of_the_search_tex
 async fn today_and_the_number_are_taken_after_the_counter_across_midnight(pool: PgPool) {
     let world = world(pool.clone()).await;
     let template = world.template("Contrato", name_only_with_today()).await;
-    let templates = Arc::new(PgTemplateRepository::new(pool.clone()));
+    let templates = Arc::new(PgTemplateRepository::new(pool.clone(), true));
     let sources = IssueSources {
         templates,
         companies: world.sources.clone(),

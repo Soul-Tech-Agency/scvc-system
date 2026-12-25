@@ -9351,8 +9351,10 @@ export interface components {
         DocumentBuilderPreviewData: {
             details: components["schemas"]["PathMessage"][];
             page_count: number | null;
+            page_starts: (string | null)[];
             pages: string[];
             too_long: boolean;
+            warnings: components["schemas"]["PathMessage"][];
         };
         DocumentData: {
             /**
@@ -11310,6 +11312,7 @@ export interface components {
             invalid: components["schemas"]["PathMessage"][];
             missing: string[];
             page_count: number | null;
+            page_starts: (string | null)[];
             pages: string[];
             record_label: string | null;
             /** Format: int32 */
@@ -11395,6 +11398,7 @@ export interface components {
             data: components["schemas"]["LimitsData"];
         };
         LimitsData: {
+            designed_format: boolean;
             document: components["schemas"]["DocumentLimitsData"];
             lengths: components["schemas"]["LengthsData"];
         };
@@ -52483,7 +52487,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Up to 10 SVG pages, the page count (null when the budget cut the compile) and the incompleteness warnings */
+            /** @description Up to 10 SVG pages, the page count (null when the budget cut the compile), what publish would refuse (`details`), the columns that break a CNPJ with letters (`warnings`) and the path of the first block that begins on each page */
             200: {
                 headers: {
                     [name: string]: unknown;

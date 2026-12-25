@@ -217,9 +217,9 @@ impl DocumentRenderer {
         job.metadata_label = Some("block");
         let rendered = self.typesetter.render(permit, job).await?;
         Ok(PreviewPages {
+            page_starts: page_starts(&rendered.metadata, rendered.svg_pages.len()),
             pages: rendered.svg_pages,
             page_count: rendered.page_count,
-            page_starts: page_starts(&rendered.metadata, rendered.page_count),
             narrow_columns: columns(&rendered.metadata, true),
             tight_columns: columns(&rendered.metadata, false),
         })

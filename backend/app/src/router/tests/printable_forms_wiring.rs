@@ -536,6 +536,7 @@ async fn bare_preview(
             Arc::new(crate::gateways::ScratchStorage::new("render-marks")),
         ),
         typesetter,
+        true,
     ));
     let request = Request::post("/printable-forms/templates/document-preview")
         .header("content-type", "application/json")

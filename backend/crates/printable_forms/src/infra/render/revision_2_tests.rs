@@ -832,6 +832,7 @@ async fn the_worst_cases_of_tables_and_long_words_render_under_the_compile_cap()
             )
         })
     };
+    let mut failed = Vec::new();
     for (name, body) in [
         (
             "400 cells",
@@ -861,8 +862,11 @@ async fn the_worst_cases_of_tables_and_long_words_render_under_the_compile_cap()
         let started = std::time::Instant::now();
         let preview = renderer.preview(permit, &tree, "Nº ____").await;
         println!("{name}: {:?}", started.elapsed());
-        assert!(preview.is_ok(), "{name}: {preview:?}");
+        if let Err(failure) = preview {
+            failed.push((name, failure));
+        }
     }
+    assert!(failed.is_empty(), "{failed:?}");
 }
 
 #[tokio::test]
@@ -877,6 +881,7 @@ async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
     }
     let mut one_long_box = vec![title("CLÁUSULA")];
     one_long_box.extend((0..700).map(|_| paragraph("a")));
+    let mut failed = Vec::new();
     for (name, body) in [
         ("one box", one_box),
         ("many boxes", many_boxes),
@@ -891,6 +896,9 @@ async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
         let started = std::time::Instant::now();
         let preview = renderer.preview(permit, &tree, "Nº ____").await;
         println!("{name}: {:?}", started.elapsed());
-        assert!(preview.is_ok(), "{name}: {preview:?}");
+        if let Err(failure) = preview {
+            failed.push((name, failure));
+        }
     }
+    assert!(failed.is_empty(), "{failed:?}");
 }

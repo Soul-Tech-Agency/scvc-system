@@ -35,7 +35,7 @@ async fn setup(pool: &PgPool, company_id: Uuid) -> (PgIssuedFormRepository, Uuid
     outbox.create_schema("outbox");
     outbox.run(pool).await.ok();
     crate::migrate(pool).await.unwrap();
-    let templates = PgTemplateRepository::new(pool.clone());
+    let templates = PgTemplateRepository::new(pool.clone(), true);
     let template = Template::new(
         company_id,
         TemplateKind::Document,

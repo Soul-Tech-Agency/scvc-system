@@ -547,6 +547,7 @@ fn api_routes(
                 pool.clone(),
                 printable_forms_ports(&pool, gateways.file_storage.clone()),
                 gateways.typesetter.clone(),
+                config.environment == Environment::Development,
             )),
             printable_forms::COMPANY_KINDS,
         ))

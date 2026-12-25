@@ -1111,15 +1111,17 @@ components:
         free_values: { $ref: '#/components/schemas/FreeValues' }
     DocumentBuilderPreview:
       type: object
-      required: [pages, page_count, too_long, details]
+      required: [pages, page_count, too_long, details, warnings, page_starts]
       properties:
         pages: { type: array, maxItems: 10, items: { type: string }, description: "one SVG per page, at most 10; show each as an image from a blob: URL (no scripts)" }
         page_count: { type: [integer, "null"], description: "the pages the document has, may pass 10; null when the render budget or the 10th page break stopped the compile (A2.7)" }
         too_long: { type: boolean, description: "page_count > 10: the screen draws \"O documento passa de 10 páginas.\" over an 11th placeholder; Publicar disabled" }
-        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "incompleteness warnings (A2.3), refused at publish" }
+        details: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "what publish refuses: the incomplete items (A2.3) and the columns too narrow for a value (A3.3)" }
+        warnings: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "never refused at publish: columns where a CNPJ with letters takes two lines (A3.3)" }
+        page_starts: { $ref: '#/components/schemas/PageStarts' }
     DocumentIssuePreview:
       type: object
-      required: [template_version, pages, page_count, too_long, missing, invalid]
+      required: [template_version, pages, page_count, too_long, missing, invalid, page_starts]
       properties:
         template_version: { type: integer }
         pages: { type: array, maxItems: 10, items: { type: string } }
@@ -1128,6 +1130,12 @@ components:
         record_label: { type: [string, "null"], example: "Contrato 004/2026 · João da Silva", description: "the Dados the issue would keep; null with none" }
         missing: { type: array, items: { type: string }, example: ["Vendedor › Inscrição estadual", "Contrato › Número"], description: "AC-61: variables printed as a line, in body order, no repeats; the screen writes \"Em branco no cadastro: …\"" }
         invalid: { type: array, items: { $ref: '#/components/schemas/PathMessage' }, description: "warnings on free_values.<id> (e.g. a required field empty, \"Preencha {rótulo}.\")" }
+        page_starts: { $ref: '#/components/schemas/PageStarts' }
+    PageStarts:
+      type: array
+      maxItems: 10
+      items: { type: [string, "null"] }
+      description: "one per page of `pages`: the path of the first block that begins on it, body.<i> or signatures; null when none does (A3.3)"
     ContractPick:
       type: object
       required: [id, number, partner_name, product_name, harvest_name, quantity_grams, quantity_text, status, created_at]

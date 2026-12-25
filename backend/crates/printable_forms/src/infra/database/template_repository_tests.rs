@@ -22,7 +22,7 @@ async fn repository(pool: PgPool) -> PgTemplateRepository {
     outbox.create_schema("outbox");
     outbox.run(&pool).await.unwrap();
     crate::migrate(&pool).await.unwrap();
-    PgTemplateRepository::new(pool)
+    PgTemplateRepository::new(pool, true)
 }
 
 fn company() -> Uuid {

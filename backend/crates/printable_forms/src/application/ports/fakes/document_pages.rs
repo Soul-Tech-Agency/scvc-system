@@ -68,7 +68,7 @@ impl DocumentPages for FakeDocumentPages {
                 .map(|page| format!("<svg>{page}</svg>"))
                 .collect(),
             page_count,
-            page_starts: vec![None; page_count],
+            page_starts: vec![None; page_count.min(10)],
             narrow_columns: self.narrow_columns.clone(),
             tight_columns: self.tight_columns.clone(),
         })

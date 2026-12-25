@@ -62,6 +62,24 @@ pub fn unprintable_offset(text: &str, covers: &dyn Fn(&str) -> Option<usize>) ->
 }
 
 pub fn narrow_columns(definition: &DocumentDefinition, paths: &[String]) -> Vec<PathMessage> {
+    column_messages(definition, paths, |label| {
+        format!("Coluna estreita demais para {label}. Aumente a largura.")
+    })
+}
+
+pub fn tight_columns(definition: &DocumentDefinition, paths: &[String]) -> Vec<PathMessage> {
+    column_messages(definition, paths, |label| {
+        format!(
+            "Um CNPJ com letras ocupa duas linhas na coluna de {label}. Para evitar, aumente a largura."
+        )
+    })
+}
+
+fn column_messages(
+    definition: &DocumentDefinition,
+    paths: &[String],
+    message: impl Fn(&str) -> String,
+) -> Vec<PathMessage> {
     definition
         .chips()
         .into_iter()
@@ -74,10 +92,7 @@ pub fn narrow_columns(definition: &DocumentDefinition, paths: &[String]) -> Vec<
                 Chip::FreeField(id) => definition.free_field(id).map(|field| field.label.as_str()),
             };
             let label = label.unwrap_or(REMOVED_FIELD);
-            PathMessage::new(
-                path,
-                format!("Coluna estreita demais para {label}. Aumente a largura."),
-            )
+            PathMessage::new(path, message(label))
         })
         .collect()
 }

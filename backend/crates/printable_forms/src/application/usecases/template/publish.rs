@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use shared_kernel::{Actor, PathMessage, UseCaseError};
@@ -8,7 +9,7 @@ use super::{
     require_manage, template_action,
 };
 use crate::application::definition::check::{
-    DefinitionRoute, check_document_level_one, invalid_definition, publish_problems,
+    DefinitionRoute, check_any_level_one, invalid_definition, publish_problems,
 };
 use crate::application::definition::json::document_definition_json;
 use crate::application::ports::company_directory::CompanyDirectory;
@@ -82,11 +83,12 @@ impl PublishTemplateUseCase {
             .kind(actor.company_id())
             .await?
             .ok_or_else(not_found)?;
-        let definition = check_document_level_one(
+        let definition = check_any_level_one(
             &document_definition_json(&draft.definition),
             company_kind,
             DefinitionRoute::Publish,
             self.font_coverage.as_ref(),
+            &HashSet::new(),
         )?;
         let published = repository
             .published_definitions(actor.company_id(), request.id)

@@ -301,6 +301,8 @@ pub struct DocumentBuilderPreviewData {
     page_count: Option<usize>,
     too_long: bool,
     details: Vec<PathMessage>,
+    warnings: Vec<PathMessage>,
+    page_starts: Vec<Option<String>>,
 }
 
 impl DocumentBuilderPreviewData {
@@ -310,6 +312,8 @@ impl DocumentBuilderPreviewData {
             page_count: preview.page_count,
             too_long: preview.too_long,
             details: preview.details,
+            warnings: preview.warnings,
+            page_starts: preview.page_starts,
         }
     }
 }
@@ -407,13 +411,15 @@ pub struct LengthsData {
 pub struct LimitsData {
     lengths: LengthsData,
     document: DocumentLimitsData,
+    designed_format: bool,
 }
 
 impl LimitsData {
-    pub fn new(limits: &TemplateLimits) -> Self {
+    pub fn new(limits: &TemplateLimits, designed_format: bool) -> Self {
         let document = &limits.document;
         let weights = document.render_budget.weights;
         Self {
+            designed_format,
             lengths: LengthsData {
                 name: limits.lengths.name,
             },

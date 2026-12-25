@@ -7,7 +7,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::application::definition::json::{document_definition_json, parse_document_definition};
+use crate::application::definition::json::{document_definition_json, parse_accepted_definition};
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
     ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
@@ -49,8 +49,9 @@ fn like_pattern(search: &str) -> String {
     format!("%{escaped}%")
 }
 
-fn definition(value: &Value) -> Result<DocumentDefinition, RepositoryError> {
-    parse_document_definition(value).map_err(|_| unexpected("stored definition unreadable"))
+fn definition(value: &Value, designed_format: bool) -> Result<DocumentDefinition, RepositoryError> {
+    parse_accepted_definition(value, designed_format)
+        .map_err(|_| unexpected("stored definition unreadable"))
 }
 
 #[derive(sqlx::FromRow)]
@@ -94,7 +95,7 @@ struct VersionRow {
 }
 
 impl VersionRow {
-    fn into_version(self) -> Result<TemplateVersion, RepositoryError> {
+    fn into_version(self, designed_format: bool) -> Result<TemplateVersion, RepositoryError> {
         Ok(TemplateVersion {
             number: self.number,
             status: if self.status == "published" {
@@ -102,7 +103,7 @@ impl VersionRow {
             } else {
                 VersionStatus::Draft
             },
-            definition: definition(&self.definition)?,
+            definition: definition(&self.definition, designed_format)?,
             layout_revision: self.layout_revision,
             published_at: self.published_at,
             published_by: self.published_by,
@@ -151,11 +152,15 @@ const SUMMARY_FROM: &str = "
 
 pub struct PgTemplateRepository {
     pool: PgPool,
+    designed_format: bool,
 }
 
 impl PgTemplateRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, designed_format: bool) -> Self {
+        Self {
+            pool,
+            designed_format,
+        }
     }
 
     async fn template(
@@ -268,7 +273,9 @@ impl TemplateRepository for PgTemplateRepository {
         .await?;
         Ok(Some(PublishedTemplate {
             template,
-            published: published.map(VersionRow::into_version).transpose()?,
+            published: published
+                .map(|row| row.into_version(self.designed_format))
+                .transpose()?,
         }))
     }
 
@@ -304,7 +311,7 @@ impl TemplateRepository for PgTemplateRepository {
         let mut draft_unreadable = false;
         for row in versions {
             let is_draft = row.status == "draft";
-            match row.into_version() {
+            match row.into_version(self.designed_format) {
                 Ok(version) if is_draft => draft = Some(version),
                 Ok(version) => published = Some(version),
                 Err(_) if is_draft => {
@@ -412,7 +419,8 @@ impl TemplateRepository for PgTemplateRepository {
         .bind(number)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(VersionRow::into_version).transpose()
+        row.map(|row| row.into_version(self.designed_format))
+            .transpose()
     }
 
     async fn published_definitions(
@@ -429,7 +437,10 @@ impl TemplateRepository for PgTemplateRepository {
         .bind(id)
         .fetch_all(&self.pool)
         .await?;
-        values.iter().map(definition).collect()
+        values
+            .iter()
+            .map(|value| definition(value, self.designed_format))
+            .collect()
     }
 
     async fn active_name_holder(

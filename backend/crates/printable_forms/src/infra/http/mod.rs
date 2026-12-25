@@ -89,9 +89,15 @@ pub struct PrintableFormsPorts {
 
 type PrintableFormsState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, ports: PrintableFormsPorts, typesetter: Typesetter) -> Router {
+pub fn router(
+    pool: PgPool,
+    ports: PrintableFormsPorts,
+    typesetter: Typesetter,
+    designed_format: bool,
+) -> Router {
     let company_directory = ports.company_directory;
-    let templates: Arc<dyn TemplateRepository> = Arc::new(PgTemplateRepository::new(pool.clone()));
+    let templates: Arc<dyn TemplateRepository> =
+        Arc::new(PgTemplateRepository::new(pool.clone(), designed_format));
     let issued: Arc<dyn IssuedFormRepository> = Arc::new(PgIssuedFormRepository::new(pool));
     let renderer = Arc::new(DocumentRenderer::new(typesetter));
     let issuer: Arc<dyn DocumentIssuer> = renderer.clone();
@@ -106,7 +112,7 @@ pub fn router(pool: PgPool, ports: PrintableFormsPorts, typesetter: Typesetter) 
         fonts: fonts.clone(),
     };
     let usecases = UseCases {
-        limits: GetLimitsUseCase::new(),
+        limits: GetLimitsUseCase::new(designed_format),
         catalog: GetDocumentCatalogUseCase::new(),
         list: ListTemplatesUseCase::new(templates.clone()),
         create: CreateTemplateUseCase::new(templates.clone()),
@@ -117,6 +123,7 @@ pub fn router(pool: PgPool, ports: PrintableFormsPorts, typesetter: Typesetter) 
             templates.clone(),
             company_directory.clone(),
             fonts.clone(),
+            designed_format,
         ),
         start_draft: StartTemplateDraftUseCase::new(templates.clone()),
         discard_draft: DiscardTemplateDraftUseCase::new(templates.clone()),

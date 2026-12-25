@@ -5,7 +5,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{TemplateDetails, load, not_found, on_draft_conflict, require_manage};
-use crate::application::definition::check::{DefinitionRoute, check_document_level_one};
+use crate::application::definition::check::{DefinitionRoute, check_accepted_level_one};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::application::repositories::template_repository::TemplateRepository;
@@ -28,6 +28,7 @@ pub struct SaveTemplateDraftUseCase {
     template_repository: Arc<dyn TemplateRepository>,
     company_directory: Arc<dyn CompanyDirectory>,
     font_coverage: Arc<dyn FontCoverage>,
+    designed_format: bool,
 }
 
 pub fn not_a_document() -> UseCaseError {
@@ -46,11 +47,13 @@ impl SaveTemplateDraftUseCase {
         template_repository: Arc<dyn TemplateRepository>,
         company_directory: Arc<dyn CompanyDirectory>,
         font_coverage: Arc<dyn FontCoverage>,
+        designed_format: bool,
     ) -> Self {
         Self {
             template_repository,
             company_directory,
             font_coverage,
+            designed_format,
         }
     }
 
@@ -71,13 +74,14 @@ impl SaveTemplateDraftUseCase {
             .kind(actor.company_id())
             .await?
             .ok_or_else(not_found)?;
-        let definition = check_document_level_one(
+        let definition = check_accepted_level_one(
             &request.definition,
             company_kind,
             DefinitionRoute::DraftSave {
                 stored: Some(&stored.definition),
             },
             self.font_coverage.as_ref(),
+            self.designed_format,
         )?;
         let user = actor.caller().require_user()?;
         let saved = TemplateVersion {
@@ -121,10 +125,19 @@ mod tests {
         repository: &Arc<FakeTemplateRepository>,
         kind: CompanyKind,
     ) -> SaveTemplateDraftUseCase {
+        accepting(repository, kind, true)
+    }
+
+    fn accepting(
+        repository: &Arc<FakeTemplateRepository>,
+        kind: CompanyKind,
+        designed_format: bool,
+    ) -> SaveTemplateDraftUseCase {
         SaveTemplateDraftUseCase::new(
             repository.clone(),
             Arc::new(FakeCompanyDirectory::default().with(company(), kind)),
             Arc::new(FakeFontCoverage::missing(&['😀'])),
+            designed_format,
         )
     }
 
@@ -160,6 +173,36 @@ mod tests {
         let draft = saved.state.draft.unwrap();
         assert_eq!(draft.definition, incomplete);
         assert_eq!(draft.row_version, 2);
+    }
+
+    #[tokio::test]
+    async fn the_designed_format_is_saved_only_when_it_is_accepted() {
+        let designed = ac_72().into_designed();
+        for (accepted, expected) in [
+            (true, designed.clone()),
+            (false, DocumentDefinition::empty()),
+        ] {
+            let repository = Arc::new(FakeTemplateRepository::default());
+            let id = seed(
+                &repository,
+                company(),
+                "Ficha",
+                vec![draft(1, DocumentDefinition::empty())],
+                false,
+            );
+            let result = accepting(&repository, CompanyKind::Farm, accepted)
+                .handle(&manager(), save(id, &designed, 1))
+                .await;
+            match result {
+                Ok(_) => assert!(accepted),
+                Err(error) => {
+                    assert!(!accepted, "{error:?}");
+                    assert_eq!(code(&error), "invalid");
+                }
+            }
+            let stored = repository.find(company(), id).await.unwrap().unwrap();
+            assert_eq!(stored.draft.unwrap().definition, expected);
+        }
     }
 
     #[tokio::test]

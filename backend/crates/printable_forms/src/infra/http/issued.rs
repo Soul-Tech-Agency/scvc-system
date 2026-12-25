@@ -80,6 +80,7 @@ pub struct IssuePreviewData {
     record_label: Option<String>,
     missing: Vec<String>,
     invalid: Vec<PathMessage>,
+    page_starts: Vec<Option<String>>,
 }
 
 impl From<DocumentIssuePreview> for IssuePreviewData {
@@ -92,6 +93,7 @@ impl From<DocumentIssuePreview> for IssuePreviewData {
             record_label: preview.record_label,
             missing: preview.missing,
             invalid: preview.invalid,
+            page_starts: preview.page_starts,
         }
     }
 }

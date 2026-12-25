@@ -44375,7 +44375,7 @@
         },
         "responses": {
           "200": {
-            "description": "Up to 10 SVG pages, the page count (null when the budget cut the compile) and the incompleteness warnings",
+            "description": "Up to 10 SVG pages, the page count (null when the budget cut the compile), what publish would refuse (`details`), the columns that break a CNPJ with letters (`warnings`) and the path of the first block that begins on each page",
             "content": {
               "application/json": {
                 "schema": {
@@ -77279,7 +77279,9 @@
           "pages",
           "page_count",
           "too_long",
-          "details"
+          "details",
+          "warnings",
+          "page_starts"
         ],
         "properties": {
           "details": {
@@ -77295,6 +77297,15 @@
             ],
             "minimum": 0
           },
+          "page_starts": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
           "pages": {
             "type": "array",
             "items": {
@@ -77303,6 +77314,12 @@
           },
           "too_long": {
             "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathMessage"
+            }
           }
         }
       },
@@ -83282,7 +83299,8 @@
           "too_long",
           "record_label",
           "missing",
-          "invalid"
+          "invalid",
+          "page_starts"
         ],
         "properties": {
           "invalid": {
@@ -83303,6 +83321,15 @@
               "null"
             ],
             "minimum": 0
+          },
+          "page_starts": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           },
           "pages": {
             "type": "array",
@@ -83579,9 +83606,13 @@
         "type": "object",
         "required": [
           "lengths",
-          "document"
+          "document",
+          "designed_format"
         ],
         "properties": {
+          "designed_format": {
+            "type": "boolean"
+          },
           "document": {
             "$ref": "#/components/schemas/DocumentLimitsData"
           },

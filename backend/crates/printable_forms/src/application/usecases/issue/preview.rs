@@ -29,6 +29,7 @@ pub struct DocumentIssuePreview {
     pub record_label: Option<String>,
     pub missing: Vec<String>,
     pub invalid: Vec<PathMessage>,
+    pub page_starts: Vec<Option<String>>,
 }
 
 #[derive(Debug)]
@@ -97,6 +98,7 @@ impl PreviewIssueUseCase {
                 record_label: values.record.as_ref().map(|record| record.label.clone()),
                 missing: missing_labels(&prepared.version.definition, &values.variables),
                 invalid: prepared.free.required_missing.clone(),
+                page_starts: pages.page_starts,
             },
         })
     }

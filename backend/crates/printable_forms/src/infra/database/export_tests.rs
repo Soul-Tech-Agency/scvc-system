@@ -32,7 +32,7 @@ async fn seed(pool: &PgPool, company_id: Uuid, name: &str) -> Template {
     outbox.create_schema("outbox");
     outbox.run(pool).await.ok();
     crate::migrate(pool).await.unwrap();
-    let templates = PgTemplateRepository::new(pool.clone());
+    let templates = PgTemplateRepository::new(pool.clone(), true);
     let template = Template::new(
         company_id,
         TemplateKind::Document,

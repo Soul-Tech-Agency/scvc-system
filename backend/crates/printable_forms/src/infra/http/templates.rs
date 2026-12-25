@@ -49,7 +49,7 @@ pub async fn limits(
 ) -> Result<Json<LimitsBody>, UseCaseError> {
     let response = usecases.limits.handle(&actor, GetLimitsRequest).await?;
     Ok(Json(LimitsBody {
-        data: LimitsData::new(&response.data),
+        data: LimitsData::new(&response.data, response.designed_format),
     }))
 }
 
@@ -550,7 +550,7 @@ pub async fn version(
     security(("session" = [])),
     request_body = DocumentPreviewBody,
     responses(
-        (status = 200, description = "Up to 10 SVG pages, the page count (null when the budget cut the compile) and the incompleteness warnings", body = DocumentBuilderPreviewBody),
+        (status = 200, description = "Up to 10 SVG pages, the page count (null when the budget cut the compile), what publish would refuse (`details`), the columns that break a CNPJ with letters (`warnings`) and the path of the first block that begins on each page", body = DocumentBuilderPreviewBody),
         (status = 400, description = "A malformed body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),

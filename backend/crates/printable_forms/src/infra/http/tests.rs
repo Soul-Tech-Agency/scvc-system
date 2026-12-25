@@ -94,6 +94,7 @@ async fn api(pool: PgPool) -> Api {
             pool.clone(),
             ports(CompanyKind::GrainMerchant),
             typesetter.clone(),
+            true,
         ),
         pool,
         typesetter,
@@ -501,6 +502,7 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
     assert_eq!(limits.data()["document"]["chars"], 50_000);
     assert_eq!(limits.data()["document"]["chips"], 300);
     assert_eq!(limits.data()["document"]["free_fields"], 30);
+    assert_eq!(limits.data()["designed_format"], true);
     let catalog = api
         .call(
             As::Issuer,
@@ -1079,7 +1081,14 @@ async fn the_builder_preview_of_a_small_document_has_its_page_count_and_the_warn
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
     assert_eq!(
         keys(reply.data()),
-        ["details", "page_count", "pages", "too_long"]
+        [
+            "details",
+            "page_count",
+            "page_starts",
+            "pages",
+            "too_long",
+            "warnings"
+        ]
     );
     assert_eq!(reply.data()["page_count"], 1);
     assert_eq!(reply.data()["too_long"], false);
@@ -1476,7 +1485,7 @@ async fn a_purchase_contract_on_a_farm_is_404_on_draft_save_publish_and_preview(
     let api = api(pool.clone()).await;
     let id = api.create("Contrato").await;
     let farm = Api {
-        router: router(pool, ports(CompanyKind::Farm), api.typesetter.clone()),
+        router: router(pool, ports(CompanyKind::Farm), api.typesetter.clone(), true),
         pool: api.pool.clone(),
         typesetter: api.typesetter.clone(),
         company: api.company,

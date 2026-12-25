@@ -8,14 +8,16 @@ pub struct GetLimitsRequest;
 #[derive(Debug)]
 pub struct GetLimitsResponse {
     pub data: TemplateLimits,
+    pub designed_format: bool,
 }
 
-#[derive(Default)]
-pub struct GetLimitsUseCase;
+pub struct GetLimitsUseCase {
+    designed_format: bool,
+}
 
 impl GetLimitsUseCase {
-    pub fn new() -> Self {
-        Self
+    pub fn new(designed_format: bool) -> Self {
+        Self { designed_format }
     }
 
     pub async fn handle(
@@ -26,6 +28,7 @@ impl GetLimitsUseCase {
         require_any(actor, &[MANAGE, ISSUE, READ])?;
         Ok(GetLimitsResponse {
             data: TemplateLimits::CURRENT,
+            designed_format: self.designed_format,
         })
     }
 }
@@ -38,13 +41,16 @@ mod tests {
     #[tokio::test]
     async fn any_of_the_three_reads_the_current_limits() {
         for actor in [manager(), issuer(), reader()] {
-            let limits = GetLimitsUseCase::new()
-                .handle(&actor, GetLimitsRequest)
-                .await
-                .unwrap();
-            assert_eq!(limits.data, TemplateLimits::CURRENT);
+            for designed_format in [true, false] {
+                let limits = GetLimitsUseCase::new(designed_format)
+                    .handle(&actor, GetLimitsRequest)
+                    .await
+                    .unwrap();
+                assert_eq!(limits.data, TemplateLimits::CURRENT);
+                assert_eq!(limits.designed_format, designed_format);
+            }
         }
-        let error = GetLimitsUseCase::new()
+        let error = GetLimitsUseCase::new(true)
             .handle(&actor(&[]), GetLimitsRequest)
             .await
             .unwrap_err();

@@ -52,6 +52,20 @@ pub fn check_document_level_one(
     level_one(definition, company_kind, route, fonts)
 }
 
+pub fn check_accepted_level_one(
+    value: &Value,
+    company_kind: CompanyKind,
+    route: DefinitionRoute<'_>,
+    fonts: &dyn FontCoverage,
+    designed_format: bool,
+) -> Result<DocumentDefinition, UseCaseError> {
+    if designed_format {
+        check_any_level_one(value, company_kind, route, fonts, &HashSet::new())
+    } else {
+        check_document_level_one(value, company_kind, route, fonts)
+    }
+}
+
 pub fn check_any_level_one(
     value: &Value,
     company_kind: CompanyKind,

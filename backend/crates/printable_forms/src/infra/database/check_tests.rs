@@ -24,6 +24,7 @@ use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t};
 use crate::enterprise::value_objects::document_definition::{
     BodyBlock, DataSource, DocumentDefinition,
 };
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 use crate::infra::clock::SystemClock;
 use crate::infra::fonts::TypesetFontCoverage;
@@ -49,7 +50,7 @@ async fn harness(pool: PgPool) -> Harness {
     outbox.run(&pool).await.unwrap();
     crate::migrate(&pool).await.unwrap();
     let world = World::new();
-    let templates = Arc::new(PgTemplateRepository::new(pool.clone()));
+    let templates = Arc::new(PgTemplateRepository::new(pool.clone(), true));
     let pdfs = Arc::new(FakePdfStore::default());
     Harness {
         issue: IssueDocumentUseCase::new(
@@ -96,7 +97,7 @@ impl Harness {
         let publication = Publication {
             number: 1,
             expected_row_version: 1,
-            layout_revision: 1,
+            layout_revision: LayoutRevision::of(&draft.definition).number(),
             published_by: Uuid::nil(),
             published_at: Utc::now(),
         };
@@ -226,6 +227,24 @@ async fn prints_every_version_twice_and_finds_every_issued_document_equal(pool: 
     assert!(ok);
     assert_eq!(skipped[7], "files skipped");
     assert_eq!(skipped[..7], lines[..7]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_designed_version_is_checked_with_its_own_layout(pool: PgPool) {
+    let harness = harness(pool).await;
+    let form = harness.publish("Ficha", ac_72().into_designed()).await;
+    harness.issue(form, 0x3A, ficha()).await;
+
+    let (ok, lines) = harness.check().await;
+
+    assert!(ok, "{lines:?}");
+    for (index, case) in ["filled", "blank"].into_iter().enumerate() {
+        assert!(lines[index].starts_with(&format!("version {form} 1 {case} 2 1 ")));
+    }
+    assert_eq!(
+        lines[4..],
+        ["rerender 1 1 0 0", "files 1 0 0", "end ok 1 1"]
+    );
 }
 
 #[sqlx::test(migrations = false)]

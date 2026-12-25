@@ -29,7 +29,7 @@ async fn a_counter_held_by_another_issue_answers_render_busy_and_takes_no_number
     outbox.create_schema("outbox");
     outbox.run(&pool).await.unwrap();
     crate::migrate(&pool).await.unwrap();
-    let templates = Arc::new(PgTemplateRepository::new(pool.clone()));
+    let templates = Arc::new(PgTemplateRepository::new(pool.clone(), true));
     let template = Template::new(
         company(),
         TemplateKind::Document,

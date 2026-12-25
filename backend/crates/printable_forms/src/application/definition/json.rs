@@ -606,6 +606,17 @@ pub fn parse_document_definition(value: &Value) -> Result<DocumentDefinition, Ve
     parse(value, &[DOCUMENT_FORMAT])
 }
 
+pub fn parse_accepted_definition(
+    value: &Value,
+    designed_format: bool,
+) -> Result<DocumentDefinition, Vec<PathMessage>> {
+    if designed_format {
+        parse_any_definition(value)
+    } else {
+        parse_document_definition(value)
+    }
+}
+
 pub fn parse_any_definition(value: &Value) -> Result<DocumentDefinition, Vec<PathMessage>> {
     parse(value, &[DOCUMENT_FORMAT, DESIGNED_FORMAT])
 }

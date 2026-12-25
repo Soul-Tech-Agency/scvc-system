@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -5,11 +6,12 @@ use shared_kernel::{Actor, PathMessage, UseCaseError};
 
 use super::{not_found, pages_error, require_manage};
 use crate::application::definition::check::{
-    DefinitionRoute, builder_preview_warnings, check_document_level_one,
+    DefinitionRoute, builder_preview_warnings, check_any_level_one,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
+use crate::enterprise::services::document_validation::{narrow_columns, tight_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 
@@ -23,6 +25,8 @@ pub struct DocumentBuilderPreview {
     pub page_count: Option<usize>,
     pub too_long: bool,
     pub details: Vec<PathMessage>,
+    pub warnings: Vec<PathMessage>,
+    pub page_starts: Vec<Option<String>>,
 }
 
 #[derive(Debug)]
@@ -60,11 +64,12 @@ impl PreviewDocumentUseCase {
             .kind(actor.company_id())
             .await?
             .ok_or_else(not_found)?;
-        let definition = check_document_level_one(
+        let definition = check_any_level_one(
             &request.definition,
             company_kind,
             DefinitionRoute::BuilderPreview,
             self.font_coverage.as_ref(),
+            &HashSet::new(),
         )?;
         let limits = LayoutRevision::of(&definition).limits();
         let bounded = build_document_tree(&definition, RenderValues::Bracketed);
@@ -75,12 +80,18 @@ impl PreviewDocumentUseCase {
             .await
             .map_err(|failure| pages_error(actor.company_id(), failure))?;
         let page_count = (!cut).then_some(pages.page_count);
+        let mut details = builder_preview_warnings(&definition);
+        details.extend(narrow_columns(&definition, &pages.narrow_columns));
+        let mut tight = pages.tight_columns;
+        tight.retain(|path| !pages.narrow_columns.contains(path));
         Ok(PreviewDocumentResponse {
             data: DocumentBuilderPreview {
                 pages: pages.pages,
                 page_count,
                 too_long: cut || pages.page_count > limits.pages as usize,
-                details: builder_preview_warnings(&definition),
+                details,
+                warnings: tight_columns(&definition, &tight),
+                page_starts: pages.page_starts,
             },
         })
     }
@@ -163,6 +174,29 @@ mod tests {
                 .all(|detail| detail.message == FREE_FIELD_REMOVED)
         );
         assert!(!preview.details.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_narrow_column_is_a_detail_and_a_tight_one_only_a_warning() {
+        let definition = ac_72().into_designed();
+        let paths: Vec<String> = definition
+            .chips()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        let (narrow, tight) = (paths[0].as_str(), paths[1].as_str());
+        let pages = FakeDocumentPages::with_columns(&[narrow], &[narrow, tight]);
+        let (usecase, _) = usecase(pages, CompanyKind::Farm);
+        let preview = data(usecase.handle(&manager(), request(&definition)).await);
+        let found = |messages: &[PathMessage]| -> Vec<String> {
+            messages
+                .iter()
+                .map(|message| message.path.clone())
+                .collect()
+        };
+        assert_eq!(found(&preview.details), [narrow]);
+        assert_eq!(found(&preview.warnings), [tight]);
+        assert_eq!(preview.page_starts, [None]);
     }
 
     #[tokio::test]
