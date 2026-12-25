@@ -100,8 +100,8 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 |---|---|---|---|
 | Conta | the `description` as a link to `/financeiro/{tipo}/{id}`; below it "{parceiro} · {categoria}" ("Parceiro removido" and "Categoria removida" when the name came `null`); an inter-company conta (#78) shows `counterpart_company_name` with `Building2` instead of the parceiro (`intercompany-payment.md` section 3) | left | `description`, `partner_name`, `category_name` |
 | Vencimento | the next open parcela's date; below it "Parcela {n} de {total}"; "—" when settled. In `text-destructive` with the word "Vencida" in the badge when overdue | right, `tabular-nums` | `next_due_on`; the parcela is the first of `installments` with `open` above 0 (`number`), and the total is the length of `installments` (the list items carry them) |
-| Total | `Money` | right, `tabular-nums` | `amount` |
-| Em aberto | `Money`: what is left to pay or receive | right, `tabular-nums` | `open_amount` |
+| Total (from 1440 px) | `Money` | right, `tabular-nums` | `amount` |
+| Em aberto | `Money`: what is left to pay or receive; below 1440 px, under it, "de {total}" when the total is different | right, `tabular-nums` | `open_amount`, `amount` |
 | Situação | the situation badge (6.9: Em aberto, Parcial, Paga or Recebida) and, beside it, the mark Vencida | left | `status` (`open`, `partial`, `settled`), `overdue` |
 | Origem | plain text for the kind of origin, as a link to the origin when the member may read it (`/comercial/compras/{origin_id}`, `/comercial/vendas/{origin_id}` (for `sale_allocation`, `/comercial/vendas/{origin_sale_id}`, #121), `/comercial/retiradas/{origin_id}`, `/financeiro/compras-de-insumos/{origin_id}`, `/financeiro/fretes/{origin_id}`; a broker's conta to `/financeiro/comissoes?corretagem={origin_id}&periodo=todos`, with `commission:read`; a payment to an employee to `/financeiro/pagamentos-a-funcionarios/{origin_id}`, with `employee_payment:read`). The API gives the kind and the id, not a label, so the cell reads "Compra de grão", "Venda" (also for `sale_allocation`), "Fixação", "Retirada", "Frete", "Compra de insumos", "Comissão de corretagem", "Imposto retido" (plain text: a month of a tax has no page), "Pagamento a funcionário", or "Manual". A **fixação** is plain text here (its id is not a contract's: the link to the contract is found on the conta's page, `title.md`). A manual conta that is the expense of a purchase request reads "Manual · Pedido 012/2026", the number being the link to `/comercial/compras/pedidos/{purchase_request_id}` for a member with `purchase_request:read` (plain text otherwise; "Manual · Pedido não encontrado" when the number is `null` and the id is not) | left | `origin`, `origin_id`, `purchase_request_id`, `purchase_request_number` |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -157,7 +157,7 @@ After a baixa or a removal the list, the totals, and the count are fetched again
 
 ## Responsive
 
-360 px as above; the primary button goes under the title, full width. From 768 px the table shows its columns; between 768 and 1023 px "Total" and "Em aberto" share one cell (total on top, open amount under it) and "Origem" is the third line of the first column. The pager is the phone version on phones.
+360 px as above; the primary button goes under the title, full width. From 768 px the table shows its columns; below 1440 px there is no "Total" column (user, 2026-12-24): the total shows under "Em aberto", as "de {total}", when it is different; below 1280 px "Origem" is the third line of the first column. The pager is the phone version on phones.
 
 ## Accessibility
 

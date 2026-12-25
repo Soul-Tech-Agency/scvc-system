@@ -388,21 +388,24 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     helper.display({
       id: "amount",
       header: "Total",
-      meta: { align: "right" },
-      cell: (info) => (
-        <span className="flex flex-col items-end">
-          <Money value={info.row.original.amount} />
-          <span className="text-sm text-muted-foreground lg:hidden">
-            <Money value={info.row.original.open_amount} />
-          </span>
-        </span>
-      ),
+      meta: { align: "right", className: "max-[90rem]:hidden" },
+      cell: (info) => <Money value={info.row.original.amount} />,
     }),
     helper.display({
       id: "open",
       header: "Em aberto",
-      meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={info.row.original.open_amount} />,
+      meta: { align: "right" },
+      cell: ({ row: { original } }) => (
+        <span className="flex flex-col items-end">
+          <Money value={original.open_amount} />
+          {original.amount === original.open_amount ? null : (
+            <span className="text-sm text-muted-foreground min-[90rem]:hidden">
+              {"de "}
+              <Money value={original.amount} />
+            </span>
+          )}
+        </span>
+      ),
     }),
     ...(notChargedOnly
       ? [
