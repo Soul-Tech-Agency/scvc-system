@@ -271,7 +271,7 @@ function OriginLine({ title }: { title: Title }) {
   );
 }
 
-function TitlesList({ kind }: { kind: TitleKind }) {
+function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Title) => void }) {
   const texts = TITLES_TEXTS[kind];
   const kindTexts = TITLE_KIND_TEXTS[kind];
   const notChargedListTexts = NOT_CHARGED_LIST_TEXTS[kind];
@@ -315,7 +315,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const categoryChipName = useCategoryChipName(filters.categoria);
   const plantingChipName = usePlantingChipName(plantingFilter);
   const actionsFor = useTitleActions(kind);
-  const [settling, setSettling] = useState<Title | null>(null);
   const [removing, setRemoving] = useState<Title | null>(null);
   const [notCharging, setNotCharging] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -348,7 +347,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const menuLabel = (title: Title) => `Ações da conta ${title.description}`;
   const actions = (title: Title) =>
     actionsFor(title, {
-      settle: () => setSettling(title),
+      settle: () => onSettle(title),
       notCharge: () => setNotCharging(title.id),
       remove: () => {
         setRemoved(false);
@@ -759,13 +758,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           );
         }}
       />
-      <SettlementDialog
-        open={settling !== null}
-        onOpenChange={(open) => {
-          if (!open) setSettling(null);
-        }}
-        title={settling}
-      />
       <NotChargedDialog
         titleId={notCharging}
         onOpenChange={(open) => {
@@ -793,5 +785,17 @@ function TitlesList({ kind }: { kind: TitleKind }) {
 
 export function TitlesPage({ kind }: { kind: TitleKind }) {
   const canRead = useCan("title:read");
-  return canRead ? <TitlesList kind={kind} /> : <ForbiddenState />;
+  const [settling, setSettling] = useState<Title | null>(null);
+  return (
+    <>
+      {canRead ? <TitlesList kind={kind} onSettle={setSettling} /> : <ForbiddenState />}
+      <SettlementDialog
+        open={settling !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettling(null);
+        }}
+        title={settling}
+      />
+    </>
+  );
 }

@@ -22,7 +22,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `find_primary_payment_accounts(company_id, partner_ids)` | `Vec<PaymentAccountSummary>` (`partner_id`, `account_id`, `method`, `pix_key_type`, `pix_key`, `bank_code`, `branch`, `number`, `account_kind`, `holder_name`, `holder_document`, `notes`) of the primary account of each partner that exists, isn't removed, and has one | `finance`, through its `PartnerDirectory` port, for a payable's screen |
 | `find_membership(company_id, user_id)` | the member's role and permissions and the company's `kind`, or `None` if the user is not a member or the company is removed | `app`, to build the `Actor`, and `inventory`, `weighing`, and `staff`, through their `MembershipDirectory` ports; `procurement`, through its `MemberDirectory` port (who may approve a purchase) |
 | `find_assistant_companies(user_id)` | `Vec<AssistantCompany>` (`company_id`, `name`, `owner`, `assistant_enabled`) of the companies the user is a current member of (memberships and companies not removed, as `find_membership`), ordered by name, then id | `auth`, through a port, for the AI assistant's connection (`docs/adr/0001-mcp-server.md`, Decision 2) |
-| `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email: Option`, `email_proven`, `phone`, `phone_proven`, `owner`) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port; `staff`, through its `MembershipDirectory` port (the linked account's phone); `procurement`, through its `MemberDirectory` port (the members, to find who may approve a purchase) |
+| `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email: Option`, `email_proven`, `phone`, `phone_proven`, `owner`, `joined_on`: the Brasília day the current membership began) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port; `staff`, through its `MembershipDirectory` port (the linked account's phone, whether it is an owner, and `joined_on`); `procurement`, through its `MemberDirectory` port (the members, to find who may approve a purchase) |
 | `find_current_member_names(company_id)` | `Vec<MemberName>` (`user_id`, `name`) of the company's current members (memberships and users not removed), even when the company is removed; no contact | `app`, for `printable_forms`' `MemberNames`: the company's data export is built after the company is removed |
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory`, `fiscal`, `staff`, and `procurement`, through their `CompanyDirectory` ports |
 | `find_company_links_of_farm(farm_company_id)` | `Vec<CompanyLinkSummary>` (`link_id`, `grain_merchant_company_id`, `grain_merchant_name`, `partner_id`, `partner_removed`) of the farm's links whose two companies aren't removed (see `docs/company-links.md`) | `inventory`, through its `CompanyLinkDirectory` port (the balance at the cerealista, #61); later `weighing` (#50) |
@@ -45,7 +45,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
 | `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions, expires codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
-| `MemberRemoved` | whenever an active membership ends, one per membership, in the same transaction: member `remove` (by a manager or the member leaving), user `remove` (one per company, beside `UserRemoved`), member `purge` and user `purge` of a membership still active (see Ended memberships) | `company_id`, `user_id`, `removed_at` (the member's `deleted_at`; the purge's time for a purge) | none yet; `dashboard` (ADR 0030 D8) and `app`'s upload sessions (ADR 0029 D9) when they are built |
+| `MemberRemoved` | whenever an active membership ends, one per membership, in the same transaction: member `remove` (by a manager or the member leaving), `remove_employee_access` (a termination that took effect), user `remove` (one per company, beside `UserRemoved`), member `purge` and user `purge` of a membership still active (see Ended memberships) | `company_id`, `user_id`, `removed_at` (the member's `deleted_at`; the purge's time for a purge) | none yet; `dashboard` (ADR 0030 D8) and `app`'s upload sessions (ADR 0029 D9) when they are built |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `CompanyAssistantDisabled` | after company `update_assistant` turns the assistant off (`true` to `false`); never when turning it on or when nothing changes | `company_id` | `auth` (revokes every assistant connection of the company) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |
@@ -60,7 +60,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 
 - a membership already ended publishes nothing, so purging a removed member, or the old row of a member added again, publishes no event;
 - `purge_unconfirmed` ends no membership (an unconfirmed user has none), and neither does a company `remove`; a company `purge` publishes only `CompanyPurged`;
-- the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`, not built yet, backlog #88), uses the same save or publishes the same event in its transaction.
+- the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`), uses the same save or publishes the same event in its transaction.
 
 **Consumes**
 
@@ -70,7 +70,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change in `docs/users.md`) |
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
-| `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`); not built yet, backlog #88 |
+| `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`) |
 
 ## Tables
 

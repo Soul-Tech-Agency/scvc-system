@@ -19,7 +19,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
 import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
@@ -156,7 +156,7 @@ function ObservationsList() {
 
   const params: ObservationListParams = {
     ...pagination.apiParams,
-    ...period.apiParams(today),
+    ...periodDateParams(period.value, today),
     ...(filters.area ? { area_id: filters.area } : {}),
     ...(filters.setor ? { sector_id: filters.setor } : {}),
     ...(filters.situacao ? { situation: situationParam(filters.situacao) } : {}),

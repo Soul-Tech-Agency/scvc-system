@@ -15,6 +15,15 @@ export function formatFileSize(bytes: number): string {
   return `${oneDecimal.format(Math.round((bytes * 10) / MEGABYTE) / 10)} MB`;
 }
 
+export function formatSentSize(sent: number, total: number): string {
+  const whole = formatFileSize(total);
+  const megabytes = whole.endsWith("MB");
+  const part = megabytes
+    ? oneDecimal.format(Math.round((sent * 10) / MEGABYTE) / 10)
+    : wholeNumber.format(Math.round(sent / KILOBYTE));
+  return `${part} de ${whole}`;
+}
+
 export function fileExtension(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot).toLowerCase();

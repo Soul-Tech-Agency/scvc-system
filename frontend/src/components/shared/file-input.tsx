@@ -439,6 +439,15 @@ function MultipleFileInput({
   );
 }
 
+function documentsTexts(overrides: DocumentsFileInputProps["texts"]) {
+  return {
+    legend: overrides?.legend ?? DOCUMENTS_INPUT_TEXTS.legend,
+    takePhoto: overrides?.takePhoto ?? DOCUMENTS_INPUT_TEXTS.takePhoto,
+    choose: overrides?.choose ?? DOCUMENTS_INPUT_TEXTS.choose,
+    chooseFiles: overrides?.chooseFiles ?? DOCUMENTS_INPUT_TEXTS.chooseFiles,
+  };
+}
+
 function DocumentsFileInput({
   maxFiles,
   existing,
@@ -449,7 +458,7 @@ function DocumentsFileInput({
   disabled = false,
   className,
 }: DocumentsFileInputProps) {
-  const texts = { ...DOCUMENTS_INPUT_TEXTS, ...textOverrides };
+  const texts = documentsTexts(textOverrides);
   const id = useId();
   const isPhone = useMediaQuery(COARSE_POINTER_QUERY);
   const [announcement, setAnnouncement] = useState("");

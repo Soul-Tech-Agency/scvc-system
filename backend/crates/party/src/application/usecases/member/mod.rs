@@ -4,16 +4,18 @@ pub mod list_names;
 pub mod purge;
 pub mod register;
 pub mod remove;
+pub mod remove_employee_access;
 pub mod update;
 
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{EventEnvelope, MemberRemoved};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
 use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
 use shared_kernel::{Actor, DomainError, Origin, UseCaseError};
 
+use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::member::Member;
 
 pub fn member_json(member: &Member) -> serde_json::Value {
@@ -45,6 +47,34 @@ pub fn member_removed(
             removed_at,
         },
     )
+}
+
+struct EndedMembership {
+    member: Member,
+    action: ActionPerformed,
+    event: Option<EventEnvelope>,
+}
+
+/// Ends an active membership in `company`, with the audit record and the `MemberRemoved` that
+/// are saved with it.
+fn end_membership(
+    actor: &Actor,
+    company: &mut Company,
+    target: &Member,
+) -> Result<EndedMembership, DomainError> {
+    let member = company.remove_member(target.id())?.clone();
+    let action = ActionPerformed::new(actor, "party.member.remove", "member", member.id())
+        .before(member_json(target))
+        .after(member_json(&member))
+        .subject_ids([member.user_id()]);
+    let event = member
+        .deleted_at()
+        .map(|removed_at| member_removed(actor, &member, removed_at));
+    Ok(EndedMembership {
+        member,
+        action,
+        event,
+    })
 }
 
 fn parse_permissions(

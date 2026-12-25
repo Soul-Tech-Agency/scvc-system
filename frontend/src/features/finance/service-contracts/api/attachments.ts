@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
 import type { SignedCopiesSource } from "../../lib/signed-copies-source";
@@ -30,13 +30,17 @@ export async function fetchServiceAttachmentFile(
 
 export async function sendServiceAttachment(
   contractId: string,
-  file: Blob,
-  options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string } = {},
+  file: File,
+  options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<ServiceContractAttachment> {
   const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(
     `/service-contracts/${contractId}/attachments`,
     file,
-    options,
+    {
+      ...options,
+      fileName: file.name,
+      staged: { purpose: "finance_service_contract_attachment", target: { service_contract_id: contractId } },
+    },
   );
   return body.data;
 }
@@ -60,6 +64,7 @@ export function serviceSignedCopies(contract: ServiceContract): SignedCopiesSour
     number: contract.number,
     attachments: contract.attachments ?? [],
     updatePermission: "service_contract:update",
+    purpose: "finance_service_contract_attachment",
     fetchFile: (attachmentId, options) => fetchServiceAttachmentFile(contract.id, attachmentId, options),
     send: (file, options) => sendServiceAttachment(contract.id, file, options),
     remove: (attachmentId) => removeServiceAttachment(contract.id, attachmentId),

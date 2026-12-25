@@ -11,6 +11,7 @@ mod middleware;
 mod openapi;
 mod router;
 mod server;
+mod upload_events;
 
 use std::error::Error;
 use std::process::ExitCode;
@@ -231,7 +232,8 @@ fn subscribers(
     messages: Arc<dyn notification::MessageGateway>,
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let mut subscribers = party::subscribers(pool.clone());
+    let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
+    subscribers.extend(party::subscribers(pool.clone()));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),

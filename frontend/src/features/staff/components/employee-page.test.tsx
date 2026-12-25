@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -110,8 +110,8 @@ describe("EmployeePage", () => {
     expect(await screen.findByText("Registro não encontrado")).toBeInTheDocument();
   });
 
-  it("terminates, then asks to remove the access and removes the member", async () => {
-    let employee = anEmployee({ user_id: "u1", user_phone: "+5514999999999", user_is_member: true });
+  it("terminates in one step and never removes the member", async () => {
+    let employee = anEmployee({ user_id: "u1", user_phone: "+5514999999999", user_is_member: true, user_is_owner: false, user_member_since: "2024-03-01" });
     serveEmployee(() => employee);
     servePartner();
     serveMembers([aMember({ id: "m1", user_id: "u1", role: "restricted" })]);
@@ -137,17 +137,216 @@ describe("EmployeePage", () => {
     const date = within(dialog).getByLabelText("Último dia de trabalho");
     await user.clear(date);
     await user.type(date, "31102026");
+    expect(within(dialog).getByText(/termina em 01\/11\/2026/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Desligar" }));
 
-    const step2 = await screen.findByRole("dialog", { name: "Remover o acesso de José à companhia?" });
-    expect(within(step2).getByText(/Ele ainda trabalha até 31\/10\/2026/)).toBeInTheDocument();
-    expect(within(step2).getByRole("button", { name: "Manter o acesso" })).toHaveFocus();
-    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
-    await user.click(within(step2).getByRole("button", { name: "Remover o acesso" }));
-
-    await waitFor(() => expect(removed).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText(/Último dia de trabalho: 31\/10\/2026/)).toBeInTheDocument();
     expect(terminations).toEqual([{ terminated_on: "2026-10-31" }]);
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Funcionário desligado. Acesso removido."));
+    expect(notify.success).toHaveBeenCalledExactlyOnceWith("Funcionário desligado.");
+    expect(removed).toBe(false);
+  });
+
+  describe("a terminated employee", () => {
+    const STILL = "Ele foi desligado e ainda tem acesso à companhia.";
+    const gone = {
+      status: "terminated",
+      terminated_on: "2026-09-30",
+      user_id: "u1",
+      user_phone: "+5514999999999",
+      user_is_member: true,
+      user_is_owner: false,
+      user_member_since: "2024-03-01",
+    } as const;
+
+    async function show(overrides: Parameters<typeof anEmployee>[0]) {
+      serveEmployee(anEmployee({ ...gone, ...overrides }));
+      servePartner();
+      serveMembers([aMember({ id: "m1", user_id: "u1", role: "restricted" })]);
+      renderPage(<EmployeePage id={anEmployee().id} />);
+      await screen.findByRole("heading", { level: 1, name: "José da Silva" });
+    }
+
+    async function openUndo() {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Mais ações" }));
+      expect(screen.queryByRole("menuitem", { name: "Desligar" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("menuitem", { name: "Desfazer o desligamento" }));
+      return { user, dialog: await screen.findByRole("alertdialog", { name: "Desfazer o desligamento de José da Silva?" }) };
+    }
+
+    it("added back after the last day still has the access, and only Membros removes it", async () => {
+      await show({ user_member_since: "2026-10-05" });
+      expect(screen.getByText(STILL)).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Ver as permissões" })).toHaveAttribute("href", "/membros/m1");
+      expect(screen.queryByRole("button", { name: "Remover o acesso" })).not.toBeInTheDocument();
+      expect(await seriousAxeViolations(document.body)).toEqual([]);
+    });
+
+    it("who is an owner is said to be one", async () => {
+      await show({ user_is_owner: true });
+      expect(screen.getByText(`${STILL} Ele é dono da companhia.`)).toBeInTheDocument();
+    });
+
+    it("who was rehired is said to keep the access", async () => {
+      await show({ user_rehired: true });
+      expect(screen.getByText("Ele foi admitido de novo e continua com o acesso.")).toBeInTheDocument();
+      expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+    });
+
+    it("who is still a member is said to have the access, and undoing says nothing about it", async () => {
+      await show({});
+      expect(screen.getByText(STILL)).toBeInTheDocument();
+      const { dialog } = await openUndo();
+      expect(dialog).toHaveAccessibleDescription("Ele volta a aparecer como Ativo.");
+    });
+
+    it("who lost the access: undoing says it does not come back", async () => {
+      const updates: Record<string, unknown>[] = [];
+      server.use(
+        http.patch("/employees/{id}", async ({ request, response }) => {
+          updates.push(await jsonOf(request));
+          return response(200).json({ data: anEmployee({ user_id: "u1", user_is_member: false, user_is_owner: false }) });
+        }),
+      );
+      await show({ user_is_member: false, user_member_since: null });
+      expect(screen.getByRole("button", { name: "Dar acesso de novo" })).toBeInTheDocument();
+      const { user, dialog } = await openUndo();
+      expect(dialog).toHaveAccessibleDescription(
+        "Ele volta a aparecer como Ativo. Desfazer o desligamento não devolve o acesso. Para José voltar a usar o sistema, adicione-o de novo como membro.",
+      );
+      expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+      await user.click(within(dialog).getByRole("button", { name: "Desfazer o desligamento" }));
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Desligamento desfeito."));
+      expect(updates).toEqual([{ terminated_on: null, version: 3 }]);
+    });
+
+    it("with no account: undoing says nothing about the access", async () => {
+      await show({ user_id: null, user_phone: null, user_is_member: null, user_is_owner: null, user_member_since: null });
+      const { dialog } = await openUndo();
+      expect(dialog).toHaveAccessibleDescription("Ele volta a aparecer como Ativo.");
+    });
+
+    it("keeps the undo open with the API's message when the person has another active record", async () => {
+      const message = "Esta pessoa já é funcionário ativo desta companhia.";
+      server.use(http.patch("/employees/{id}", ({ response }) => response(409).json(errorBody("employee_exists", message))));
+      await show({ user_is_member: false, user_member_since: null });
+      const { user, dialog } = await openUndo();
+      await user.click(within(dialog).getByRole("button", { name: "Desfazer o desligamento" }));
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+      expect(notify.success).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("right after a termination", () => {
+    const STILL = "Ele foi desligado e ainda tem acesso à companhia.";
+    const linked = {
+      user_id: "u1",
+      user_phone: "+5514999999999",
+      user_is_member: true,
+      user_is_owner: false,
+      user_member_since: "2024-03-01",
+    };
+
+    async function terminate(lastDay: string, overrides: Parameters<typeof anEmployee>[0] = {}) {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-16T15:00:00Z") });
+      const state = { employee: anEmployee({ ...linked, ...overrides }), reads: 0 };
+      serveEmployee(() => {
+        state.reads += 1;
+        return state.employee;
+      });
+      servePartner();
+      serveMembers([]);
+      server.use(
+        http.post("/employees/{id}/terminate", async ({ request, response }) => {
+          const terminated_on = String((await jsonOf(request)).terminated_on);
+          state.employee = { ...state.employee, terminated_on, status: terminated_on < "2026-10-16" ? "terminated" : "active" };
+          return response(200).json({ data: state.employee });
+        }),
+      );
+      const view = renderPage(<EmployeePage id={anEmployee().id} />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+      await user.click(screen.getByRole("menuitem", { name: "Desligar" }));
+      const dialog = await screen.findByRole("dialog", { name: "Desligar José da Silva" });
+      const date = within(dialog).getByLabelText("Último dia de trabalho");
+      await user.clear(date);
+      await user.type(date, `${lastDay}{Enter}`);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      return { state, view, after: state.reads };
+    }
+
+    const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+
+    it("with a past date, reads the employee again after five seconds and shows the access ended", async () => {
+      const { state, after } = await terminate("15102026");
+      expect(await screen.findByText(STILL)).toBeInTheDocument();
+      state.employee = { ...state.employee, user_is_member: false, user_member_since: null };
+      await pass(3_000);
+      expect(state.reads).toBe(after);
+      await pass(2_000);
+      expect(await screen.findByRole("button", { name: "Dar acesso de novo" })).toBeInTheDocument();
+      expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+      expect(state.reads).toBe(after + 1);
+    });
+
+    it("reads only once when the person is still a member", async () => {
+      const { state, after } = await terminate("15102026");
+      await pass(5_000);
+      await waitFor(() => expect(state.reads).toBe(after + 1));
+      await pass(30_000);
+      expect(state.reads).toBe(after + 1);
+      expect(screen.getByText(STILL)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["an owner", "15102026", { user_is_owner: true }],
+      ["a member added after the last day", "15102026", { user_member_since: "2026-10-16" }],
+      ["a former member", "15102026", { user_is_member: false, user_member_since: null }],
+      ["who was rehired", "15102026", { user_rehired: true }],
+      ["a termination today", "16102026", {}],
+      ["a termination to come", "30102026", {}],
+    ])("does not read again for %s", async (_, lastDay, overrides) => {
+      const { state, after } = await terminate(lastDay, overrides);
+      await pass(10_000);
+      expect(state.reads).toBe(after);
+    });
+
+    it("does not read again once the page is closed", async () => {
+      const { state, view, after } = await terminate("15102026");
+      view.unmount();
+      await pass(10_000);
+      expect(state.reads).toBe(after);
+    });
+  });
+
+  it("does not read again when it opens on an employee terminated before", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-16T15:00:00Z") });
+    let reads = 0;
+    serveEmployee(() => {
+      reads += 1;
+      return anEmployee({
+        status: "terminated",
+        terminated_on: "2026-09-30",
+        user_id: "u1",
+        user_is_member: true,
+        user_is_owner: false,
+        user_member_since: "2024-03-01",
+      });
+    });
+    servePartner();
+    serveMembers([]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByText("Ele foi desligado e ainda tem acesso à companhia.")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(reads).toBe(1);
+  });
+
+  it("is read-only for a member who could only remove members", async () => {
+    serveEmployee(anEmployee());
+    serveMembers([]);
+    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read", "member:read", "member:delete") });
+    expect(await screen.findByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeInTheDocument();
   });
 
   it("puts the API's date error under the field", async () => {

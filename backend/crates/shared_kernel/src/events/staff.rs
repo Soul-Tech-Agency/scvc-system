@@ -104,7 +104,18 @@ pub struct ScheduledSalaryAmountChangeRefused {
     pub code: String,
 }
 
+/// `staff` tells that a termination took effect: the day after `terminated_on` came (Brasília).
+/// `user_id`: the linked account whose access ends; `None` without one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmployeeTerminated {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub user_id: Option<Uuid>,
+    pub terminated_on: NaiveDate,
+}
+
 impl_event!(
+    EmployeeTerminated,
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
     ScheduledSalaryRegistered,
@@ -169,6 +180,26 @@ mod tests {
             title_id: Uuid::now_v7(),
             settled_on: "2026-11-07".parse().unwrap(),
         });
+    }
+
+    #[test]
+    fn the_terminated_event_has_the_fields_of_the_catalog_with_or_without_an_account() {
+        for user_id in [Some(Uuid::now_v7()), None] {
+            let event = EmployeeTerminated {
+                company_id: Uuid::now_v7(),
+                employee_id: Uuid::now_v7(),
+                user_id,
+                terminated_on: "2026-09-30".parse().unwrap(),
+            };
+            assert_round_trip(event.clone());
+            let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+            assert_eq!(envelope.event_type, "EmployeeTerminated");
+            assert!(!envelope.sensitive);
+            assert_eq!(envelope.payload["terminated_on"], "2026-09-30");
+            assert_eq!(envelope.payload["user_id"].is_null(), user_id.is_none());
+            assert_eq!(envelope.payload.as_object().unwrap().len(), 4);
+        }
     }
 
     #[test]

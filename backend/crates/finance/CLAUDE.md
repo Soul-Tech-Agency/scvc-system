@@ -28,6 +28,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/partner-contracts.md` | `PartnerContract` (ADR 0019) | partner contracts, or anything that must never count them |
 | `docs/service-contracts.md` | `ServiceContract` and its tickets and statements (#84) | service contracts, or anything that must never count them |
 | `docs/contract-attachments.md` | `ContractAttachment`, the `signed` mark | a contract's signed copy |
+| `docs/staged-uploads.md` | files sent in parts (ADR 0029) on the five upload routes | `upload_id`, the prechecks, claim, settle and release |
 | `docs/documents.md` | `Document` on titles and settlements (ADR 0016) | documents, the titles' document filters, `categories.is_payroll` |
 | `docs/purchase-request-expenses.md` | expenses naming a `procurement` request | input purchases, manual payables, what `procurement` learns |
 | `docs/titles-from-fiscal-notes.md` | titles from a `fiscal` note's duplicatas (ADR 0018) | titles from notes, `fiscal_invoice_id` |
