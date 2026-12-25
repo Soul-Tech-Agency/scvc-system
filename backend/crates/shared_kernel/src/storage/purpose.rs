@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use super::media::{MediaKind, MediaPolicy, MediaType};
+use super::media::{MediaKind, MediaPolicy, MediaType, OFFICE_LIMIT};
 use crate::error::DomainError;
 
 const EVERY_KIND: &[MediaKind] = &[
@@ -27,6 +27,14 @@ const SIGNED_COPY_TYPES: &[MediaType] = &[
 /// The text of the documents' routes, the only ones that take an XML.
 const XML_TOO_LARGE: &str = "O XML passa de 1 MB.";
 const ACCOUNTANT_REPORT_TYPES: &[MediaType] = &[MediaType::Pdf];
+/// A ZIP here is a Word or an Excel file, which the target route checks whole.
+const RECORD_FILE_TYPES: &[MediaType] = &[
+    MediaType::Jpeg,
+    MediaType::Png,
+    MediaType::Webp,
+    MediaType::Pdf,
+    MediaType::Zip,
+];
 
 /// What a staged file may become (ADR 0029 D3): each value is one target route, with the media
 /// types and the largest size that route takes.
@@ -40,6 +48,7 @@ pub enum UploadPurpose {
     FinancePartnerContractAttachment,
     FinanceServiceContractAttachment,
     PayrollRunDocument,
+    TasksTaskFile,
 }
 
 impl UploadPurpose {
@@ -50,6 +59,7 @@ impl UploadPurpose {
         Self::FinancePartnerContractAttachment,
         Self::FinanceServiceContractAttachment,
         Self::PayrollRunDocument,
+        Self::TasksTaskFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -60,6 +70,7 @@ impl UploadPurpose {
             Self::FinancePartnerContractAttachment => "finance_partner_contract_attachment",
             Self::FinanceServiceContractAttachment => "finance_service_contract_attachment",
             Self::PayrollRunDocument => "payroll_run_document",
+            Self::TasksTaskFile => "tasks_task_file",
         }
     }
 
@@ -70,6 +81,7 @@ impl UploadPurpose {
             | Self::FinancePartnerContractAttachment
             | Self::FinanceServiceContractAttachment => SIGNED_COPY_TYPES,
             Self::PayrollRunDocument => ACCOUNTANT_REPORT_TYPES,
+            Self::TasksTaskFile => RECORD_FILE_TYPES,
         }
     }
 
@@ -85,13 +97,25 @@ impl UploadPurpose {
                 "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)."
             }
             Self::PayrollRunDocument => "Envie o relatório do contador em PDF.",
+            Self::TasksTaskFile => {
+                "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX)."
+            }
+        }
+    }
+
+    fn policy(self) -> MediaPolicy {
+        MediaPolicy {
+            kinds: EVERY_KIND,
+            refused_message: self.refused_message(),
+            max_bytes: (self == Self::TasksTaskFile).then_some(OFFICE_LIMIT),
         }
     }
 
     pub fn max_bytes(self) -> u64 {
+        let policy = self.policy();
         self.media_types()
             .iter()
-            .map(|media| media.limit_bytes())
+            .map(|media| policy.limit_bytes(*media))
             .max()
             .unwrap_or_default()
     }
@@ -102,12 +126,13 @@ impl UploadPurpose {
         if size_bytes == 0 {
             return Err(on_size_bytes(empty()));
         }
+        let policy = self.policy();
         let largest = self
             .media_types()
             .iter()
-            .max_by_key(|media| media.limit_bytes());
+            .max_by_key(|media| policy.limit_bytes(**media));
         match largest {
-            Some(media) => media.check_size(size_bytes).map_err(on_size_bytes),
+            Some(media) => policy.check_size(*media, size_bytes).map_err(on_size_bytes),
             None => Ok(()),
         }
     }
@@ -118,11 +143,7 @@ impl UploadPurpose {
         first_bytes: &[u8],
         size_bytes: u64,
     ) -> Result<MediaType, DomainError> {
-        let policy = MediaPolicy {
-            kinds: EVERY_KIND,
-            refused_message: self.refused_message(),
-            max_bytes: None,
-        };
+        let policy = self.policy();
         let media = MediaType::sniff_for(first_bytes, &policy)?;
         if !self.media_types().contains(&media) {
             return Err(DomainError::Invalid {
@@ -136,7 +157,7 @@ impl UploadPurpose {
                 message: XML_TOO_LARGE.to_string(),
             });
         }
-        media.check_size(size_bytes)?;
+        policy.check_size(media, size_bytes)?;
         Ok(media)
     }
 }
@@ -208,6 +229,7 @@ mod tests {
             "finance_partner_contract_attachment",
             "finance_service_contract_attachment",
             "payroll_run_document",
+            "tasks_task_file",
         ];
 
         assert_eq!(UploadPurpose::ALL.len(), names.len());
@@ -239,6 +261,7 @@ mod tests {
                     (&[PDF, JPEG, WEBP], &[XML, ZIP, MP4])
                 }
                 UploadPurpose::PayrollRunDocument => (&[PDF], &[JPEG, WEBP, XML, ZIP, MP4]),
+                UploadPurpose::TasksTaskFile => (&[PDF, JPEG, WEBP, ZIP], &[XML, MP4]),
             };
             for bytes in taken {
                 assert!(purpose.check_first_bytes(bytes, 100).is_ok(), "{purpose}");

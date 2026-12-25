@@ -14,6 +14,7 @@ storage = ["dep:bytes", "dep:futures-util"]
 photo = ["dep:bytes", "dep:image", "dep:tokio"]
 nfe = ["dep:base64", "dep:roxmltree", "dep:rsa", "dep:sha1", "dep:sha2-v0-10", "dep:x509-cert"]
 nfe-testing = ["nfe"]
+office = ["nfe", "storage", "dep:tokio", "dep:zip"]
 typeset-testing = ["typeset", "dep:typst-render"]
 typeset = ["dep:rayon", "dep:tokio", "dep:tracing", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-svg"]
 
@@ -48,11 +49,12 @@ unicode-properties.workspace = true
 utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 x509-cert = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 fiscal-crypto.workspace = true
 rand_core.workspace = true
-shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "photo", "postgres", "storage", "typeset", "typeset-testing"] }
+shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "office", "photo", "postgres", "storage", "typeset", "typeset-testing"] }
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true

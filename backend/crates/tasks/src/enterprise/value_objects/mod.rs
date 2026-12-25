@@ -37,6 +37,7 @@ pub mod person_ref;
 pub mod priority;
 pub mod record_of;
 pub mod score;
+pub mod task_file_kind;
 pub mod task_origin;
 pub mod task_situation;
 pub mod task_status;
