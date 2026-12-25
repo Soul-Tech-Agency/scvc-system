@@ -84,10 +84,12 @@ impl Metric {
         actor.has(self.definition().permission)
     }
 
-    /// The difference of two months tells what came in and went out, so it asks for the entries
-    /// too.
+    /// The difference of two months of a balance tells what came in and went out, so it asks for
+    /// the entries too.
     pub fn month_end_readable_by(self, actor: &Actor) -> bool {
-        self.has_month_end() && self.readable_by(actor) && actor.has("transaction:read")
+        self.has_month_end()
+            && self.readable_by(actor)
+            && (self != Self::AccountBalance || actor.has("transaction:read"))
     }
 
     pub fn offered_to(self, actor: &Actor, kind: CompanyKind) -> bool {
