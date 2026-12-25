@@ -25,7 +25,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const CONFLICT = "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.";
 const TOTAL = 184_000;
 const OFFERED_ID = "01960000-0000-7000-8000-0000000000c9";
@@ -367,6 +367,139 @@ describe("SettlementDialog: sending again", () => {
     expect(uploads).toHaveLength(1);
     expect(uploads[0]).toContain("first");
     expect(world.saved.size).toBe(1);
+  });
+
+  it.each([
+    { from: "a list that keeps the old conta", receipt: false, message: ALREADY_SAVED },
+    { from: "a list that keeps the old conta", receipt: true, message: ALREADY_SAVED },
+    { from: "the conta read again", receipt: false, message: REUSED },
+    { from: "the conta read again", receipt: true, message: REUSED },
+  ])("asks in a dialog opened again from $from (comprovante: $receipt)", async ({ from, receipt, message }) => {
+    const world = serveSettlements();
+    const uploads: string[] = [];
+    server.use(
+      http.post("/documents", async ({ request, response }) => {
+        uploads.push(await request.text());
+        return response.untyped(Response.json({ data: { id: "doc" } }, { status: 201 }));
+      }),
+    );
+    const info = vi.spyOn(notify, "info");
+    const success = vi.spyOn(notify, "success");
+    renderPage(from.startsWith("a list") ? <Row title={world.title()} /> : <Page />);
+    const first = await openDialog();
+    await typeAmount(first, "50000");
+    await lose(world, first);
+    await userEvent.keyboard("{Escape}");
+    await closed();
+
+    const dialog = await openDialog();
+    await typeAmount(dialog, "50000");
+    if (receipt) await attach(dialog);
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(message));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveFocus());
+    expect(within(dialog).getByRole("link", { name: "Ver a conta (abre em outra aba)" })).toBeInTheDocument();
+    expect(await within(dialog).findByText(/falta R\$\s1\.340,00/)).toBeInTheDocument();
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    expect(world.sent[2].key).toBe(world.sent[0].key);
+    expect(uploads).toEqual([]);
+    expect(info).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+    expect(world.paid).toBe(50_000);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await closed();
+    expect(world.paid).toBe(100_000);
+    expect(uploads).toHaveLength(receipt ? 1 : 0);
+  });
+
+  it("answers a conflict to 'Registrar como novo' while the conta was not read again", async () => {
+    const world = serveSettlements();
+    renderPage(<Row title={world.title()} />);
+    const dialog = await openDialog();
+    await typeAmount(dialog, "50000");
+    await lose(world, dialog);
+    let release: () => void = () => undefined;
+    const reading = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/titles/{id}", async ({ response }) => {
+        await reading;
+        return response.untyped(Response.json({ data: world.title() }));
+      }),
+    );
+    await typeAmount(dialog, "60000");
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
+    expect(world.paid).toBe(50_000);
+
+    release();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    expect(await within(dialog).findByText(/falta R\$\s1\.340,00/)).toBeInTheDocument();
+    await give(dialog);
+    await closed();
+    expect(world.paid).toBe(110_000);
+  });
+
+  async function chooseOffered(dialog: HTMLElement) {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
+  }
+
+  it("asks in a dialog opened again after a payment from another company's account", async () => {
+    const world = serveSettlements();
+    const info = vi.spyOn(notify, "info");
+    renderPage(<Row title={world.title()} />);
+    const first = await openDialog();
+    await chooseOffered(first);
+    await lose(world, first);
+    await userEvent.keyboard("{Escape}");
+    await closed();
+
+    const dialog = await openDialog();
+    await chooseOffered(dialog);
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(info).not.toHaveBeenCalled();
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("stays open on Esc and on the X while another company's account is paying", async () => {
+    const world = serveSettlements();
+    renderPage(<Page />);
+    const dialog = await openDialog();
+    await chooseOffered(dialog);
+    const release = hold(world);
+    await give(dialog);
+    await waitFor(() => expect(world.sent).toHaveLength(1));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    release();
+    await closed();
+  });
+
+  it.each([
+    ["the company's own account", "/settlements"],
+    ["another company's account", "/intercompany-payments"],
+  ] as const)("reads the conta again when the value passes what is owed (%s)", async (_from, path) => {
+    const world = serveSettlements();
+    renderPage(<Row title={world.title()} />);
+    const dialog = await openDialog();
+    if (path === "/intercompany-payments") await chooseOffered(dialog);
+    world.paid = 100_000;
+    server.use(
+      http.post(path, ({ response }) =>
+        response.untyped(
+          Response.json(errorBody("settlement_exceeds_installment", "O valor passa do que falta."), { status: 422 }),
+        ),
+      ),
+    );
+    await give(dialog);
+
+    expect(await within(dialog).findByText(/falta R\$\s840,00/)).toBeInTheDocument();
   });
 
   it("says the baixa has no comprovante when the upload fails after the member left", async () => {

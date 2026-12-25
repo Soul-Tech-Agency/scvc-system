@@ -3,6 +3,7 @@ import { useActiveCompany } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "./api-error";
 
 export const LOST_ANSWER_CODE = "lost_answer";
+export const ALREADY_SAVED_CODE = "already_saved";
 export const RENEWED_CODE = "lost_answer_of_renewed_key";
 export const LOST_ANSWER_MESSAGE =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
@@ -12,6 +13,7 @@ export const REGISTER_AS_NEW_LABEL = "Registrar como novo";
 export const REGISTER_KEY_ERRORS = {
   [LOST_ANSWER_CODE]: "alert",
   [RENEWED_CODE]: "none",
+  [ALREADY_SAVED_CODE]: "alert",
   idempotency_key_reused: "alert",
   idempotency_record_removed: "alert",
 } as const;
@@ -21,7 +23,14 @@ const keysInMemory = new Map<string, string>();
 const keysInUse = new Map<string, { sending: number; unresolved: number; renewed: boolean }>();
 
 export function isEarlierRecordError(code: unknown): boolean {
-  return code === "idempotency_key_reused" || code === "idempotency_record_removed";
+  return (
+    code === ALREADY_SAVED_CODE || code === "idempotency_key_reused" || code === "idempotency_record_removed"
+  );
+}
+
+export function refuseUnexpectedRepeat<T extends { alreadySaved: boolean }>(saved: T, answerLost = false): T {
+  if (!saved.alreadySaved || answerLost) return saved;
+  throw new ApiError({ status: 422, code: ALREADY_SAVED_CODE, message: ALREADY_SAVED_MESSAGE });
 }
 
 function keptKey(name: string): string | null {

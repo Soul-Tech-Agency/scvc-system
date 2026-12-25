@@ -24,7 +24,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar saída";
 const URL_PARAMS = `?tipo=saida&conta=${ACCOUNT_ID}`;
 
@@ -80,7 +80,7 @@ describe("TransactionFormPage: sending again", () => {
   beforeEach(() => resetNavigation());
   afterEach(() => vi.restoreAllMocks());
 
-  it("says the lançamento was already saved when the page is opened and sent again", async () => {
+  it("asks in a form opened again, and registers another only when asked", async () => {
     const world = serveTransactions();
     const info = vi.spyOn(notify, "info");
     const { unmount, queryClient } = openForm();
@@ -94,9 +94,31 @@ describe("TransactionFormPage: sending again", () => {
     openForm();
     await fill();
     await press(SUBMIT);
-    await waitFor(() => expect(info).toHaveBeenCalledWith(ALREADY_SAVED));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    await press("Registrar e adicionar outro");
+    await waitFor(() => expect(world.sent).toHaveLength(3));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Tarifa bancária");
+    expect(info).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);
-    expect(router.push).toHaveBeenCalled();
+
+    await press("Registrar como novo");
+    expect(await screen.findByText("Saída registrada. Formulário limpo.")).toBeInTheDocument();
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("leaves the form when the answer was lost in it", async () => {
+    const world = serveTransactions();
+    const info = vi.spyOn(notify, "info");
+    openForm();
+    await fill();
+    await lose(world);
+    await press(SUBMIT);
+
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.saved.size).toBe(1);
   });
 
   it("keeps the key when the kind changes, and registers as new only when asked", async () => {

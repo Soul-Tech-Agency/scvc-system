@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { isLostAnswer, useRegisterKeys } from "@/lib/api/register-key";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 
 import type { components } from "@/lib/api/schema";
 import { SHARING_KEY, type SharingLink } from "@/lib/sharing-links";
@@ -108,14 +108,21 @@ export function useRegisterIntercompanyPayment() {
   const queryClient = useQueryClient();
   const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   return useMutation({
-    mutationFn: ({ companyId, ...body }: RegisterIntercompanyPaymentBody & { companyId?: string }) => {
+    mutationFn: ({
+      companyId,
+      answerLost,
+      ...body
+    }: RegisterIntercompanyPaymentBody & { companyId?: string; answerLost?: boolean }) => {
       const key = keyOf(body.title_id, companyId);
       return key.send(async (value) => {
         const result = await api.POST("/intercompany-payments", {
           body,
           headers: { ...companyHeaders(key.companyId), "Idempotency-Key": value },
         });
-        return { payment: dataOf(result).data, alreadySaved: result.response.status === 200 };
+        return refuseUnexpectedRepeat(
+          { payment: dataOf(result).data, alreadySaved: result.response.status === 200 },
+          answerLost,
+        );
       });
     },
     onSuccess: () => refreshAfterSettlement(queryClient),

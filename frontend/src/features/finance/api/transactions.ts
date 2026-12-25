@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { isLostAnswer, useRegisterKey } from "@/lib/api/register-key";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -116,7 +116,8 @@ export function useRegisterTransaction() {
   const queryClient = useQueryClient();
   const { companyId, send } = useRegisterKey(REGISTER_TRANSACTION_PATH);
   return useMutation({
-    mutationFn: (body: RegisterTransactionBody) => send((key) => registerTransaction(body, key, companyId)),
+    mutationFn: ({ answerLost, ...body }: RegisterTransactionBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerTransaction(body, key, companyId), answerLost)),
     onSuccess: () => refreshAfterMoney(queryClient),
     onError: (error) => {
       if (isLostAnswer(error)) void refreshAfterMoney(queryClient);

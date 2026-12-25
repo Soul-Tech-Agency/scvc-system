@@ -11,6 +11,7 @@ const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3188";
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const ROUNDS = [
   { reload: false, saved: 1 },
   { reload: true, saved: 2 },
@@ -102,7 +103,7 @@ async function chooseEnergia(page: Page) {
 
 async function sendTwice(
   page: Page,
-  { path, reload, fill }: { path: string; reload: boolean; fill: () => Promise<Locator> },
+  { path, reload, fill, afterReload = ALREADY_SAVED }: { path: string; reload: boolean; fill: () => Promise<Locator>; afterReload?: string },
 ) {
   const submit = await fill();
   const answers = await loseNextAnswer(page, path);
@@ -116,8 +117,10 @@ async function sendTwice(
     await fill();
   }
   await submit.click();
-  await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
+  await expect(page.getByText(reload ? afterReload : ALREADY_SAVED)).toBeVisible();
 }
+
+const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registrar como novo" }).click();
 
 async function fillSettlement(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
@@ -152,9 +155,12 @@ test("a baixa whose answer was lost pays once, also after a reload", async ({ pa
   const titleId = await world.newTitle();
   for (const { reload, saved } of ROUNDS) {
     await open(page, `/financeiro/contas-a-pagar/${titleId}`);
-    await sendTwice(page, { path: "/settlements", reload, fill: () => fillSettlement(page) });
+    await sendTwice(page, { path: "/settlements", reload, fill: () => fillSettlement(page), afterReload: REUSED });
     expect(await world.money()).toEqual({ movements: saved, balance: -50_000 * saved });
   }
+  await registerAsNew(page);
+  await expect(page.getByText("Baixa registrada.")).toBeVisible();
+  expect(await world.money()).toEqual({ movements: 3, balance: -150_000 });
 });
 
 test("a manual transaction whose answer was lost moves the balance once, also after a reload", async ({ page }) => {
@@ -174,6 +180,9 @@ test("a manual transaction whose answer was lost moves the balance once, also af
     });
     expect(await world.money()).toEqual({ movements: saved, balance: -3_800 * saved });
   }
+  await registerAsNew(page);
+  await expect(page.getByText("Saída registrada.")).toBeVisible();
+  expect(await world.money()).toEqual({ movements: 3, balance: -11_400 });
 });
 
 test("two equal parts paid on purpose are both saved", async ({ page }) => {

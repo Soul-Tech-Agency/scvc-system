@@ -97,7 +97,7 @@ The transfer, desktop:
 | 409 `conflict` (the account or the category was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Lost answer of an entrada or a saída (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (`title-form.md`, "Sending again") |
-| Already saved (200) | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200), in the form that lost the answer | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
 | 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab, and the button "Registrar como novo" |
 | Network failure of a transfer | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
@@ -107,6 +107,9 @@ The transfer, desktop:
 ## Sending again
 
 An entrada and a saída follow `title-form.md`, "Sending again", with one key for the form (`/transactions`): changing the kind after a lost answer is an edit, and keeps it. A transfer sends no key. If the form was left before the answer, all three tell it in a toast.
+
+- **A 200 in a form that lost no answer itself** (the page was reloaded or opened again) doesn't clear the form or leave it: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver lançamentos" and "Registrar como novo". The key is kept until "Registrar como novo".
+- **Known limit:** while a key is pending, a second lançamento identical to the first on purpose is taken as the first sent again. In the form that lost the answer it gets the toast, and sending it once more registers it; in a form opened again, "Registrar como novo" registers it.
 
 ## Responsive
 

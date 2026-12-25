@@ -104,7 +104,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias"); a required one keeps the button disabled with an `Alert` info at the top |
 | Lost answer (new: no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (new: 200) | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| 422 `idempotency_key_reused`, `idempotency_record_removed` (new) | `Alert` destructive at the top, focused, with the API's message ("A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro." or "Este registro já tinha sido salvo e depois foi removido."); under it, the link "Ver contas a pagar" ("Ver contas a receber"), in another tab, and the button "Registrar como novo"; what was typed stays |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` (new) | `Alert` destructive at the top, focused, with the API's message ("A tentativa anterior já foi salva. Confira na lista antes de registrar outro." or "Este registro já tinha sido salvo e depois foi removido."); under it, the link "Ver contas a pagar" ("Ver contas a receber"), in another tab, and the button "Registrar como novo"; what was typed stays |
 | Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
 

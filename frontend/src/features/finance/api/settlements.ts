@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { isLostAnswer, useRegisterKeys } from "@/lib/api/register-key";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -73,9 +73,15 @@ export function useRegisterSettlement() {
   const queryClient = useQueryClient();
   const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   return useMutation({
-    mutationFn: ({ companyId, ...body }: RegisterSettlementBody & { companyId?: string }) => {
+    mutationFn: ({
+      companyId,
+      answerLost,
+      ...body
+    }: RegisterSettlementBody & { companyId?: string; answerLost?: boolean }) => {
       const key = keyOf(body.title_id, companyId);
-      return key.send((value) => registerSettlement(body, value, key.companyId));
+      return key.send(async (value) =>
+        refuseUnexpectedRepeat(await registerSettlement(body, value, key.companyId), answerLost),
+      );
     },
     onSuccess: () => refreshAfterSettlement(queryClient),
     onError: (error) => {

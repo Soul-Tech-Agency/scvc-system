@@ -9,7 +9,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type 
 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
-const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar conta a pagar";
 
 const sessionEnded = () => ({

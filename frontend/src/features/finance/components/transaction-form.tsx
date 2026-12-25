@@ -23,7 +23,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
-import { ALREADY_SAVED_MESSAGE, REGISTER_KEY_ERRORS, useRegisterKey } from "@/lib/api/register-key";
+import {
+  ALREADY_SAVED_MESSAGE,
+  LOST_ANSWER_CODE,
+  REGISTER_KEY_ERRORS,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { todayInBrasilia } from "@/lib/period";
@@ -210,6 +215,7 @@ function TransactionForm() {
   });
   const another = useRef(false);
   const lastAnother = useRef(false);
+  const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
   const autofocused = useRef(false);
   const accountTouched = useRef(initial.account !== null);
@@ -300,6 +306,7 @@ function TransactionForm() {
         });
       } else {
         ({ alreadySaved } = await register.mutateAsync({
+          answerLost: answerLost.current,
           account_id: valid.account,
           direction: valid.kind === "entrada" ? "in" : "out",
           amount: valid.amount,
@@ -310,6 +317,7 @@ function TransactionForm() {
         }));
       }
     } catch (error) {
+      if (isApiError(error) && error.code === LOST_ANSWER_CODE) answerLost.current = true;
       if (
         isApiError(error) &&
         (error.status === 404 || error.code === "conflict" || error.code === "category_kind_mismatch")
@@ -319,6 +327,7 @@ function TransactionForm() {
       if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
+    if (valid.kind !== "transferencia") answerLost.current = false;
     const done = KIND_TEXT[valid.kind].done;
     outcome.saved(alreadySaved, done);
     if (outcome.hasLeft()) return;
@@ -434,6 +443,7 @@ function TransactionForm() {
           label={TRANSACTION_FORM_TEXTS.seeList}
           onRegisterAsNew={() => {
             renewKey();
+            answerLost.current = false;
             another.current = lastAnother.current;
           }}
         />

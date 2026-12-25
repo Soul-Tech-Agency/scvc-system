@@ -28,7 +28,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const REMOVED = "Este registro já tinha sido salvo e depois foi removido.";
 const SUBMIT = "Registrar conta a pagar";
 

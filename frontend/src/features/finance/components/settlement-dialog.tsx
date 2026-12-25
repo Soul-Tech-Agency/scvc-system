@@ -207,6 +207,7 @@ export function NetLine({
 
 function SettlementForm({
   register,
+  registerIntercompany,
   title: given,
   startOn,
   onDone,
@@ -217,6 +218,7 @@ function SettlementForm({
   onBusy,
 }: {
   register: ReturnType<typeof useRegisterSettlement>;
+  registerIntercompany: ReturnType<typeof useRegisterIntercompanyPayment>;
   title: SettlementTitle;
   startOn: number | null;
   onDone: () => void;
@@ -235,7 +237,6 @@ function SettlementForm({
   const receipt = useReceiptDraft(upload.companyId);
   const [sending, setSending] = useState(false);
   const queryClient = useQueryClient();
-  const registerIntercompany = useRegisterIntercompanyPayment();
   const kind = kindOf(title);
   const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
@@ -267,6 +268,7 @@ function SettlementForm({
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
   const [typedAmount, setTypedAmount] = useState(false);
+  const answerLost = useRef(false);
   const accountTouched = useRef(false);
   const focused = useRef(false);
   const [conflict, setConflict] = useState(false);
@@ -334,7 +336,10 @@ function SettlementForm({
   };
 
   const keepOrRead = (code: string) => {
-    if (code === LOST_ANSWER_CODE) setKept(title);
+    if (code === LOST_ANSWER_CODE) {
+      answerLost.current = true;
+      setKept(title);
+    }
     if (isEarlierRecordError(code)) void refresh();
   };
 
@@ -343,6 +348,7 @@ function SettlementForm({
     try {
       ({ alreadySaved } = await registerIntercompany.mutateAsync({
         companyId: upload.companyId,
+        answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -359,6 +365,7 @@ function SettlementForm({
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+          void readTitle();
         }
         if (isNotFound(error)) {
           const titleStillThere = await queryClient
@@ -410,6 +417,7 @@ function SettlementForm({
     try {
       ({ settlement: registered, alreadySaved } = await register.mutateAsync({
         companyId: upload.companyId,
+        answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -425,8 +433,8 @@ function SettlementForm({
         keepOrRead(error.code);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
-          setKept(null);
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+          void readTitle();
         }
         if (isNotFound(error)) {
           notify.error(error.message);
@@ -489,7 +497,10 @@ function SettlementForm({
           <EarlierRecordActions
             href={titleHref(title.id, kind)}
             label={SETTLEMENT_TEXTS.seeTitle}
-            onRegisterAsNew={() => keyOf(title.id, upload.companyId).renew()}
+            onRegisterAsNew={() => {
+              keyOf(title.id, upload.companyId).renew();
+              answerLost.current = false;
+            }}
           />
           <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
           {pickInstallment ? (
@@ -685,7 +696,8 @@ export function SettlementDialog({
 }: SettlementDialogProps) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const register = useRegisterSettlement();
-  const pending = register.isPending;
+  const registerIntercompany = useRegisterIntercompanyPayment();
+  const pending = register.isPending || registerIntercompany.isPending;
   const kind = title ? kindOf(title) : "payable";
   const [failure, setFailure] = useState<ReceiptFailure | null>(null);
   const [busy, setBusy] = useState(false);
@@ -748,6 +760,7 @@ export function SettlementDialog({
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
               register={register}
+              registerIntercompany={registerIntercompany}
               title={title}
               startOn={installmentNumber}
               onDone={() => {

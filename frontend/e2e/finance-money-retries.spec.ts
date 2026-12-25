@@ -18,7 +18,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const TOTAL = 184_000;
 
 async function openPage(page: Page, path: string) {
@@ -133,7 +133,7 @@ test.describe("Sending a lançamento again after the answer was lost", () => {
     await page.getByRole("option", { name: "Energia" }).click();
   }
 
-  test("saves one when the page is reloaded and the same data is sent", async ({ page }) => {
+  test("asks before a second one when the page was reloaded", async ({ page }) => {
     const world = await openPage(page, `/financeiro/lancamentos/novo?tipo=saida&conta=${ACCOUNT_ID}`);
     await fill(page);
     await page.getByRole("button", { name: "Registrar saída" }).click();
@@ -142,7 +142,11 @@ test.describe("Sending a lançamento again after the answer was lost", () => {
     await page.reload();
     await fill(page);
     await page.getByRole("button", { name: "Registrar saída" }).click();
-    await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
+    await expectFocusedAlert(page, ALREADY_SAVED);
     expect(world.saved.size).toBe(1);
+
+    await page.getByRole("button", { name: "Registrar como novo" }).click();
+    await expect(page.getByText("Saída registrada.")).toBeVisible();
+    expect(world.saved.size).toBe(2);
   });
 });
