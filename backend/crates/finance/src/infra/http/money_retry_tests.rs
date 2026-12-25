@@ -37,8 +37,8 @@ impl Money {
     async fn new(pool: &PgPool) -> Self {
         let http = Http::new(pool).await;
         let owner = http.kit.owner();
-        let account = owner_posts(&http, &owner, "/accounts", account("Caixa")).await["id"].clone();
         let bank = owner_posts(&http, &owner, "/accounts", account("Sicredi")).await["id"].clone();
+        let account = owner_posts(&http, &owner, "/accounts", account("Caixa")).await["id"].clone();
         let title = owner_posts(&http, &owner, "/titles", http.body()).await["id"].clone();
         Self {
             http,
