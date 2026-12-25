@@ -703,7 +703,16 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
     }
     if let Some(month) = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| touch.is_month_key())
+        .filter(|touch| {
+            touch.account_id.is_none_or(|account_id| {
+                state.accounts.iter().any(|account| {
+                    account.id() == account_id
+                        && account.company_id() == touch.company_id
+                        && account.restored_at().is_some()
+                })
+            })
+        })
         .filter(|touch| {
             state
                 .month_closes

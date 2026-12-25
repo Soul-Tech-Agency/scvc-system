@@ -2934,3 +2934,63 @@ async fn sec_no_refusal_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
     );
     assert_eq!(api.rows().await.payments, before.payments + 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let (_, past) = api.pay(100).await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, '2026-11-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(api.farm)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, never_removed) = api.pay(100).await;
+    let (status, body) = api
+        .reverse(api.farm, Who::Owner, &never_removed["id"])
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(api.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let listed = api.read(api.farm, "/accounts/removed").await;
+    let (status, body) = api
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::POST,
+            &format!("/accounts/{}/restore", api.card),
+            Some(json!({ "version": listed["data"][0]["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    api.offer(api.card).await;
+    let title = api.payable(1_000).await;
+    let before = api.rows().await;
+
+    let answers = [
+        api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await,
+        api.reverse(api.grain, Who::Owner, &past["id"]).await,
+        api.reverse(api.farm, Who::Owner, &past["id"]).await,
+    ];
+
+    for (status, body) in answers {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "period_closed",
+                "message": "O mês 11/2026 está fechado na empresa Fazenda São Carlos. Lançamentos entre empresas precisam do mês aberto nas duas.",
+                "scope": "intercompany",
+                "month": "2026-11",
+            })
+        );
+    }
+    assert_eq!(api.rows().await, before);
+}

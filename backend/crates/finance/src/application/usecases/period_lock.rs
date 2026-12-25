@@ -143,7 +143,8 @@ pub async fn closed_months(
 }
 
 /// ADR 0045 D3 layer 1: the first touched (account, month) under its account's closed horizon,
-/// read without a lock. The unit of work checks again under the period keys.
+/// then the first closed month of the company touched on a restored account, read without a lock.
+/// The unit of work checks again under the period keys.
 pub async fn first_closed(
     repositories: &Repositories,
     changes: &Changes,
@@ -184,6 +185,7 @@ pub async fn first_closed(
         }
     }
     let mut locked: Vec<(NaiveDate, Uuid, Uuid)> = Vec::new();
+    let mut on_restored: Vec<(NaiveDate, Uuid)> = Vec::new();
     for (company_id, mut accounts) in by_company {
         accounts.sort();
         accounts.dedup();
@@ -200,17 +202,35 @@ pub async fn first_closed(
                 company_id,
             ))
         }));
+        let restored = repositories
+            .accounts
+            .restored_among(company_id, &accounts)
+            .await?;
+        let months: Vec<NaiveDate> = touches
+            .iter()
+            .filter(|touch| {
+                touch.company_id == company_id
+                    && touch.account_id.is_some_and(|id| restored.contains(&id))
+            })
+            .map(|touch| touch.month)
+            .collect();
+        on_restored.extend(
+            closed_months(repositories, company_id, &months)
+                .await?
+                .into_iter()
+                .map(|month| (month, company_id)),
+        );
     }
-    locked.sort();
-    Ok(locked.first().map(|(month, account_id, company_id)| {
-        (
-            *company_id,
-            ClosedPeriod::Account {
-                account_id: *account_id,
-                month: *month,
-            },
-        )
-    }))
+    if let Some((month, account_id, company_id)) = locked.into_iter().min() {
+        return Ok(Some((
+            company_id,
+            ClosedPeriod::Account { account_id, month },
+        )));
+    }
+    Ok(on_restored
+        .into_iter()
+        .min()
+        .map(|(month, company_id)| (company_id, ClosedPeriod::Month { month })))
 }
 
 /// The oldest touched month without an account that is a closed month of its company.

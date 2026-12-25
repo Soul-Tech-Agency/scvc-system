@@ -215,8 +215,8 @@ async fn write_account(
             sqlx::query(
                 "INSERT INTO finance.accounts
                    (id, company_id, name, kind, opening_balance, opening_on, version, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    deleted_at, restored_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(account.id())
             .bind(account.company_id())
@@ -227,6 +227,7 @@ async fn write_account(
             .bind(account.version())
             .bind(account.created_at())
             .bind(account.deleted_at())
+            .bind(account.restored_at())
             .execute(&mut *conn)
             .await?;
             write_bank(conn, account).await
@@ -306,7 +307,7 @@ async fn write_account(
             sqlx::query(
                 "UPDATE finance.accounts
                  SET name = $3, kind = $4, opening_balance = $5, opening_on = $6, deleted_at = $7,
-                     version = version + 1
+                     restored_at = $8, version = version + 1
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(account.id())
@@ -316,6 +317,7 @@ async fn write_account(
             .bind(account.opening_balance())
             .bind(account.opening_on())
             .bind(account.deleted_at())
+            .bind(account.restored_at())
             .execute(&mut *conn)
             .await?;
             write_bank(conn, account).await
@@ -541,14 +543,18 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     }
     let months: Vec<&PeriodTouch> = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| touch.is_month_key())
         .collect();
     if !months.is_empty() {
         let closed: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT min(c.month)
-             FROM UNNEST($1::uuid[], $2::date[]) AS n (company_id, month)
+             FROM UNNEST($1::uuid[], $2::date[], $3::uuid[]) AS n (company_id, month, account_id)
              JOIN finance.month_closes c
-               ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL",
+               ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL
+             WHERE n.account_id IS NULL OR EXISTS (
+               SELECT 1 FROM finance.accounts a
+               WHERE a.id = n.account_id AND a.company_id = n.company_id
+                 AND a.restored_at IS NOT NULL)",
         )
         .bind(
             months
@@ -557,6 +563,12 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
                 .collect::<Vec<_>>(),
         )
         .bind(months.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .bind(
+            months
+                .iter()
+                .map(|touch| touch.account_id)
+                .collect::<Vec<_>>(),
+        )
         .fetch_one(&mut *conn)
         .await?;
         if let Some(month) = closed {

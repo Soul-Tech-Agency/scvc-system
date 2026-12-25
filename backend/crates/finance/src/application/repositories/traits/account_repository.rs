@@ -99,6 +99,13 @@ pub trait AccountRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
 
+    /// Which of these accounts, live or removed again, were removed and restored at least once.
+    async fn restored_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError>;
+
     /// ADR 0045 R9.3: the company's months with a live month close, from `from`'s month on, in
     /// ascending order.
     async fn live_month_closes(

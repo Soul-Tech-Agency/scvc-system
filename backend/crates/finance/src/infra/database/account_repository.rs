@@ -17,7 +17,7 @@ use crate::enterprise::value_objects::statement_mode::StatementMode;
 macro_rules! select_accounts {
     () => {
         "SELECT a.id, a.company_id, a.name, a.kind, a.opening_balance, a.opening_on, a.version,
-                a.created_at, a.deleted_at, b.bank_code, b.branch, b.number,
+                a.created_at, a.deleted_at, a.restored_at, b.bank_code, b.branch, b.number,
                 (a.opening_balance + COALESCE((
                    SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
                    FROM finance.transactions t
@@ -47,6 +47,7 @@ struct AccountRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    restored_at: Option<DateTime<Utc>>,
     bank_code: Option<String>,
     branch: Option<String>,
     number: Option<String>,
@@ -91,6 +92,7 @@ impl AccountRow {
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
+            restored_at: self.restored_at,
         })
         .map_err(corrupt)?;
         Ok(AccountView {
@@ -281,6 +283,21 @@ impl AccountRepository for PgAccountRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    async fn restored_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM finance.accounts
+             WHERE company_id = $1 AND id = ANY($2) AND restored_at IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     async fn live_month_closes(

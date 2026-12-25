@@ -173,6 +173,24 @@ impl AccountRepository for FakeFinance {
         Ok(closed)
     }
 
+    async fn restored_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .accounts
+            .iter()
+            .filter(|account| {
+                account.company_id() == company_id
+                    && ids.contains(&account.id())
+                    && account.restored_at().is_some()
+            })
+            .map(Account::id)
+            .collect())
+    }
+
     async fn live_month_closes(
         &self,
         company_id: Uuid,
