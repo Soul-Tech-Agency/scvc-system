@@ -107,11 +107,11 @@ describe("who lands on the home (#80 AC-1)", () => {
     expect(fake.callsTo("suggest")).toHaveLength(0);
   });
 
-  it("redirects a member who reads nothing to Minhas tarefas", async () => {
+  it("redirects a member who reads nothing to Início", async () => {
     fakeDashboard();
     renderInCompany(<HomePage />, { membership: NOBODY });
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/tarefas/minhas"));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/inicio"));
   });
 
   it("redirects an employee with no card to Início, and shows the page to one with a card", async () => {

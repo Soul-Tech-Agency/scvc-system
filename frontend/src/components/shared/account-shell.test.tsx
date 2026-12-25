@@ -89,7 +89,29 @@ describe("AccountShell", () => {
 
     await screen.findByRole("heading", { name: "Página de Fazenda Santa Luzia" });
     expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Dados da companhia" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dados da companhia" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Minhas tarefas" })).toBeInTheDocument();
+  });
+
+  it.each([
+    { permissions: [], shown: 0 },
+    { permissions: ["partner:read"], shown: 1 },
+  ])("shows Abrir o Claude $shown times to a member with the permissions $permissions", async ({ permissions, shown }) => {
+    const membership = { member_id: "m2", role: "restricted" as const, permissions, effective_permissions: permissions };
+    api({ companies: [{ ...farm, assistant_enabled: true, membership }] });
+    const views: string[] = [];
+    server.use(
+      http.get("/assistant-connections", ({ request, response }) => {
+        views.push(request.url);
+        return response(200).json({ ...pageOf([]), connector_url: null });
+      }),
+    );
+    setActiveCompanyId("c2");
+    visit("/companhia");
+
+    await screen.findByRole("heading", { name: "Página de Fazenda Santa Luzia" });
+    await waitFor(() => expect(views).toHaveLength(shown));
+    expect(within(screen.getByRole("banner")).queryAllByText("Abrir o Claude")).toHaveLength(shown);
   });
 
   it("sends a company page without an active company to the picker, keeping the path", async () => {

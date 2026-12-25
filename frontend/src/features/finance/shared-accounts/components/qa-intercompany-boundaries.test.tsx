@@ -34,7 +34,7 @@ async function open(title: Title) {
   return screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
 }
 
-const NAME = "Pagar com a conta";
+const NAME = "Pagar com";
 
 describe("QA boundaries of the inter-company baixa (AC-4, AC-12, AC-13)", () => {
   it("switching back to an own account drops the notice and posts to /settlements (regression)", async () => {

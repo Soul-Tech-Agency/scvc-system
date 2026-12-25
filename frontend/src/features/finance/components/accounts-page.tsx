@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Landmark } from "lucide-react";
+import { Building2, CreditCard, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -20,10 +20,12 @@ import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
 import { ACCOUNT_PAGE_SIZE, useAccounts, type Account } from "../api/accounts";
+import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
+import { CardsSection } from "./cards-section";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
@@ -168,13 +170,25 @@ function AccountsList() {
           />
         }
         actions={
-          isOwner ? (
-            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-              <Link href={SHARED_ACCOUNTS_PATH}>
-                <Building2 aria-hidden="true" data-icon="inline-start" />
-                {SHARED_ACCOUNTS_TEXTS.entry}
-              </Link>
-            </Button>
+          isOwner || canCreate ? (
+            <>
+              {isOwner ? (
+                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                  <Link href={SHARED_ACCOUNTS_PATH}>
+                    <Building2 aria-hidden="true" data-icon="inline-start" />
+                    {SHARED_ACCOUNTS_TEXTS.entry}
+                  </Link>
+                </Button>
+              ) : null}
+              {canCreate ? (
+                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                  <Link href={FINANCE_PATHS.newCard}>
+                    <CreditCard aria-hidden="true" data-icon="inline-start" />
+                    {CARD_TEXTS.new}
+                  </Link>
+                </Button>
+              ) : null}
+            </>
           ) : null
         }
         primaryAction={
@@ -228,6 +242,7 @@ function AccountsList() {
           )}
         />
       )}
+      <CardsSection />
       <RemoveAccountDialog
         target={removing}
         open={confirming}

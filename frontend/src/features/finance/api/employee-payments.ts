@@ -11,7 +11,6 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   employeePaymentKeys,
   employeePaymentSummaryKeys,
   employmentKindKeys,
@@ -134,7 +133,6 @@ function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all }),
     queryClient.invalidateQueries({ queryKey: employeePaymentSummaryKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
   ]);

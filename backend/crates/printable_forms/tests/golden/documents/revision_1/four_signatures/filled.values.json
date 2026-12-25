@@ -1,0 +1,33 @@
+{
+  "free_fields": {
+    "f_testemun": {
+      "label": "CPF da testemunha",
+      "text": "529.982.247-25",
+      "type": "short_text",
+      "value": "529.982.247-25"
+    }
+  },
+  "record": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "label": "João da Silva",
+    "source": "partner"
+  },
+  "today": "2026-12-21",
+  "variables": {
+    "company.legal_name": {
+      "group": "Empresa",
+      "label": "Razão social",
+      "text": "Cerealista Rio Verde Comércio de Grãos Ltda."
+    },
+    "partner.name": {
+      "group": "Parceiro",
+      "label": "Nome",
+      "text": "João da Silva"
+    },
+    "partner.phone": {
+      "group": "Parceiro",
+      "label": "Telefone",
+      "text": "(64) 99999-1234"
+    }
+  }
+}

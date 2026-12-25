@@ -1,0 +1,294 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "level": 1,
+      "runs": [
+        [
+          "CLÁUSULA DE TESTE left",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "left",
+      "level": 2,
+      "runs": [
+        [
+          "Subtítulo left",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "center",
+      "level": 1,
+      "runs": [
+        [
+          "CLÁUSULA DE TESTE center",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "center",
+      "level": 2,
+      "runs": [
+        [
+          "Subtítulo center",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "center",
+      "runs": [
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "right",
+      "level": 1,
+      "runs": [
+        [
+          "CLÁUSULA DE TESTE right",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "right",
+      "level": 2,
+      "runs": [
+        [
+          "Subtítulo right",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "right",
+      "runs": [
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "justify",
+      "level": 1,
+      "runs": [
+        [
+          "CLÁUSULA DE TESTE justify",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "justify",
+      "level": 2,
+      "runs": [
+        [
+          "Subtítulo justify",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "level": 1,
+      "runs": [],
+      "type": "heading"
+    },
+    {
+      "align": "justify",
+      "runs": [],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          1
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          2
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          4
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          5
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          6
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto marcado João da Silva e linha em branco 987654321 fim.",
+          7
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "level": 2,
+      "runs": [
+        [
+          "Título com ",
+          0
+        ],
+        [
+          "João da Silva",
+          2
+        ],
+        [
+          " e (64) 99999-1234",
+          0
+        ]
+      ],
+      "type": "heading"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Primeira linha",
+          0
+        ],
+        0,
+        [
+          "Segunda linha",
+          0
+        ],
+        0,
+        0,
+        [
+          "Quarta linha",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "#pagebreak() [x] $y$ *b* _i_ <c> @d \\ ~ -- ... \"aspas\" 'simples' `raw` // nada — – € ½ § ª º ç ã É",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Fornecedor AGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIAAGROPECUARIA depois da palavra comprida.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "  Espaços   repetidos  no texto. ",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

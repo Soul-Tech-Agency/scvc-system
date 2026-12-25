@@ -1,0 +1,55 @@
+{
+  "free_fields": {
+    "f_curtocur": {
+      "label": "Texto curto",
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "type": "short_text",
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "f_dataaaaa": {
+      "label": "Data",
+      "text": "29/02/2028",
+      "type": "date",
+      "value": "2028-02-29"
+    },
+    "f_longolon": {
+      "label": "Texto longo",
+      "text": "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx",
+      "type": "long_text",
+      "value": "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx"
+    },
+    "f_numeroax": {
+      "label": "Número com 0 casas",
+      "text": "0",
+      "type": "number",
+      "value": "0"
+    },
+    "f_numerobx": {
+      "label": "Número com 1 casas",
+      "text": "0",
+      "type": "number",
+      "value": "0"
+    },
+    "f_numerocx": {
+      "label": "Número com 2 casas",
+      "text": "99.999.999.999,99",
+      "type": "number",
+      "value": "99999999999.99"
+    },
+    "f_numerodx": {
+      "label": "Número com 3 casas",
+      "text": "0,001",
+      "type": "number",
+      "value": "0.001"
+    },
+    "f_valorval": {
+      "label": "Valor",
+      "text": "R$ 100.000.000.000,00",
+      "type": "money",
+      "value": 10000000000000
+    }
+  },
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {}
+}

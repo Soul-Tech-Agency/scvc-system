@@ -113,7 +113,7 @@ export const CARD = {
   loading: "Calculando…",
   seeAll: "Ver tudo",
   seeAllName: (title: string) => `Ver tudo: ${title}`,
-  unsupported: "Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.",
+  unsupported: "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.",
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",

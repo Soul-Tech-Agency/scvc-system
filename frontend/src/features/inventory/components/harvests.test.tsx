@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { lastQuery, renderPage, serveHarvests } from "../test/helpers";
+import { lastQuery, renderPage, serveHarvestClosings, serveHarvests } from "../test/helpers";
 import { HarvestCostsPage } from "./harvest-costs-page";
 import { HarvestCreatePage, HarvestEditPage } from "./harvest-form";
 import { HarvestsPage } from "./harvests-page";
@@ -35,6 +35,7 @@ const safrinha = aHarvest({
 describe("HarvestsPage", () => {
   beforeEach(() => {
     resetNavigation();
+    serveHarvestClosings(() => []);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2025-10-15T15:00:00Z"));
   });
@@ -111,6 +112,7 @@ describe("HarvestsPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Editar",
       "Ver custos",
+      "Fechar safra",
       "Ver saldos",
       "Ver movimentos",
       "Ver contratos",

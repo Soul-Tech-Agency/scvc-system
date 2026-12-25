@@ -48,7 +48,10 @@ async function setup(page: Page) {
       { timeout: 20_000, intervals: [500, 1_000, 2_000] },
     )
     .toBe(201);
-  await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  await page.addInitScript((id) => {
+    window.localStorage.setItem("active_company_id", id);
+    window.sessionStorage.setItem("active_company_id", id);
+  }, companyId);
   const account = await call(request, "post", companyId, "/accounts", {
     name: "Caixa QA", kind: "cash", opening_balance: 0, opening_on: "2026-01-01",
   });

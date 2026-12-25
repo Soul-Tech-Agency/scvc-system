@@ -1,4 +1,4 @@
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 export type CompanyPurgeRequest = components["schemas"]["CompanyPurgeRequestData"];
@@ -13,7 +13,7 @@ export const companyPurgeKeys = {
 
 export async function cancelPurge(target: PurgeTarget): Promise<CompanyPurgeRequest> {
   if (target.kind === "active") {
-    return dataOf(await api.POST("/company/purge/cancel")).data;
+    return dataOf(await api.POST("/company/purge/cancel", { headers: companyHeaders(target.companyId) })).data;
   }
   return dataOf(
     await api.POST("/companies/{id}/purge/cancel", {

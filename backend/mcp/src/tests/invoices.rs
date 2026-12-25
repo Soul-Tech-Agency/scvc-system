@@ -484,13 +484,10 @@ async fn a_done_issue_reads_the_note_and_reports_what_sefaz_said() {
         let (error, again) = call(&server, "apply_confirmed", apply).await;
         assert!(!error, "{again}");
         let again = &again["items"][0];
-        assert_eq!(again["status"], "unconfirmed", "{again}");
-        assert_eq!(
-            again["message"],
-            "Não foi possível confirmar o resultado com a SEFAZ. A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia."
-        );
-        assert_eq!(again["check"]["operation_id"], "fiscal_invoice_list");
-        assert_eq!(ledger.lock().unwrap().runs, 1, "a used confirmation runs nothing twice");
+        assert_eq!(again["status"], "done", "{again}");
+        assert_eq!(again["message"], message, "{again}");
+        assert_eq!(again["invoice"], item["invoice"], "{again}");
+        assert_eq!(ledger.lock().unwrap().runs, 1, "a finished item runs nothing twice");
     }
 }
 

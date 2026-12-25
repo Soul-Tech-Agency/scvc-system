@@ -87,6 +87,7 @@ mod tests {
             ),
             gateway.clone(),
             "Safra".to_string(),
+            None,
         ));
         let event = EventEnvelope::new(
             &Caller::system(Some(Uuid::now_v7())),

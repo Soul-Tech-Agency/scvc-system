@@ -1,6 +1,6 @@
 # Quality standards (classification) of sale contracts
 
-The classification standard (padrão do laudo de classificação) a sale contract sets for the grain the company delivers: e.g., "Umidade até 14,00%; Sem impurezas; Grãos ardidos e avariados: até 8,00% no total". The company keeps one standard per product; each new sale contract starts with a copy of it, which can be changed on that contract. Purchase contracts have none. Each load's actual laudo is not recorded yet (backlog #30). Spec: `docs/product/features/sale-contract-quality-standard.md` (at the repository root).
+The classification standard (padrão do laudo de classificação) a sale contract sets for the grain the company delivers: e.g., "Umidade até 14,00%; Sem impurezas; Grãos ardidos e avariados: até 8,00% no total". Each sale contract has its own items, typed on it. The company may also keep one standard per product, which no contract copies (user, 2026-12-24: the standards have no screen any more; their data, reads and update stay for the API and the assistants). Purchase contracts have none. Each load's actual laudo is not recorded yet (backlog #30). Spec: `docs/product/features/sale-contract-quality-standard.md` (at the repository root).
 
 ## Entities
 
@@ -32,9 +32,9 @@ Names and texts follow the module's text rules (trimmed; `invalid` with a contro
 
 ## On a sale contract
 
-- A sale contract has `quality_items` (see Contract in `docs/contracts.md`). On `register`, the request's `quality_items` when given (an empty list for none); otherwise a copy of its product's standard, if there is one.
+- A sale contract has `quality_items` (see Contract in `docs/contracts.md`). On `register`, the request's `quality_items`; without them, none. The product's standard is never copied (user, 2026-12-24; the contracts registered before keep the items they have).
 - `update` replaces the whole list while the contract is open, whatever was delivered; every change is audited. On a closed contract, the same items as it has change nothing (no error), and different ones answer `contract_closed`.
-- Changing the company's standard never changes contracts already registered: only contracts registered from then on take the new one.
+- Changing the company's standard never changes a contract.
 - A purchase contract with `quality_items`, even `[]`, is `invalid` on `quality_items` ("Só contratos de venda têm padrão de classificação."): the request leaves the field out.
 - The contracts registered before this feature have no items until an update gives them some.
 

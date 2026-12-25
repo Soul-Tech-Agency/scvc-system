@@ -12,7 +12,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { instantMoment } from "../lib/moment";
-import { boardPriceKeys, categoryReportKeys, saleKeys, titleKeys, type BoardPriceListParams } from "./keys";
+import { boardPriceKeys, saleKeys, titleKeys, type BoardPriceListParams } from "./keys";
 
 export type BoardPrice = components["schemas"]["BoardPriceData"];
 export type BoardPricePage = components["schemas"]["BoardPriceListBody"];
@@ -85,7 +85,6 @@ function refreshPrices(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: boardPriceKeys.all }),
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 

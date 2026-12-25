@@ -152,6 +152,44 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await stored(session)).toEqual(filled);
   });
 
+  test("fills the dashboard once when two tabs open it at the same time", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const other = await context.newPage();
+    await enter(other, session.companyId);
+    await Promise.all([open(page, "/painel"), open(other, "/painel")]);
+    for (const tab of [page, other]) {
+      await expect(tab.getByRole("button", { name: "Ações do card Saldo das contas" })).toHaveCount(1);
+    }
+    const saved = await titles(session);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(new Set(saved).size).toBe(saved.length);
+  });
+
+  test("goes back to the ready dashboard, in place of the member's cards", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await store(session, [card("Meu card", BALANCE)]);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toBeVisible();
+    await page.getByRole("button", { name: "Mais ações do painel" }).click();
+    await page.getByRole("menuitem", { name: "Voltar ao dashboard pronto" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Voltar ao dashboard pronto?" });
+    const restored = page.waitForResponse(
+      (response) =>
+        response.url() === `${API_URL}/dashboard/suggestions` && response.request().method() === "POST",
+    );
+    await confirm.getByRole("button", { name: "Voltar ao dashboard pronto" }).click();
+    expect((await restored).request().postDataJSON()).toMatchObject({ replace: true });
+    expect((await restored).ok()).toBe(true);
+    await expect(confirm).toBeHidden();
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toHaveCount(0);
+    const saved = await titles(session);
+    expect(saved).not.toContain("Meu card");
+    expect(saved.length).toBeGreaterThan(0);
+  });
+
   test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
@@ -201,7 +239,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await titles(session)).toEqual(["Título digitado", "De outra aba"]);
   });
 
-  test("follows the company chosen in another tab, and never mixes the two dashboards", async ({ page, context }) => {
+  test("keeps its company when another tab chooses another one, and never mixes the two dashboards", async ({ page, context }) => {
     test.setTimeout(90_000);
     const first = await ownerWithAccount(page);
     const companyId = await created({ request: first.request }, "/companies", {
@@ -226,14 +264,12 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await other.goto("/entrar");
     await other.evaluate((id) => window.localStorage.setItem("active_company_id", id), companyId);
 
-    await expect(page.getByRole("button", { name: "Ações do card Um da segunda" })).toBeVisible();
-    await expect(page.getByText("Um da primeira")).toHaveCount(0);
-    await organize();
-    await page.getByRole("button", { name: "Descer o card Um da segunda" }).click();
     await page.getByRole("button", { name: "Salvar ordem" }).click();
     await expect(page.getByText("Ordem salva.").first()).toBeVisible();
-    expect(await titles(second)).toEqual(["Dois da segunda", "Um da segunda"]);
-    expect(await titles(first)).toEqual(["Um da primeira", "Dois da primeira"]);
+    await expect(page.getByRole("button", { name: "Ações do card Um da primeira" })).toBeVisible();
+    await expect(page.getByText("Um da segunda")).toHaveCount(0);
+    expect(await titles(first)).toEqual(["Dois da primeira", "Um da primeira"]);
+    expect(await titles(second)).toEqual(["Um da segunda", "Dois da segunda"]);
   });
 
   test("hides the numbers a member may not read", async ({ page, browser }) => {

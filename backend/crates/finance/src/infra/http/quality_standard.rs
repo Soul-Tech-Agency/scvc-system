@@ -232,7 +232,7 @@ pub async fn get(
     params(("product_id" = Uuid, Path, description = "The product's id (a `Grain` product of the company)")),
     request_body(content = UpdateQualityStandardBody, description = ITEMS_RULES),
     responses(
-        (status = 200, description = "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts registered from then on start with a copy of it; the ones already registered keep theirs", body = QualityStandardBody),
+        (status = 200, description = "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts never copy it: each one has only the items typed for it", body = QualityStandardBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `quality_standard:update` (`forbidden`)", body = ErrorBody),

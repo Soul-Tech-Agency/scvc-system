@@ -79,7 +79,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
 | Totais dos contratos (block of the list: sale, purchase, and situation per safra and product; farm: sale only; #70 slice 1) | `/comercial/contratos` | `screens/finance/contracts-totals.md` |
-| Card "Contratos: compra e venda" on the Resumo (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
+| Card "Contratos: compra e venda" on the Dashboard (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
 | Vias assinadas do contrato (section of the contract, mark and filter of the list, "Dashboard" page with the counter, menu entry Dashboard in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
@@ -119,6 +119,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
+| Cadastrar, editar ou remover cartão de débito (#146) | `/financeiro/contas/cartoes/novo`, `/financeiro/contas/cartoes/{id}` | `screens/finance/cards.md` |
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
@@ -135,10 +136,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Fretes | `/financeiro/fretes` | `screens/finance/freights.md` |
 | Registrar ou editar frete | `/financeiro/fretes/novo`, `/financeiro/fretes/{id}` | `screens/finance/freight-form.md` |
 | Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
-| Resumo por categoria | `/financeiro/resumo-por-categoria` | `screens/finance/category-report.md` |
-| Relatório de gastos (for the sócios: total, comparisons, top 5, categories, suppliers; #76) | `/financeiro/relatorio-de-gastos` | `screens/finance/expense-report.md` |
 | Posição dos sócios e Posição do sócio (read-only: what the Cerealista owes the sócio, what he owes, grain at a reference price, the net; mark and unmark of "Pago em nome do sócio"; reference price; CSV and print; #128 S0; cerealista only) | `/financeiro/posicao-de-socios`, `/financeiro/posicao-de-socios/{partner_id}` | `screens/finance/shareholder-position.md` |
-| Relatório de gastos para impressão (A4, page 1 the summary; saved as PDF by the browser) | `/financeiro/relatorio-de-gastos/imprimir` | `screens/finance/expense-report-print.md` |
 | Configurações do financeiro (with the sections Sócios and Prazos de pagamento, reached by `#socios` and `#prazos`) | `/financeiro/configuracoes` | `screens/finance/settings.md` |
 
 There is no list of baixas of its own: a baixa is read in its conta (`title.md`) and in the account's extrato (`transactions.md`), which are the two places people look for it.
@@ -185,8 +183,6 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 | Comissões (the brokers' commissions, with the totals) | `/financeiro/comissoes` | `screens/finance/commissions.md` |
 | Definir a data de pagamento ao corretor (a dialog opened from a contract and from the commissions) | none | `screens/finance/broker-due-date-dialog.md` |
 | Mudar ou dar o número do contrato (a dialog opened from a contract's page, also a closed one) | none | `screens/finance/contract-number-dialog.md` |
-| Padrões de classificação (the standard of each grain) | `/comercial/padroes-de-classificacao` | `screens/finance/quality-standards.md` |
-| Definir ou editar o padrão de classificação de um produto | `/comercial/padroes-de-classificacao/novo`, `/comercial/padroes-de-classificacao/{produto_id}` | `screens/finance/quality-standard-form.md` |
 | Contas para pagamento de um parceiro | `/parceiros/{id}/contas-para-pagamento` | `screens/party/payment-accounts.md` |
 | Cadastrar (in steps) ou editar conta para pagamento | `/parceiros/{id}/contas-para-pagamento/nova`, `/parceiros/{id}/contas-para-pagamento/{conta_id}` | `screens/party/payment-account-form.md` |
 
@@ -196,13 +192,11 @@ Harvest position, receiving capacity, and harvest closing (backlog #21, #31, #32
 
 | Screen | Route | Spec |
 |---|---|---|
-| Posição da safra | `/comercial/posicao-da-safra` | `screens/finance/harvest-position.md` |
 | Posição da safra on a farm (read-only: Produzido, Vendido em contrato, Fixado, A vender) | `/comercial/posicao-da-safra` | `screens/finance/harvest-position-farm.md` |
-| Capacidade de recebimento (cerealista only) | `/comercial/capacidade-de-recebimento` | `screens/finance/receiving-capacity.md` |
 | Fechar safra (the preview and the confirmation) | `/comercial/fechamentos-de-safra/novo` | `screens/finance/harvest-closing-form.md` |
 | Fechamento da safra (with the reopening, the history of the harvest's closings) | `/comercial/fechamentos-de-safra/{id}` | `screens/finance/harvest-closing.md` |
 
-Existing screens changed by the harvest specs: `screens/weighing/ticket.md`, `tickets.md`, `ticket-correction.md`, and `third-party-dialog.md` (the stock takes the final weight; discounts with decimals and corrected only out of the stock; the link to the receiving capacity in the header of the tickets list), `screens/finance/settings.md` (the sócios and the payment terms), and `screens/inventory/movements.md` and `movement.md` (the origin Fechamento de safra).
+Existing screens changed by the harvest specs: `screens/weighing/ticket.md`, `tickets.md`, `ticket-correction.md`, and `third-party-dialog.md` (the stock takes the final weight; discounts with decimals and corrected only out of the stock), `screens/finance/settings.md` (the sócios and the payment terms), and `screens/inventory/movements.md` and `movement.md` (the origin Fechamento de safra).
 
 Purchase requests and quotes (backlog #40), both company kinds. They are the second tab of Comercial's "Compras". The routes and bodies are the module's docs (`backend/crates/procurement/docs/`); the module is not in `openapi.json` yet, so each spec's operation names follow the module's pattern (`procurement_<entity>_<usecase>`) and are confirmed when the backend is built. Slice 2 (the expense) is marked.
 
@@ -269,7 +263,11 @@ Tasks, routines, and daily inspections (backlog #35), both company kinds. The ro
 | Execuções das rotinas | `/tarefas/execucoes` | `screens/tasks/routine-runs.md` |
 | Uma execução da rotina | `/tarefas/execucoes/{id}` | `screens/tasks/routine-run.md` |
 
-Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchants only**. The routes and bodies are the modules' docs (`backend/crates/farming/docs/`, `backend/crates/drying/docs/`); the modules are not in `openapi.json` yet, so each spec's operation names follow the pattern `farming_<entity>_<usecase>` and `drying_<entity>_<usecase>` and are confirmed when the backends are built. The drying log's screens are used on a phone by the dryer's operator (6.22).
+Removed screens (user, 2026-12-24, improvement round item 2): their specs stay as history, marked **Removed** at the top (`screens/drying/`, and in `screens/finance/` `receiving-capacity.md`, `harvest-position.md`, `harvest-position-farm.md`, `quality-standards.md`, `quality-standard-form.md`, `category-report.md`, `expense-report.md` and `expense-report-print.md`). The old addresses redirect (`REMOVED_SCREENS` in `next.config.ts`).
+
+`harvest-position-farm.md` is in use: Posição da safra left only the grain merchant.
+
+Farming (backlog #39), **farms only**. The routes and bodies are the modules' docs (`backend/crates/farming/docs/`, `backend/crates/drying/docs/`); the modules are not in `openapi.json` yet, so each spec's operation names follow the pattern `farming_<entity>_<usecase>` and `drying_<entity>_<usecase>` and are confirmed when the backends are built.
 
 | Screen | Route | Spec |
 |---|---|---|
@@ -284,14 +282,6 @@ Farming (backlog #39), **farms only**, and drying (backlog #38), **grain merchan
 | Colheitas | `/lavoura/colheitas` | `screens/farming/harvest-records.md` |
 | Registrar (in steps) ou editar colheita | `/lavoura/colheitas/nova`, `/lavoura/colheitas/{id}` | `screens/farming/harvest-record-form.md` |
 | Comparação da safra | `/lavoura/comparacao` | `screens/farming/harvest-comparison.md` |
-| Custo da secagem e limpeza | `/secagem/custo` | `screens/drying/cost.md` |
-| O que entra no custo da secagem | `/secagem/custo/o-que-entra` | `screens/drying/cost-items-form.md` |
-| Secadores (with the dialog to create and edit) | `/secagem/secadores` | `screens/drying/dryers.md` |
-| Silos (with the dialog to create and rename) | `/secagem/silos` | `screens/drying/silos.md` |
-| Turnos de secagem (with the shift in progress) | `/secagem/turnos` | `screens/drying/shifts.md` |
-| Abrir turno | `/secagem/turnos/novo` | `screens/drying/shift-form.md` |
-| Uma ficha de turno (the 25 rows, the averages, and the dialog of the shift's data) | `/secagem/turnos/{id}` | `screens/drying/shift.md` |
-| Registrar ou editar leitura | `/secagem/turnos/{id}/leituras/nova`, `/secagem/turnos/{id}/leituras/{leitura_id}` | `screens/drying/reading-form.md` |
 
 Live cameras, slice 1 (backlog #85, `docs/product/features/live-cameras.md`; module `monitoring`, both company kinds; Q161 to Q172 decided 2026-11-30; **texts provisional until the user approves them**). The routes and bodies are in `backend/openapi.json` (tag `monitoring`); the screens exist only while `FEATURE_CAMERAS` is on (navigation 4). Errors, texts, and questions: `screens/monitoring/camera-messages.md`.
 

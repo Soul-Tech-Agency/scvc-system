@@ -56,10 +56,10 @@ describe("HarvestClosingPage", () => {
     expect(within(loads).getByRole("link", { name: "Ver o ticket 1201" })).toHaveAttribute("href", `/balanca/tickets/${TICKET_1201}`);
     expect(screen.getByText(/As cargas voltam para o estoque logo depois do ajuste/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "A entregar em contratos de venda" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver a posição de hoje" })).toHaveAttribute(
-      "href",
-      `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`,
-    );
+    const trail = screen.getByRole("navigation", { name: "Trilha de navegação" });
+    expect(within(trail).getByRole("link", { name: "Safras" })).toHaveAttribute("href", "/estoque/safras");
+    expect(within(trail).getByRole("link", { name: "Soja 2025/26" })).toHaveAttribute("href", `/estoque/safras/${POSITION_HARVEST_ID}`);
+    expect(screen.queryByRole("link", { name: "Ver a posição de hoje" })).not.toBeInTheDocument();
     expect(screen.getByText(/ou, se for o dono, reabra a safra e feche de novo/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Fechamentos desta safra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
@@ -227,7 +227,7 @@ describe("HarvestClosingPage", () => {
     serveClosing(() => ({ status: 404, body: { error: { code: "not_found", message: "Não encontrado." } } }));
     const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
     expect(await screen.findByRole("heading", { name: "Fechamento não encontrado" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar para a posição" })).toHaveAttribute("href", "/comercial/posicao-da-safra");
+    expect(screen.getByRole("link", { name: "Voltar para safras" })).toHaveAttribute("href", "/estoque/safras");
     unmount();
 
     renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("harvest_closing:create") });

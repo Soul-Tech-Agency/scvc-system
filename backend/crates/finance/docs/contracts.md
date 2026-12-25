@@ -145,7 +145,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain`; may set the broker (`docs/brokerage.md`); a sale contract takes the request's `quality_items` or a copy of its product's standard (`docs/quality-standards.md`) |
+| contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain`; may set the broker (`docs/brokerage.md`); a sale contract takes the request's `quality_items`, or none (`docs/quality-standards.md`) |
 | contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id` (the principal or any additional buyer), `product_id`, `harvest_id`, `payment_modality`, open or closed, `signed` (see `docs/contract-attachments.md`) |
 | contracts totals | owner or `contract:read` | `ContractsTotalsUseCase`, read-only: the open and closed figures and the situation of the contracts the list filters, by safra and product (see Contracts totals); the single definition of the remainder (`ContractRepository::aggregate`), also used by the harvest position (`docs/harvest-position.md`) |
 | contract next number | owner or `contract:create` | `GET /contracts/next-number?kind=`: the suggestion for a new contract of that kind (see Contract number), answered as `{ "data": { "number": "005/2026" } }`; the number saved may be a later one if another contract takes it first |

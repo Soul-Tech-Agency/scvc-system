@@ -114,7 +114,7 @@ test.describe("#80 the custom dashboard", () => {
   test("shows a card of a newer version among the others", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel", [CARDS[0], anUnsupportedCard(9), CARDS[1]]);
     const card = page.getByRole("region", { name: "Vendas por mês" });
-    await expect(card).toContainText("Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.");
+    await expect(card).toContainText("Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.");
     await expect(page.getByText("R$ 182.340,55", { exact: true })).toBeVisible();
     await expectClean(page);
 

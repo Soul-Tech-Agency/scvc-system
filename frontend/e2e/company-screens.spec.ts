@@ -27,8 +27,8 @@ test.describe("Escolher a companhia", () => {
 
     await page.getByRole("button", { name: "Abrir Fazenda Santa Luzia, Fazenda, Restringido" }).click();
 
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Minhas tarefas" })).toBeVisible();
+    await expect(page).toHaveURL(/\/inicio$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Início" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
@@ -52,7 +52,7 @@ test.describe("Escolher a companhia", () => {
     });
     await page.goto("/companhias");
 
-    await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await page.getByRole("link", { name: "Criar companhia" }).click();
 
@@ -69,7 +69,7 @@ test.describe("Escolher a companhia", () => {
     await page.getByRole("button", { name: "Criar companhia" }).click();
 
     await expect(page.getByText("Companhia criada.")).toBeVisible();
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
   });
 
   test("puts a duplicate document under its field", { tag: "@visual" }, async ({ page }) => {

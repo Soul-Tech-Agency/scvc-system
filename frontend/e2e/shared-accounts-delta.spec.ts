@@ -185,7 +185,7 @@ test.describe("settlement: stale offered selection (M2) and the 404 split", () =
   async function pick(page: Page) {
     await page.getByRole("button", { name: "Dar baixa na parcela 1" }).click();
     const dialog = page.getByRole("dialog", { name: /Dar baixa em/ });
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await page.getByRole("option", { name: /Cartão SCVC/ }).click();
     return dialog;
   }
@@ -206,7 +206,7 @@ test.describe("settlement: stale offered selection (M2) and the 404 split", () =
     const dialog = await pick(page);
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
     await expect(dialog.getByText("Esta conta não está disponível para esta companhia.").first()).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).not.toContainText("Cartão SCVC");
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).not.toContainText("Cartão SCVC");
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
     await expect(dialog.getByRole("alert").filter({ hasText: "Escolha a conta." })).toBeVisible();
     expect(calls.filter((c) => c === "POST /settlements")).toEqual([]);
@@ -263,7 +263,7 @@ test.describe("settlement: stale offered selection (M2) and the 404 split", () =
     );
     await page.getByRole("button", { name: "Dar baixa na parcela 1" }).click();
     const dialog = page.getByRole("dialog", { name: /Dar baixa em/ });
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toContainText("Sicredi Principal");
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toContainText("Sicredi Principal");
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
     await expect.poll(() => bodies.length).toBe(1);
     expect(calls).not.toContain("POST /intercompany-payments");

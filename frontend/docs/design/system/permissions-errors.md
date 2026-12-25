@@ -43,7 +43,7 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 `invalid` | the message goes to the field named in `field`; if that field is not in the form, the message goes to the form's `Alert` |
 | 422 with another `code` (a business rule: `user_not_found`, `invalid_code`, `contact_unchanged`, `contact_in_use`, `harvest_overlap`, `harvest_has_stock`, `product_has_stock`, `movement_not_reversible`, `cancel_rejected`...) | a toast with the API's message, unless the spec names the code and says where it appears (a field, the form's or dialog's `Alert`, a state of the page) |
 | 403 `forbidden` on a task, an observation, or a run the person may not read (tasks) | `ForbiddenState` (the API answers 403 also for an id that does not exist, so the page never says which) |
-| 403 `forbidden` on the harvest position, a closing, or the receiving-capacity panel (finance) | `ForbiddenState` (first query); a toast on the close and the reopening |
+| 403 `forbidden` on a harvest's closing (finance) | `ForbiddenState` (first query); a toast on the close and the reopening |
 | 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Reenviar" (`screens/tasks/attachments.md`) |
 | 422 `area_in_use` (tasks) | `Alert` inside the removal dialog (`screens/tasks/areas-and-sectors.md`) |
 | 422 `task_concluded` (tasks) | `Alert` inside the cancel dialog (`screens/tasks/task-status-dialogs.md`) |
@@ -73,8 +73,6 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 `planting_in_use` (farming) | `Alert` inside the removal dialog of the plantio |
 | 422 `application_awaiting_stock`, `application_canceled` (farming) | `Alert` inside the cancel dialog; the page reads the application again |
 | 422 `application_not_resendable` (farming) | toast with the API's message; the page reads the application again |
-| 409 `shift_exists` (drying, no `field`) | the API's message under "Turno" with the link "Ver os turnos desta data" (`screens/drying/shift-form.md`) |
-| 409 `reading_exists` (drying, no `field`) | the API's message under "Hora"; the list of slots is read again, so the taken slot shows disabled |
 | 422 `movement_not_reversible` (inventory) for the exit of an application or the adjustment of a harvest closing | the movement's page offers no "Estornar": "Esta saída é desfeita cancelando a aplicação." with "Ver a aplicação", or "Este ajuste vem do fechamento da safra e não pode ser estornado. Se estiver errado, registre outro ajuste." with "Ver o fechamento" (`screens/inventory/movement.md`) |
 | 422 `ticket_not_linkable`, `ticket_not_linked`, `ticket_already_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous` (finance, service contracts, with `error.ticket_id`, no `field`; the last is final, #84 Q-2 and Q-7; also 422 `service_contract_open` on a reopen, no ticket) | link and confirm: an `Alert` destructive "Nada foi vinculado." or "Nada foi cobrado." with the ticket's code and the API's message, and the way to take the ticket out or fix it; unlink: an `Alert` inside the dialog. The preview shows the same causes as flags, not as errors (`screens/finance/service-statement-form.md`, `service-contract-ticket-suggestions.md`) |
 | 422 `service_contract_billed`, `service_contract_in_use` (finance) | `Alert` destructive at the top of the form, or inside the removal dialog, with the API's message and "Atualizar" (`screens/finance/service-contract-form.md`) |

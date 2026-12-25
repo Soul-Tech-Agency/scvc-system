@@ -573,7 +573,7 @@ TitleUpdateWarning = {
   category_id:   Uuid,     // the new category
   category_name: String,   // its current name
   message:       String    // pt-BR, AC-41's post-save text, proposed:
-                           // "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos."
+                           // "Categoria alterada. O valor perdoado pelo credor continua registrado."
 }
 ```
 

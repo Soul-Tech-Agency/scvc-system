@@ -8,6 +8,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
+use super::card_repository::{
+    check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
+};
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -242,6 +245,9 @@ async fn write_account(
             };
             if version != account.version() {
                 return Err(conflict("accounts"));
+            }
+            if account.is_removed() || kind != account.kind().as_str() {
+                check_account_without_card(conn, account.company_id(), account.id()).await?;
             }
             if opening_balance != account.opening_balance() || opening_on != account.opening_on() {
                 let closed: Option<NaiveDate> = sqlx::query_scalar(
@@ -2609,6 +2615,11 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
+        lock_names(&mut tx, &changes).await?;
+        lock_payment_cards(&mut tx, &changes.card_marks).await?;
+        for change in &changes.cards {
+            write_card(&mut tx, change).await?;
+        }
         lock_waiver_targets(&mut tx, &changes).await?;
         if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
             sqlx::query("SET LOCAL lock_timeout = '10s'")
@@ -2790,6 +2801,9 @@ impl PgUnitOfWork {
         invalidate_matches(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
+        }
+        for mark in &changes.card_marks {
+            write_mark(&mut tx, mark).await?;
         }
         for change in &changes.intercompany_payments {
             if let Stored::Changed(payment) = change {

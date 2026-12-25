@@ -12,7 +12,7 @@ test("sends one punch for a double tap after a connection failure", async ({ pag
     ...signedIn(),
     "GET /employees/me/time-sheets/*": () => ({
       status: 200,
-      body: { data: aSheet({ days: [] }), meta: { server_time: now } },
+      body: { data: aSheet({ days: [] }), meta: { server_time: now, last_punch_id: null } },
     }),
     "GET /employees/me": () => ({ status: 200, body: { data: anEmployee() } }),
   });
@@ -37,12 +37,39 @@ test("sends one punch for a double tap after a connection failure", async ({ pag
 
   const button = page.getByRole("button", { name: "Registrar ponto" });
   await button.click();
-  await expect(page.getByRole("alert").filter({ hasText: "O ponto não foi registrado." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Não deu para confirmar o ponto." })).toBeVisible();
 
   await button.dblclick();
   await expect(page.getByText(/^Ponto registrado às \d{2}:\d{2}\.$/)).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(posts).toHaveLength(2);
+});
+
+test("gives up a punch with no answer after 15 seconds", async ({ page }) => {
+  const now = new Date().toISOString();
+  await storeActiveCompany(page, owner.id);
+  await mockApi(page, {
+    ...signedIn(),
+    "GET /employees/me/time-sheets/*": () => ({
+      status: 200,
+      body: { data: aSheet({ days: [] }), meta: { server_time: now, last_punch_id: null } },
+    }),
+    "GET /employees/me": () => ({ status: 200, body: { data: anEmployee() } }),
+  });
+  const sent: unknown[] = [];
+  await page.route(`${API_URL}/time-punches`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+  });
+  await page.goto("/inicio");
+  await waitForHydration(page);
+  await expect(page.getByText("Você ainda não registrou o ponto hoje.")).toBeAttached();
+  await page.getByRole("button", { name: "Registrar ponto" }).click();
+
+  await expect(page.getByRole("button", { name: "Registrando…" })).toBeDisabled();
+  await expect(page.getByRole("alert").filter({ hasText: "Não deu para confirmar o ponto." })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Registrar ponto" })).toBeEnabled();
+  expect(sent).toEqual([{ last_punch_id: null }]);
 });
 
 test.describe("on a short phone", () => {
@@ -55,7 +82,7 @@ test.describe("on a short phone", () => {
       ...signedIn(),
       "GET /employees/me/time-sheets/*": () => ({
         status: 200,
-        body: { data: aSheet({ days: [] }), meta: { server_time: now } },
+        body: { data: aSheet({ days: [] }), meta: { server_time: now, last_punch_id: null } },
       }),
       "GET /employees/me": () => ({ status: 200, body: { data: anEmployee() } }),
     });
@@ -92,7 +119,7 @@ test.describe("on a short phone", () => {
     };
 
     await button.click();
-    await seenAboveTheBar(page.getByRole("alert").filter({ hasText: "O ponto não foi registrado." }));
+    await seenAboveTheBar(page.getByRole("alert").filter({ hasText: "Não deu para confirmar o ponto." }));
     await button.click();
     await seenAboveTheBar(page.getByRole("status").filter({ hasText: /Ponto registrado às \d{2}:\d{2}\./ }));
   });

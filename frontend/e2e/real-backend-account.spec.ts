@@ -11,7 +11,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 const activeCompanyId = (page: Page) =>
-  page.evaluate(() => window.localStorage.getItem("active_company_id"));
+  page.evaluate(() => window.sessionStorage.getItem("active_company_id") || null);
 
 function brasilia(iso: string): string {
   const parts = new Intl.DateTimeFormat("pt-BR", {
@@ -58,7 +58,7 @@ test("works the companies and the sessions against the real API", async ({
 
   await page.goto("/companhias");
   await waitForHydration(page);
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
   const first = await createCompany(page, {
     name: "Cerealista E2E",
@@ -153,7 +153,7 @@ test("works the companies and the sessions against the real API", async ({
   await removeSecond.getByRole("textbox", { name: "Para confirmar, digite o nome da companhia" }).fill("Fazenda E2E");
   await removeSecond.getByRole("button", { name: "Remover companhia" }).click();
   await expect(page).toHaveURL(/\/companhias$/);
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await expect.poll(() => activeCompanyId(page)).toBeNull();
 
 });

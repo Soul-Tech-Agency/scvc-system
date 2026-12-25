@@ -113,7 +113,7 @@ test.describe("Financeiro with the keyboard only", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toBeFocused();
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toBeFocused();
     for (let stop = 0; stop < 14; stop += 1) {
       await page.keyboard.press("Tab");
       const inside = await page.evaluate(() => {

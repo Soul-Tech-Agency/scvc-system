@@ -32,3 +32,14 @@ export function assistantConnectionsQueryOptions(view: AssistantConnectionView) 
     queryFn: ({ signal }) => listAssistantConnections(view, signal),
   });
 }
+
+export function isConnectedToCompany(
+  connections: readonly AssistantConnection[],
+  companyId: string,
+): boolean {
+  return connections.some(
+    (connection) =>
+      !connection.revoked_at &&
+      (connection.companies ?? []).some((row) => row.company_id === companyId && !row.removed_at),
+  );
+}

@@ -20,6 +20,8 @@ describe("the Dashboard entry of the sidebar", () => {
         expect(visibleNavigation(kind, membership)[0].label).toBe("Geral");
         expect(dashboardEntries(kind, membership)).toEqual([["Dashboard", "/painel"]]);
       }
+      expect(visibleNavigation(kind, restricted(), NAV_ITEMS, { isEmployee: true })[0].label).toBe("Meu trabalho");
+      expect(visibleNavigation(kind, restricted())[0].label).toBe("Meu trabalho");
     }
   });
 

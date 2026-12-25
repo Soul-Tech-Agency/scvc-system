@@ -69,7 +69,7 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 |---|---|---|
 | register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional, and needs `time_punch:update` too; a `Registrado` or `PJ` also needs `employee_payment:read` + `employee_payment:create` and the salary (`docs/salary.md`) |
 | get / list | owner or `employee:read` | `list` filters: `status` (`active`, the default, `terminated`, or `all`), `kind`, and `partner_id`; ordered by `admitted_on DESC, id DESC` |
-| get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; 404 `not_found` when there is none |
+| get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; `not_admitted_yet` when there is none and the caller's next record has a later `admitted_on`; 404 `not_found` otherwise |
 | update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
 | terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating; withdraws the salary months after the one that pays the termination month |
 | remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
@@ -91,6 +91,7 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `partner_not_employee` | 422 | Marque esta pessoa como Funcionário no cadastro de parceiros. | `register` with a partner without the type `Employee` |
 | `employee_exists` | 409 | Esta pessoa já é funcionário ativo desta companhia. | `register`, or undoing a termination, while the partner has another employee without `terminated_on` |
 | `employee_account_in_use` | 409 | Esta conta já está ligada a outro funcionário. | linking an account linked to another employee without `terminated_on` |
+| `not_admitted_yet` | 422 | Seu ponto começa em {dd/mm/yyyy}. | `get_own` by an employee whose admission is still to come |
 | `not_a_member` | 422 | Esta conta não é membro da companhia. | linking an account that isn't a member of the company |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
 | `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |

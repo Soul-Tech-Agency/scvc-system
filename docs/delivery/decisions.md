@@ -1615,3 +1615,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Dashboard, new model (user, 2026-12-25, after using release 1).** In the user's words: "eu não quero que continue existindo o resumo, pode remover ele, ali aparece uma tela vazia até o usuário ir preenchendo ele com os cards"; "eu não gostei muito do modelo de adicionar o card, sobre as fórmulas, eu queria algo parecido como o Google Sheets ou Excel e que eu tivesse a liberdade de "pegar" e arrastar o elemento para a tela e decidir o tamanho com a dashboard separada em grids e eu decidisse e cada card tivesse vários modelos de acordo com o tamanho".
   - This replaces, for #80: the page "Resumo", the start with an empty panel (Q-5 of 2026-11-18), the editor page with its chips, and the widths of 1 to 3 columns.
   - The screens of the charts (S2a) wait for the new specification. The server's figures and permissions stay.
+
+## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
+
+- **Text approved (user):** "Filtros da sua última visita.", shown when a list opens with restored filters.
+- **Design approved by the Maestro:** after "Limpar filtros" the next visit starts with the screen's default, the Safra padrão included; "Sair" clears the saved filters of everyone in the browser; the search, numbers, documents, a link's scope, and the month or day of a consultation screen are not remembered; the screens that leave in item 2 are out.
+- **Phone:** eleven lists gained the removable chips of the filters that were only in the sheet (Saldos, Movimentos, Tickets, Observações, Aplicações, Colheitas, Dívidas de grão, Solicitações de compra, the codes of participants and of products, Rubricas).
+- **"Solicitado por" is not remembered,** because its value is the person's name and only ids and options may be stored.
+- Rules in `frontend/docs/design/system/patterns-filters.md`, "Remembered filters".

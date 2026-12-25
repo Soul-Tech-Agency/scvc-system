@@ -401,9 +401,15 @@ test.describe("Balança with the keyboard only", () => {
     await skipToContent(page);
     await tabTo(page, chip);
     await page.keyboard.press("Enter");
-    const phone = (page.viewportSize()?.width ?? 1280) < 768;
-    await expect(page.getByRole("button", { name: phone ? /^Filtros\b/ : /^Mais filtros\b/ })).toBeFocused();
     await expect(chip).toHaveCount(0);
+    if (isPhone(page)) {
+      const period = page.getByRole("button", { name: "Período: Todo o período (remover filtro)" });
+      await expect(period).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(period).toHaveCount(0);
+    }
+    await expect(page.getByRole("list", { name: "Filtros aplicados" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: isPhone(page) ? /^Filtros\b/ : /^Mais filtros\b/ })).toBeFocused();
   });
 
   test("links a code from the participants list and sends the focus to the heading when the row leaves", async ({ page }) => {

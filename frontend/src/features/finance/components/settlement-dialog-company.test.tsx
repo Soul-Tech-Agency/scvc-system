@@ -93,7 +93,7 @@ async function openSettlement(seed?: (client: QueryClient) => void) {
   return screen.findByRole("dialog", { name: /Dar baixa em/ });
 }
 
-const accountOf = (dialog: HTMLElement) => within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+const accountOf = (dialog: HTMLElement) => within(dialog).getByRole("combobox", { name: "Pagar com" });
 
 describe("the company of the settlement window", () => {
   it("loads the lists and registers the baixa in the company it opened with", async () => {

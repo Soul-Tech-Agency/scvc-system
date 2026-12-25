@@ -10,7 +10,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { categoryReportKeys, titleKeys, withdrawalKeys, type WithdrawalListParams } from "./keys";
+import { titleKeys, withdrawalKeys, type WithdrawalListParams } from "./keys";
 
 export type Withdrawal = components["schemas"]["WithdrawalData"];
 export type WithdrawalPage = components["schemas"]["WithdrawalListBody"];
@@ -54,7 +54,6 @@ function refreshAfterWithdrawal(queryClient: ReturnType<typeof useQueryClient>) 
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: withdrawalKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 

@@ -1,8 +1,12 @@
 import { configure, screen, within } from "@testing-library/react";
+import { HttpResponse, http as rawHttp } from "msw";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { errorBody } from "@/test/factories";
+import { API_URL } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
 import { OCT_16_PAIRS, aClosing, aDay, aPair, aPunch, aSheet, anAdjustment, anEmployee } from "../test/factories";
@@ -83,6 +87,18 @@ describe("MyTimePage", () => {
     ).toBeInTheDocument();
     expect(within(sheet).getByText("Desconsiderada")).toBeInTheDocument();
     expect(within(sheet).getByText(/Motivo: Toque sem querer/)).toBeInTheDocument();
+  });
+
+  it("tells the start date before the admission", async () => {
+    server.use(
+      rawHttp.get(`${API_URL}/employees/me`, () =>
+        HttpResponse.json(errorBody("not_admitted_yet", "Seu ponto começa em 05/01/2027."), { status: 422 }),
+      ),
+    );
+    renderPage(<MyTimePage />);
+    expect(await screen.findByRole("heading", { name: "Seu ponto começa em 05/01/2027" })).toBeInTheDocument();
+    expect(screen.getByText("É a data da sua admissão. Se estiver errada, fale com seu gestor.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
   });
 
   it("says an empty month plainly, and a non-employee is told so", async () => {

@@ -2,15 +2,10 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { setViewportWidth } from "@/test/match-media";
-
-import type { ExpenseForgiven } from "../api/expense-report";
 import type { NotChargedEntry } from "../api/not-charged";
-import { anExpenseReport, serveExpenseReport } from "../test/expense-report";
 import { TITLE_ID, aSettlement, aTitle, anInstallment } from "../test/factories";
 import { lastQuery, renderPage, serveCategories, serveTitle, serveTitles } from "../test/helpers";
 import { anEntry } from "../test/not-charged";
-import { ExpenseReportPage } from "./expense-report-page";
 import { TitlePage } from "./title-page";
 import { TitlesPage } from "./titles-page";
 
@@ -170,83 +165,7 @@ describe("the list's Não cobrado filter (N1c)", () => {
   });
 });
 
-const FORGIVEN: ExpenseForgiven = {
-  total: { forgiven: 320_000, previous_forgiven: 200_000, year_before_forgiven: 0 },
-  categories: [
-    {
-      category_id: "01960000-0000-7000-8000-0000000000e1",
-      category_name: "Manutenção",
-      removed: false,
-      forgiven: 280_000,
-      previous_forgiven: 200_000,
-      year_before_forgiven: 0,
-    },
-  ],
-  personnel: { forgiven: 40_000, previous_forgiven: 0, year_before_forgiven: 0 },
-  outside: {
-    grain_purchase: { forgiven: 50_000, previous_forgiven: 0, year_before_forgiven: 0 },
-    withheld_taxes: null,
-  },
-};
-
-describe("the expense report's Perdoado pelo credor (A14)", () => {
-  it("shows the summary line and the table apart from the total", async () => {
-    const report = { ...anExpenseReport(), forgiven: FORGIVEN };
-    serveExpenseReport(report);
-    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
-    const summary = (await screen.findByRole("heading", { name: "Perdoado pelo credor", level: 3 })).closest("section");
-    expect(text(summary)).toContain("Contas a pagar que o credor perdoou. Não entram em Pago nem no total.");
-    expect(text(summary)).toContain("R$ 3.200,00no período");
-    expect(text(summary)).toContain("↑ R$ 1.200,00 a mais que setembro de 2026 (+60,0%)");
-    expect(text(summary)).toContain("↑ R$ 3.200,00 a mais que outubro de 2025, que não teve perdão (—)");
-    const table = screen.getByRole("table", { name: /Perdoado pelo credor por categoria/ });
-    expect(table).toHaveAccessibleDescription("Contas a pagar que o credor perdoou. Não entram em Pago nem no total.");
-    expect(within(table).getByRole("rowheader", { name: /Manutenção/ })).toBeInTheDocument();
-    expect(within(table).getByRole("rowheader", { name: /Pessoal/ })).toBeInTheDocument();
-    expect(text(within(table).getByRole("rowheader", { name: "Total perdoado" }).closest("tr"))).toContain("R$ 3.200,00");
-    expect(within(table).getByRole("heading", { name: "Fora do total" })).toBeInTheDocument();
-    const grain = within(table).getByRole("rowheader", { name: "Compras de grão, fora do total" });
-    expect(table.querySelector("tfoot")).toBeNull();
-    const order = within(table)
-      .getAllByRole("rowheader")
-      .map((header) => text(header).trim());
-    expect(order).toEqual([
-      "Manutenção",
-      "PessoalPagamentos a funcionários e folha, sem nomes.",
-      "Total perdoado",
-      "Fora do total",
-      "Compras de grão, fora do total",
-    ]);
-    expect(grain.closest("tbody")).not.toBe(within(table).getByRole("rowheader", { name: "Total perdoado" }).closest("tbody"));
-    expect(within(table).queryByRole("rowheader", { name: /Impostos retidos repassados/ })).not.toBeInTheDocument();
-  });
-
-  it("draws nothing when the block is null", async () => {
-    serveExpenseReport(anExpenseReport());
-    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
-    await screen.findByRole("heading", { name: "Gastos por categoria" });
-    expect(screen.queryByText("Perdoado pelo credor")).not.toBeInTheDocument();
-  });
-
-  it("lists the rows on a phone", async () => {
-    setViewportWidth(360);
-    serveExpenseReport(Object.assign(anExpenseReport(), { forgiven: { ...FORGIVEN, personnel: null } }));
-    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
-    const list = await screen.findByRole("list", { name: /Perdoado pelo credor por categoria/ });
-    expect(text(list)).toContain("Total perdoado, sem pessoal");
-  });
-
-  it("draws the withheld taxes row whenever the API sends it", async () => {
-    const report = {
-      ...anExpenseReport(),
-      forgiven: { ...FORGIVEN, outside: { grain_purchase: null, withheld_taxes: { forgiven: 10_000, previous_forgiven: 0, year_before_forgiven: 0 } } },
-    };
-    serveExpenseReport(report);
-    renderPage(<ExpenseReportPage />, { searchParams: "?periodo=mes&mes=2026-10" });
-    const table = await screen.findByRole("table", { name: /Perdoado pelo credor por categoria/ });
-    expect(within(table).getByRole("rowheader", { name: "Impostos retidos repassados, fora do total" })).toBeInTheDocument();
-  });
-
+describe("the list's Não cobrar action (N1c)", () => {
   it("hides Não cobrar on a list row in the withheld-taxes category (L-4)", async () => {
     serveTitles(() => [aTitle({ kind: "payable", description: "Guia manual", category_system_key: "withheld_tax" })]);
     const user = userEvent.setup();

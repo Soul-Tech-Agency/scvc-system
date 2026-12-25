@@ -1,0 +1,55 @@
+{
+  "free_fields": {
+    "f_curtocur": {
+      "label": "Texto curto",
+      "text": "Fazenda Boa Vista",
+      "type": "short_text",
+      "value": "Fazenda Boa Vista"
+    },
+    "f_dataaaaa": {
+      "label": "Data",
+      "text": "01/02/2027",
+      "type": "date",
+      "value": "2027-02-01"
+    },
+    "f_longolon": {
+      "label": "Texto longo",
+      "text": "Primeira linha\nSegunda linha\n\nQuarta linha\nO VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+      "type": "long_text",
+      "value": "Primeira linha\nSegunda linha\n\nQuarta linha\nO VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. "
+    },
+    "f_numeroax": {
+      "label": "Número com 0 casas",
+      "text": "1.000",
+      "type": "number",
+      "value": "1000"
+    },
+    "f_numerobx": {
+      "label": "Número com 1 casas",
+      "text": "1.234.567,5",
+      "type": "number",
+      "value": "1234567.5"
+    },
+    "f_numerocx": {
+      "label": "Número com 2 casas",
+      "text": "0,25",
+      "type": "number",
+      "value": "0.25"
+    },
+    "f_numerodx": {
+      "label": "Número com 3 casas",
+      "text": "100.000.000.000",
+      "type": "number",
+      "value": "100000000000"
+    },
+    "f_valorval": {
+      "label": "Valor",
+      "text": "R$ 1.234.567,89",
+      "type": "money",
+      "value": 123456789
+    }
+  },
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {}
+}
