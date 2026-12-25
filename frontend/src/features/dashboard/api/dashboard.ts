@@ -75,21 +75,23 @@ async function previewChart(
 
 export type ChartRequest = { key: string; cardId: string; isHistory: boolean; content: unknown; preview?: ReadyChart };
 
-export function useChartQueries(requests: readonly ChartRequest[]) {
+export function useChartQueries(requests: readonly ChartRequest[], layoutVersion: number) {
   const companyId = useCompanyId();
   return useQueries({
     queries: requests.map(({ cardId, content, preview }) => ({
       queryKey: preview
         ? [...dashboardKeys.chartPreview(companyId, preview), cardId]
         : dashboardKeys.chart(companyId, cardId, content),
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        previewChart(
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const answer = await previewChart(
           companyId,
           preview
             ? { card: { id: cardId, kind: "chart", title: PREVIEW_TITLE, width: 2, ready: preview } }
             : { card_id: cardId },
           signal,
-        ),
+        );
+        return { ...answer, isAhead: !preview && answer.meta.version > layoutVersion };
+      },
       enabled: false,
       staleTime: 0,
       ...(preview ? { gcTime: 0 } : {}),

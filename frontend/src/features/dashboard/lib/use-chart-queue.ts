@@ -80,7 +80,7 @@ export function useChartQueue(
     onGone,
   }: { values: DashboardValues | undefined; isReadingValues: boolean; layoutVersion: number; drawnIn: string; onGone: () => void },
 ) {
-  const queries = useChartQueries(requests);
+  const queries = useChartQueries(requests, layoutVersion);
   const near = useNearCards(requests.map(({ cardId }) => cardId), drawnIn);
   const [round, setRound] = useState(0);
   const [asked, setAsked] = useState<Readonly<Record<string, Asked>>>({});
@@ -92,7 +92,8 @@ export function useChartQueue(
     const isRunning = query.fetchStatus !== "idle";
     const today = values?.cards.find((card) => card.id === request.cardId)?.value;
     const answeredAt = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
-    const isAnswered = last?.round === round && (isRunning || answeredAt >= last.at);
+    const isOvertaken = query.isSuccess && query.data.isAhead && query.data.meta.version <= layoutVersion;
+    const isAnswered = last?.round === round && (isRunning || (answeredAt >= last.at && !isOvertaken));
     const isAnotherToday =
       request.isHistory && isAnswered && query.data?.data.state === "ok" && query.data.data.value !== today;
     const canAsk = !isRunning && !(request.isHistory && isReadingValues);
@@ -143,12 +144,11 @@ export function useChartQueue(
     if (goneIds) reportGone();
   }, [goneIds]);
 
-  const isAhead = (version: number | undefined) => version !== undefined && version > layoutVersion;
   const readOf = (cardId: string): ChartRead | undefined => {
     const chart = charts.find((item) => item.cardId === cardId);
     if (!chart) return undefined;
     const { key, query, last, isRunning, isAnswered, preview } = chart;
-    const answer = !preview && isAhead(query.data?.meta.version) ? undefined : query.data;
+    const answer = query.data?.isAhead ? undefined : query.data;
     const retrying = last?.retried !== undefined && (isRunning || (last.round === round && !isAnswered));
     const dimmed = answer !== undefined && (!isAnswered || isRunning);
     const error: Problem | null = query.isError ? (isBusy(query.error) ? "busy" : "failed") : null;
@@ -170,7 +170,7 @@ export function useChartQueue(
 
   return {
     readOf,
-    isBehind: charts.some(({ query, preview }) => !preview && isAhead(query.data?.meta.version)),
+    isBehind: charts.some(({ query }) => query.data?.isAhead && query.data.meta.version > layoutVersion),
     evaluatedAt: charts
       .filter(({ query, isAnswered, isRunning }) => isAnswered && !isRunning && query.isSuccess)
       .map(({ query }) => query.data?.meta.evaluated_at ?? "")

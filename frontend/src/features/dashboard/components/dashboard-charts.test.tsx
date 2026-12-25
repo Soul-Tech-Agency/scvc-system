@@ -310,3 +310,21 @@ it("does not ask again because of money dated ahead when today's number is the s
   expect(fake.callsTo("chart")).toHaveLength(1);
   expect(region("Caixa")).toHaveTextContent("O valor de hoje inclui lançamento ou abertura de conta");
 });
+
+it("asks again for a chart whose answer came ahead of the layout, when the chart is back", async () => {
+  const chart = aChartCard("money_in_and_out", { id: cardId(2), title: "Dinheiro" });
+  const other = { ...chart, ready: { chart: "expenses_by_month" as const, options: { months: 6 } } };
+  const far = aChartCard("money_left_by_month", { id: cardId(3), title: "Longe" });
+  const fake = fakeDashboard([chart, far]);
+  const release = fake.hold("chart");
+  renderInCompany(<DashboardPage />);
+  await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(1));
+  view.hide(cardId(3));
+  fake.dashboard = { version: 4, cards: [other, far] };
+  await act(async () => release());
+  await waitFor(() => expect(screen.getByRole("region", { name: "Dinheiro" })).toHaveTextContent("Despesas"));
+  fake.dashboard = { version: 5, cards: [chart, far] };
+  view.show(cardId(3));
+  await waitFor(() => expect(screen.getByRole("region", { name: "Dinheiro" })).toHaveTextContent("Entradas"));
+  expect(screen.getByRole("region", { name: "Dinheiro" })).not.toHaveTextContent("Despesas");
+});

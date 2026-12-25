@@ -366,6 +366,37 @@ describe("the charts while editing", () => {
     expect(button("Salvar")).toBeDisabled();
   });
 
+  it("keeps the model chosen in this edit when the chart is changed and changed back", async () => {
+    const { fake, user } = await open([money({ grid: { x: 0, y: 0, w: 8, h: 6 } })]);
+    await user.click(button("Editar"));
+    await user.click(button("Ações do card Dinheiro do mês"));
+    await user.click(await screen.findByRole("button", { name: "Resumido" }));
+    await user.click(button("Detalhes do gráfico"));
+    await choose(user, "Qual gráfico", "Sobra do mês");
+    await choose(user, "Qual gráfico", "Entradas e saídas por mês");
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(saved(fake)[0]).toMatchObject({ model: "chart_small", ready: { chart: "money_in_and_out" } });
+  });
+
+  it("keeps the numbers of the edit when another tab removed a chart and changed a number", async () => {
+    const number = aCard(1, { title: "Saldo" });
+    const fake = fakeDashboard([number, money()]);
+    const release = fake.hold("chart");
+    renderInCompany(<DashboardPage />);
+    await waitFor(() => expect(region("Saldo")).toHaveTextContent("182.340,55"));
+    await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(1));
+    await userEvent.click(button("Editar"));
+    fake.dashboard = { version: 4, cards: [{ ...number, title: "Contas a pagar" }] };
+    fake.values[cardId(1)] = { value: "999.00" };
+    await act(async () => release());
+    await waitFor(() => expect(fake.callsTo("values")).toHaveLength(2));
+    await settle();
+    expect(region("Saldo")).toHaveTextContent("182.340,55");
+    await userEvent.click(button("Cancelar"));
+    await waitFor(() => expect(region("Contas a pagar")).toHaveTextContent("999,00"));
+  });
+
   it("adds, moves, resizes and changes a chart in one save", async () => {
     const { fake, user } = await open([aCard(1, { title: "Saldo" })]);
     await user.click(button("Editar"));

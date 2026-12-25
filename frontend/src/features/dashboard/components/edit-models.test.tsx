@@ -114,6 +114,54 @@ describe("Modelo in the menu of an element", () => {
     expect(fake.callsTo("chart")).toHaveLength(1);
   });
 
+  it.each([["late"], ["failed"]])("waits for the catalog of a number with past months (%s)", async (catalog) => {
+    const fake = fakeDashboard([number(6, 4, { model: "number_chart" })]);
+    fake.catalog = catalogWithPast();
+    const release = catalog === "late" ? fake.hold("catalog") : () => {};
+    if (catalog === "failed") fake.fail("catalog", { status: 500, code: "internal", message: "Erro interno." });
+    renderInCompany(<DashboardPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    await user.click(await screen.findByRole("button", { name: "Ações do card Caixa" }));
+    await settle();
+    expect(button("Mais largo")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Modelo" })).not.toBeInTheDocument();
+    if (catalog === "failed") return;
+    await act(async () => release());
+    await waitFor(() => expect(models()).toHaveLength(4));
+  });
+
+  it("keeps the only model that fits, saved or chosen now", async () => {
+    const stored = await openMenu(number(3, 2, { model: "number" }), "Caixa");
+    await waitFor(() => expect(models()).toHaveLength(4));
+    await stored.user.click(button("Só o número"));
+    await stored.user.keyboard("{Escape}");
+    expect(button("Salvar")).toBeDisabled();
+  });
+
+  it("stores Só o número as chosen where nothing else fits", async () => {
+    const { fake, user } = await openMenu(number(3, 2), "Caixa");
+    await waitFor(() => expect(models()).toHaveLength(4));
+    await user.click(button("Só o número"));
+    await user.keyboard("{Escape}");
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(saved(fake)).toMatchObject({ model: "number" });
+  });
+
+  it("undoes the models chosen in a row, and then the steps before them", async () => {
+    const { user } = await openMenu(chart(8, 6), "Dinheiro", catalogWithCharts());
+    await user.click(button("Mover para a direita"));
+    await user.click(button("Mover para a direita"));
+    await user.click(button("Resumido"));
+    await user.click(button("Gráfico"));
+    await user.keyboard("{Escape}");
+    await user.click(button("Desfazer"));
+    expect(button("Salvar")).toBeEnabled();
+    await user.click(button("Desfazer"));
+    expect(button("Salvar")).toBeDisabled();
+  });
+
   it("undoes the choice in one step", async () => {
     const { user } = await openMenu(chart(8, 6), "Dinheiro", catalogWithCharts());
     await user.click(button("Resumido"));

@@ -34,7 +34,7 @@ import { cardsOf, changeDraft, isSameCards, isSamePlaces, placesOf, useDraft } f
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isEditableCard, isKnownChartCard, isSameChart } from "../lib/known-chart";
 import { MAX_CARDS } from "../lib/limits";
-import { hasPastValues, numberModel, numberModelSizes } from "../lib/number-model";
+import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
 import { cardsUsing } from "../lib/references";
 import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
@@ -126,6 +126,7 @@ export function EditGrid({
   const [addedId, setAddedId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
   const movesFocus = useRef(false);
+  const leftModels = useRef<Record<string, Partial<Record<string, Pick<ChartCard, "model">>>>>({});
   const isWide = useWideGrid();
   const findCard = (cardId: string | null) =>
     document.getElementById(isWide ? handleId(cardId ?? "") : menuId(cardId ?? "")) ?? document.getElementById(ADD_ID);
@@ -384,20 +385,36 @@ export function EditGrid({
   const modelsOf = (card: LayoutCard, place: Size) => {
     if (isKnownChartCard(card)) return { sizes: chartModelSizes(card.ready), shown: chartModel(place, card.ready, card.model) };
     if (!isKnownCard(card) || kindOf(card) === "harvests") return null;
+    if (!catalog && readsOnlyPastFigures(card, ordered)) return null;
     const hasHistory = hasPastValues(card, catalog, ordered);
     return { sizes: numberModelSizes(hasHistory), shown: numberModel(place, hasHistory, card.model) };
   };
 
-  const chooseModel = (card: Card | ChartCard, model: string, richest: string) => {
-    change({ type: "edit", card: { ...card, model: model === richest ? undefined : model } });
+  const chooseModel = (card: Card | ChartCard, model: string | undefined) => {
+    change({ type: "edit", card: { ...card, model } });
     take(card.id);
+  };
+
+  const changeCard = (card: Card | ChartCard) => {
+    const from = cardOf(card.id);
+    if (!isKnownChartCard(card) || !from || !isKnownChartCard(from) || from.ready.chart === card.ready.chart) {
+      change({ type: "edit", card });
+      return;
+    }
+    const models = (leftModels.current[card.id] ??= {});
+    models[from.ready.chart] = { model: from.model };
+    const before = stored.find(({ id }) => id === card.id);
+    const isBefore = before && isKnownChartCard(before) && before.ready.chart === card.ready.chart;
+    const left = models[card.ready.chart] ?? (isBefore ? before : undefined);
+    change({ type: "edit", card: { ...card, model: left?.model } });
   };
 
   const modelField = (card: Card | ChartCard, place: Size) => {
     const models = modelsOf(card, place);
     if (!models) return null;
     const fits = (least: Size) => place.w >= least.w && place.h >= least.h;
-    const richest = models.sizes.find(fits)?.model ?? models.shown;
+    const fitting = models.sizes.filter(fits);
+    const automatic = fitting.length > 1 ? fitting[0].model : null;
     return (
       <fieldset className="flex flex-col gap-2 max-lg:hidden">
         <legend className="mb-2 font-medium">{EDIT_GRID.model}</legend>
@@ -411,7 +428,7 @@ export function EditGrid({
             aria-disabled={!fits(least) || undefined}
             className="h-auto min-h-8 flex-wrap justify-start whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:bg-secondary"
             onClick={() => {
-              if (fits(least)) chooseModel(card, model, richest);
+              if (fits(least)) chooseModel(card, model === automatic ? undefined : model);
             }}
           >
             {MODELS[model]} {fits(least) ? null : <span className="font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
@@ -600,11 +617,10 @@ export function EditGrid({
           card={openedCard}
           catalog={catalog}
           readable={openedCard.kind === "chart" ? readableFor(openedCard) : readable}
-          before={stored.find(({ id }) => id === openedCard.id)}
           refusal={refusalOf(openedCard)}
           isChecked={isChecked}
           disabled={saving}
-          onChange={(card) => change({ type: "edit", card })}
+          onChange={changeCard}
           onRemove={
             stored.some(({ id }) => id === openedCard.id)
               ? undefined

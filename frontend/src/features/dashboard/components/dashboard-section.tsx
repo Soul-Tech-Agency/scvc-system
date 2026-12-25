@@ -25,7 +25,7 @@ import {
   useRestoreDashboard,
   useSaveDashboard,
 } from "../api/dashboard";
-import type { CardValue, Dashboard, LayoutCard, LayoutInput } from "../api/types";
+import type { CardValue, Dashboard, DashboardValues, LayoutCard, LayoutInput } from "../api/types";
 import { chartRequests, needsNames } from "../lib/chart-requests";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
@@ -75,12 +75,15 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const values = useDashboardValues(hasCards);
   const [editing, setEditing] = useState<Dashboard | null>(null);
   const [drafted, setDrafted] = useState<readonly CardInPlace[] | null>(null);
+  const [editValues, setEditValues] = useState<DashboardValues>();
+  if (editing && values.data && values.data !== editValues && values.data.version <= editing.version) setEditValues(values.data);
+  const shownValues = editing ? editValues : values.data;
   const shown = editing && drafted ? drafted : placed;
   const shownCards = shown.map(({ card }) => card);
   const wantsNames = shown.some((item) => {
     const { card } = item;
     if (needsNames(item, shownCards)) return true;
-    const value = values.data?.cards.find((item) => item.id === card.id);
+    const value = shownValues?.cards.find((item) => item.id === card.id);
     return isKnownCard(card) && (!value || isKnownValue(value)) && needsCatalog(card, value);
   });
   const catalog = useCatalog(wantsNames);
@@ -129,8 +132,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reloadGone = () => void reload().catch(() => notify.error(LAYOUT_FAILED));
 
   const layoutVersion = layout.data?.version ?? 0;
-  const charts = useChartQueue(chartRequests(shown, cards, values.data, catalog.data), {
-    values: values.data,
+  const charts = useChartQueue(chartRequests(shown, cards, shownValues, catalog.data), {
+    values: shownValues,
     isReadingValues: values.isFetching,
     layoutVersion,
     drawnIn: editing ? "editing" : "page",
@@ -305,7 +308,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       return (
         <EditGrid
           cards={editing.cards}
-          values={values.data}
+          values={shownValues}
           readOf={charts.readOf}
           onDraftChange={setDrafted}
           catalog={catalog.data}
@@ -331,6 +334,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           onRefresh={() => void refresh()}
           onEdit={() => {
             setDrafted(null);
+            setEditValues(undefined);
             setEditing(layout.data);
             focusNext(findHeading);
           }}

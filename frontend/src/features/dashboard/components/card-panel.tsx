@@ -7,8 +7,8 @@ import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-import type { ChartCard, ReadyChart } from "../api/chart-types";
-import type { Card, Catalog, LayoutCard } from "../api/types";
+import type { ChartCard } from "../api/chart-types";
+import type { Card, Catalog } from "../api/types";
 import {
   chartDefaults,
   choiceToReady,
@@ -36,20 +36,16 @@ function ChartOptions({
   catalog,
   readable,
   refusal,
-  before,
   onChange,
 }: {
   card: ChartCard;
   catalog: Catalog;
   readable: ReadableChoices;
   refusal: ChartRefusal | null;
-  before?: LayoutCard;
   onChange: (card: ChartCard) => void;
 }) {
   const choice = readyToChoice(card);
   const { control } = useForm<CardForm>({ values: cardToForm(card) });
-  const modelBefore = ({ chart }: ReadyChart) =>
-    before?.kind === "chart" && before.ready.chart === chart ? before.model : undefined;
   const change = (name: FieldName, value: string | null) => {
     const field = name.slice("choice.".length) as keyof ChartChoice;
     let next: ChartChoice = { ...choice, [field]: value };
@@ -62,7 +58,6 @@ function ChartOptions({
       ...card,
       ready,
       title: isSuggested ? suggestedChartTitle(next, catalog) : card.title,
-      model: field === "chart" ? modelBefore(ready) : card.model,
     });
   };
   return (
@@ -83,7 +78,6 @@ export function CardPanel({
   catalog,
   readable,
   refusal,
-  before,
   isChecked,
   disabled,
   onChange,
@@ -94,7 +88,6 @@ export function CardPanel({
   catalog: Catalog;
   readable: ReadableChoices;
   refusal: ChartRefusal | null;
-  before?: LayoutCard;
   isChecked: boolean;
   disabled: boolean;
   onChange: (card: Card | ChartCard) => void;
@@ -133,7 +126,7 @@ export function CardPanel({
         )}
       </BuilderField>
       {card.kind === "chart" ? (
-        <ChartOptions card={card} catalog={catalog} readable={readable} refusal={refusal} before={before} onChange={onChange} />
+        <ChartOptions card={card} catalog={catalog} readable={readable} refusal={refusal} onChange={onChange} />
       ) : null}
       {number && formula && isMetric(formula) ? (
         <div className="*:grid-cols-1!" onBlur={() => setIsFilterLeft(true)} onFocus={() => setIsFilterLeft(false)}>
