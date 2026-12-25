@@ -18,7 +18,8 @@ function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => 
   const request = usePurchaseRequest(action.id);
   const [open, setOpen] = useState(true);
   const data = request.data ?? null;
-  const shown = open && data !== null;
+  const refreshing = request.isFetching && !request.isFetchedAfterMount;
+  const shown = open && data !== null && !refreshing;
   const changeOpen = (next: boolean) => setOpen(next);
   const closed = () => onClose();
   const refresh = () => void request.refetch();

@@ -18,3 +18,11 @@ export function historyHref(id: string): string {
 export function productHref(id: string): string {
   return `/estoque/produtos/${id}`;
 }
+
+export function taskHref(id: string): string {
+  return `/tarefas/${id}`;
+}
+
+export function taskText(task: { number: number }): string {
+  return `Da tarefa nº ${task.number}`;
+}

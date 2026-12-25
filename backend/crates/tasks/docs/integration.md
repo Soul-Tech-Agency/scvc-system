@@ -31,6 +31,9 @@
 | `setores.csv` | id, area id, area, name, what to look at, every how many days, created at, removed at |
 | `responsaveis.csv` | record (Setor, Tarefa, Rotina, or Execução da rotina), record id, user id, kind (membro or funcionário), employee (partner) id: the caretakers and responsibles |
 | `tarefas.csv` | id, number, title, description, notes, area id, area, sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
+| `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
+| `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
+| `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at; only since the history exists. A conclusion older than it, kept when the task was reopened, has Concluída in both |
 | `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |
 | `rotinas.csv` | id, title, area id, area, sector id, sector, recurrence ("Todo dia", "A cada 3 dias", "Semanal: seg, qui"), start date, items (separated by ` \| `), created at, removed at |
@@ -59,9 +62,9 @@ The payload holds free texts and names: it lives in the outbox only until delive
 
 ## Audit
 
-Every write records an `ActionPerformed` (`tasks.<entity>.<usecase>`: `area`, `sector`, `task`, `observation`, `attachment`, `routine`, `routine_run`, `report_settings`, `daily_report`). Personal data (see Audit in `backend/docs/gateways-and-audit.md`):
+Every write records an `ActionPerformed` (`tasks.<entity>.<usecase>`: `area`, `sector`, `task`, `task_step`, `task_comment`, `observation`, `attachment`, `routine`, `routine_run`, `report_settings`, `daily_report`). Personal data (see Audit in `backend/docs/gateways-and-audit.md`):
 
-- `personal_fields`: a task's `/title`, `/description`, `/notes`, and `/cancel_reason`; an observation's `/text` and `/point`; a sector's `/what_to_look_at`. A free text added later is marked too.
+- `personal_fields`: a task's `/title`, `/description`, `/notes`, and `/cancel_reason`; a step's and a comment's `/text`; an observation's `/text` and `/point`; a sector's `/what_to_look_at`. A free text added later is marked too.
 - Not marked: the names of areas and sectors, routines' titles and items (labels, like a scale's name); an attachment's record holds its kind, type, size, SHA-256, observation, and who sent or removed it, never the content, the key, or a file name.
 - `subject_ids`: none. Users (requesters, responsibles, authors) aren't subjects, as in `weighing`; a person named in a free text leaves only with the company's purge.
 

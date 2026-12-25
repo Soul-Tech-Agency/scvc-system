@@ -42,6 +42,7 @@ pub async fn require_bought(
     ports: &Ports,
     company_id: Uuid,
     purchase_request_id: Option<Uuid>,
+    purchase_request_version: Option<i64>,
 ) -> Result<Option<PurchaseRequestInfo>, UseCaseError> {
     let Some(id) = purchase_request_id else {
         return Ok(None);
@@ -57,6 +58,12 @@ pub async fn require_bought(
         return Err(rule(
             "purchase_request_not_bought",
             &format!("O pedido {} ainda não foi comprado.", request.number),
+        ));
+    }
+    if purchase_request_version.is_some_and(|version| version != request.version) {
+        return Err(rule(
+            "purchase_request_changed",
+            "Atualize o pedido e tente de novo.",
         ));
     }
     Ok(Some(request))

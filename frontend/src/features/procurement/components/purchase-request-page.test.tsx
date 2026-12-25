@@ -37,7 +37,7 @@ describe("PurchaseRequestPage", () => {
     expect(within(rows[1]).queryByText("Menor preço")).not.toBeInTheDocument();
     expect(within(rows[1]).getByText("R$ 20,00 a mais")).toBeInTheDocument();
     expect(within(rows[3]).getByText("R$ 35,00 a mais")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Marcar compra na Loja B" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Marcar compra (Loja B)" })).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
@@ -51,7 +51,7 @@ describe("PurchaseRequestPage", () => {
     const { unmount } = renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
     expect(await screen.findByText("2 lojas consultadas. Menor preço: Loja A e Loja B, R$ 410,00.")).toBeInTheDocument();
     expect(screen.getAllByText("Menor preço")).toHaveLength(2);
-    expect(await screen.findByRole("button", { name: "Escolher a Loja A" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Escolher Loja A" })).toBeInTheDocument();
     unmount();
 
     serveRequest(quoting({ quotes: [aQuote({ lowest: true })], lowest_total: 43000 }));
@@ -106,8 +106,8 @@ describe("PurchaseRequestPage", () => {
     const user = userEvent.setup();
     renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
 
-    await user.click(await screen.findByRole("button", { name: "Marcar compra na Loja C" }));
-    const dialog = await screen.findByRole("dialog", { name: "Marcar compra na Loja C?" });
+    await user.click(await screen.findByRole("button", { name: "Marcar compra (Loja C)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Marcar compra (Loja C)?" });
     expect(
       within(dialog).getByText("Esta não é a loja de menor preço. A de menor preço é a Loja B, com R$ 410,00 (R$ 35,00 a menos)."),
     ).toBeInTheDocument();
@@ -130,14 +130,14 @@ describe("PurchaseRequestPage", () => {
     const user = userEvent.setup();
     renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
 
-    await user.click(await screen.findByRole("button", { name: "Marcar compra na Loja B" }));
+    await user.click(await screen.findByRole("button", { name: "Marcar compra (Loja B)" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Marcar compra" }));
     expect(await within(dialog).findByText(/A companhia exige aprovação antes da compra/)).toBeInTheDocument();
     serveSettings(true);
     await user.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "Escolher a Loja B" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Escolher Loja B" })).toBeInTheDocument();
   });
 
   it("lets the approver decide and tells who will be notified (AC-9, AC-11b)", async () => {
@@ -224,7 +224,7 @@ describe("PurchaseRequestPage", () => {
     serveRequest(quoting());
     renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
     expect(await screen.findByText("Não foi possível saber se a companhia exige aprovação.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Marcar compra na/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Marcar compra/ })).not.toBeInTheDocument();
   });
 
   it("shows the canceled request read-only", async () => {
@@ -251,10 +251,10 @@ describe("PurchaseRequestPage", () => {
     expect(within(dialog).getByText("Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Salvar cotação" }));
     expect(await within(dialog).findByText("Informe a loja.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Informe o preço do produto ou do serviço.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o preço por unidade.")).toBeInTheDocument();
 
     await user.type(within(dialog).getByRole("combobox", { name: "Loja" }), "Loja C");
-    await user.type(within(dialog).getByRole("textbox", { name: "Preço do produto, por saco" }), "3650");
+    await user.type(within(dialog).getByRole("textbox", { name: "Preço por unidade, por saco" }), "3650");
     await user.type(within(dialog).getByRole("textbox", { name: "Preço da mão de obra, por saco" }), "800");
     expect(within(dialog).getByText("Total da loja: R$ 445,00")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Salvar cotação" }));

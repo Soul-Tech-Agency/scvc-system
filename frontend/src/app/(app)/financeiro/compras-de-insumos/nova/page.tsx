@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { FreshPage } from "@/components/shared/fresh-page";
-import { InputPurchaseFormPage } from "@/features/finance/components/input-purchase-form";
+
+import { InputPurchaseCreateView } from "./input-purchase-create-view";
 
 export const metadata: Metadata = { title: "Registrar compra de insumos" };
 
 export default function InputPurchaseCreateRoute() {
   return (
     <FreshPage>
-      <InputPurchaseFormPage />
+      <Suspense>
+        <InputPurchaseCreateView />
+      </Suspense>
     </FreshPage>
   );
 }

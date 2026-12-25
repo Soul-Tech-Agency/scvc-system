@@ -15,7 +15,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/areas-and-sectors.md` | `Area` and `Sector` (caretakers, what to look at, how often), usecases, routes, errors, tables | areas or sectors, or who looks after a sector |
-| `docs/tasks.md` | `Task`, its number, status changes, situation and days late, the month's summary, Minhas tarefas, the responsible's own tasks, usecases, routes, errors, tables | anything about tasks |
+| `docs/tasks.md` | `Task`, its number, status changes, situation and days late, the month's summary, Minhas tarefas, the responsible's own tasks, a task's steps, its comments and timeline, usecases, routes, errors, tables | anything about tasks |
 | `docs/observations.md` | `Observation` and its situation, a finding that opens a task, the sector's score, falta visitar, usecases, routes, errors, tables | recording or reading observations, the score, or what is still to visit |
 | `docs/attachments.md` | Photos and videos on an observation: `Attachment`, sending, viewing, previews, removal, routes, errors, tables | photos and videos |
 | `docs/routines.md` | `Routine`, its recurrence and checklist, `RoutineRun`, how runs are made, Hoje, usecases, routes, errors, tables | routines and their runs |
@@ -29,6 +29,8 @@ This file is the module's index: the rules every task here needs are below, and 
 | Tarefa / número da tarefa | `Task` / `number` |
 | Quem pediu / responsáveis | `requester_id` / `responsibles` (`PersonRef`: member or employee; `responsible_ids` still accepted) |
 | Prioridade (Alta, Média, Baixa) | `Priority::High` / `Medium` / `Low` |
+| Passo | `TaskStep` (`steps`) |
+| Comentário / histórico | `TaskComment` / `timeline` (`TaskEvent`) |
 | Prazo / concluída em | `deadline` / `concluded_on` |
 | Status (A fazer, Em andamento, Concluída, Cancelada) | `TaskStatus::ToDo` / `InProgress` / `Done` / `Canceled` |
 | Situação (Em dia, Vence hoje, Atrasada, No prazo, Com atraso) | `TaskSituation::OnSchedule` / `DueToday` / `Overdue` / `OnTime` / `Late` |
@@ -51,10 +53,10 @@ This file is the module's index: the rules every task here needs are below, and 
 ## Rules every task here needs
 
 - **Dates:** a deadline, a conclusion, an observation's date, and a run's day are `NaiveDate`s in Brasília time; "today" is the Brasília date of now.
-- **Never deleted:** tasks, observations, and runs have no `remove` or `purge`; a task is canceled. Areas, sectors, and routines are removed with `remove` (`deleted_at`), and the records that name them keep showing their names. Only the company purge erases the module's data (see `docs/integration.md`). Photos and videos are the exception: removed for good (see `docs/attachments.md`).
+- **Never deleted:** tasks, observations, comments, a task's events, and runs have no `remove` or `purge`; a task is canceled. Areas, sectors, and routines are removed with `remove` (`deleted_at`), and the records that name them keep showing their names. Only the company purge erases the module's data (see `docs/integration.md`). Photos and videos, and the steps of a task, are the exception: removed for good (see `docs/attachments.md` and Steps in `docs/tasks.md`).
 - **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). On an update only the newly added people are checked; the requester isn't checked when he is the caller. A finding's default responsibles are the sector's active caretakers (members still in, current employees with or without login), read-normalized (see `docs/observations.md`). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
-- **The responsible's own work:** the responsible of a task, or of a routine's run, sees it and moves it without the module's permissions (see `docs/tasks.md` and `docs/routines.md`). It is the module's only right that comes from being someone, not from a permission; `procurement` gives the task's responsible another, on the purchase requests of the task (see `docs/tasks.md`).
-- **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and refuse control characters other than line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
+- **The responsible's own work:** the responsible of a task, or of a routine's run, sees it and moves it without the module's permissions (see `docs/tasks.md` and `docs/routines.md`). The requester of a task he can open renames, reorders, and removes its steps (see Steps in `docs/tasks.md`). These are the module's only rights that come from being someone, not from a permission; `procurement` gives the task's responsible another, on the purchase requests of the task (see `docs/tasks.md`).
+- **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, comments, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and refuse control characters other than line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
 
 ## This module's permissions

@@ -786,6 +786,7 @@ impl Kit {
                 number: number.to_string(),
                 status: status.to_string(),
                 item: "Cimento".to_string(),
+                version: 3,
             },
         );
         id

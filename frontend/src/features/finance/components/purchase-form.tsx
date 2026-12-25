@@ -382,6 +382,7 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
+  const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -637,11 +638,11 @@ function PurchaseForm({
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(COMMERCIAL_PATHS.purchases);
+      router.push(leavePath);
       return;
     }
     if (!again) {
-      router.push(purchasePath(id));
+      router.push(canReadPurchases ? purchasePath(id) : leavePath);
       return;
     }
     const current = form.getValues();
@@ -675,7 +676,7 @@ function PurchaseForm({
     }
   };
 
-  const cancelHref = locked ? contractPath(locked.id) : COMMERCIAL_PATHS.purchases;
+  const cancelHref = locked ? contractPath(locked.id) : leavePath;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -684,7 +685,7 @@ function PurchaseForm({
         title={PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
             current={PURCHASE_FORM_TEXTS.title}
           />
         }
@@ -1025,6 +1026,7 @@ function PurchaseForm({
 function PurchaseCreate() {
   const companyId = useActiveCompany()?.company.id;
   const [url, setUrl] = useQueryStates(prefillParsers);
+  const canReadPurchases = useCan("purchase:read");
   const canReadContracts = useCan("contract:read");
   const contractId = url.contrato;
   const contract = useQuery({
@@ -1048,7 +1050,7 @@ function PurchaseCreate() {
           title={PURCHASE_FORM_TEXTS.title}
           breadcrumb={
             <PageBreadcrumb
-              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
               current={PURCHASE_FORM_TEXTS.title}
             />
           }
