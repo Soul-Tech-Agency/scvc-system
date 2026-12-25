@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
+import type { Design } from "../../lib/design";
+import { pageEndText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { documentSchema, lineSchema } from "../../lib/editor/schema";
 
@@ -24,6 +26,7 @@ export type ProseEditorHandle = {
   run: (command: Command) => boolean;
   insertChip: (type: "variable" | "free_field", value: string, triggerPos?: number | null) => void;
   select: (from: number, to: number) => void;
+  setDesign: (design: Design | null) => void;
   setDoc: (doc: PmNode) => void;
   getDoc: () => PmNode | null;
   undo: () => void;
@@ -41,6 +44,8 @@ export type ProseEditorProps = {
   onToolbar?: () => void;
   onAnnounce?: (text: string) => void;
   highlight?: Highlight;
+  page?: PageLook | null;
+  onLeave?: (edge: "start" | "end") => void;
   readOnly?: boolean;
   id?: string;
   ariaLabel: string;
@@ -168,6 +173,66 @@ function decorationsPlugin(): Plugin<Highlight> {
   });
 }
 
+const pageKey = new PluginKey<PageLook | null>("printable-forms-page");
+
+function pageEndRule(page: number): HTMLElement {
+  const rule = document.createElement("div");
+  rule.contentEditable = "false";
+  rule.setAttribute("aria-hidden", "true");
+  rule.setAttribute("data-page-end-rule", String(page));
+  rule.textContent = pageEndText(page);
+  return rule;
+}
+
+function pagePlugin(): Plugin<PageLook | null> {
+  return new Plugin<PageLook | null>({
+    key: pageKey,
+    state: {
+      init: () => null,
+      apply: (tr, value) => {
+        const meta = tr.getMeta(pageKey) as PageLook | null | undefined;
+        if (meta !== undefined) return meta;
+        if (!value || !tr.docChanged) return value;
+        const marks = value.marks.flatMap((mark) => {
+          const mapped = tr.mapping.mapResult(mark.pos);
+          return mapped.deletedAfter ? [] : [{ ...mark, pos: mapped.pos }];
+        });
+        return { ...value, marks };
+      },
+    },
+    props: {
+      decorations(state) {
+        const look = pageKey.getState(state);
+        if (!look) return null;
+        const decorations: Decoration[] = [];
+        for (const [pos, part] of sectionBoxes(state.doc, look.signed)) {
+          const node = state.doc.nodeAt(pos);
+          if (node) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-box": part }));
+        }
+        for (const { pos, page, crossing } of look.marks) {
+          if (state.doc.resolve(pos).depth !== 0) continue;
+          const node = state.doc.nodeAt(pos);
+          if (!crossing) decorations.push(Decoration.widget(pos, () => pageEndRule(page), { side: -1, key: `page-end-${page}`, ignoreSelection: true }));
+          else if (node) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-page-end": pageEndText(page) }));
+        }
+        return DecorationSet.create(state.doc, decorations);
+      },
+    },
+  });
+}
+
+function leaveCommand(edge: "start" | "end", onLeave: () => ((edge: "start" | "end") => void) | undefined): Command {
+  return (state, _dispatch, view) => {
+    const leave = onLeave();
+    if (!leave || !view) return false;
+    const { $from, empty } = state.selection;
+    const outer = edge === "start" ? $from.index(0) === 0 : $from.index(0) === state.doc.childCount - 1;
+    if (!outer || (!empty && !(state.selection instanceof NodeSelection)) || !view.endOfTextblock(edge === "start" ? "up" : "down")) return false;
+    leave(edge);
+    return true;
+  };
+}
+
 function isCoarsePointer(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 }
@@ -211,6 +276,8 @@ export function ProseEditor({
   onToolbar,
   onAnnounce,
   highlight = null,
+  page = null,
+  onLeave,
   readOnly = false,
   id,
   ariaLabel,
@@ -222,12 +289,12 @@ export function ProseEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const registry = useRef(new Set<ChipView>());
-  const props = useRef({ chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
+  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
   const dropped = useRef(false);
   const initial = useRef(initialDoc);
 
   useEffect(() => {
-    props.current = { chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
+    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
     viewRef.current?.setProps({});
   });
 
@@ -250,6 +317,8 @@ export function ProseEditor({
             "Mod-z": undo,
             "Mod-y": redo,
             "Shift-Mod-z": redo,
+            ArrowUp: leaveCommand("start", () => props.current.onLeave),
+            ArrowDown: leaveCommand("end", () => props.current.onLeave),
           }
         : { Enter: () => true, "Shift-Enter": () => true, "Mod-z": undo, "Mod-y": redo, "Shift-Mod-z": redo };
     keys["Alt-F10"] = () => {
@@ -260,7 +329,7 @@ export function ProseEditor({
     const view: EditorView = new EditorView(host, {
       state: EditorState.create({
         doc: initial.current.type.schema === schema ? initial.current : schema.topNodeType.createAndFill() ?? undefined,
-        plugins: [history(), keymap(keys), keymap(baseKeymap), decorationsPlugin()],
+        plugins: [history(), keymap(keys), keymap(baseKeymap), decorationsPlugin(), ...(variant === "document" ? [pagePlugin()] : [])],
       }),
       nodeViews: { variable: chipView, free_field: chipView },
       editable: () => !props.current.readOnly,
@@ -361,6 +430,12 @@ export function ProseEditor({
     view.dispatch(view.state.tr.setMeta(decorationKey, highlight).setMeta("addToHistory", false));
   }, [highlight]);
 
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || variant !== "document" || pageKey.getState(view.state) === page) return;
+    view.dispatch(view.state.tr.setMeta(pageKey, page).setMeta("addToHistory", false));
+  }, [page, variant]);
+
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),
     run: (command) => {
@@ -396,6 +471,10 @@ export function ProseEditor({
           : TextSelection.create(view.state.doc, from, to);
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
+    },
+    setDesign: (design) => {
+      const view = viewRef.current;
+      if (view) view.dispatch(view.state.tr.setDocAttribute("design", design));
     },
     setDoc: (doc) => {
       const view = viewRef.current;

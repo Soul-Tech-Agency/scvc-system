@@ -71,6 +71,13 @@ export async function saveDraft(id: string, definition: DocumentDefinition, rowV
   );
 }
 
+export async function convertDefinition(definition: DocumentDefinition): Promise<DocumentDefinition> {
+  const converted = body<{ definition: DocumentDefinition }>(
+    await formsApi.POST("/printable-forms/templates/convert-definition", { body: { definition: wire<WireObject>(definition) } }),
+  );
+  return converted.definition;
+}
+
 export async function publishTemplate(id: string, rowVersion: number): Promise<Template> {
   return body(
     await formsApi.POST("/printable-forms/templates/{id}/publish", {

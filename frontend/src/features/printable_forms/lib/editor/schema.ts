@@ -158,7 +158,7 @@ const underline: MarkSpec = {
 
 export const documentSchema = new Schema({
   nodes: {
-    doc: { content: "block+" },
+    doc: { content: "block+", attrs: { design: { default: null } } },
     paragraph,
     heading,
     list_item: listItem,

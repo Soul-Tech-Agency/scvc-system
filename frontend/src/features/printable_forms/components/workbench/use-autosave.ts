@@ -15,7 +15,7 @@ export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
   | { kind: "saved"; at: Date }
-  | { kind: "failed"; invalid: boolean }
+  | { kind: "failed"; invalid: boolean; forbidden?: boolean }
   | { kind: "conflict" };
 
 export function useAutosave({
@@ -79,6 +79,10 @@ export function useAutosave({
           return false;
         }
         pending.current = pending.current ?? definition;
+        if (isApiError(error) && error.status === 403) {
+          setState({ kind: "failed", invalid: false, forbidden: true });
+          return false;
+        }
         setState({ kind: "failed", invalid: false });
         const delay = RETRY_DELAYS_MS[attempts.current];
         attempts.current += 1;
@@ -134,5 +138,5 @@ export function useAutosave({
     [clearTimers],
   );
 
-  return { state, schedule, flush, reset, rowVersion: () => version.current, hasPending: () => pending.current !== null || timer.current !== null };
+  return { state, schedule, flush, reset, rowVersion: () => version.current, isSaving: () => running.current !== null, hasPending: () => pending.current !== null || timer.current !== null };
 }

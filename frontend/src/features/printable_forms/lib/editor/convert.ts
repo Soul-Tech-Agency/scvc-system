@@ -1,6 +1,7 @@
 import type { Mark as PmMark, Node as PmNode, Schema } from "prosemirror-model";
 
 import type { Align, BodyBlock, Inline, Mark, PlainInline } from "../../api/types";
+import type { Design } from "../design";
 import { documentSchema, lineSchema } from "./schema";
 
 const MARK_ORDER: readonly Mark[] = ["bold", "italic", "underline"];
@@ -65,7 +66,7 @@ export function isDocEmpty(doc: PmNode): boolean {
   return doc.childCount === 1 && doc.firstChild?.type.name === "paragraph" && doc.firstChild.content.size === 0;
 }
 
-export function bodyToDoc(body: readonly BodyBlock[]): PmNode {
+export function bodyToDoc(body: readonly BodyBlock[], design: Design | null = null): PmNode {
   const schema = documentSchema;
   const blocks: PmNode[] = [];
   for (const block of body) {
@@ -78,7 +79,7 @@ export function bodyToDoc(body: readonly BodyBlock[]): PmNode {
     } else blocks.push(schema.nodes.page_break.create());
   }
   if (blocks.length === 0) blocks.push(schema.nodes.paragraph.create());
-  return schema.nodes.doc.create(null, blocks);
+  return schema.nodes.doc.create({ design }, blocks);
 }
 
 type BlockIndex = { node: PmNode; pos: number; path: string };
@@ -113,6 +114,12 @@ function walkBody(doc: PmNode): { body: BodyBlock[]; index: BlockIndex[] } {
 
 export function docToBody(doc: PmNode): BodyBlock[] {
   return walkBody(doc).body;
+}
+
+export function bodyPositions(doc: PmNode): number[] {
+  const positions: number[] = [];
+  for (const { path, pos } of walkBody(doc).index) if (!path.includes(".items.") || path.endsWith(".items.0")) positions.push(pos);
+  return positions;
 }
 
 export type PathTarget = { from: number; to: number; kind: "block" | "text" | "chip" | "other" };
