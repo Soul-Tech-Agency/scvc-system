@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Formula, MetricLeaf } from "../../api/types";
+import type { Comparator, Formula, MetricLeaf } from "../../api/types";
 import { BALANCE, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
-import { leavesOf, metricLeavesOf } from "../leaves";
+import { depthOf, leavesOf } from "../leaves";
 import { metricName } from "../metrics";
 import type { Operation } from "../rows";
 import { MAX_DEPTH, parseFormula } from "./parse";
@@ -15,84 +15,12 @@ const STOCK: MetricLeaf = {
 const PRICE: MetricLeaf = { metric: "finance.board_price", params: { product_id: IDS.soy } };
 const COUNT: MetricLeaf = { metric: "inventory.negative_count" };
 const FIGURES = [BALANCE, RECEIVABLE, PAYABLE, STOCK, STOCK, PRICE, PRICE, COUNT] as MetricLeaf[];
-const VALUES: Record<string, [bigint, string]> = {
-  "finance.account_balance": [BigInt(100_000), "brl"],
-  "finance.receivable_open": [BigInt(60_000), "brl"],
-  "finance.payable_open": [BigInt(83_000), "brl"],
-  "inventory.stock": [BigInt(700), "sc"],
-  "inventory.negative_count": [BigInt(3), "count"],
-  "finance.board_price": [BigInt(131), "brl/sc"],
-};
-
 const n = (value: string): Formula => ({ const: value });
 const op = (name: Operation, ...args: Formula[]): Formula => ({ op: name, args });
 const textOf = (formula: Formula) => formulaPlainText(printFormula(formula), ({ metric }) => metricName(metric));
 
-type Amount = { top: bigint; bottom: bigint };
-type Result = Amount & { unit: string; mixed: string[] };
-
-const UNITLESS = ["", "count"];
-
-function unitOf(name: Operation, units: string[]): string | null {
-  const [first, second] = units;
-  if (name === "add" || name === "sub") {
-    if (units.every((unit) => unit === first)) return first;
-    return units.every((unit) => UNITLESS.includes(unit)) ? "" : null;
-  }
-  if (name === "mul") {
-    const measured = units.filter((unit) => !UNITLESS.includes(unit));
-    if (measured.length === 0) return units.includes("count") ? "count" : "";
-    if (measured.length === 1) return measured[0];
-    return measured.length === 2 && [...measured].sort().join() === "brl/sc,sc" ? "brl" : null;
-  }
-  if (first === second) return "";
-  if (UNITLESS.includes(second)) return first;
-  return first === "brl" && second === "sc" ? "brl/sc" : null;
-}
-
-function amountOf(name: Operation, a: Amount, b: Amount): Amount {
-  const [top, bottom] = {
-    add: [a.top * b.bottom + b.top * a.bottom, a.bottom * b.bottom],
-    sub: [a.top * b.bottom - b.top * a.bottom, a.bottom * b.bottom],
-    mul: [a.top * b.top, a.bottom * b.bottom],
-    div: [a.top * b.bottom, a.bottom * b.top],
-  }[name];
-  if (bottom === BigInt(0)) throw new RangeError("division by zero");
-  return { top, bottom };
-}
-
-function resultOf(formula: Formula): Result {
-  if ("metric" in formula) {
-    const [top, unit] = VALUES[formula.metric];
-    return { top, bottom: BigInt(1), unit, mixed: [] };
-  }
-  if ("const" in formula) {
-    const [whole, fraction = ""] = formula.const.split(".");
-    return { top: BigInt(whole + fraction), bottom: BigInt(10) ** BigInt(fraction.length), unit: "", mixed: [] };
-  }
-  const args = formula.args.map(resultOf);
-  const units = args.map(({ unit }) => unit);
-  const unit = unitOf(formula.op, units);
-  const amount = args.map(({ top, bottom }) => ({ top, bottom })).reduce((a, b) => amountOf(formula.op, a, b));
-  const mixed = [...new Set([...args.flatMap((arg) => arg.mixed), ...(unit === null ? units : [])])];
-  return { ...amount, unit: unit ?? "", mixed };
-}
-
-function valueOf(formula: Formula) {
-  try {
-    const { top, bottom, unit, mixed } = resultOf(formula);
-    let [a, b] = [top, bottom];
-    while (b !== BigInt(0)) [a, b] = [b, a % b];
-    return { top: top / a, bottom: bottom / a, unit, mixed };
-  } catch (error) {
-    if (error instanceof RangeError) return "division by zero";
-    throw error;
-  }
-}
-
-function depthOf(formula: Formula): number {
-  return "op" in formula ? 1 + Math.max(...formula.args.map(depthOf)) : 1;
-}
+const COMPARATORS: readonly Comparator[] = ["eq", "ne", "lt", "le", "gt", "ge"];
+const CONSTANTS = ["-1", "0", "2", "0.10", "-3.5", "1000", "-1.0", "007", "-0", "1234567890123.123456"];
 
 function randomTrees(seed: number, count: number): Formula[] {
   let state = seed;
@@ -100,17 +28,36 @@ function randomTrees(seed: number, count: number): Formula[] {
     state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
     return Math.floor((state / 2 ** 32) * limit);
   };
+  let isFilled = false;
   const pick = <T,>(items: readonly T[]): T => items[below(items.length)];
-  const tree = (leaves: number): Formula => {
-    if (leaves === 1) return below(3) > 0 ? pick(FIGURES) : n(pick(["-1", "0", "2", "0.10", "-3.5", "1000", "-1.0"]));
-    if (below(5) === 0) return op("mul", n("-1"), tree(leaves - 1));
-    const name = pick(["add", "sub", "mul", "div"] as const);
-    const parts = name === "add" || name === "mul" ? 2 + below(Math.min(leaves, 8) - 1) : 2;
+  const split = (leaves: number, parts: number, depth: number): Formula[] => {
     const sizes = Array<number>(parts).fill(1);
     for (let left = leaves - parts; left > 0; left -= 1) sizes[below(parts)] += 1;
-    return op(name, ...sizes.map(tree));
+    return sizes.map((size) => tree(size, depth));
   };
-  return Array.from({ length: count }, () => tree(1 + below(12)));
+  const tree = (leaves: number, depth: number): Formula => {
+    if (depth > leaves && (below(3) === 0 || (isFilled && leaves === 1))) return { fn: "abs", args: [tree(leaves, depth - 1)] };
+    if (leaves === 1) return below(3) > 0 ? pick(FIGURES) : n(pick(CONSTANTS));
+    const inside = depth - 1;
+    const kind = below(leaves >= 4 ? 7 : 6);
+    if (kind === 0) return op("mul", n("-1"), tree(leaves - 1, inside));
+    if (kind === 1) return { fn: "round", args: [tree(leaves - 1, inside), n(String(below(7)))] };
+    if (kind === 2) return { fn: "if_error", args: split(leaves, 2, inside) };
+    if (kind === 3) return { fn: pick(["sum", "avg", "min", "max"]), args: split(leaves, 2 + below(leaves - 1), inside) };
+    if (kind === 6) {
+      const sides = 2 + below(leaves - 3);
+      const condition = { cmp: pick(COMPARATORS), args: split(sides, 2, inside - 1) };
+      return { fn: "if", args: [condition, ...split(leaves - sides, 2, inside)] };
+    }
+    const name = pick(["add", "sub", "mul", "div"] as const);
+    const parts = name === "add" || name === "mul" ? 2 + below(Math.min(leaves, 8) - 1) : 2;
+    return op(name, ...split(leaves, parts, inside));
+  };
+  return Array.from({ length: count }, () => {
+    const leaves = 1 + below(12);
+    isFilled = below(2) === 0;
+    return tree(leaves, pick([leaves, leaves + 1, MAX_DEPTH]));
+  });
 }
 
 describe("printFormula", () => {
@@ -131,6 +78,27 @@ describe("printFormula", () => {
     ["=1234567,5", n("1234567.5")],
     ["=-[Saldo das contas]", op("mul", n("-1"), BALANCE)],
     ["=-(2+3)", op("mul", n("-1"), op("add", n("2"), n("3")))],
+    ["=-(5)", op("mul", n("-1"), n("5"))],
+    ["=--5", op("mul", n("-1"), n("-5"))],
+    ["=SOMA([Saldo das contas];2)/2", op("div", { fn: "sum", args: [BALANCE, n("2")] }, n("2"))],
+    [
+      "=SE([Estoque]>1000;MÉDIA(1;2);-MÍNIMO(1;2))",
+      {
+        fn: "if",
+        args: [
+          { cmp: "gt", args: [STOCK, n("1000")] },
+          { fn: "avg", args: [n("1"), n("2")] },
+          op("mul", n("-1"), { fn: "min", args: [n("1"), n("2")] }),
+        ],
+      },
+    ],
+    ["=SEERRO(ARRED(MÁXIMO(1;2);2);ABS(1-2))", {
+      fn: "if_error",
+      args: [
+        { fn: "round", args: [{ fn: "max", args: [n("1"), n("2")] }, n("2")] },
+        { fn: "abs", args: [op("sub", n("1"), n("2"))] },
+      ],
+    }],
     ["=2*-5", op("mul", n("2"), n("-5"))],
   ])("writes %s", (text, formula) => {
     expect(textOf(formula)).toBe(text);
@@ -142,16 +110,13 @@ describe("printFormula", () => {
     expect(formulaPlainText(pieces, () => null)).toBe("=[inventory.stock]*2");
   });
 
-  it("reads back every tree with the same value, unit, warning and figures", () => {
-    for (const tree of randomTrees(20261225, 3000)) {
-      const text = JSON.stringify(printFormula(tree));
-      const parsed = parseFormula(printFormula(tree));
-      if (!parsed.ok) throw new Error(`${text}: ${parsed.error.message}`);
-      expect(valueOf(parsed.formula), text).toEqual(valueOf(tree));
-      expect(metricLeavesOf(parsed.formula), text).toEqual(metricLeavesOf(tree));
-      expect(leavesOf(parsed.formula).length, text).toBeLessThanOrEqual(12);
-      expect(depthOf(parsed.formula), text).toBeLessThanOrEqual(MAX_DEPTH);
-      expect(printFormula(parsed.formula), text).toEqual(printFormula(tree));
+  it("reads every tree back as it was, up to 12 numbers and 24 levels", () => {
+    const trees = randomTrees(20261225, 5000);
+    for (const tree of trees) {
+      const pieces = printFormula(tree);
+      expect(parseFormula(pieces), JSON.stringify(pieces)).toEqual({ ok: true, formula: tree });
     }
+    expect(Math.max(...trees.map((tree) => leavesOf(tree).length))).toBe(12);
+    expect(Math.max(...trees.map(depthOf))).toBe(MAX_DEPTH);
   });
 });

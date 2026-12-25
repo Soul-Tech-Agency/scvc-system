@@ -1,8 +1,9 @@
 import { filterOptions } from "@/components/shared/option-combobox";
 import { harvestSeasonLabel } from "@/components/shared/harvest-select";
 import { formatCalendarPeriod } from "@/lib/formatters";
+import { normalizeSearch } from "@/lib/normalize-search";
 
-import type { Catalog, MetricLeaf } from "../../api/types";
+import type { Catalog, FunctionName, MetricLeaf } from "../../api/types";
 import { isMetric } from "../leaves";
 import { findProduct, groupedMetrics, metricUnitText, requiresProduct, takesOnlyGrain } from "../metrics";
 import {
@@ -15,14 +16,15 @@ import {
   type MeasureTerm,
 } from "../rows";
 import { BUILDER, SEASONS } from "../texts";
+import { FUNCTIONS } from "./functions";
 import type { NamedFigure } from "./parse";
 import { FORMULA_BAR } from "./texts";
 
 export type Step = { kind: "metric" } | { kind: "product" | "harvest"; term: MeasureTerm };
-export type Suggestion = { id: string; label: string; detail?: string; next: Step | MetricLeaf };
+export type Suggestion = { id: string; label: string; detail?: string; next: Step | MetricLeaf | { fn: FunctionName } };
 
 export const STEP_TEXTS: Record<Step["kind"], { label: string; empty: string; count: (count: number) => string }> = {
-  metric: { label: BUILDER.chooseMeasure, empty: BUILDER.noMeasure, count: BUILDER.measureCount },
+  metric: { label: BUILDER.chooseMeasure, empty: BUILDER.noMeasure, count: FORMULA_BAR.optionCount },
   product: { label: BUILDER.chooseProduct, empty: BUILDER.noProduct, count: BUILDER.productCount },
   harvest: { label: BUILDER.chooseHarvest, empty: "", count: FORMULA_BAR.optionCount },
 };
@@ -87,8 +89,18 @@ function harvestSuggestions(term: MeasureTerm, catalog: Catalog, alone: boolean)
   ];
 }
 
+function functionSuggestions(query: string): Suggestion[] {
+  return FUNCTIONS.filter(({ name }) => normalizeSearch(name).startsWith(normalizeSearch(query))).map(
+    ({ fn, name, help }) => ({ id: `function-${fn}`, label: name, detail: help, next: { fn } }),
+  );
+}
+
 export function suggestionsFor(step: Step, query: string, catalog: Catalog, alone: boolean): readonly Suggestion[] {
-  if (step.kind === "metric") return filterOptions(metricSuggestions(catalog), query);
+  if (step.kind === "metric") {
+    const metrics = filterOptions(metricSuggestions(catalog), query);
+    const functions = functionSuggestions(query);
+    return query.trim() ? [...functions, ...metrics] : [...metrics, ...functions];
+  }
   if (step.kind === "product") return filterOptions(productSuggestions(step.term, catalog), query);
   return filterOptions(harvestSuggestions(step.term, catalog, alone), query);
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Card, CardFormat, CardWidth, Catalog } from "../api/types";
+import type { CardFormat, CardWidth, Catalog, PlainCard } from "../api/types";
 import { MAX_TITLE } from "./limits";
 import { firstRows, formulaToRows, rowsToFormula, type Row } from "./rows";
 import { EDITOR } from "./texts";
@@ -22,7 +22,7 @@ export function newCardForm(): CardForm {
   return { title: "", width: "1", format: "auto", rows: firstRows() };
 }
 
-export function cardToForm(card: Card): CardForm {
+export function cardToForm(card: PlainCard): CardForm {
   return {
     title: card.title,
     width: String(card.width) as CardForm["width"],
@@ -31,7 +31,7 @@ export function cardToForm(card: Card): CardForm {
   };
 }
 
-export function formToCard(id: string, form: CardForm, catalog: Catalog): Card {
+export function formToCard(id: string, form: CardForm, catalog: Catalog): PlainCard {
   return {
     id,
     kind: "number",

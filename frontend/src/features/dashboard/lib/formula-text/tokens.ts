@@ -1,21 +1,22 @@
-import type { MetricLeaf } from "../../api/types";
+import type { Comparator, MetricLeaf } from "../../api/types";
 import type { Operation } from "../rows";
 
 export type FormulaPiece = string | MetricLeaf;
 export type FormulaText = string | readonly FormulaPiece[];
 export type Place = { start: number; end: number };
 
-type TextKind = "start" | "number" | "name" | "word" | "open" | "close" | "later" | "symbol";
+type TextKind = "start" | "number" | "name" | "word" | "open" | "close" | "separator" | "symbol";
 export type Token = Place & { text: string } & (
     | { kind: TextKind }
     | { kind: "operator"; op: Operation }
+    | { kind: "comparison"; cmp: Comparator }
     | { kind: "figure"; leaf: MetricLeaf }
   );
 
 export const FIGURE_CHARACTER = "\uFFFC";
 const TOKEN =
-  /\s+|([\d.,]+)|(\[[^[\]\uFFFC]*\]?)|(\p{L}[\p{L}\p{M}\p{N}_]*(?:[ \u00a0]+\p{L}[\p{L}\p{M}\p{N}_]*)*)|([-−+*×/÷])|(\()|(\))|(<=|>=|<>|[<>=;])|([^])/gu;
-const KINDS = ["number", "name", "word", "operator", "open", "close", "later", "symbol"] as const;
+  /\s+|([\d.,]+)|(\[[^[\]\uFFFC]*\]?)|(\p{L}[\p{L}\p{M}\p{N}_]*(?:[ \u00a0]+\p{L}[\p{L}\p{M}\p{N}_]*)*)|([-−+*×/÷])|(\()|(\))|(<=|>=|<>|[<>=])|(;)|([^])/gu;
+const KINDS = ["number", "name", "word", "operator", "open", "close", "comparison", "separator", "symbol"] as const;
 const OPERATORS: Record<string, Operation> = {
   "+": "add",
   "-": "sub",
@@ -25,6 +26,8 @@ const OPERATORS: Record<string, Operation> = {
   "/": "div",
   "÷": "div",
 };
+
+const COMPARATORS: Record<string, Comparator> = { "=": "eq", "<>": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge" };
 
 export function tokenize(text: FormulaText): Token[] {
   const figures = new Map<number, MetricLeaf>();
@@ -46,6 +49,7 @@ export function tokenize(text: FormulaText): Token[] {
     if (leaf) tokens.push({ ...place, kind: "figure", leaf });
     else if (kind === "operator") tokens.push({ ...place, kind: "operator", op: OPERATORS[place.text] });
     else if (tokens.length === 0 && place.text === "=") tokens.push({ ...place, kind: "start" });
+    else if (kind === "comparison") tokens.push({ ...place, kind, cmp: COMPARATORS[place.text] });
     else tokens.push({ ...place, kind });
   }
   return tokens;

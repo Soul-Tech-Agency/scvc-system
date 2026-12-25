@@ -1,16 +1,18 @@
 import { normalizeSearch } from "@/lib/normalize-search";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Catalog, Formula, MetricLeaf } from "../../api/types";
+import type { Catalog, Comparison, Formula, FunctionFormula, MetricLeaf } from "../../api/types";
 import { fixedNumberError, fixedNumberToApi } from "../fixed-number";
+import { depthOf, isMetric } from "../leaves";
 import { MAX_JOINED, MAX_NUMBERS } from "../limits";
 import { findProduct, metricParams } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
 import { BUILDER } from "../texts";
+import { findFunction, FUNCTIONS, signatureOf, type FunctionInfo } from "./functions";
 import { FORMULA_ERRORS } from "./texts";
 import { isClosedName, nameIn, tokenize, type FormulaText, type Place, type Token } from "./tokens";
 
-export const MAX_DEPTH = 12;
+export const MAX_DEPTH = 24;
 
 export type NamedFigure = { name: string; leaf: MetricLeaf };
 export type FormulaError = Place & { message: string };
@@ -60,6 +62,10 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
   let position = tokens[0]?.kind === "start" ? 1 : 0;
   let numbers = 0;
   let depth = 0;
+  let deepest = 0;
+  let deepestOpen = tokens[0];
+  let isArgument = false;
+  let mayCompare = false;
 
   const count = (place: Place) => {
     numbers += 1;
@@ -93,20 +99,72 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     const name = nameIn(token);
     const leaf = token.kind === "word" || isClosedName(token) ? findFigure(name, figures) : null;
     if (leaf) return readFigure(token, leaf);
-    const isFunction = token.kind === "word" && !/\s/.test(name) && tokens[position]?.kind === "open";
-    const isCard = token.kind === "name" && /^card\s*:/i.test(name);
-    return fail(isFunction || isCard ? FORMULA_ERRORS.notYet : FORMULA_ERRORS.unknown(name), token);
+    if (token.kind === "name") {
+      return fail(/^card\s*:/i.test(name) ? FORMULA_ERRORS.noCards : FORMULA_ERRORS.unknown(name), token);
+    }
+    const info = findFunction(name);
+    const open = tokens[position];
+    if (open?.kind !== "open") {
+      return fail(info ? FORMULA_ERRORS.missingOpen(info.name) : FORMULA_ERRORS.unknown(name), token);
+    }
+    if (/\s/.test(name)) return fail(FORMULA_ERRORS.unknown(name), token);
+    if (!info) return fail(FORMULA_ERRORS.noFunction(name, FUNCTIONS.map((item) => item.name).join(", ")), token);
+    position += 1;
+    return readFunction(info, token, open);
   };
 
-  const readGroup = (open: Token): Formula => {
+  const placeFrom = (first: number): Place => ({ start: tokens[first].start, end: tokens[position - 1].end });
+
+  const readInside = (open: Token, asArguments: boolean, readContent: () => Formula): Formula => {
+    const outside = { isArgument, mayCompare };
+    isArgument = asArguments;
+    mayCompare = false;
     depth += 1;
     if (depth > MAX_DEPTH) fail(FORMULA_ERRORS.tooDeep, open);
-    const inside = readSum();
+    if (depth > deepest) {
+      deepest = depth;
+      deepestOpen = open;
+    }
+    const inside = readContent();
     if (!tokens[position]) fail(FORMULA_ERRORS.unclosed, open);
     position += 1;
     depth -= 1;
+    ({ isArgument, mayCompare } = outside);
     return inside;
   };
+
+  const readGroup = (open: Token): Formula => readInside(open, false, () => readSum());
+
+  const readCondition = (open: Token): Comparison => {
+    const first = position;
+    mayCompare = true;
+    const left = readSum();
+    mayCompare = false;
+    const comparison = tokens[position];
+    if (!comparison) return fail(FORMULA_ERRORS.unclosed, open);
+    if (comparison.kind !== "comparison") return fail(FORMULA_ERRORS.condition, placeFrom(first));
+    position += 1;
+    return { cmp: comparison.cmp, args: [left, readSum()] };
+  };
+
+  const readFunction = (info: FunctionInfo, token: Token, open: Token): Formula =>
+    readInside(open, true, () => {
+      const args: FunctionFormula["args"] = [];
+      do {
+        if (args.length > 0) position += 1;
+        const first = position;
+        const arg = info.fn === "if" && args.length === 0 ? readCondition(open) : readSum();
+        const isPlaces = info.fn === "round" && args.length === 1;
+        if (isPlaces && !("const" in arg && /^[0-6]$/.test(arg.const))) fail(FORMULA_ERRORS.places, placeFrom(first));
+        args.push(arg);
+      } while (tokens[position]?.kind === "separator");
+      if (!tokens[position]) fail(FORMULA_ERRORS.unclosed, open);
+      if (info.repeats && args.length < info.args.length) fail(FORMULA_ERRORS.twoNumbers(info.name), token);
+      if (!info.repeats && args.length !== info.args.length) {
+        fail(FORMULA_ERRORS.writeLike(info.name, signatureOf(info)), token);
+      }
+      return { fn: info.fn, args };
+    });
 
   const readNegative = (minus: Token): Formula => {
     const next = tokens[position];
@@ -126,7 +184,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     }
     if (token.kind === "symbol") return fail(FORMULA_ERRORS.unknown(token.text), token);
     if (token.kind === "name" && nameIn(token) === "") return failMissing();
-    if (token.kind === "close" || token.kind === "later" || token.kind === "start") return failMissing();
+    if (token.kind === "close" || token.kind === "separator" || token.kind === "comparison") return failMissing();
+    if (token.kind === "start") return failMissing();
     if (token.kind === "operator" && token.op !== "sub") return failMissing();
     position += 1;
     if (token.kind === "operator") return readNegative(token);
@@ -140,7 +199,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     const value = readValue();
     const next = tokens[position];
     if (!next || next.kind === "operator" || next.kind === "close") return value;
-    if (next.kind === "later") fail(FORMULA_ERRORS.notHere(next.text), next);
+    if (next.kind === "separator") return isArgument ? value : fail(FORMULA_ERRORS.notHere(next.text), next);
+    if (next.kind === "comparison") return mayCompare ? value : fail(FORMULA_ERRORS.comparisonOutside, next);
     if (next.kind === "symbol") fail(FORMULA_ERRORS.unknown(next.text), next);
     return fail(FORMULA_ERRORS.missingOperation, next);
   };
@@ -170,8 +230,9 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
 
   const formula = readSum();
   if (tokens[position]) fail(FORMULA_ERRORS.unopened, tokens[position]);
+  if (depthOf(formula) > MAX_DEPTH) fail(FORMULA_ERRORS.tooDeep, deepestOpen);
   for (const { leaf, token } of leaves) {
-    const problem = figureProblem(leaf, !("op" in formula), catalog);
+    const problem = figureProblem(leaf, isMetric(formula), catalog);
     if (problem) fail(problem, token);
   }
   return formula;

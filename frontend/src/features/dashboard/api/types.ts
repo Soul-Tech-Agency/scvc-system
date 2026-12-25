@@ -2,11 +2,17 @@ import type { components } from "@/lib/api/schema";
 
 type Schemas = components["schemas"];
 
-export type Formula =
+export type Formula = Schemas["DashboardFormulaData"];
+export type FunctionFormula = Schemas["DashboardFunctionFormulaData"];
+export type FunctionName = Schemas["DashboardFunctionData"];
+export type Comparison = Schemas["DashboardComparisonData"];
+export type Comparator = Schemas["DashboardComparatorData"];
+export type PlainFormula =
   | Schemas["DashboardMetricFormulaData"]
   | Schemas["DashboardConstantFormulaData"]
-  | { op: Schemas["DashboardOperatorData"]; args: Formula[] };
-export type Card = Omit<Schemas["DashboardCardData"], "formula"> & { formula: Formula };
+  | { op: Schemas["DashboardOperatorData"]; args: PlainFormula[] };
+export type Card = Schemas["DashboardCardData"];
+export type PlainCard = Omit<Card, "formula"> & { formula: PlainFormula };
 export type LayoutCard = Schemas["DashboardLayoutCardData"];
 export type LayoutInput = Schemas["DashboardInput"];
 export type CardFormat = Card["format"];

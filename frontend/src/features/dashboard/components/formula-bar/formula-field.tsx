@@ -23,13 +23,13 @@ import type { FigureInfo } from "../../lib/formula-text/figure-words";
 import { findFigure, type NamedFigure } from "../../lib/formula-text/parse";
 import { formulaPlainText } from "../../lib/formula-text/print";
 import { FIGURE_WORDS } from "../../lib/formula-text/texts";
-import { isClosedName, nameIn, tokenize, type Place } from "../../lib/formula-text/tokens";
+import { isClosedName, nameIn, tokenize, type FormulaPiece, type Place } from "../../lib/formula-text/tokens";
 
 export type FieldState = { doc: PmNode; cursor: number | null; selection: Place; figureAt: number | null };
 
 export type FormulaFieldHandle = {
   focus: () => void;
-  replace: (place: Place, leaf: MetricLeaf | null) => void;
+  replace: (place: Place, piece: FormulaPiece | null) => void;
   changeFigure: (position: number, leaf: MetricLeaf) => void;
   goTo: (position: number) => void;
 };
@@ -224,13 +224,14 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
 
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),
-    replace({ start, end }, leaf) {
+    replace({ start, end }, piece) {
       const editor = view.current;
       if (!editor) return;
       const { tr } = editor.state;
-      if (leaf) tr.replaceWith(start, end, pieceNode(leaf));
+      const node = piece ? pieceNode(piece) : null;
+      if (node) tr.replaceWith(start, end, node);
       else if (end > start) tr.delete(start, end);
-      tr.setSelection(TextSelection.create(tr.doc, start + (leaf ? 1 : 0)));
+      tr.setSelection(TextSelection.create(tr.doc, start + (node?.nodeSize ?? 0)));
       editor.dispatch(tr.scrollIntoView());
     },
     changeFigure(position, leaf) {

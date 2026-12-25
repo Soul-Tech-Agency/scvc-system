@@ -13,6 +13,7 @@ import { isBusy, usePreview } from "../../api/dashboard";
 import type { CardFormat, Catalog, Formula, MetricLeaf } from "../../api/types";
 import { leafOfNode, toDocument, toPieces } from "../../lib/formula-text/document";
 import { figureInfo, leafKey, namedFigures } from "../../lib/formula-text/figure-words";
+import { argumentNames, callAt, functionName } from "../../lib/formula-text/functions";
 import { parseFormula, type ParsedFormula } from "../../lib/formula-text/parse";
 import { printFormula } from "../../lib/formula-text/print";
 import { STEP_TEXTS, suggestionsFor, type Step, type Suggestion } from "../../lib/formula-text/suggestions";
@@ -25,6 +26,7 @@ import type { Readable } from "../../lib/validation";
 import { CardPreview, type PreviewProblem } from "../card-preview";
 import { FigureFilters } from "./figure-filters";
 import { FormulaField, type FieldState, type FormulaFieldHandle } from "./formula-field";
+import { FunctionHint } from "./function-hint";
 import { optionId, SuggestionList } from "./suggestion-list";
 
 export const LIVE_RESULT_DELAY_MS = 500;
@@ -74,6 +76,11 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const [active, setActive] = useState(0);
   const [showsFilters, setShowsFilters] = useState(false);
   const [status, setStatus] = useState("");
+  const [wasSubmitted, setWasSubmitted] = useState(submitted);
+  if (submitted !== wasSubmitted) {
+    setWasSubmitted(submitted);
+    if (submitted) setMenu(null);
+  }
 
   const infoOf = useMemo(() => (leaf: MetricLeaf) => figureInfo(leaf, catalog, readable), [catalog, readable]);
   const figures = useMemo(() => namedFigures(used, catalog, readable), [used, catalog, readable]);
@@ -109,6 +116,9 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const texts = STEP_TEXTS[menu?.step.kind ?? "metric"];
   const hasOptions = options.length > 0;
   const emptyText = menu?.step.kind === "product" && !readable.products ? BUILDER.productNoPermission : texts.empty;
+
+  const call = callAt(pieces, state.selection.end);
+  const spokenCall = call ? `${call.info.name}: ${argumentNames(call.info)[call.argument]}` : "";
 
   const isSettled = submitted || settled === state.doc;
   const isErrorShown = !read.ok && isSettled && (submitted || !(menu && hasOptions));
@@ -151,13 +161,17 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   };
 
   const pick = ({ next }: Suggestion) => {
-    const leaf = "metric" in next ? next : null;
-    field.current?.replace(place, leaf);
     setActive(0);
-    if ("metric" in next) {
+    if ("fn" in next) {
+      const isOpened = tokenize(pieces).find(({ start }) => start >= place.end)?.kind === "open";
+      field.current?.replace(place, `${functionName(next.fn)}${isOpened ? "" : "("}`);
+      setMenu(null);
+    } else if ("metric" in next) {
+      field.current?.replace(place, next);
       setMenu(null);
       setStatus(infoOf(next).text);
     } else {
+      field.current?.replace(place, null);
       setMenu({ step: next, from: place.start });
     }
     if (!isTouch) field.current?.focus();
@@ -228,6 +242,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
               onKey={onKey}
             />
           </div>
+          {call ? <FunctionHint call={call} /> : null}
           {menu ? (
             <SuggestionList
               id={listId}
@@ -301,7 +316,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
           </div>
         ) : null}
         <p role="status" className="sr-only">
-          {menu ? `${texts.label}. ${hasOptions ? texts.count(options.length) : emptyText}` : status}
+          {menu ? `${texts.label}. ${hasOptions ? texts.count(options.length) : emptyText}` : status || spokenCall}
         </p>
       </div>
       <CardPreview

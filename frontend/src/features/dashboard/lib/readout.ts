@@ -1,5 +1,7 @@
 import type { Catalog, Formula } from "../api/types";
+import { formulaPlainText, printFormula } from "./formula-text/print";
 import { fixedNumberError, fixedNumberText, fixedNumberToApi } from "./fixed-number";
+import { isPlainFormula } from "./leaves";
 import { metricName } from "./metrics";
 import { additiveTerms, formulaToRows, type Row, type Term } from "./rows";
 import { OPERATIONS } from "./texts";
@@ -37,5 +39,6 @@ export function readRows(rows: readonly Row[], catalog?: Catalog): string {
 }
 
 export function readFormula(formula: Formula, catalog?: Catalog): string {
-  return readRows(formulaToRows(formula), catalog);
+  if (isPlainFormula(formula)) return readRows(formulaToRows(formula), catalog);
+  return formulaPlainText(printFormula(formula), ({ metric }) => metricName(metric, catalog));
 }

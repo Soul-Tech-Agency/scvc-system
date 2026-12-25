@@ -1,4 +1,4 @@
-import type { Catalog, Formula, MetricLeaf, MetricParams, Season } from "../api/types";
+import type { Catalog, MetricLeaf, MetricParams, PlainFormula, Season } from "../api/types";
 import { fixedNumberFromApi, fixedNumberToApi } from "./fixed-number";
 import { findProduct, metricParams, takesOnlyGrain } from "./metrics";
 
@@ -202,11 +202,11 @@ function leafOf(term: MeasureTerm, catalog: Catalog): MetricLeaf {
   return Object.keys(params).length > 0 ? { metric, params } : { metric };
 }
 
-function joined(op: "add" | "mul", parts: Formula[]): Formula {
+function joined(op: "add" | "mul", parts: PlainFormula[]): PlainFormula {
   return parts.length === 1 ? parts[0] : { op, args: parts };
 }
 
-function chainOf(factors: readonly { op: Operation; formula: Formula }[]): Formula {
+function chainOf(factors: readonly { op: Operation; formula: PlainFormula }[]): PlainFormula {
   const denominators = factors.filter((factor, index) => index > 0 && factor.op === "div");
   const numerators = factors.filter((factor) => !denominators.includes(factor));
   const top = joined("mul", numerators.map((factor) => factor.formula));
@@ -226,8 +226,8 @@ export function additiveTerms(rows: readonly Row[]): AdditiveTerm[] {
   return terms;
 }
 
-export function rowsToFormula(rows: readonly Row[], catalog: Catalog): Formula {
-  const formulaOf = (term: Term): Formula => {
+export function rowsToFormula(rows: readonly Row[], catalog: Catalog): PlainFormula {
+  const formulaOf = (term: Term): PlainFormula => {
     if (term.kind === "group") return rowsToFormula(term.rows, catalog);
     if (term.kind === "const") return { const: fixedNumberToApi(term.text) };
     return leafOf(term, catalog);
@@ -259,25 +259,25 @@ function measureOf({ metric, params = {} }: MetricLeaf, alone: boolean): Measure
   };
 }
 
-function partsOf(formula: Formula, op: "add" | "mul"): Formula[] {
+function partsOf(formula: PlainFormula, op: "add" | "mul"): PlainFormula[] {
   return "op" in formula && formula.op === op ? formula.args : [formula];
 }
 
-export function formulaToRows(formula: Formula): Row[] {
+export function formulaToRows(formula: PlainFormula): Row[] {
   const alone = !("op" in formula);
-  const termOf = (part: Formula): Term => {
+  const termOf = (part: PlainFormula): Term => {
     if ("op" in part) return { kind: "group", rows: rowsOf(part) };
     if ("const" in part) return { kind: "const", text: fixedNumberFromApi(part.const) };
     return measureOf(part, alone);
   };
-  const factorsOf = (part: Formula, op: Operation): Row[] => {
+  const factorsOf = (part: PlainFormula, op: Operation): Row[] => {
     const [top, bottom] = "op" in part && part.op === "div" ? part.args : [part];
     return [
       ...partsOf(top, "mul").map((factor, index) => newRow(termOf(factor), index === 0 ? op : "mul")),
       ...(bottom ? partsOf(bottom, "mul").map((factor) => newRow(termOf(factor), "div")) : []),
     ];
   };
-  const rowsOf = (level: Formula): Row[] => {
+  const rowsOf = (level: PlainFormula): Row[] => {
     const [positives, negatives] = "op" in level && level.op === "sub" ? level.args : [level];
     return [
       ...partsOf(positives, "add").flatMap((part) => factorsOf(part, "add")),

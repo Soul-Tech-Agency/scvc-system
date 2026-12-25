@@ -1,7 +1,8 @@
-import type { Formula, MetricLeaf } from "../../api/types";
+import type { Comparison, Formula, MetricLeaf } from "../../api/types";
 import { fixedNumberFromApi } from "../fixed-number";
 import { MAX_JOINED } from "../limits";
 import type { Operation } from "../rows";
+import { COMPARISON_SYMBOLS, functionName } from "./functions";
 import type { FormulaPiece } from "./tokens";
 
 const SYMBOLS: Record<Operation, string> = { add: "+", sub: "-", mul: "*", div: "/" };
@@ -35,13 +36,29 @@ export function printFormula(formula: Formula): FormulaPiece[] {
     print(part);
     if (needsGroup) write(")");
   };
+  const printArgument = (arg: Formula | Comparison) => {
+    if (!("cmp" in arg)) return print(arg);
+    const [left, right] = arg.args;
+    print(left);
+    write(COMPARISON_SYMBOLS[arg.cmp]);
+    print(right);
+  };
   const print = (part: Formula) => {
     if ("metric" in part) return write(part);
-    if ("const" in part) return write(fixedNumberFromApi(part.const.replace("+", "")));
+    if ("const" in part) return write(fixedNumberFromApi(part.const));
+    if ("fn" in part) {
+      write(`${functionName(part.fn)}(`);
+      part.args.forEach((arg, index) => {
+        if (index > 0) write(";");
+        printArgument(arg);
+      });
+      return write(")");
+    }
     const opposite = negated(part);
     if (opposite) {
       write("-");
-      return printPart(opposite, SINGLE);
+      const isPositiveNumber = "const" in opposite && !opposite.const.startsWith("-");
+      return printPart(opposite, isPositiveNumber ? SINGLE + 1 : SINGLE);
     }
     const own = strength(part);
     part.args.forEach((arg, index) => {

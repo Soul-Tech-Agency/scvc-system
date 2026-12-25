@@ -73,7 +73,7 @@ describe("FormulaBar", () => {
     expect(field()).toHaveAttribute("aria-activedescendant", first.id);
     expect(second).toHaveAttribute("aria-posinset", "2");
     expect(second).toHaveAttribute("aria-setsize", "2");
-    expect(screen.getByText("Escolha o número. 2 números")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Escolha o número. 2 opções")).toHaveAttribute("role", "status");
     expect(await seriousAxeViolations()).toEqual([]);
 
     press("ArrowDown");
@@ -99,7 +99,7 @@ describe("FormulaBar", () => {
     const { user, onChange } = open();
     await user.click(screen.getByRole("button", { name: "Número" }));
     expect(field()).not.toHaveFocus();
-    expect(screen.getAllByRole("option")).toHaveLength(aCatalog().metrics.length);
+    expect(screen.getAllByRole("option")).toHaveLength(aCatalog().metrics.length + 8);
     await user.click(screen.getByRole("option", { name: "Estoque sc" }));
     expect(screen.getByRole("listbox", { name: "Escolha o produto" })).toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: "Soja sc" }));
@@ -333,12 +333,14 @@ describe("FormulaBar", () => {
     const button = screen.getByRole("button", { name: "Número" });
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    submit();
-    expect(screen.getByRole("listbox")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Falta um número depois de =.");
     await user.click(button);
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     await user.click(button);
+    submit();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Falta um número depois de =.");
+    await user.click(button);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("listbox")).toBeInTheDocument();
     await user.click(document.body);
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
@@ -371,6 +373,44 @@ describe("FormulaBar", () => {
     expect(screen.getByRole("listbox")).toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith(null);
     fireEvent.compositionEnd(field());
+  });
+
+  it("suggests a function with its help, then shows its arguments with the current one marked", async () => {
+    const { onChange, fake } = open();
+    paste("med");
+    expect(optionNames()).toEqual(["MÉDIA Soma os números e divide por quantos são."]);
+    press("Enter");
+    expect(field()).toHaveTextContent(/^=MÉDIA\($/);
+    const current = () => field().closest(".relative")?.querySelector("strong")?.textContent;
+    expect(current()).toBe("número 1");
+    expect(screen.getByText("MÉDIA: número 1")).toHaveAttribute("role", "status");
+    paste("[Saldo das contas];");
+    expect(current()).toBe("número 2");
+    expect(screen.getByText("MÉDIA: número 2")).toHaveAttribute("role", "status");
+    paste("4");
+    expect(await seriousAxeViolations()).toEqual([]);
+    paste(")");
+    expect(current()).toBeUndefined();
+    const average: Formula = { fn: "avg", args: [BALANCE, { const: "4" }] };
+    expect(onChange).toHaveBeenLastCalledWith(average);
+    await waitFor(() => expect(formulasAsked(fake)).toEqual([average]));
+    expect(await within(result()).findByText("=MÉDIA([Saldo das contas];4)")).toBeInTheDocument();
+  });
+
+  it("keeps the parenthesis that is already there when a function is chosen", () => {
+    const { onChange } = open({ fn: "sum", args: [{ const: "1" }, { const: "2" }] });
+    expect(field()).toHaveTextContent("=SOMA(1;2)");
+    paste("+ma");
+    expect(optionNames()[0]).toMatch(/^MÁXIMO/);
+    press("Enter");
+    paste("3;4)");
+    expect(onChange).toHaveBeenLastCalledWith({
+      op: "add",
+      args: [
+        { fn: "sum", args: [{ const: "1" }, { const: "2" }] },
+        { fn: "max", args: [{ const: "3" }, { const: "4" }] },
+      ],
+    });
   });
 
   it("copies a figure as its name, without its ids", async () => {

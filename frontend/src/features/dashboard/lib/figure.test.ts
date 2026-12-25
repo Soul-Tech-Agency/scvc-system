@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { CardFormat, FigureUnit, Formula } from "../api/types";
+import type { CardFormat, FigureUnit, PlainFormula } from "../api/types";
 import { aCatalog, aCard, aValue, BALANCE, IDS } from "../test/dashboard-factories";
 import { formatFigure, mixedUnitsText, productUnitOf } from "./figure";
 import { filterWords, needsCatalog } from "./filter-words";
@@ -9,7 +9,7 @@ import { suggestedTitle } from "./title";
 
 const catalog = aCatalog();
 const plain = (text: string) => text.replaceAll("\u00a0", " ");
-const stock = (params: object): Formula => ({ metric: "inventory.stock", params }) as Formula;
+const stock = (params: object): PlainFormula => ({ metric: "inventory.stock", params }) as PlainFormula;
 
 describe("formatFigure", () => {
   it.each<[string, FigureUnit | null, CardFormat, string]>([
@@ -51,11 +51,11 @@ describe("the units", () => {
 });
 
 describe("the filters in words", () => {
-  const words = (formula: Formula, change = {}) => filterWords({ formula }, aValue(change), catalog);
+  const words = (formula: PlainFormula, change = {}) => filterWords({ formula }, aValue(change), catalog);
   const soyRef = { id: IDS.soyHarvest, name: "Soja 2026/27", crop: "soja" };
   const cornRef = { id: IDS.cornHarvest, name: "Milho 2026/27", crop: "milho" };
 
-  it.each<[string, Formula, string[]]>([
+  it.each<[string, PlainFormula, string[]]>([
     ["all accounts", BALANCE, ["Todas as contas"]],
     [
       "one account",
@@ -94,7 +94,7 @@ describe("the filters in words", () => {
   });
 
   it("reads a formula and every harvest it used", () => {
-    const formula: Formula = { op: "add", args: [BALANCE, stock({ product_id: IDS.soy })] };
+    const formula: PlainFormula = { op: "add", args: [BALANCE, stock({ product_id: IDS.soy })] };
     expect(words(formula, { harvests: [soyRef, cornRef] })).toEqual({
       readout: "Saldo das contas + Estoque",
       lines: ["Safras usadas: Soja 2026/27 · Milho 2026/27"],
@@ -111,7 +111,7 @@ describe("the filters in words", () => {
 
 describe("suggestedTitle", () => {
   it("follows the measure, the product and a fixed harvest", () => {
-    const title = (formula: Formula) => suggestedTitle(formulaToRows(formula), catalog);
+    const title = (formula: PlainFormula) => suggestedTitle(formulaToRows(formula), catalog);
     expect(title(BALANCE)).toBe("Saldo das contas");
     expect(title(stock({ product_id: IDS.soy, harvest: "current" }))).toBe("Estoque · Soja");
     expect(title(stock({ product_id: IDS.soy, harvest: IDS.soyPast }))).toBe("Estoque · Soja · Soja 2025/26");
