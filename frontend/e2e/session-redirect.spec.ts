@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { aSession, pageOf } from "@/test/factories";
+import { aCompany, aSession, pageOf } from "@/test/factories";
 
 import { COMMISSION_TOTALS, baseWithBrokerage, commissionRows, continueTo, walkToDelivery } from "./finance-brokerage-world";
 import { SHORT, errorBody, worldOf } from "./finance-commerce-world";
@@ -15,6 +15,8 @@ const LIST = "/financeiro/comissoes";
 const LOST_TEXT = "Sua sessão terminou. Entre de novo para continuar.";
 const LEAVES_WITHIN = 1_000;
 
+const smaller = aCompany({ id: "c9", name: "Cerealista Rio Claro", document: "11222333000181" });
+
 const lost = () => ({ status: 401, body: errorBody("unauthenticated", LOST_TEXT) });
 
 async function openHeld(page: Page, path: string, target: string, extra: Handlers) {
@@ -22,8 +24,6 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
   const arrivals: string[] = [];
   const late: string[] = [];
   let holding = false;
-  let request = () => {};
-  const requested = new Promise<void>((resolve) => (request = resolve));
   let land = () => {};
   const landed = new Promise<void>((resolve) => (land = resolve));
   let sent = 0;
@@ -35,7 +35,6 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
     (url) => url.pathname === target,
     async (route) => {
       if (holding) {
-        request();
         await landed;
         late.push(...calls.slice(sent));
       }
@@ -58,7 +57,7 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
       await holdAddress(page);
     },
     letTheAddressLand: async () => {
-      await Promise.race([requested, page.waitForTimeout(LEAVES_WITHIN)]);
+      await page.waitForTimeout(LEAVES_WITHIN);
       sent = calls.length;
       await releaseAddress(page);
       land();
@@ -173,6 +172,30 @@ test.describe("The page always follows the company", () => {
     await expect(page.locator("header").getByRole("button", { name: new RegExp(farm.name) })).toBeVisible();
   });
 
+  test("when the member changes to a company with fewer pages in the same list", async ({ page }) => {
+    const { hold, letTheAddressLand } = await openHeld(page, `${LIST}?pagina=2`, "/", {
+      "GET /companies": () => ({ status: 200, body: pageOf([owner, smaller]) }),
+      "GET /company": (request) => ({
+        status: 200,
+        body: { data: request.headers()["x-company-id"] === smaller.id ? smaller : owner },
+      }),
+      "GET /commissions": (request) => ({
+        status: 200,
+        body:
+          request.headers()["x-company-id"] === smaller.id
+            ? { data: [], meta: { page: 2, per_page: 20, total: 4, totals: COMMISSION_TOTALS } }
+            : { data: commissionRows(worldOf(SHORT)), meta: { page: 2, per_page: 20, total: 80, totals: COMMISSION_TOTALS } },
+      }),
+    });
+    await expect(page.getByRole("button", { name: "Ir para a próxima página" })).toBeEnabled();
+    await hold();
+    await page.locator("header").getByRole("button", { name: new RegExp(owner.name) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${smaller.name}`) }).click();
+    await letTheAddressLand();
+    await expect(page).not.toHaveURL(new RegExp(LIST));
+    await expect(page.locator("header").getByRole("button", { name: new RegExp(smaller.name) })).toBeVisible();
+  });
+
   test("when the company is gone while the page is still going to the address", async ({ page }) => {
     let gone = false;
     const { hold, letTheAddressLand } = await openHeld(page, LIST, PICKER, {
@@ -185,7 +208,11 @@ test.describe("The page always follows the company", () => {
     await goToThirdPage(page, hold);
     gone = true;
     const answer = page.waitForResponse((response) => new URL(response.url()).pathname === "/company" && response.status() === 404);
-    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await page.evaluate(() => {
+      const later = Date.now() + 60_000;
+      Date.now = () => later;
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
     await answer;
     await letTheAddressLand();
     await expect(page).toHaveURL(/\/companhias\?retorno=%2Ffinanceiro%2Fcomissoes%3Fpagina%3D3$/);
