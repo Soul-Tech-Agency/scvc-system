@@ -92,7 +92,7 @@ The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expens
 - **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step. The review (`Conferir`) adds the line "Pedido de compra: 012/2026" to "A compra" and ends its consequence sentence with " O pedido 012/2026 passa a mostrar esta despesa."
 - **The body** of `POST /input-purchases` carries `purchase_request_id`, besides the fields above.
 - **Not offered:** "Registrar e adicionar outra" (one expense per request). `Cancelar` goes to the request.
-- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido".
+- **Errors:** 422 `purchase_request_changed` as in `screens/procurement/expense-from-request.md`; 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido".
 - **After 201:** the usual toast "Compra de insumos registrada.", then the request's page with `despesa=lancada` (not the purchase's page, whose wait for the stock keeps working when the clerk opens it from the request's "Ver a compra de insumos").
 - **In steps (6.20):** `formId` `compra-de-insumos:pedido:{id}`; the form opens on the first step with a required question empty ("A compra").
 

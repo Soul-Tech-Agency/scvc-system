@@ -91,6 +91,7 @@ impl Pg {
                     }],
                     planting_id: None,
                     purchase_request_id: Some(self.request),
+                    purchase_request_version: None,
                 },
             )
             .await
@@ -117,6 +118,7 @@ impl Pg {
                     }]),
                     paid_from: None,
                     purchase_request_id: Some(self.request),
+                    purchase_request_version: None,
                 },
             )
             .await

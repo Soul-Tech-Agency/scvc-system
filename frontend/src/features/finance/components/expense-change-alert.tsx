@@ -8,8 +8,10 @@ import type { InstallmentInput } from "../lib/installments";
 
 export function installmentsAfter(rows: readonly InstallmentInput[], from: ExpensePreset, to: ExpensePreset, today: string): InstallmentInput[] {
   const [before, after] = [from.boughtOn || today, to.boughtOn || today];
-  if (rows.length === 1) return [{ due_on: after, amount: to.amount }];
-  return rows.map((row) => (row.due_on === before ? { ...row, due_on: after } : row));
+  return rows.map((row) => ({
+    due_on: row.due_on === before ? after : row.due_on,
+    amount: rows.length === 1 ? to.amount : row.amount,
+  }));
 }
 
 export function ExpenseChangeAlert({

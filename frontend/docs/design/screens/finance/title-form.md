@@ -75,7 +75,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 - **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step.
 - **The body** of `POST /titles` carries `purchase_request_id`, besides the fields above.
 - **Not offered:** "Registrar e cadastrar outra". `Cancelar` goes to the request.
-- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; 422 `invalid` on `purchase_request_id` cannot happen from this form (a pagar only).
+- **Errors:** 422 `purchase_request_changed` as in `screens/procurement/expense-from-request.md`; 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; 422 `invalid` on `purchase_request_id` cannot happen from this form (a pagar only).
 - **After 201:** the usual toast "Conta a pagar registrada.", then the request's page with `despesa=lancada` (not the conta's page).
 - **In steps (6.20):** `formId` `conta-a-pagar:pedido:{id}`; the form opens on the first step with a required question empty ("A conta").
 

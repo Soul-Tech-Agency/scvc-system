@@ -379,6 +379,7 @@ async fn finance_finds_the_companys_requests_by_id(pool: PgPool) {
     assert_eq!(found[0].number, format!("012/{}", year()));
     assert_eq!(found[0].status, "waiting");
     assert_eq!(found[0].item, "Cimento");
+    assert_eq!(found[0].version, mine.version());
 }
 
 fn file(entries: &[ExportEntry], path: &str) -> String {

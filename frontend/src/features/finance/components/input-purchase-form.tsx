@@ -31,6 +31,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   REQUEST_REFUSALS,
+  rereadIfChanged,
   SEE_REQUEST,
   launchedHref,
   supplierHint,
@@ -153,6 +154,7 @@ function presetDefaults(preset: Preset, today: string): InputPurchaseFormInput {
         unit: preset.productUnit,
         quantity: stockQuantity(preset, preset.productUnit),
         cost: preset.amount,
+        fromRequest: true,
       },
     ],
     installments: [{ due_on: preset.boughtOn || today, amount: preset.amount }],
@@ -244,7 +246,7 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
           control={form.control}
           name={`items.${index}.quantity`}
           hideLabel={hideLabel}
-          note={index === 0 ? requestQuantityNote(preset, unit) : undefined}
+          note={item?.fromRequest ? requestQuantityNote(preset, unit) : undefined}
           label={
             <>
               Quantidade{" "}
@@ -504,6 +506,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [taken, setTaken] = useState(false);
   const values = useWatch({ control: form.control });
   const payment = values.payment ?? "installments";
   const date = values.date ?? today;
@@ -580,7 +583,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         purchased_on: valid.date,
         category_id: valid.category,
         items: valid.items,
-        ...(preset ? { purchase_request_id: preset.requestId } : {}),
+        ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
         ...(valid.invoice ? { invoice_number: valid.invoice } : {}),
         ...(valid.payment.mode === "installments"
           ? { installments: valid.payment.installments }
@@ -589,6 +592,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
       id = created.id;
     } catch (error) {
       placeError(error);
+      await rereadIfChanged(error, preset);
       throw error;
     }
     notify.success(INPUT_PURCHASE_FORM_TEXTS.done);
@@ -613,18 +617,24 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     if (element instanceof HTMLFormElement) element.requestSubmit();
   };
 
+  const requestLine = () => form.getValues("items").findIndex((item) => item.fromRequest);
+
   const takeChange = (next: ExpensePreset) => {
     if (!preset) return;
     const typed = { shouldDirty: true };
     if (next.storeName !== preset.storeName) form.setValue("supplier", null, typed);
-    if (next.productId !== preset.productId) {
-      form.setValue("items.0.product", null, typed);
-      form.setValue("items.0.unit", null, typed);
-      form.setValue("items.0.quantity", null, typed);
-    } else if (next.quantityText !== preset.quantityText) {
-      form.setValue("items.0.quantity", stockQuantity(next, form.getValues("items.0.unit")), typed);
+    const line = requestLine();
+    if (line >= 0) {
+      if (next.productId !== preset.productId) {
+        form.setValue(`items.${line}.product`, null, typed);
+        form.setValue(`items.${line}.unit`, null, typed);
+        form.setValue(`items.${line}.quantity`, null, typed);
+      } else if (next.quantityText !== preset.quantityText) {
+        form.setValue(`items.${line}.quantity`, stockQuantity(next, form.getValues(`items.${line}.unit`)), typed);
+      }
+      form.setValue(`items.${line}.cost`, next.amount, typed);
     }
-    form.setValue("items.0.cost", next.amount, typed);
+    setTaken(true);
     form.setValue("date", next.boughtOn || today, typed);
     form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
   };
@@ -673,7 +683,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           <ExpenseChangeAlert
             change={preset.change}
             onTake={takeChange}
-            onDecided={() => form.setFocus("items.0.cost")}
+            onDecided={() => form.setFocus(`items.${Math.max(requestLine(), 0)}.cost`)}
           />
         ) : null}
         {refusal && preset ? (
@@ -770,6 +780,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             key={`installments-${resetKey}`}
             expectedTotal={total > 0 ? total : null}
             defaultDueOn={isCalendarDate(date) ? date : today}
+            showMismatch={taken}
           />
         ) : (
           <PaidFields

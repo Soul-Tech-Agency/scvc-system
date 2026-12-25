@@ -29,6 +29,7 @@ impl finance::PurchaseRequestDirectory for ProcurementPurchaseRequestDirectory {
                     number: request.number,
                     status: request.status,
                     item: request.item,
+                    version: request.version,
                 })
                 .collect(),
         )
@@ -42,7 +43,7 @@ mod tests {
     use super::*;
 
     #[sqlx::test]
-    async fn finance_gets_the_number_the_status_and_the_item_of_the_companys_requests(
+    async fn finance_gets_the_number_the_status_the_item_and_the_version_of_the_companys_requests(
         pool: PgPool,
     ) {
         procurement::migrate(&pool).await.unwrap();
@@ -51,7 +52,7 @@ mod tests {
             "INSERT INTO procurement.purchase_requests
                (id, company_id, year, sequence, requested_on, item, quantity, unit, requested_by,
                 status, version, created_at)
-             VALUES ($1, $2, 2026, 12, '2026-12-01', 'Cimento', 10, 'bag', 'Ana', 'quoting', 0,
+             VALUES ($1, $2, 2026, 12, '2026-12-01', 'Cimento', 10, 'bag', 'Ana', 'quoting', 7,
                      now())",
         )
         .bind(request)
@@ -71,6 +72,7 @@ mod tests {
                 number: "012/2026".to_string(),
                 status: "quoting".to_string(),
                 item: "Cimento".to_string(),
+                version: 7,
             }]
         );
         assert!(elsewhere.is_empty());

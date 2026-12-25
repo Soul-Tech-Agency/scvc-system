@@ -6,4 +6,5 @@ pub struct PurchaseRequestSummary {
     pub number: String,
     pub status: String,
     pub item: String,
+    pub version: i64,
 }

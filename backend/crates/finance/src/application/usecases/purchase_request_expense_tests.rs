@@ -43,6 +43,7 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         installments: installments(TOTAL),
         planting_id: None,
         purchase_request_id: Some(request),
+        purchase_request_version: None,
     }
 }
 
@@ -72,10 +73,27 @@ async fn register_purchase(
     register_purchase_in(kit, request, kit.category("Combustível").id()).await
 }
 
+async fn register_purchase_seen(
+    kit: &Kit,
+    request: Uuid,
+    version: Option<i64>,
+) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+    register_purchase_with(kit, request, kit.category("Combustível").id(), version).await
+}
+
 async fn register_purchase_in(
     kit: &Kit,
     request: Uuid,
     category_id: Uuid,
+) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+    register_purchase_with(kit, request, category_id, None).await
+}
+
+async fn register_purchase_with(
+    kit: &Kit,
+    request: Uuid,
+    category_id: Uuid,
+    version: Option<i64>,
 ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
     RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
@@ -93,6 +111,7 @@ async fn register_purchase_in(
                 installments: Some(installments(TOTAL)),
                 paid_from: None,
                 purchase_request_id: Some(request),
+                purchase_request_version: version,
             },
         )
         .await
@@ -434,6 +453,7 @@ async fn an_unknown_or_foreign_request_is_not_found() {
             number: "001/2026".to_string(),
             status: "bought".to_string(),
             item: "Prego".to_string(),
+            version: 3,
         },
     );
 
@@ -464,6 +484,44 @@ async fn a_request_not_bought_is_refused_by_both_registers() {
     );
     assert_eq!(refused(register_purchase(&kit, request).await), expected);
     assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn a_request_changed_since_the_version_sent_is_refused_by_both_registers() {
+    let kit = Kit::new();
+    let request = kit.purchase_request("012/2026", "bought");
+    let waiting = kit.purchase_request("013/2026", "approved");
+    let title = |request, version| RegisterTitleRequest {
+        purchase_request_version: version,
+        ..payable(&kit, request)
+    };
+    let expected = (
+        "purchase_request_changed",
+        "Atualize o pedido e tente de novo.".to_string(),
+    );
+
+    for stale in [2, 4] {
+        assert_eq!(
+            refused(register_title(&kit, &kit.owner(), title(request, Some(stale))).await),
+            expected
+        );
+        assert_eq!(
+            refused(register_purchase_seen(&kit, request, Some(stale)).await),
+            expected
+        );
+    }
+    assert_eq!(
+        refused(register_title(&kit, &kit.owner(), title(waiting, Some(2))).await).0,
+        "purchase_request_not_bought"
+    );
+    assert_eq!(kit.store.commits(), 0);
+
+    register_title(&kit, &kit.owner(), title(request, Some(3)))
+        .await
+        .unwrap();
+    register_purchase_seen(&kit, kit.purchase_request("014/2026", "bought"), Some(3))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
