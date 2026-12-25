@@ -676,6 +676,7 @@ pub async fn register(
     path = "/titles",
     operation_id = "finance_title_list",
     tag = "finance",
+    description = "The titles only. What the company owes, credit cards' bills included, is `GET /payables` (`finance_payable_list`).",
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(

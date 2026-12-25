@@ -1,5 +1,12 @@
+use shared_kernel::events::ActionPerformed;
+
 use super::*;
 use crate::application::ports::fakes::owner_count::FakeOwnerCount;
+use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+use crate::application::usecases::fixtures::inbox;
+use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::export::export_company;
+use crate::infra::database::queries::find_payroll_record_ids;
 
 const CONFLICT: &str = "O valor em aberto desta fatura mudou. Confira e tente de novo.";
 
@@ -791,4 +798,188 @@ async fn paying_and_undoing_need_their_permissions_and_company(pool: PgPool) {
     assert_eq!(other.error(Method::POST, &pay, Some(body)).await, missing);
     assert_eq!(other.error(Method::DELETE, &undo, None).await, missing);
     assert_eq!(api.count("card_bill_payments").await, 1);
+}
+
+/// A card with a purchase in two installments paid by a payroll title, a debt it already had,
+/// a payment undone and a payment with interest.
+async fn used_card(api: &Api, bank: &Value) -> (Value, Value) {
+    let card = api
+        .credit_card(
+            bank,
+            NewCard {
+                opening: &[("2026-01-01", 700)],
+                ..NewCard::default()
+            },
+        )
+        .await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 2).await;
+    let bill = api.bill_due(&card, "2026-03-05").await;
+    let undone = api.pay(&bill, payment(bank, 100, 500, "2026-03-04")).await;
+    api.owner(Method::DELETE, &at("card-bill-payments", &undone), None)
+        .await;
+    let mut body = payment(bank, 500, 500, "2026-03-05");
+    body["interest"] = json!(30);
+    body["interest_category_id"] = json!(api.category("Energia").await);
+    api.pay(&bill, body).await;
+    (card, bought)
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_43_the_export_has_the_cards_bills_and_payments(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let (card, bought) = used_card(&api, &bank).await;
+    let account = card["credit"]["account_id"].as_str().unwrap();
+
+    let files = export_company(&pool, api.company_id).await.unwrap();
+    let lines = |path: &str| -> Vec<String> {
+        let entry = files.iter().find(|entry| entry.path() == path).unwrap();
+        String::from_utf8(entry.bytes().to_vec())
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect()
+    };
+
+    let cards = lines("financeiro/cartoes.csv");
+    assert_eq!(cards.len(), 1);
+    assert!(cards[0].starts_with(&format!("{};Cartão Exemplo;Crédito;", id(&card))));
+    assert!(
+        cards[0].contains(&format!(";;{account};01/01/2026;")),
+        "{}",
+        cards[0]
+    );
+    assert_eq!(
+        lines("financeiro/fechamento_dos_cartoes.csv")[0]
+            .split(';')
+            .skip(2)
+            .collect::<Vec<_>>(),
+        ["25", "5"]
+    );
+    assert_eq!(lines("financeiro/faturas_dos_cartoes.csv").len(), 2);
+    assert!(
+        lines("financeiro/faturas_dos_cartoes.csv")
+            .iter()
+            .any(|line| line.contains(";05/03/2026;5,00;5,00;0,00;0,00;0,00;"))
+    );
+    let entries = lines("financeiro/lancamentos_das_faturas.csv");
+    assert_eq!(entries.len(), 3);
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|line| line.contains(";Compra;"))
+            .count(),
+        2
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|line| line.contains(";Valor já devido;;1;"))
+    );
+    let payments = lines("financeiro/pagamentos_das_faturas.csv");
+    assert_eq!(payments.len(), 2);
+    assert_eq!(
+        payments.iter().filter(|line| line.ends_with(';')).count(),
+        1
+    );
+    assert!(lines("financeiro/saldos_passados_entre_faturas.csv").is_empty());
+    let settlement = lines("financeiro/baixas.csv")
+        .into_iter()
+        .find(|line| line.starts_with(&id(&bought)))
+        .unwrap();
+    assert!(settlement.ends_with(&format!(";{}", id(&card))));
+    assert_eq!(
+        lines("financeiro/lancamentos.csv")
+            .iter()
+            .filter(|line| line.contains(";Pagamento de fatura;"))
+            .count(),
+        4
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_43_the_companys_purge_takes_its_cards_and_no_one_elses(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    used_card(&api, &bank).await;
+    api.close(&bank["id"], "2026-03-01", "counted").await;
+    let purged = api.company_id;
+    let other = super::api(&pool).await;
+    let bank = other.paying_bank().await;
+    used_card(&other, &bank).await;
+    let repository = PgCompanyDataRepository::new(pool.clone());
+    let counts = repository.count(purged).await.unwrap();
+    assert_eq!(
+        (
+            counts.credit_cards,
+            counts.card_bills,
+            counts.card_entries,
+            counts.card_bill_payments
+        ),
+        (1, 2, 2, 2)
+    );
+
+    let done = repository
+        .purge(
+            purged,
+            &ActionPerformed::new(
+                &Actor::user(None, api.user_id, purged, true, BTreeSet::new()),
+                "finance.company_purged",
+                "company",
+                purged,
+            ),
+            &inbox("finance.company_purged"),
+        )
+        .await
+        .unwrap();
+
+    assert!(done);
+    assert!(repository.count(purged).await.unwrap().is_empty());
+    for table in ["card_installments", "credit_card_terms", "credit_cards"] {
+        assert_eq!(api.count(table).await, 0, "{table}");
+        assert_ne!(other.count(table).await, 0, "{table}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payroll_title_paid_by_card_is_known_with_its_entry(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let (_, bought) = used_card(&api, &bank).await;
+    let entries: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance.card_entries WHERE company_id = $1 AND kind = 'purchase'",
+    )
+    .bind(api.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        find_payroll_record_ids(&pool, api.company_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true WHERE id =
+           (SELECT t.category_id FROM finance.titles t WHERE t.id = $1)",
+    )
+    .bind(
+        bought["title_id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap(),
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let found = find_payroll_record_ids(&pool, api.company_id)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(found.contains(&entries[0]));
+    assert!(found.contains(&id(&bought).parse().unwrap()));
 }

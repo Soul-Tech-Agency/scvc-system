@@ -43,7 +43,7 @@ Money in or out of an account.
 
 - `AccountKind`: `Bank`, `Cash` or `Card` (Cartão, ADR 0025 S2). Stored as `bank` / `cash` / `card`. A card is an ordinary account: no bill, closing or due day (#47); it counts in the receiving capacity "Caixa" like any account; paying the bill is a transfer from a bank account to the card. Migration `20261111170000_allow_card_accounts` is forward-fix only once the first card row exists: its down refuses while any card exists (soft-removed included), and an older binary cannot decode `card`, so a rollback of the app means removing or fixing the card first.
 - `CashDirection`: `In` or `Out`. Stored as `in` / `out`.
-- `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, `Transfer(transfer_id)`, or `Intercompany(payment_id)`. Stored as `origin` (`manual` / `settlement` / `transfer` / `intercompany`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
+- `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, `Transfer(transfer_id)`, `Intercompany(payment_id)`, or `CardBill(payment_id)` (either side of a card bill's payment, `docs/card-bills.md`). Stored as `origin` (`manual` / `settlement` / `transfer` / `intercompany` / `card_bill`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
 
 ## Usecases
 

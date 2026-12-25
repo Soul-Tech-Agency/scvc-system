@@ -1,6 +1,65 @@
-# Card bills: the tables and their guards
+# Credit cards and their bills
 
-The database of credit cards and their bills (ADR 0053, D4, D5 and D7, #146). No route, usecase or repository reads or writes these tables yet, and a credit card can't be registered. An account of kind `card` without a `credit_cards` row behaves as before.
+A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D2, D4, D7, #146). **Not offered yet:** `POST /cards` refuses `kind: credit` (422 `invalid`) until refunds, labels and cards between companies are in the same release (`CREDIT_CARDS_OFFERED` in `usecases/card/mod.rs`); the tests call the usecase directly. An account of kind `card` without a `credit_cards` row behaves as before.
+
+## Money
+
+- **A purchase is one expense, on its date.** It settles its title in full with one settlement and one transaction on the card's account; the installments only say in which bills it falls.
+- **Paying a bill is no expense.** It moves money from a bank or cash account to the card. The interest is one: a manual transaction with its own category, out of the same account, on the same day.
+- **The bills are the balance.** The sum of what the card's bills have open, less the credit left, is minus the balance of the card's account.
+- What the company owes on cards is `GET /payables` with the payable titles, and `meta.totals.cards_owed` of `GET /accounts`; the balance of a card with bills is not in the accounts' total balance.
+
+## Bills
+
+- A bill is named by the month it closes in. The closing and due days come from the terms in force in that month (`credit_card_terms`); a day the month doesn't have is its last one, and the due date is the first due day after the closing.
+- A purchase enters the first bill that closes after its date, the installments one per month from there. The cents left over go to the first installment.
+- A credit left in a bill reduces the next ones, in order.
+- State: `open` until its closing day, then `closed`, `partially_paid`, `overdue` (after its due date with something open) or `paid`.
+
+## Usecases
+
+| Usecase | Who can | Rules |
+|---|---|---|
+| register a credit card | owner or `account:create` | creates its account of kind `card` with the same name; closing day, due day, the day the bills start (`controlled_from`), an optional limit, and what each bill already owed |
+| change or remove it | owner or `account:update` / `account:delete` | only by `/cards`; new days start at the bill after the current one; removed only with nothing owed |
+| pay a title with it | owner or `settlement:create` | `card_id` with `installments` (1 to 99) in `POST /settlements`; never dated before `controlled_from`; reversed only while none of its bills has a payment, and never corrected |
+| bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments |
+| payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
+| pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
+| undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself |
+| bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
+
+Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`).
+
+## Closing the card's month
+
+- The owner types the printed total; it must equal the bill's total less the credit it received (`compared_source: bill`). A month with no bill gets an empty one first. The card's balance isn't compared.
+- After it, nothing enters, leaves or moves in that bill, and no purchase dated in that month is recorded or reversed. It can still be paid, and a payment undone, unless undoing would change the credit of a checked bill.
+
+## Errors
+
+| Code | Status | Message |
+|---|---|---|
+| `card_before_start` | 422 | Este cartão tem faturas a partir de {data}. Para acertar algo de antes, lance um encargo ou um reembolso na fatura. |
+| `card_has_bills` | 422 | Este cartão tem faturas. Para usar o cartão, estorne e lance de novo escolhendo o cartão. |
+| `card_has_bills` | 422 | Esta conta é de um cartão de crédito. Altere ou remova pelo cartão. |
+| `card_has_balance` | 422 | O cartão ainda tem valor em fatura. Quite as faturas antes de remover. |
+| `card_bill_has_payment` | 422 | A fatura que vence em {data} já tem pagamento. Estorne o pagamento da fatura antes. |
+| `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
+| `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
+| `transaction_of_card_bill` | 422 | Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover. |
+| `counted_balance_differs` | 422 | O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar. |
+| `conflict` | 409 | O valor em aberto desta fatura mudou. Confira e tente de novo. |
+
+## Concurrency
+
+The lock order, after the company's month keys and the names' key: the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its `credit_cards` first.
+
+## Export, purge, assistant
+
+- Files, in `financeiro/`: `cartoes.csv` ends with the card's account, start and limit; `fechamento_dos_cartoes.csv`, `faturas_dos_cartoes.csv`, `lancamentos_das_faturas.csv`, `pagamentos_das_faturas.csv` and `saldos_passados_entre_faturas.csv`.
+- The company's purge deletes the tables below, children first.
+- The assistant reads bills and payables. A bill with a payroll purchase comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying and undoing stay closed to it until their previews exist.
 
 ## Tables
 

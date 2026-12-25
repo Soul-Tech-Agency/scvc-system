@@ -366,7 +366,7 @@ pub async fn get(
         (status = 403, description = "Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another account or card has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

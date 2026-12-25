@@ -52,6 +52,22 @@ export interface paths {
         patch: operations["finance_account_update"];
         trace?: never;
     };
+    "/accounts/{id}/bill-to-close/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_card_bill_to_close"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{id}/close-settings": {
         parameters: {
             query?: never;
@@ -644,6 +660,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/card-bill-payments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_card_bill_payment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/card-bills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_card_bill_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/card-bills/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Pays all or part of a credit card's bill from a bank or cash account. It is no expense: the purchases already are; only `interest` is one. */
+        post: operations["finance_card_bill_pay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cards": {
         parameters: {
             query?: never;
@@ -674,8 +739,24 @@ export interface paths {
         delete: operations["finance_card_remove"];
         options?: never;
         head?: never;
-        /** @description Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. */
+        /** @description Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills. */
         patch: operations["finance_card_update"];
+        trace?: never;
+    };
+    "/cards/{id}/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_card_bill_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/categories": {
@@ -3576,6 +3657,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Contas a pagar: what the company owes, the payable titles and the credit cards' bills together. A bill is no expense: the purchases in it already are. */
+        get: operations["finance_payable_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/allocations": {
         parameters: {
             query?: never;
@@ -6241,6 +6339,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description The titles only. What the company owes, credit cards' bills included, is `GET /payables` (`finance_payable_list`). */
         get: operations["finance_title_list"];
         put?: never;
         post: operations["finance_title_register"];
@@ -6636,6 +6735,8 @@ export interface components {
              * @example 2026-10
              */
             first_close_month: string | null;
+            /** @description The account of a credit card with bills, which changes only through its card (ADR 0053) */
+            has_bills: boolean;
             has_transactions: boolean;
             /** Format: uuid */
             id: string;
@@ -6670,7 +6771,17 @@ export interface components {
         };
         AccountListBody: {
             data: components["schemas"]["AccountData"][];
-            meta: components["schemas"]["PageMeta"];
+            meta: components["schemas"]["AccountListMeta"];
+        };
+        AccountListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+            /** @description Of the whole company, not of the page */
+            totals: components["schemas"]["AccountTotalsData"];
         };
         AccountPeriodCloseBody: {
             data: components["schemas"]["AccountPeriodCloseData"];
@@ -6683,7 +6794,7 @@ export interface components {
             closed_by_name: string | null;
             /** Format: int64 */
             compared_balance_cents: number;
-            /** @description `ledger`, `typed` or `counted` */
+            /** @description `ledger`, `typed`, `counted` or `bill` (the printed total of a credit card's bill) */
             compared_source: string;
             /** Format: uuid */
             id: string;
@@ -6693,6 +6804,20 @@ export interface components {
             month_closed: boolean;
             /** Format: int64 */
             system_balance_cents: number;
+        };
+        AccountTotalsData: {
+            /**
+             * Format: int64
+             * @description Every account's balance added up, without the credit cards with bills
+             * @example 35000000
+             */
+            balance: number;
+            /**
+             * Format: int64
+             * @description What each credit card with bills owes, added up; a card in credit doesn't lower it
+             * @example 120000
+             */
+            cards_owed: number;
         };
         ActionBody: {
             /** Format: date */
@@ -7482,6 +7607,149 @@ export interface components {
             /** @example Não precisa mais */
             reason: string;
         };
+        /** @description A credit card's bill. The printed total is `total - credit_in` */
+        CardBillData: {
+            /** Format: uuid */
+            card_id: string;
+            /** @example Cartão Exemplo */
+            card_name: string;
+            /** Format: date */
+            closes_on: string;
+            /**
+             * Format: int64
+             * @description The credit received from the bill before
+             */
+            credit_in: number;
+            /** Format: date */
+            due_on: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** Format: int64 */
+            paid: number;
+            /**
+             * @description `open`, `closed`, `paid`, `partially_paid` or `overdue`
+             * @example open
+             */
+            state: string;
+            /**
+             * Format: int64
+             * @description Taken to the next bills
+             */
+            taken: number;
+            /** Format: int64 */
+            total: number;
+        };
+        CardBillDetailBody: {
+            data: components["schemas"]["CardBillDetailData"];
+        };
+        CardBillDetailData: {
+            bill: components["schemas"]["CardBillData"];
+            /**
+             * @description The purchases and the other entries, reversed ones included; `null` only for the
+             *     assistant, on a bill with a payroll line
+             */
+            lines: components["schemas"]["CardBillLineData"][] | null;
+            /** @description `true` only for the assistant, on a bill with a payroll line */
+            lines_restricted: boolean;
+            /** @description Reversed ones included */
+            payments: components["schemas"]["CardBillPaymentData"][];
+        };
+        CardBillLineData: {
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            amount: number;
+            /** @example Energia */
+            description: string;
+            /** Format: uuid */
+            entry_id: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            installment: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            installments: number;
+            /**
+             * @description `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
+             * @example purchase
+             */
+            kind: string;
+            /**
+             * Format: date
+             * @description `null` for what was already owed when the card started
+             */
+            occurred_on: string | null;
+            reversed: boolean;
+            /** Format: uuid */
+            settlement_id: string | null;
+            /** Format: uuid */
+            title_id: string | null;
+        };
+        CardBillListBody: {
+            data: components["schemas"]["CardBillData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        CardBillPaymentBody: {
+            data: components["schemas"]["CardBillPaymentData"];
+        };
+        CardBillPaymentData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Banco Exemplo */
+            account_name: string;
+            /**
+             * Format: int64
+             * @description Without the interest
+             */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The expense paid with it, 0 without one
+             */
+            interest: number;
+            /** Format: date */
+            paid_on: string;
+            reversed: boolean;
+        };
+        CardBillToCloseBody: {
+            data: components["schemas"]["CardBillToCloseData"];
+        };
+        CardBillToCloseData: {
+            /** Format: date */
+            closes_on: string;
+            /**
+             * Format: int64
+             * @description The credit received from the bill before
+             */
+            credit_in: number;
+            /**
+             * Format: int64
+             * @description What the printed bill must show: `total - credit_in`; it may be negative
+             */
+            figure: number;
+            /** @example 2026-01 */
+            month: string;
+            /** @description The entries dated from `closes_on` to the month's end: they are on a later bill */
+            not_printed: components["schemas"]["CardBillLineData"][];
+            /**
+             * Format: date
+             * @description The due date of the bill they are on
+             */
+            not_printed_due_on: string | null;
+            /** Format: int64 */
+            not_printed_total: number;
+            /** Format: int64 */
+            total: number;
+        };
         CardBody: {
             data: components["schemas"]["CardData"];
         };
@@ -7492,6 +7760,7 @@ export interface components {
             bank_account_name: string;
             /** @example Bandeira Exemplo */
             brand: string;
+            credit: components["schemas"]["CreditData"] | null;
             /** Format: uuid */
             id: string;
             /** @example debit */
@@ -8856,6 +9125,39 @@ export interface components {
             kind: components["schemas"]["KindData"];
             /** @example Contrato de compra de grãos */
             name: string;
+        };
+        CreditData: {
+            /** Format: uuid */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description The limit less everything owed; negative above the limit
+             */
+            available: number | null;
+            /**
+             * Format: int32
+             * @description The latest days; after a change they hold from the bill after the current one
+             * @example 25
+             */
+            closing_day: number;
+            /**
+             * Format: int64
+             * @description What the card has in credit, zero when it owes: `owed - credit` is minus the account's balance
+             */
+            credit: number;
+            current_bill: components["schemas"]["CardBillData"] | null;
+            /**
+             * Format: int32
+             * @example 5
+             */
+            due_day: number;
+            /** Format: int64 */
+            limit: number | null;
+            /**
+             * Format: int64
+             * @description What is owed, never below zero
+             */
+            owed: number;
         };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
@@ -12076,6 +12378,19 @@ export interface components {
             id: string;
             kind: string;
         };
+        /** @description What was already owed on a bill when the card started; not an expense */
+        OpeningDebtBody: {
+            /**
+             * Format: int64
+             * @example 15000
+             */
+            amount: number;
+            /**
+             * @description The calendar month the bill closes in, `yyyy-MM`
+             * @example 2026-01
+             */
+            month: string;
+        };
         OpeningListBody: {
             data: components["schemas"]["OpeningData"][];
         };
@@ -12671,8 +12986,58 @@ export interface components {
             offset?: number | null;
             path: string;
         };
+        PayCardBillBody: {
+            /**
+             * Format: uuid
+             * @description The bank or cash account that pays
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Without the interest
+             * @example 100000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description What the screen showed as open: another value now answers 409, so nothing is paid twice
+             * @example 100000
+             */
+            expected_open_amount: number;
+            /**
+             * Format: int64
+             * @description An expense of its own, beside the payment
+             * @example 0
+             */
+            interest?: number;
+            /**
+             * Format: uuid
+             * @description Required with `interest`: an expense category
+             */
+            interest_category_id?: string | null;
+            /**
+             * Format: date
+             * @description The day the money left the account
+             * @example 2026-02-05
+             */
+            paid_on: string;
+        };
+        /** @description Exactly one of `title` and `bill` is not `null`, as `type` says */
+        PayableData: {
+            bill: components["schemas"]["CardBillData"] | null;
+            title: components["schemas"]["TitleData"] | null;
+            /**
+             * @description `title` or `card_bill`
+             * @example card_bill
+             */
+            type: string;
+        };
         PayableLine: components["schemas"]["TitleLine"] & {
             purchase: components["schemas"]["PayablePurchaseData"] | null;
+        };
+        PayableListBody: {
+            data: components["schemas"]["PayableData"][];
+            meta: components["schemas"]["TitleListMeta"];
         };
         /**
          * @description Only for origin `purchase` (AC-29): the gross value, the taxes withheld as registered, and the
@@ -13816,6 +14181,17 @@ export interface components {
             cash: number;
             /**
              * Format: int64
+             * @description With `cash_on_cards`, the two parts of `cash`: the first less the second. Both `null`
+             *     without `account:read`
+             */
+            cash_in_accounts: number | null;
+            /**
+             * Format: int64
+             * @description What the cards owe, card by card, never below zero
+             */
+            cash_on_cards: number | null;
+            /**
+             * Format: int64
              * @example 24200000
              */
             contracts_to_deliver: number;
@@ -14190,11 +14566,12 @@ export interface components {
         RegisterCardBody: {
             /**
              * Format: uuid
-             * @description The account of kind `bank` the card debits
+             * @description The account of kind `bank` the card debits, or that pays its bills
              */
             bank_account_id: string;
             /** @example Bandeira Exemplo */
             brand: string;
+            credit?: components["schemas"]["RegisterCreditBody"] | null;
             /**
              * @description `debit`
              * @example debit
@@ -14298,6 +14675,30 @@ export interface components {
             kind: string;
             /** @example Silo 3 */
             name?: string | null;
+        };
+        RegisterCreditBody: {
+            /**
+             * Format: int32
+             * @example 25
+             */
+            closing_day: number;
+            /**
+             * Format: date
+             * @description No purchase is dated before it
+             */
+            controlled_from: string;
+            /**
+             * Format: int32
+             * @description Up to the closing day, it is a day of the next month
+             * @example 5
+             */
+            due_day: number;
+            /**
+             * Format: int64
+             * @example 500000
+             */
+            limit?: number | null;
+            opening?: components["schemas"]["OpeningDebtBody"][];
         };
         RegisterDryerBody: {
             /** @example Secador 1 */
@@ -14916,7 +15317,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this debit card (ADR 0053 D3): `account_id` must be the bank account it debits now
+             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /**
@@ -14929,6 +15330,12 @@ export interface components {
              * @example 1
              */
             installment_number: number;
+            /**
+             * Format: int32
+             * @description On a credit card only: in how many bills the payment falls, one when absent
+             * @example 3
+             */
+            installments?: number | null;
             /**
              * Format: int64
              * @example 0
@@ -16497,6 +16904,22 @@ export interface components {
              */
             withdrawal_markup_per_sack: number;
         };
+        SettlementBillData: {
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            amount: number;
+            /** Format: uuid */
+            bill_id: string;
+            /** Format: date */
+            due_on: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment: number;
+        };
         SettlementBody: {
             data: components["schemas"]["SettlementData"];
         };
@@ -16510,6 +16933,8 @@ export interface components {
             account_name: string | null;
             /** Format: int64 */
             amount: number;
+            /** @description Where each installment fell on a credit card's bills; empty without one */
+            bills: components["schemas"]["SettlementBillData"][];
             card: components["schemas"]["PaymentCardData"] | null;
             /** Format: date-time */
             created_at: string;
@@ -17248,7 +17673,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer` or `intercompany`
+             * @description `manual`, `settlement`, `transfer`, `intercompany` or `card_bill` (the payment of a credit card's bill)
              * @example settlement
              */
             origin: string;
@@ -18209,7 +18634,7 @@ export interface components {
             category_name: string | null;
             /** Format: uuid */
             counterpart_account_id: string | null;
-            /** @description The other side's account name on a transfer side, also when that account was removed */
+            /** @description The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed */
             counterpart_account_name: string | null;
             /** Format: date-time */
             created_at: string;
@@ -18224,7 +18649,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)
              * @example manual
              */
             origin: string;
@@ -18368,10 +18793,27 @@ export interface components {
             bank_account_id?: string | null;
             brand?: string | null;
             /**
+             * Format: int32
+             * @description Credit card: from the bill after the current one
+             * @example 25
+             */
+            closing_day?: number | null;
+            /**
+             * Format: int32
+             * @description Credit card: from the bill after the current one
+             * @example 5
+             */
+            due_day?: number | null;
+            /**
              * @description The last 4 digits only
              * @example 0000
              */
             last_digits?: string | null;
+            /**
+             * Format: int64
+             * @description Credit card: `null` clears it
+             */
+            limit?: number | null;
             name?: string | null;
             /**
              * Format: int64
@@ -19950,7 +20392,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`) */
+            /** @description The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20045,7 +20487,93 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`) */
+            /** @description The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_bill_to_close: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit card's own account */
+                id: string;
+                /**
+                 * @description The month, `yyyy-MM`
+                 * @example 2026-01
+                 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the owner compares with the printed bill before closing the month. Without a bill in the month, `total` is 0 and `credit_in` is what the last bill before it passes on. Nothing is written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBillToCloseBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live account in the company, or one without bills (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `month` malformed or outside 2000 to 2100 (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20233,7 +20761,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100) */
+            /** @description `period_not_reconciled`; `counted_balance_differs` (a credit card with bills compares the printed total, `counted_balance_cents`, with the bill's); `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -20430,7 +20958,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`) */
+            /** @description The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`), or it is a credit card's own account (`card_has_bills`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24025,6 +24553,260 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_card_bill_payment_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversed, with its interest: the bill owes the amount again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company, or already reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The payment or the card changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_bill_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The bill's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill, its lines and its payments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBillDetailBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such bill in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_bill_pay: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The bill's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayCardBillBody"];
+            };
+        };
+        responses: {
+            /** @description The payment only, never the bill */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBillPaymentBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The bill, the account or the category doesn't exist in the company, or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_card_list: {
         parameters: {
             query?: {
@@ -24169,7 +24951,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, or an account that is not of kind `bank` */
+            /** @description Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24329,6 +25111,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description A credit card with something owed or in credit (`card_has_balance`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -24414,7 +25205,93 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), as in `POST /cards` */
+            /** @description Invalid data (`invalid`, with `field`), as in `POST /cards`; the days or the limit of a debit card */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_bill_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit card's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The credit card's bills, latest first. A bill is what the card charges in a month; it is no expense */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBillListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit card in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46686,6 +47563,114 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_payable_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                partner_id?: string;
+                category_id?: string;
+                /** @example open */
+                status?: string;
+                /** @example 2026-03-01 */
+                from?: string;
+                /** @example 2026-03-31 */
+                to?: string;
+                /** @example purchase */
+                origin?: string;
+                origin_id?: string;
+                planting_id?: string;
+                /**
+                 * @description `with`: every active payment has a receipt; `without`: some active payment has none
+                 *     (a title without payments is in neither)
+                 * @example without
+                 */
+                receipt?: string;
+                /**
+                 * @description `with` or `without` a nota fiscal (attached, issued for the sale, or imported)
+                 * @example without
+                 */
+                invoice?: string;
+                /** @description `true`: a receipt's amount differs from its active payments */
+                mismatch?: boolean;
+                /** @description `false` leaves payroll accounts out (the documents' target picker without Folha) */
+                payroll?: boolean;
+                /**
+                 * @description Searches the description, case-insensitively
+                 * @example energia
+                 */
+                q?: string;
+                /** @description `true`: only the titles with a live "Não cobrado" or "Perdoado pelo credor" (#140) */
+                not_charged?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, document, payroll or "Não cobrar" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayableListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, status, origin, or period (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     payroll_allocation_list: {
         parameters: {
             query: {
@@ -61145,7 +62130,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title, the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`) */
+            /** @description The title, the account or the card doesn't exist in the company, or was removed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -61154,7 +62139,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id` (`card_account_changed`) */
+            /** @description The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -61163,7 +62148,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than the installment still owes (`settlement_exceeds_installment`), a date before the account's opening, or invalid data (`invalid`, with `field`) */
+            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -61325,7 +62310,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}` */
+            /** @description Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`), or in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -61419,7 +62404,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
+            /** @description A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
             422: {
                 headers: {
                     [name: string]: unknown;

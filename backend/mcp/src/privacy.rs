@@ -285,9 +285,14 @@ pub fn filter_employees(
             return Err(UNAVAILABLE);
         }
         if let Some(items) = body["data"].as_array_mut() {
-            items.retain(|record| !is_payroll_record(record));
+            items.retain(|record| {
+                !is_payroll_record(record) && !is_payroll_record(&record["title"])
+            });
         }
-        if operation_id == "finance_title_list"
+        if operation_id == "finance_card_bill_get" {
+            restrict_bill_lines(&mut body["data"], employees);
+        }
+        if lists_titles(operation_id)
             && !employees.payroll.is_empty()
             && let Some(meta) = body["meta"].as_object_mut()
         {
@@ -350,9 +355,26 @@ pub fn is_payroll_record(record: &Value) -> bool {
     record["origin"] == "employee_payment" || record["payroll"] == true
 }
 
+/// The lists of titles: `finance_payable_list` follows every rule of `finance_title_list`
+/// (ADR 0053).
+fn lists_titles(operation_id: &str) -> bool {
+    matches!(operation_id, "finance_title_list" | "finance_payable_list")
+}
+
+/// A card's bill with a payroll purchase keeps only its figures (ADR 0053): none of its lines
+/// is shown, as the ones left would tell which one is missing.
+fn restrict_bill_lines(bill: &mut Value, employees: &Employees) {
+    if employees.names_payroll(&bill["lines"])
+        && let Some(fields) = bill.as_object_mut()
+    {
+        fields.insert("lines".to_owned(), Value::Null);
+        fields.insert("lines_restricted".to_owned(), Value::Bool(true));
+    }
+}
+
 /// A title list asking for the employees' pay or the payroll (AC-8c).
 pub fn asks_for_payroll(operation_id: &str, query: &Map<String, Value>) -> bool {
-    operation_id == "finance_title_list"
+    lists_titles(operation_id)
         && (query.get("origin").and_then(Value::as_str) == Some("employee_payment")
             || matches!(query.get("payroll"), Some(value) if value == true || value == "true"))
 }
@@ -410,6 +432,13 @@ fn name_payee_less_titles(operation_id: &str, body: &mut Value) {
         "finance_title_list" => {
             if let Some(items) = body["data"].as_array_mut() {
                 items.iter_mut().for_each(name_missing_payee);
+            }
+        }
+        "finance_payable_list" => {
+            if let Some(items) = body["data"].as_array_mut() {
+                items
+                    .iter_mut()
+                    .for_each(|item| name_missing_payee(&mut item["title"]));
             }
         }
         "finance_title_get" => name_missing_payee(&mut body["data"]),
@@ -798,6 +827,63 @@ mod tests {
             "finance_title_list",
             &query(json!({ "payroll": false }))
         ));
+    }
+
+    #[test]
+    fn contas_a_pagar_follows_the_rules_of_the_title_list() {
+        let mut employees = employees();
+        employees.add_payroll(&[json!("t2")], &[]);
+        let bill = json!({ "type": "card_bill", "title": null,
+            "bill": { "id": "b1", "card_name": "Cartão Exemplo", "open_amount": 900 } });
+        let mut body = json!({
+            "data": [
+                { "type": "title", "bill": null,
+                  "title": { "id": "t1", "partner_id": null, "partner_name": null } },
+                { "type": "title", "bill": null, "title": { "id": "t2" } },
+                { "type": "title", "bill": null, "title": { "id": "t3", "payroll": true } },
+                bill,
+            ],
+            "meta": { "total": 4, "totals": { "open_amount": 1 } }
+        });
+
+        apply("finance_payable_list", &mut body, &employees).unwrap();
+
+        assert_eq!(body["data"].as_array().unwrap().len(), 2, "{body}");
+        assert_eq!(body["data"][0]["title"]["partner_name"], NO_PAYEE);
+        assert_eq!(body["data"][1], bill);
+        assert!(body["meta"].get("totals").is_none());
+        let query = json!({ "payroll": true });
+        assert!(asks_for_payroll(
+            "finance_payable_list",
+            query.as_object().unwrap()
+        ));
+    }
+
+    #[test]
+    fn a_bill_with_a_payroll_purchase_keeps_only_its_figures() {
+        let mut employees = employees();
+        employees.add_payroll(&[json!("t2")], &[]);
+        let bill = |title: &str| {
+            json!({ "data": {
+                "id": "b1", "total": 900, "payments": [{ "id": "y1", "amount": 100 }],
+                "lines": [
+                    { "entry_id": "n1", "title_id": "t1", "amount": 400 },
+                    { "entry_id": "n2", "title_id": title, "amount": 500 }
+                ]
+            } })
+        };
+        let mut hidden = bill("t2");
+        let mut shown = bill("t3");
+
+        apply("finance_card_bill_get", &mut hidden, &employees).unwrap();
+        apply("finance_card_bill_get", &mut shown, &employees).unwrap();
+
+        assert_eq!(
+            hidden["data"],
+            json!({ "id": "b1", "total": 900, "payments": [{ "id": "y1", "amount": 100 }],
+                    "lines": null, "lines_restricted": true })
+        );
+        assert_eq!(shown, bill("t3"));
     }
 
     #[test]

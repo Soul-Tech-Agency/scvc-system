@@ -1,4 +1,5 @@
 mod contract_attachments;
+mod credit_cards;
 mod documents;
 mod labels;
 mod partner_attachments;
@@ -158,6 +159,11 @@ async fn tables(
         waiver::reductions(&mut tx, company_id).await?,
         shareholder::reference_prices(&mut tx, company_id).await?,
         shareholder::bill_marks(&mut tx, company_id).await?,
+        credit_cards::terms(&mut tx, company_id).await?,
+        credit_cards::bills(&mut tx, company_id).await?,
+        credit_cards::entries(&mut tx, company_id).await?,
+        credit_cards::payments(&mut tx, company_id).await?,
+        credit_cards::carries(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
@@ -364,6 +370,9 @@ struct CardRow {
     bank_account_id: Uuid,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    account_id: Option<Uuid>,
+    controlled_from: Option<NaiveDate>,
+    limit_amount: Option<i64>,
 }
 
 async fn cards(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
@@ -376,13 +385,20 @@ async fn cards(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
         "Id da conta do banco",
         "Criado em",
         "Removido em",
+        "Id da conta do cartão",
+        "Controlado desde",
+        "Limite",
     ]);
     each_row(
         conn,
-        "SELECT id, kind, name, brand, last_digits, bank_account_id, created_at, deleted_at
-         FROM finance.cards
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT c.id, c.kind, COALESCE(c.name, a.name) AS name, c.brand, c.last_digits,
+                c.bank_account_id, c.created_at, c.deleted_at, k.account_id, k.controlled_from,
+                k.limit_amount
+         FROM finance.cards c
+         LEFT JOIN finance.credit_cards k ON k.card_id = c.id
+         LEFT JOIN finance.accounts a ON a.id = k.account_id
+         WHERE c.company_id = $1 AND c.id > $2
+         ORDER BY c.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -398,6 +414,9 @@ async fn cards(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
                 CsvField::uuid(row.bank_account_id),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                row.account_id.map(CsvField::uuid).unwrap_or_default(),
+                row.controlled_from.map(CsvField::date).unwrap_or_default(),
+                row.limit_amount.map(CsvField::money).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -760,9 +779,10 @@ async fn settlements(
         "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
                 s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
                 o.purpose, t.kind AS title_kind,
-                (SELECT m.card_id FROM finance.transactions x
-                 JOIN finance.transaction_cards m
+                (SELECT COALESCE(m.card_id, e.card_id) FROM finance.transactions x
+                 LEFT JOIN finance.transaction_cards m
                    ON m.transaction_id = x.id AND m.account_id = x.account_id
+                 LEFT JOIN finance.card_entries e ON e.transaction_id = x.id
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id
          FROM finance.settlements s
