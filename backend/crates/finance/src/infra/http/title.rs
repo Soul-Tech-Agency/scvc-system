@@ -620,7 +620,7 @@ pub struct TitleListQuery {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per title, sent again with every retry of the same request. For 7 days, the same key and body answer the title the first request saved, and save nothing")),
     request_body = RegisterTitleBody,
     responses(
-        (status = 200, description = "The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty; nothing is saved", body = TitleBody),
+        (status = 200, description = "The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty, and its amounts as if nothing was settled for a caller without `title:read`; nothing is saved", body = TitleBody),
         (status = 201, description = "The manual title, its installments numbered by due date", body = TitleBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),

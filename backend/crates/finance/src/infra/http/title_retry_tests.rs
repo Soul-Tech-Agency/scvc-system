@@ -14,7 +14,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::router;
+use super::{NotChargedPreviewKey, not_charged_router, router};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -77,7 +77,19 @@ impl Http {
             kit.ports.members.clone(),
             kit.ports.plantings.clone(),
             kit.storage.clone(),
-        );
+        )
+        .merge(not_charged_router(
+            pool.clone(),
+            kit.ports.partners.clone(),
+            kit.ports.products.clone(),
+            kit.ports.harvests.clone(),
+            kit.ports.tickets.clone(),
+            kit.ports.stock.clone(),
+            kit.ports.members.clone(),
+            kit.ports.plantings.clone(),
+            kit.storage.clone(),
+            NotChargedPreviewKey::new(&[3u8; 32]).unwrap(),
+        ));
         let http = Self {
             pool: pool.clone(),
             kit,
@@ -413,52 +425,94 @@ async fn without_the_header_every_request_saves_a_title(pool: PgPool) {
     assert_eq!(http.keys().await, 0);
 }
 
+async fn owner_posts(http: &Http, owner: &Actor, uri: &str, body: Value) -> Value {
+    let (status, body) = read(http.send(Method::POST, uri, owner, None, body).await).await;
+    assert!(status.is_success(), "{uri} {status} {body}");
+    body["data"].clone()
+}
+
+/// Pays the first installment with money and closes the second with "Não cobrar".
+async fn close(http: &Http, title: &Value) {
+    let owner = http.kit.owner();
+    let account = owner_posts(
+        http,
+        &owner,
+        "/accounts",
+        json!({ "name": "Caixa", "kind": "cash", "opening_balance": 1_000_000, "opening_on": "2026-01-01" }),
+    )
+    .await;
+    owner_posts(
+        http,
+        &owner,
+        "/settlements",
+        json!({
+            "title_id": title["id"],
+            "installment_number": 1,
+            "account_id": account["id"],
+            "amount": 20_000,
+            "settled_on": "2026-04-10"
+        }),
+    )
+    .await;
+    let uri = format!("/titles/{}/not-charged", title["id"].as_str().unwrap());
+    let mut body = json!({
+        "amount": 30_000,
+        "settled_on": today().to_string(),
+        "reason": "Combinado com o fornecedor.",
+        "version": 1
+    });
+    let preview = owner_posts(http, &owner, &format!("{uri}/preview"), body.clone()).await;
+    body["preview_token"] = preview["preview_token"].clone();
+    owner_posts(http, &owner, &uri, body).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_replay_after_a_settlement_shows_only_what_the_creation_shows(pool: PgPool) {
     let http = Http::new(&pool).await;
-    let (clerk, key, owner) = (http.clerk(), Uuid::now_v7(), http.kit.owner());
-    let (_, created) = http.post(&clerk, key, http.body()).await;
-    let (status, account) = read(
-        http.send(
-            Method::POST,
-            "/accounts",
-            &owner,
-            None,
-            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 1_000_000, "opening_on": "2026-01-01" }),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{account}");
-    let (status, settlement) = read(
-        http.send(
-            Method::POST,
-            "/settlements",
-            &owner,
-            None,
-            json!({
-                "title_id": created["data"]["id"],
-                "installment_number": 1,
-                "account_id": account["data"]["id"],
-                "amount": 20_000,
-                "settled_on": "2026-04-10"
-            }),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{settlement}");
+    let (clerk, key) = (http.clerk(), Uuid::now_v7());
+    let mut body = http.body();
+    body["partner_id"] = json!(http.kit.supplier);
+    let (_, created) = http.post(&clerk, key, body.clone()).await;
+    close(&http, &created["data"]).await;
 
-    let (status, again) = http.post(&clerk, key, http.body()).await;
+    let (status, again) = http.post(&clerk, key, body).await;
 
     assert_eq!(status, StatusCode::OK, "{again}");
-    assert_eq!(again["data"]["id"], created["data"]["id"]);
-    assert_eq!(again["data"]["settlements"], json!([]));
-    assert_eq!(again["data"]["not_charged"], json!([]));
-    let fields = |body: &Value| -> Vec<String> {
-        body["data"].as_object().unwrap().keys().cloned().collect()
+    assert_eq!(again["data"]["settled_amount"], 0);
+    assert_eq!(again["data"]["not_charged_amount"], 0);
+    assert_eq!(again["data"]["open_amount"], 50_000);
+    assert_eq!(again["data"]["status"], "open");
+    assert_eq!(again["data"]["has_settlements"], false);
+    let shown = |body: &Value| {
+        let mut data = body["data"].as_object().unwrap().clone();
+        assert!(data.remove("version").is_some() && data.remove("created_at").is_some());
+        data
     };
-    assert_eq!(fields(&again), fields(&created));
+    assert_eq!(shown(&again), shown(&created));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replay_by_who_reads_titles_shows_what_was_settled(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let clerk = user(
+        Uuid::now_v7(),
+        http.kit.company_id,
+        &["title:create", "title:read"],
+    );
+    let key = Uuid::now_v7();
+    let mut body = http.body();
+    body["partner_id"] = json!(http.kit.supplier);
+    let (_, created) = http.post(&clerk, key, body.clone()).await;
+    close(&http, &created["data"]).await;
+
+    let (status, again) = http.post(&clerk, key, body).await;
+
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["settled_amount"], 20_000);
+    assert_eq!(again["data"]["not_charged_amount"], 30_000);
+    assert_eq!(again["data"]["status"], "settled");
+    assert_eq!(again["data"]["has_settlements"], true);
+    assert_eq!(again["data"]["settlements"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
