@@ -669,7 +669,7 @@ function EmployeePaymentForm() {
     answerLost.current = false;
     setRepeatAnother(false);
     const { alreadySaved } = saved;
-    const duplicate = alreadySaved ? null : (saved.salary_duplicate ?? null);
+    const duplicate = saved.salary_duplicate ?? null;
     const doneText = salaryDuplicateDone(duplicate);
     if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
@@ -686,7 +686,13 @@ function EmployeePaymentForm() {
       return;
     }
     const kept = form.getValues();
-    announcement.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : doneText} Formulário limpo.`;
+    announcement.current = [
+      alreadySaved ? ALREADY_SAVED_MESSAGE : null,
+      !alreadySaved || duplicate ? doneText : null,
+      "Formulário limpo.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     form.reset(defaultsOf(today, month, kept));
     kindTouched.current = true;
     monthTouched.current = true;

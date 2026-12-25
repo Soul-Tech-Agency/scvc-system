@@ -722,7 +722,13 @@ describe("values read again after a lost answer", () => {
 describe("a payment to an employee sent again", () => {
   const duplicate = { outcome: "warning", reference_month: "2026-11" };
 
-  it.each([null, duplicate])("goes to the list and says nothing about the automatic salary (%o)", async (answered) => {
+  const warning =
+    "Pagamento registrado. Já existe um salário lançado para 11/2026. Ele já tem baixa e não foi cancelado. Confira se o pagamento não ficou repetido.";
+
+  it.each([
+    ["says nothing about the automatic salary", null, []],
+    ["shows the warning of an automatic salary that still stands", duplicate, [[warning, { duration: 10_000 }]]],
+  ])("goes to the list and %s", async (_, answered, warnings) => {
     employeePayment.serve();
     const world = serveRegister(employeePayment.path, employeePayment.data);
     world.replay = { salary_duplicate: answered };
@@ -734,8 +740,23 @@ describe("a payment to an employee sent again", () => {
     await press(employeePayment.submit);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/pagamentos-a-funcionarios"));
     expect(router.push).toHaveBeenCalledTimes(1);
-    expect(info.mock.calls).toEqual([[ALREADY_SAVED]]);
+    expect(info.mock.calls).toEqual([[ALREADY_SAVED], ...warnings]);
     expect(success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["nothing", null, `${ALREADY_SAVED} Formulário limpo.`],
+    ["the warning", duplicate, `${ALREADY_SAVED} ${warning} Formulário limpo.`],
+  ])("clears the form for another and announces %s of the automatic salary", async (_, answered, announced) => {
+    employeePayment.serve();
+    const world = serveRegister(employeePayment.path, employeePayment.data);
+    world.replay = { salary_duplicate: answered };
+    open(employeePayment.page);
+    await employeePayment.fill();
+    await lose(world, "Registrar e adicionar outro");
+    await press("Registrar e adicionar outro");
+    expect(await screen.findByText((text) => text.startsWith(announced))).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("shows nothing of the payment to who can't read payroll", async () => {
