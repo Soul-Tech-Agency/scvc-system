@@ -1064,20 +1064,6 @@ CREATE TRIGGER expense_refunds_append_only BEFORE UPDATE OR DELETE ON finance.ex
   FOR EACH ROW EXECUTE FUNCTION finance.card_append_only('reversed_at');
 CREATE TRIGGER expense_refunds_append_only_truncate BEFORE TRUNCATE ON finance.expense_refunds
   FOR EACH STATEMENT EXECUTE FUNCTION finance.card_append_only();
-
-CREATE TABLE finance.card_idempotency (
-  company_id   UUID NOT NULL,
-  caller_kind  TEXT NOT NULL,
-  caller_id    UUID NOT NULL,
-  key          UUID NOT NULL,
-  request_hash TEXT NOT NULL,
-  entry_id     UUID NOT NULL,
-  created_at   TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (company_id, caller_kind, caller_id, key),
-  CONSTRAINT card_idempotency_caller_kind_check CHECK (caller_kind IN ('user', 'integration')),
-  CONSTRAINT card_idempotency_request_hash_check CHECK (request_hash ~ '^[0-9a-f]{64}$')
-);
-CREATE INDEX card_idempotency_created_idx ON finance.card_idempotency (created_at);
 ```
 
 **M4, with C4** (D9). `finance.assert_offsets_checks_known()` is replaced first, its text copied whole, with `paid_by_other` among the known purposes; the same list grows in the export.
@@ -1292,7 +1278,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `bank_statement_repository::system_side` | the bank side of a payment appears, named by its bill | **change:** origin and label |
 | `unit_of_work` | writes and locks of D3 and D4 | **change** |
 | `export/mod` | `baixas.csv` gains the card; new files for cards (C1), bills, entries, payments and carries (C2), refunds (C3), labels and accounts to pay back (C4), inter-company refunds (C5), each with only this company's ids and the other company's name. The export's own list of purposes gains each new one in the same slice: an unknown one stops the whole export | **change**, by slice |
-| `company_data_repository` | delete order: payments, installments, entries, bills, terms and credit cards before `transactions`; `cards` before `accounts`; from C3 to C5 also `card_carries`, `expense_refunds`, `offset_card_labels` before `offsets`, `card_labels`, `title_reimbursements` before `titles`, and this side of `intercompany_refunds` before `intercompany_payments`, and `card_idempotency`; the cards locked as in D4; the count gains the new tables | **change** |
+| `company_data_repository` | delete order: payments, installments, entries, bills, terms and credit cards before `transactions`; `cards` before `accounts`; from C3 to C5 also `card_carries`, `expense_refunds`, `offset_card_labels` before `offsets`, `card_labels`, `title_reimbursements` before `titles`, and this side of `intercompany_refunds` before `intercompany_payments`; the cards locked as in D4; the count gains the new tables | **change** |
 
 ### Transactions
 
@@ -1366,7 +1352,8 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 - **The rest [Q-2].** One `carry` entry with N installments in the next N bills and one `card_carries` row out of the old one. The sums are equal, so the card's balance doesn't move and no transaction exists. Only a closed bill has a rest to take. Undone through `reversed_at`, all parts together, while no receiving bill has a payment. It requires `expected_open_amount`.
 - **Charge.** An `Out` of origin `manual` on the card, with its expense category, plus a `charge` entry. Reports see an ordinary expense. The transaction's own routes refuse it (422 `transaction_on_card`).
-- **`Idempotency-Key`** is required on charges and refunds, those of `POST /intercompany-payments/{id}/refunds` (D10) included, with the rules of ADR 0016 and its own table. The hash covers the route, the card's or payment's id and the body: the same request answers the same entry; the same key with any other request, 422 `idempotency_key_reused`.
+- **`Idempotency-Key`** is required on charges and refunds, those of `POST /intercompany-payments/{id}/refunds` (D10) included, with the rules of ADR 0016. The hash covers the route, the card's or payment's id and the body: the same request answers the same entry; the same key with any other request, 422 `idempotency_key_reused`.
+- **Amendment (C3): no `card_idempotency` table.** The keys of charges and refunds live in `finance.write_idempotency`, which arrived with the retries of the other registers. Its hash already covers the method, the route with its id, and the body, its keys are per company and caller, and its job removes them after 7 days. Without the header these two routes answer 400 `bad_request`.
 - **Refund [Q-3].** An `In` of the new origin `card_refund`, with no category, plus a `credit` entry with a negative installment, plus one `expense_refunds` row. That row lowers the expense. It points at the settlement or the manual transaction refunded, and reads the category, the supplier and the planting from there, so a later correction of the category moves both. A credit with no purchase points at the chosen category.
 - **Why not an `In` with a category:** the category report ignores direction and would raise the expense; and in AC-36b the company with the expense has no account in the operation.
 - A category may be negative in a month (AC-24): reports, charts and the export must accept it.
@@ -1460,7 +1447,7 @@ FROM balances
 
 ## Routes
 
-The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are fixed here; their bodies join the fragment before each slice starts.
+The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below are fixed here; their bodies join the fragment before each slice starts.
 
 | Route | Slice | Permission |
 |---|---|---|

@@ -1169,7 +1169,14 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
         .await
         .unwrap()
         .payable;
-    assert_eq!((total, named, owed), (Some(980_000), None, 127_000));
+    assert_eq!(
+        (total, named, owed),
+        (
+            crate::AccountBalance::Total(980_000),
+            crate::AccountBalance::CardHasBills,
+            127_000
+        )
+    );
     assert_eq!(
         (payable.open_amount, payable.overdue_amount),
         (127_000, 127_000)

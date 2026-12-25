@@ -99,7 +99,10 @@ impl dashboard::FinanceFigures for Snapshot {
         account_id: Option<Uuid>,
     ) -> Result<Option<i128>, UseCaseError> {
         let balance = source_call!(self, call, finance::find_account_balance_total, account_id)?;
-        Ok(balance.map(i128::from))
+        Ok(match balance {
+            finance::AccountBalance::Total(total) => Some(total.into()),
+            finance::AccountBalance::CardHasBills | finance::AccountBalance::NotFound => None,
+        })
     }
 
     async fn titles_totals(

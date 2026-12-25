@@ -339,14 +339,19 @@ mod tests {
         "party_company_update_assistant",
         "procurement_settings_update",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 18] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 23] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
         "auth_session_remove",
         "auth_session_remove_all",
+        "finance_card_bill_carry",
         "finance_card_bill_pay",
         "finance_card_bill_payment_remove",
+        "finance_card_charge_register",
+        "finance_card_entry_move",
+        "finance_card_entry_remove",
+        "finance_card_refund_register",
         "finance_employee_payment_cancel",
         "finance_employee_payment_register",
         "finance_shareholder_bill_mark_register",

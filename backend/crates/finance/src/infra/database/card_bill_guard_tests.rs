@@ -1181,3 +1181,96 @@ async fn a_late_purchase_waits_for_the_closing_of_its_bill_and_is_refused(pool: 
 
     assert_refused(late.await.unwrap(), CLOSED, "period_closed");
 }
+
+fn refund(origin: &str, origin_id: Uuid, company_id: Uuid) -> String {
+    format!(
+        "INSERT INTO finance.expense_refunds
+           (id, company_id, origin, origin_id, amount, refunded_on, created_at)
+         VALUES (gen_random_uuid(), '{company_id}', '{origin}', '{origin_id}', 5, '2026-01-28',
+                 now());"
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_points_at_an_expense_of_its_company_and_only_ends(pool: PgPool) {
+    let mut tx = started(&pool).await;
+    let category = |name: &str, kind: &str, id: Uuid| {
+        format!(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ('{id}', '{}', '{name}', '{kind}', now());",
+            company()
+        )
+    };
+    keep(
+        &mut tx,
+        category("Despesa Exemplo", "expense", id("91"))
+            + &category("Receita Exemplo", "income", id("92")),
+    )
+    .await;
+
+    accept(&mut tx, refund("category", id("91"), company())).await;
+    for (origin, origin_id, company_id) in [
+        ("category", id("92"), company()),
+        ("category", id("91"), id("c2")),
+        ("settlement", id("99"), company()),
+        ("transaction", id("99"), company()),
+    ] {
+        refuse(
+            &mut tx,
+            refund(origin, origin_id, company_id),
+            MISMATCH,
+            "card_mismatch",
+        )
+        .await;
+    }
+
+    keep(&mut tx, refund("category", id("91"), company())).await;
+    for change in [
+        "UPDATE finance.expense_refunds SET amount = 6;",
+        "UPDATE finance.expense_refunds SET refunded_on = '2026-02-28';",
+        "DELETE FROM finance.expense_refunds;",
+        "TRUNCATE finance.expense_refunds;",
+    ] {
+        refuse(&mut tx, change.to_string(), APPEND_ONLY, "append_only").await;
+    }
+    keep(
+        &mut tx,
+        "UPDATE finance.expense_refunds SET reversed_at = now();".to_string(),
+    )
+    .await;
+    refuse(
+        &mut tx,
+        "UPDATE finance.expense_refunds SET reversed_at = NULL;".to_string(),
+        APPEND_ONLY,
+        "append_only",
+    )
+    .await;
+    accept(
+        &mut tx,
+        purging(company()) + "DELETE FROM finance.expense_refunds;",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_refunds_table_goes_back_only_while_it_is_empty(pool: PgPool) {
+    const DOWN: &str =
+        include_str!("../../../migrations/20261226100300_add_expense_refunds.down.sql");
+    const UP: &str = include_str!("../../../migrations/20261226100300_add_expense_refunds.up.sql");
+    let mut tx = started(&pool).await;
+    keep(&mut tx, DOWN.to_string() + UP).await;
+    keep(
+        &mut tx,
+        format!(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ('{}', '{}', 'Despesa Exemplo', 'expense', now());",
+            id("91"),
+            company()
+        ) + &refund("category", id("91"), company()),
+    )
+    .await;
+
+    let refused = run(&mut tx, DOWN).await.unwrap_err();
+
+    assert!(refused.to_string().contains("roll forward"), "{refused}");
+}

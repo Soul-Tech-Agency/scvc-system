@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 87] = [
+const PURGE_ORDER: [&str; 88] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -64,6 +64,7 @@ const PURGE_ORDER: [&str; 87] = [
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transaction_cards WHERE company_id = $1",
+    "DELETE FROM finance.expense_refunds WHERE company_id = $1",
     "DELETE FROM finance.card_bill_payments WHERE company_id = $1",
     "DELETE FROM finance.card_carries WHERE company_id = $1",
     "DELETE FROM finance.card_installments WHERE company_id = $1",
@@ -268,14 +269,15 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let cards: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let cards: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.cards WHERE company_id = $1),
                (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1),
                (SELECT count(*) FROM finance.credit_cards WHERE company_id = $1),
                (SELECT count(*) FROM finance.card_bills WHERE company_id = $1),
                (SELECT count(*) FROM finance.card_entries WHERE company_id = $1),
-               (SELECT count(*) FROM finance.card_bill_payments WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.card_bill_payments WHERE company_id = $1),
+               (SELECT count(*) FROM finance.expense_refunds WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -293,6 +295,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             card_bills: cards.3,
             card_entries: cards.4,
             card_bill_payments: cards.5,
+            expense_refunds: cards.6,
             write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,

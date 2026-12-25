@@ -6,7 +6,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::credit_lock;
+use super::{credit_lock, open_changed};
 use crate::application::repositories::traits::credit_card_repository::{
     BILL_OPEN_CHANGED, BillPaymentView, PaymentChange,
 };
@@ -14,9 +14,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::transaction::transaction_json;
-use crate::application::usecases::{
-    Repositories, attempt_of, conflict, invalid, record_removed, rule,
-};
+use crate::application::usecases::{Repositories, attempt_of, invalid, record_removed, rule};
 use crate::enterprise::entities::credit_card::BillPayment;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -45,13 +43,6 @@ pub struct PayCardBillResponse {
 
 pub struct PayCardBillUseCase {
     repositories: Repositories,
-}
-
-fn open_changed() -> UseCaseError {
-    conflict(
-        "conflict",
-        "O valor em aberto desta fatura mudou. Confira e tente de novo.",
-    )
 }
 
 /// Only who reads the bill, without Folha, learns that its documents are restricted.

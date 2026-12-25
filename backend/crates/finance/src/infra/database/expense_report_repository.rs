@@ -5,6 +5,7 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::expense_refunds::expense_refunds;
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
 };
@@ -37,6 +38,17 @@ const TRANSACTIONS: &str = "SELECT x.category_id, c.is_payroll, SUM(x.amount)::b
      WHERE x.company_id = $1 AND x.occurred_on BETWEEN $2 AND $3 AND x.deleted_at IS NULL
        AND x.direction = 'out' AND x.origin = 'manual' AND c.kind = 'expense'
      GROUP BY 1, 2";
+
+/// ADR 0053 D8: a refund lowers the expense, and its supplier, on its own date.
+const REFUNDS: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    " SELECT r.category_id, (r.employee_payment OR c.is_payroll) AS payroll, r.partner_id,
+             SUM(r.amount)::bigint
+      FROM refunds r JOIN finance.categories c ON c.id = r.category_id
+      WHERE r.reversed_at IS NULL AND r.refunded_on BETWEEN $2 AND $3 AND c.kind = 'expense'
+      GROUP BY 1, 2, 3"
+);
 
 pub(super) const INSTALLMENTS: &str = "SELECT t.category_id,
             (t.origin = 'employee_payment' OR c.is_payroll) AS payroll,
@@ -94,6 +106,16 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
             .await?;
         for (category_id, payroll, paid) in manual {
             lines.entry((category_id, payroll, None)).or_default().0 += paid;
+        }
+        let refunded: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(REFUNDS)
+            .persistent(false)
+            .bind(company_id)
+            .bind(range.from)
+            .bind(range.to)
+            .fetch_all(&self.pool)
+            .await?;
+        for (category_id, payroll, payee_id, amount) in refunded {
+            lines.entry((category_id, payroll, payee_id)).or_default().0 -= amount;
         }
         if with_due {
             let due: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(INSTALLMENTS)

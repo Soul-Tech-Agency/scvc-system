@@ -330,7 +330,7 @@ impl ExpenseReportUseCase {
 
         let mut payees: Vec<(Uuid, i64)> = paid
             .iter()
-            .filter(|(_, paid)| **paid > 0)
+            .filter(|(_, paid)| **paid != 0)
             .map(|(id, paid)| (*id, *paid))
             .collect();
         let ids: Vec<Uuid> = payees.iter().map(|(id, _)| *id).collect();

@@ -11,9 +11,10 @@ use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
 use crate::application::repositories::traits::credit_card_repository::{
-    BILL_OPEN_CHANGED, BillDetail, BillLine, BillPaymentView, CREDIT_IN_CHECKED_BILL,
-    CreditCardLock, CreditCardRepository, CreditChanges, NamedBill, Payable, PayablePage,
-    PaymentChange, SettlementBill, TermsChange,
+    BILL_OPEN_CHANGED, BillCarry, BillDetail, BillLine, BillPaymentView, CREDIT_IN_CHECKED_BILL,
+    CardCarry, CardMove, CreditCardLock, CreditCardRepository, CreditChanges, EntryView, NamedBill,
+    Payable, PayablePage, PaymentChange, REFUND_OVER_PURCHASE, RefundChange, SettlementBill,
+    TermsChange,
 };
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::application::repositories::traits::unit_of_work::Stored;
@@ -23,6 +24,7 @@ use crate::enterprise::entities::credit_card::{
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 #[derive(sqlx::FromRow)]
 struct CreditCardRow {
@@ -196,6 +198,7 @@ struct EntryRow {
     card_id: Uuid,
     kind: String,
     transaction_id: Option<Uuid>,
+    shift: i16,
     created_at: DateTime<Utc>,
     reversed_at: Option<DateTime<Utc>>,
     numbers: Vec<i16>,
@@ -211,6 +214,7 @@ impl EntryRow {
             card_id: self.card_id,
             kind: self.kind.parse().map_err(corrupt)?,
             transaction_id: self.transaction_id,
+            shift: self.shift,
             created_at: self.created_at,
             reversed_at: self.reversed_at,
             installments: self
@@ -223,6 +227,58 @@ impl EntryRow {
                     amount,
                 })
                 .collect(),
+        })
+    }
+}
+
+macro_rules! entry_columns {
+    () => {
+        "e.id, e.company_id, e.card_id, e.kind, e.transaction_id, e.shift, e.created_at,
+         e.reversed_at, array_agg(i.number ORDER BY i.number) AS numbers,
+         array_agg(b.month ORDER BY i.number) AS months,
+         array_agg(i.amount ORDER BY i.number) AS amounts"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct EntryViewRow {
+    #[sqlx(flatten)]
+    entry: EntryRow,
+    bill_ids: Vec<Uuid>,
+    due_dates: Vec<NaiveDate>,
+    occurred_on: Option<NaiveDate>,
+    description: Option<String>,
+    origin: Option<String>,
+    origin_id: Option<Uuid>,
+    category_id: Option<Uuid>,
+    refunded: i64,
+}
+
+impl EntryViewRow {
+    fn into_view(self) -> Result<EntryView, RepositoryError> {
+        let entry = self.entry.into_entry()?;
+        let bills = entry
+            .installments
+            .iter()
+            .zip(self.bill_ids.into_iter().zip(self.due_dates))
+            .map(|(part, (bill_id, due_on))| SettlementBill {
+                bill_id,
+                installment: part.number,
+                amount: part.amount,
+                due_on,
+            })
+            .collect();
+        Ok(EntryView {
+            entry,
+            occurred_on: self.occurred_on,
+            description: self.description,
+            origin: self
+                .origin
+                .map(|kind| TransactionOrigin::new(&kind, self.origin_id, self.category_id))
+                .transpose()
+                .map_err(corrupt)?,
+            refunded: self.refunded,
+            bills,
         })
     }
 }
@@ -335,7 +391,9 @@ const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::
 
 macro_rules! select_bill_lines {
     () => {
-        "SELECT e.id AS entry_id, e.kind, title.description, t.occurred_on,
+        "SELECT e.id AS entry_id, e.kind,
+                COALESCE(title.description, t.description) AS description, t.occurred_on,
+                origin.due_on AS carried_from, e.shift,
                 i.number AS installment,
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
@@ -347,6 +405,8 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.transactions t ON t.id = e.transaction_id
          LEFT JOIN finance.settlements s ON t.origin = 'settlement' AND s.id = t.origin_id
          LEFT JOIN finance.titles title ON title.id = s.title_id
+         LEFT JOIN finance.card_carries r ON r.entry_id = e.id
+         LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
     };
 }
@@ -357,6 +417,8 @@ struct LineRow {
     kind: String,
     description: Option<String>,
     occurred_on: Option<NaiveDate>,
+    carried_from: Option<NaiveDate>,
+    shift: i16,
     installment: i16,
     installments: i64,
     amount: i64,
@@ -373,6 +435,8 @@ impl LineRow {
                 entry_id: self.entry_id,
                 kind: self.kind.parse().map_err(corrupt)?,
                 description: self.description,
+                carried_from: self.carried_from,
+                shift: self.shift,
                 occurred_on: self.occurred_on,
                 installment: self.installment,
                 installments: self.installments,
@@ -668,22 +732,57 @@ impl CreditCardRepository for PgCreditCardRepository {
         figures(&self.pool, company_id, card_id).await
     }
 
+    async fn entry(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<EntryView>, RepositoryError> {
+        sqlx::query_as::<_, EntryViewRow>(concat!(
+            "SELECT ",
+            entry_columns!(),
+            ", array_agg(b.id ORDER BY i.number) AS bill_ids,
+               array_agg(b.due_on ORDER BY i.number) AS due_dates,
+               t.occurred_on, COALESCE(title.description, t.description) AS description,
+               t.origin, t.origin_id, t.category_id,
+               COALESCE((
+                 SELECT SUM(r.amount) FROM finance.expense_refunds r
+                 WHERE r.company_id = $1 AND r.reversed_at IS NULL
+                   AND r.origin = CASE t.origin WHEN 'settlement' THEN 'settlement'
+                                                ELSE 'transaction' END
+                   AND r.origin_id = CASE t.origin WHEN 'settlement' THEN t.origin_id
+                                                   ELSE t.id END), 0)::bigint AS refunded
+             FROM finance.card_entries e
+             JOIN finance.card_installments i ON i.entry_id = e.id
+             JOIN finance.card_bills b ON b.id = i.bill_id
+             LEFT JOIN finance.transactions t ON t.id = e.transaction_id
+             LEFT JOIN finance.settlements s
+               ON t.origin = 'settlement' AND s.id = t.origin_id AND s.company_id = $1
+             LEFT JOIN finance.titles title ON title.id = s.title_id AND title.company_id = $1
+             WHERE e.company_id = $1 AND e.id = $2 AND e.reversed_at IS NULL
+             GROUP BY e.id, t.id, title.id"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(EntryViewRow::into_view)
+        .transpose()
+    }
+
     async fn entry_of(
         &self,
         company_id: Uuid,
         transaction_id: Uuid,
     ) -> Result<Option<CardEntry>, RepositoryError> {
-        sqlx::query_as::<_, EntryRow>(
-            "SELECT e.id, e.company_id, e.card_id, e.kind, e.transaction_id, e.created_at,
-                    e.reversed_at, array_agg(i.number ORDER BY i.number) AS numbers,
-                    array_agg(b.month ORDER BY i.number) AS months,
-                    array_agg(i.amount ORDER BY i.number) AS amounts
-             FROM finance.card_entries e
+        sqlx::query_as::<_, EntryRow>(concat!(
+            "SELECT ",
+            entry_columns!(),
+            " FROM finance.card_entries e
              JOIN finance.card_installments i ON i.entry_id = e.id
              JOIN finance.card_bills b ON b.id = i.bill_id
              WHERE e.company_id = $1 AND e.transaction_id = $2 AND e.reversed_at IS NULL
-             GROUP BY e.id",
-        )
+             GROUP BY e.id"
+        ))
         .bind(company_id)
         .bind(transaction_id)
         .fetch_optional(&self.pool)
@@ -786,6 +885,30 @@ impl CreditCardRepository for PgCreditCardRepository {
         .into_iter()
         .map(BillPaymentView::from)
         .collect::<Vec<_>>();
+        let carries = sqlx::query_as::<_, (Uuid, i64, i64, NaiveDate, bool)>(
+            "SELECT r.entry_id, r.amount, count(*), min(b.due_on), e.reversed_at IS NOT NULL
+             FROM finance.card_carries r
+             JOIN finance.card_entries e ON e.id = r.entry_id
+             JOIN finance.card_installments i ON i.entry_id = e.id
+             JOIN finance.card_bills b ON b.id = i.bill_id
+             WHERE r.company_id = $1 AND r.from_bill_id = $2
+             GROUP BY r.entry_id, e.id ORDER BY e.created_at, e.id",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(
+            |(entry_id, amount, parts, first_due_on, reversed)| BillCarry {
+                entry_id,
+                amount,
+                parts,
+                first_due_on,
+                reversed,
+            },
+        )
+        .collect();
         let payroll: bool = sqlx::query_scalar(concat!("SELECT ", bill_has_payroll!("$2")))
             .bind(company_id)
             .bind(id)
@@ -818,6 +941,7 @@ impl CreditCardRepository for PgCreditCardRepository {
             },
             lines,
             payments,
+            carries,
         }))
     }
 
@@ -1138,10 +1262,7 @@ async fn insert_entry(conn: &mut PgConnection, entry: &CardEntry) -> Result<(), 
 
 /// Read again under the card's lock: the bills the use case took the keys of, none with a live
 /// payment.
-async fn check_reversible(
-    conn: &mut PgConnection,
-    entry: &CardEntry,
-) -> Result<(), RepositoryError> {
+async fn check_unpaid(conn: &mut PgConnection, entry: &CardEntry) -> Result<(), RepositoryError> {
     let stored: Vec<(NaiveDate, bool)> = sqlx::query_as(
         "SELECT b.month, EXISTS (
                   SELECT 1 FROM finance.card_bill_payments p
@@ -1159,6 +1280,153 @@ async fn check_reversible(
     } else {
         Err(conflict("card_bills"))
     }
+}
+
+/// A purchase or a charge with a live refund stays.
+async fn check_not_refunded(
+    conn: &mut PgConnection,
+    entry: &CardEntry,
+) -> Result<(), RepositoryError> {
+    let refunded: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.transactions t
+           JOIN finance.expense_refunds r ON r.company_id = t.company_id AND r.reversed_at IS NULL
+            AND (r.origin = 'settlement' AND t.origin = 'settlement' AND r.origin_id = t.origin_id
+                 OR r.origin = 'transaction' AND r.origin_id = t.id)
+           WHERE t.id = $1 AND t.company_id = $2)",
+    )
+    .bind(entry.transaction_id)
+    .bind(entry.company_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if refunded {
+        return Err(conflict("expense_refunds"));
+    }
+    Ok(())
+}
+
+async fn write_move(conn: &mut PgConnection, change: &CardMove) -> Result<(), RepositoryError> {
+    let (before, after) = (&change.before, &change.after);
+    check_unpaid(conn, before).await?;
+    let parts = &after.installments;
+    let moved = sqlx::query(
+        "UPDATE finance.card_installments i SET bill_id = b.id
+         FROM UNNEST($4::smallint[], $5::date[]) AS n (number, month)
+         JOIN finance.card_bills b
+           ON b.card_id = $3 AND b.company_id = $2 AND b.month = n.month
+         WHERE i.entry_id = $1 AND i.company_id = $2 AND i.number = n.number",
+    )
+    .bind(after.id)
+    .bind(after.company_id)
+    .bind(after.card_id)
+    .bind(parts.iter().map(|part| part.number).collect::<Vec<_>>())
+    .bind(parts.iter().map(|part| part.month).collect::<Vec<_>>())
+    .execute(&mut *conn)
+    .await?;
+    let shifted = sqlx::query(
+        "UPDATE finance.card_entries SET shift = $3
+         WHERE id = $1 AND company_id = $2 AND shift = $4 AND reversed_at IS NULL",
+    )
+    .bind(after.id)
+    .bind(after.company_id)
+    .bind(after.shift)
+    .bind(before.shift)
+    .execute(&mut *conn)
+    .await?;
+    if usize::try_from(moved.rows_affected()).ok() != Some(parts.len())
+        || shifted.rows_affected() != 1
+    {
+        return Err(conflict("card_entries"));
+    }
+    Ok(())
+}
+
+async fn write_carry(conn: &mut PgConnection, carry: &CardCarry) -> Result<(), RepositoryError> {
+    let entry = &carry.entry;
+    if !figures(&mut *conn, entry.company_id, entry.card_id)
+        .await?
+        .iter()
+        .any(|bill| bill.bill.id == carry.from_bill_id && bill.open_amount == carry.amount)
+    {
+        return Err(RepositoryError::Conflict(BILL_OPEN_CHANGED.to_string()));
+    }
+    insert_entry(conn, entry).await?;
+    sqlx::query(
+        "INSERT INTO finance.card_carries (entry_id, company_id, from_bill_id, amount)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(entry.id)
+    .bind(entry.company_id)
+    .bind(carry.from_bill_id)
+    .bind(carry.amount)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn write_refund(
+    conn: &mut PgConnection,
+    change: &RefundChange,
+) -> Result<(), RepositoryError> {
+    match change {
+        RefundChange::New { refund, entry_id } => {
+            if let Some(entry_id) = entry_id {
+                let left: i64 = sqlx::query_scalar(
+                    "SELECT (COALESCE((
+                               SELECT SUM(i.amount) FROM finance.card_installments i
+                               JOIN finance.card_entries e
+                                 ON e.id = i.entry_id AND e.reversed_at IS NULL
+                               WHERE e.id = $1 AND e.company_id = $2), 0)
+                             - COALESCE((
+                               SELECT SUM(r.amount) FROM finance.expense_refunds r
+                               WHERE r.company_id = $2 AND r.origin = $3 AND r.origin_id = $4
+                                 AND r.reversed_at IS NULL), 0))::bigint",
+                )
+                .bind(entry_id)
+                .bind(refund.company_id)
+                .bind(refund.origin.as_str())
+                .bind(refund.origin.id())
+                .fetch_one(&mut *conn)
+                .await?;
+                if refund.amount > left {
+                    return Err(RepositoryError::Conflict(REFUND_OVER_PURCHASE.to_string()));
+                }
+            }
+            sqlx::query(
+                "INSERT INTO finance.expense_refunds
+                   (id, company_id, origin, origin_id, amount, refunded_on, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(refund.id)
+            .bind(refund.company_id)
+            .bind(refund.origin.as_str())
+            .bind(refund.origin.id())
+            .bind(refund.amount)
+            .bind(refund.refunded_on)
+            .bind(refund.created_at)
+            .execute(&mut *conn)
+            .await?;
+        }
+        RefundChange::Reversed {
+            id,
+            company_id,
+            reversed_at,
+        } => {
+            let reversed = sqlx::query(
+                "UPDATE finance.expense_refunds SET reversed_at = $3
+                 WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(reversed_at)
+            .execute(&mut *conn)
+            .await?;
+            if reversed.rows_affected() != 1 {
+                return Err(conflict("expense_refunds"));
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn write_payment(
@@ -1237,7 +1505,8 @@ pub(super) async fn write_card_entries(
         match change {
             Stored::New(entry) => insert_entry(conn, entry).await?,
             Stored::Changed(entry) => {
-                check_reversible(conn, entry).await?;
+                check_unpaid(conn, entry).await?;
+                check_not_refunded(conn, entry).await?;
                 let reversed = sqlx::query(
                     "UPDATE finance.card_entries SET reversed_at = $3
                      WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",
@@ -1252,6 +1521,15 @@ pub(super) async fn write_card_entries(
                 }
             }
         }
+    }
+    for change in &changes.moves {
+        write_move(conn, change).await?;
+    }
+    for change in &changes.carries {
+        write_carry(conn, change).await?;
+    }
+    for change in &changes.refunds {
+        write_refund(conn, change).await?;
     }
     for change in &changes.payments {
         write_payment(conn, change).await?;

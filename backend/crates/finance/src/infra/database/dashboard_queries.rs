@@ -66,13 +66,24 @@ pub struct ReceivingCapacityTotals {
     pub missing_board_prices: Vec<Uuid>,
 }
 
-const ACCOUNT_BALANCE_TOTAL: &str = "SELECT count(*), COALESCE(SUM(a.opening_balance + COALESCE((
+/// "Saldo das contas" (ADR 0053 D11). A credit card's own account has no balance to show: what the
+/// card owes is `find_cards_owed_total`, already in "A pagar em aberto".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountBalance {
+    Total(i64),
+    CardHasBills,
+    NotFound,
+}
+
+const ACCOUNT_BALANCE_TOTAL: &str =
+    "SELECT count(*), COALESCE(bool_or(k.card_id IS NOT NULL), FALSE),
+            COALESCE(SUM(a.opening_balance + COALESCE((
               SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
               FROM finance.transactions t
-              WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)::bigint
-     FROM finance.accounts a
-     WHERE a.company_id = $1 AND a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)
-       AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)";
+              WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))
+              FILTER (WHERE k.card_id IS NULL), 0)::bigint
+     FROM finance.accounts a LEFT JOIN finance.credit_cards k ON k.account_id = a.id
+     WHERE a.company_id = $1 AND a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)";
 
 const TITLE_TOTALS_TAIL: &str = concat!(
     company_bills!(),
@@ -231,13 +242,17 @@ pub async fn find_account_balance_total(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Option<Uuid>,
-) -> Result<Option<i64>, RepositoryError> {
-    let (accounts, balance): (i64, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
+) -> Result<AccountBalance, RepositoryError> {
+    let (accounts, has_bills, balance): (i64, bool, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
         .bind(company_id)
         .bind(account_id)
         .fetch_one(conn)
         .await?;
-    Ok((account_id.is_none() || accounts > 0).then_some(balance))
+    Ok(match account_id {
+        Some(_) if accounts == 0 => AccountBalance::NotFound,
+        Some(_) if has_bills => AccountBalance::CardHasBills,
+        _ => AccountBalance::Total(balance),
+    })
 }
 
 /// "Total devido nos cartões" (ADR 0053 D11): card by card, never below zero.

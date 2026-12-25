@@ -11,6 +11,7 @@ const TERMS: &str = "financeiro/fechamento_dos_cartoes.csv";
 const BILLS: &str = "financeiro/faturas_dos_cartoes.csv";
 const ENTRIES: &str = "financeiro/lancamentos_das_faturas.csv";
 const PAYMENTS: &str = "financeiro/pagamentos_das_faturas.csv";
+const REFUNDS: &str = "financeiro/reembolsos.csv";
 const CARRIES: &str = "financeiro/saldos_passados_entre_faturas.csv";
 
 fn entry_kind(kind: &str) -> Result<&'static str, RepositoryError> {
@@ -295,4 +296,75 @@ pub async fn carries(
     )
     .await?;
     csv.finish(CARRIES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct RefundRow {
+    id: Uuid,
+    origin: String,
+    origin_id: Uuid,
+    transaction_id: Option<Uuid>,
+    amount: i64,
+    refunded_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    reversed_at: Option<DateTime<Utc>>,
+}
+
+fn refund_origin(origin: &str) -> Result<&'static str, RepositoryError> {
+    Ok(match origin {
+        "settlement" => "Baixa",
+        "transaction" => "Lançamento",
+        "category" => "Categoria",
+        _ => {
+            return Err(corrupt(DomainError::Invalid {
+                field: "origin",
+                message: "A origem do reembolso é inválida.".to_string(),
+            }));
+        }
+    })
+}
+
+pub async fn refunds(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Reembolso de",
+        "Id da origem",
+        "Id do lançamento do cartão",
+        "Data",
+        "Valor",
+        "Criado em",
+        "Estornado em",
+    ]);
+    each_row(
+        conn,
+        "SELECT r.id, r.origin, r.origin_id, x.id AS transaction_id, r.amount, r.refunded_on,
+                r.created_at, r.reversed_at
+         FROM finance.expense_refunds r
+         LEFT JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = r.company_id
+         WHERE r.company_id = $1 AND r.id > $2
+         ORDER BY r.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &RefundRow| row.id,
+        |row: RefundRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(refund_origin(&row.origin)?),
+                CsvField::uuid(row.origin_id),
+                row.transaction_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date(row.refunded_on),
+                CsvField::money(row.amount),
+                CsvField::date_time(row.created_at),
+                removal(row.reversed_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(REFUNDS).map_err(corrupt)
 }
