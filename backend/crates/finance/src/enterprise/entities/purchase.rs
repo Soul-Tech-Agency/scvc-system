@@ -532,7 +532,7 @@ impl Purchase {
     }
 
     /// Without what `inventory` and the fiscal notes brought after the register.
-    pub fn as_registered(mut self) -> Self {
+    pub fn without_later_events(mut self) -> Self {
         self.stock_movement_id = None;
         self.competence = Competence::of_purchase(self.purchased_on);
         self
