@@ -537,6 +537,7 @@ pub fn router(
         task_comment::TimelineObservationData,
         task_comment::TimelineStatusData,
         task_comment::TimelineEntryData,
+        task_comment::TaskCommentData,
         task_comment::TaskCommentBody,
         task_comment::TaskTimelineBody,
         task_step::RegisterTaskStepBody,

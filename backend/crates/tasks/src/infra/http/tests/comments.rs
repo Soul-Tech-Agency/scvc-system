@@ -104,22 +104,26 @@ async fn ac23_ac24_a_responsible_comments_and_only_he_corrects_it_and_the_audit_
     let (_, read) = api.owner(Method::GET, &comment, None).await;
     let shown = api.timeline(joao, &task).await;
 
-    assert_eq!(written["kind"], "comment");
     assert_eq!(written["author"]["name"], "João");
-    assert_eq!(written["comment"]["text"], "Entrega na\nterça");
-    assert_eq!(written["comment"]["edited_at"], Value::Null);
-    assert_eq!(written["comment"]["editable"], true);
+    assert_eq!(written["text"], "Entrega na\nterça");
+    assert_eq!(written["edited_at"], Value::Null);
+    assert_eq!(written["editable"], true);
     assert_eq!(same, StatusCode::OK);
     assert_eq!(unchanged["data"], written);
     assert_eq!(stale, StatusCode::CONFLICT);
     assert_eq!(corrected, StatusCode::OK, "{edited}");
-    assert!(edited["data"]["comment"]["edited_at"].is_string());
+    assert!(edited["data"]["edited_at"].is_string());
     assert_eq!(edited["data"]["at"], written["at"]);
     assert_eq!(by_owner, StatusCode::FORBIDDEN);
-    assert_eq!(read["data"]["comment"]["text"], "Entrega na quarta");
-    assert_eq!(read["data"]["comment"]["editable"], false);
+    assert_eq!(read["data"]["text"], "Entrega na quarta");
+    assert_eq!(read["data"]["editable"], false);
     assert_eq!(kinds(&shown), ["comment", "created"]);
-    assert_eq!(shown[0], edited["data"]);
+    for field in ["id", "at", "author"] {
+        assert_eq!(shown[0][field], edited["data"][field]);
+    }
+    for field in ["text", "edited_at", "editable"] {
+        assert_eq!(shown[0]["comment"][field], edited["data"][field]);
+    }
     let recorded: Vec<_> = actions(&pool)
         .await
         .into_iter()

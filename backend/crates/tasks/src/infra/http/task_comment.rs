@@ -204,16 +204,41 @@ impl TimelineEntryData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TaskCommentData {
+    id: Uuid,
+    /// When it was written.
+    at: DateTime<Utc>,
+    #[schema(required = true)]
+    author: Option<ResponsibleData>,
+    #[schema(example = "A loja entrega na terça")]
+    text: String,
+    #[schema(required = true)]
+    edited_at: Option<DateTime<Utc>>,
+    /// Whether the caller is its author and may correct it.
+    editable: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TaskCommentBody {
-    data: TimelineEntryData,
+    data: TaskCommentData,
 }
 
 impl TaskCommentBody {
     fn new(response: &TimelineResponse) -> Result<Self, UseCaseError> {
-        TimelineEntryData::all(response)
-            .pop()
-            .map(|data| Self { data })
-            .ok_or(UseCaseError::NotFound("comment"))
+        let entry = TimelineEntryData::all(response).pop();
+        let (entry, comment) = entry
+            .and_then(|mut entry| entry.comment.take().map(|comment| (entry, comment)))
+            .ok_or(UseCaseError::NotFound("comment"))?;
+        Ok(Self {
+            data: TaskCommentData {
+                id: entry.id,
+                at: entry.at,
+                author: entry.author,
+                text: comment.text,
+                edited_at: comment.edited_at,
+                editable: comment.editable,
+            },
+        })
     }
 }
 
@@ -329,7 +354,7 @@ pub async fn timeline(
         ("comment_id" = Uuid, Path, description = "The comment's id"),
     ),
     responses(
-        (status = 200, description = "The comment, as in the task's timeline", body = TaskCommentBody),
+        (status = 200, description = "The comment", body = TaskCommentBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)", body = ErrorBody),
@@ -364,7 +389,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The task's id")),
     request_body(content = RegisterTaskCommentBody, description = "The comment, up to 2,000 characters"),
     responses(
-        (status = 201, description = "The comment, as in the task's timeline", body = TaskCommentBody),
+        (status = 201, description = "The comment", body = TaskCommentBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key", body = ErrorBody),
@@ -404,7 +429,7 @@ pub async fn register(
     ),
     request_body(content = UpdateTaskCommentBody, description = "The corrected text; only its author sends it"),
     responses(
-        (status = 200, description = "The comment, as in the task's timeline", body = TaskCommentBody),
+        (status = 200, description = "The comment", body = TaskCommentBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Someone else's comment, or a task he can no longer open (`forbidden`); an integration key", body = ErrorBody),

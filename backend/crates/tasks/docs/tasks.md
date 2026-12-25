@@ -135,7 +135,7 @@ A task has comments (`TaskComment`) and one timeline, which joins them with its 
 | update | owner or `task:update` | every field but `number`, `status`, `concluded_on`, `cancel_reason`, and `origin` |
 | change_status | see Status changes | |
 | summary | owner or `task:read` | see The month's summary |
-| comment: register, get, update; timeline | see Comments and timeline | a comment is answered as its entry of the timeline |
+| comment: register, get, update; timeline | see Comments and timeline | a comment alone is `{ id, at, author, text, edited_at, editable }` |
 | step: list, register, update, remove | see Steps | each one answers every step of the task, in order |
 | remove / purge | — | not exposed: a task is canceled, never deleted |
 

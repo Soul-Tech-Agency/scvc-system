@@ -17491,7 +17491,23 @@ export interface components {
             data: components["schemas"]["TaskData"];
         };
         TaskCommentBody: {
-            data: components["schemas"]["TimelineEntryData"];
+            data: components["schemas"]["TaskCommentData"];
+        };
+        TaskCommentData: {
+            /**
+             * Format: date-time
+             * @description When it was written.
+             */
+            at: string;
+            author: components["schemas"]["ResponsibleData"] | null;
+            /** @description Whether the caller is its author and may correct it. */
+            editable: boolean;
+            /** Format: date-time */
+            edited_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example A loja entrega na terça */
+            text: string;
         };
         TaskData: {
             area: components["schemas"]["RefData"];
@@ -64214,7 +64230,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The comment, as in the task's timeline */
+            /** @description The comment */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -64297,7 +64313,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The comment, as in the task's timeline */
+            /** @description The comment */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -64376,7 +64392,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The comment, as in the task's timeline */
+            /** @description The comment */
             200: {
                 headers: {
                     [name: string]: unknown;

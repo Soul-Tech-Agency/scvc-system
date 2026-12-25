@@ -60255,7 +60255,7 @@
         },
         "responses": {
           "201": {
-            "description": "The comment, as in the task's timeline",
+            "description": "The comment",
             "content": {
               "application/json": {
                 "schema": {
@@ -60368,7 +60368,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The comment, as in the task's timeline",
+            "description": "The comment",
             "content": {
               "application/json": {
                 "schema": {
@@ -60480,7 +60480,7 @@
         },
         "responses": {
           "200": {
-            "description": "The comment, as in the task's timeline",
+            "description": "The comment",
             "content": {
               "application/json": {
                 "schema": {
@@ -102136,7 +102136,54 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/TimelineEntryData"
+            "$ref": "#/components/schemas/TaskCommentData"
+          }
+        }
+      },
+      "TaskCommentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "author",
+          "text",
+          "edited_at",
+          "editable"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether the caller is its author and may correct it."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
           }
         }
       },

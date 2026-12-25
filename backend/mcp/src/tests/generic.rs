@@ -33,9 +33,9 @@ fn by_an_employee() -> Value {
     })
 }
 
-fn timeline_entry(author: Value) -> Value {
+fn timeline_entry() -> Value {
     json!({
-        "kind": "comment", "id": COMMENT, "at": "2026-12-20T12:00:00Z", "author": author,
+        "kind": "comment", "id": COMMENT, "at": "2026-12-20T12:00:00Z", "author": by_an_employee(),
         "integration": false,
         "comment": { "text": "Entrega na terça", "edited_at": null, "editable": true },
         "observation": null, "status": null, "concluded_on": null,
@@ -102,13 +102,16 @@ async fn full() -> (super::Server, Shared) {
                     if id != COMMENT {
                         return StatusCode::NOT_FOUND.into_response();
                     }
-                    Json(json!({ "data": timeline_entry(Value::Null) })).into_response()
+                    Json(json!({ "data": {
+                        "id": COMMENT, "at": "2026-12-20T12:00:00Z", "author": null,
+                        "text": "Entrega na terça", "edited_at": null, "editable": true,
+                    } })).into_response()
                 }),
             )
             .route(
                 "/tasks/{id}/timeline",
                 get(|| async {
-                    Json(json!({ "data": [timeline_entry(by_an_employee())], "next_cursor": "1.comment.x" }))
+                    Json(json!({ "data": [timeline_entry()], "next_cursor": "1.comment.x" }))
                 }),
             )
             .route(

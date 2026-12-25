@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { JOAO, ME_ID, aComment, aTask, anEntry } from "@/features/tasks/test/factories";
+import { JOAO, ME_ID, aComment, aTask, anEntry, theComment } from "@/features/tasks/test/factories";
 import { aUser, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -25,14 +25,14 @@ test("comments and corrects the comment by keyboard, at every width", { tag: "@v
     "POST /tasks/*/comments": (request) => {
       const added = aComment("c1", (request.postDataJSON() as { text: string }).text, {}, true);
       entries = [added, ...entries];
-      return { status: 201, body: { data: added } };
+      return { status: 201, body: { data: theComment(added) } };
     },
     "PATCH /tasks/*/comments/*": (request) => {
       const { text } = request.postDataJSON() as { text: string };
       const corrected = aComment("c1", text);
       corrected.comment = { text, edited_at: "2026-10-17T12:00:00Z", editable: true };
       entries = entries.map((entry) => (entry.id === "c1" ? corrected : entry));
-      return { status: 200, body: { data: corrected } };
+      return { status: 200, body: { data: theComment(corrected) } };
     },
   });
   await page.goto("/tarefas/task-1");

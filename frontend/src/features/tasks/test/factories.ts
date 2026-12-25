@@ -128,6 +128,10 @@ export function aComment(id: string, text: string, overrides: Partial<TimelineEn
   return anEntry({ kind: "comment", id, author: aResponsible(), comment: { text, edited_at: null, editable }, ...overrides });
 }
 
+export function theComment({ id, at, author, comment }: TimelineEntry) {
+  return { id, at, author, text: "", edited_at: null, editable: false, ...comment };
+}
+
 export function anObservation(overrides: Partial<ObservationData> = {}): ObservationData {
   return {
     id: OBSERVATION_ID,

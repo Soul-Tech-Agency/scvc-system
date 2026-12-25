@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { Task } from "../api/tasks";
 import type { TimelineEntry } from "../api/timeline";
-import { EMPLOYEE_LUIZ, EMPLOYEE_PEDRO, TASK_ID, aComment, aTask, anEntry } from "../test/factories";
+import { EMPLOYEE_LUIZ, EMPLOYEE_PEDRO, TASK_ID, aComment, aTask, anEntry, theComment } from "../test/factories";
 import { errorJson, serveMe, wire } from "../test/helpers";
 import { renderPage, serveTask } from "../test/render-page";
 import { TaskPage } from "./task-page";
@@ -48,7 +48,7 @@ function serveTimeline(initial: TimelineEntry[]) {
       state.sent.push({ text });
       const added = aComment(`c${state.sent.length}`, text, {}, true);
       state.entries = [added, ...state.entries];
-      return response(201).json(wire({ data: added }));
+      return response(201).json(wire({ data: theComment(added) }));
     }),
     http.patch("/tasks/{id}/comments/{comment_id}", async ({ params, request, response }) => {
       const { text = "", seen_text } = await request.json();
@@ -58,7 +58,7 @@ function serveTimeline(initial: TimelineEntry[]) {
       const corrected = aComment(params.comment_id, text, {}, true);
       corrected.comment = { text, edited_at: "2026-10-17T12:00:00Z", editable: true };
       state.entries = state.entries.map((entry) => (entry.id === params.comment_id ? corrected : entry));
-      return response(200).json(wire({ data: corrected }));
+      return response(200).json(wire({ data: theComment(corrected) }));
     }),
   );
   return state;
