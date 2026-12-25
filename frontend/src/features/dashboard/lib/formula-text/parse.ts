@@ -11,7 +11,7 @@ import { findFunction, FUNCTIONS, signatureOf, type FunctionInfo } from "./funct
 import { FORMULA_ERRORS } from "./texts";
 import { isClosedName, nameIn, plainName, tokenize, type FormulaText, type Place, type Token } from "./tokens";
 
-export type NamedFigure = { name: string; leaf: FigureLeaf };
+export type NamedFigure = { name: string; leaf: FigureLeaf; ambiguous?: boolean };
 export type FormulaError = Place & { message: string };
 export type ParsedFormula = { ok: true; formula: Formula } | { ok: false; error: FormulaError };
 export type ParseOptions = { figures?: readonly NamedFigure[]; catalog?: Catalog; board?: Board };
@@ -36,7 +36,7 @@ function figuresNamed(name: string, figures: readonly NamedFigure[]): NamedFigur
 
 export function findFigure(name: string, figures: readonly NamedFigure[]): FigureLeaf | null {
   const found = figuresNamed(name, figures);
-  return found.length === 1 ? found[0].leaf : null;
+  return found.length === 1 && !found[0].ambiguous ? found[0].leaf : null;
 }
 
 function problemText({ kind, cardId }: Problem, board: Board): string {
@@ -130,7 +130,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog, board }: 
     const leaf = token.kind === "word" || isClosedName(token) ? findFigure(name, figures) : null;
     if (leaf) return readFigure(token, leaf);
     if (token.kind === "name") {
-      const isRepeated = plainName(name).startsWith("card: ") && figuresNamed(name, figures).length > 1;
+      const found = figuresNamed(name, figures).filter((figure) => "card" in figure.leaf);
+      const isRepeated = found.length > 1 || found.some(({ ambiguous }) => ambiguous);
       return fail(isRepeated ? FORMULA_ERRORS.repeatedCard : FORMULA_ERRORS.unknown(name), token);
     }
     const info = findFunction(name);

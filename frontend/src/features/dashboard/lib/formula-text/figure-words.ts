@@ -98,5 +98,12 @@ export function namedFigures(
     const { text, problem } = figureInfo(leaf, catalog, readable);
     return problem || known.has(leafKey(leaf)) || sharesItsName(leaf, catalog) ? [] : [{ name: text, leaf }];
   });
-  return [...plain, ...others, ...cards.map((card) => ({ name: FIGURE_WORDS.card(titleOf(card)), leaf: { card: card.id } }))];
+  const ofCards = cards.flatMap((card) => {
+    const title = titleOf(card);
+    const label = cardLabel(card.id, cards) ?? title;
+    const leaf = { card: card.id };
+    const named = { name: FIGURE_WORDS.card(title), leaf };
+    return label === title ? [named] : [named, { name: FIGURE_WORDS.card(label), leaf, ambiguous: true }];
+  });
+  return [...plain, ...others, ...ofCards];
 }

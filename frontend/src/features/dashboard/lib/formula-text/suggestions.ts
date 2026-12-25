@@ -15,7 +15,7 @@ import {
   rowsToFormula,
   type MeasureTerm,
 } from "../rows";
-import { cardLabel, usableCards, type Board } from "../references";
+import { cardLabel, unsavedFor, usableCards, type Board } from "../references";
 import { BUILDER, SEASONS } from "../texts";
 import { spokenValue } from "../value-text";
 import { FUNCTIONS } from "./functions";
@@ -99,7 +99,8 @@ function functionSuggestions(query: string): Suggestion[] {
 
 function cardSuggestions(board: Board, catalog: Catalog): Suggestion[] {
   return usableCards(board, catalog).map((card) => {
-    const value = board.unsaved?.includes(card.id) ? undefined : board.values?.find(({ id }) => id === card.id);
+    const isStale = unsavedFor({ card: card.id }, board).length > 0;
+    const value = isStale ? undefined : board.values?.find(({ id }) => id === card.id);
     return {
       id: card.id,
       label: FIGURE_WORDS.card(cardLabel(card.id, board.cards) ?? ""),
