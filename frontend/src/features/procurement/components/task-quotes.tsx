@@ -23,7 +23,6 @@ import {
   useUnmark,
   type PurchaseRequest,
   type Quote,
-  type RegisterPurchaseRequestBody,
 } from "../api/purchase-requests";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
 import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
@@ -32,7 +31,7 @@ import { requestHref } from "../lib/paths";
 import { statusBlock } from "../lib/status-block";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
-import { QuoteDialog, RemoveQuoteDialog, type QuoteTask, type Unanswered } from "./quote-dialog";
+import { QuoteDialog, RemoveQuoteDialog, type QuoteTask } from "./quote-dialog";
 import { QuoteSheet, type QuoteAction } from "./quote-sheet";
 import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { ExpenseLine, useExpenseRights } from "./request-expense";
@@ -371,17 +370,6 @@ function ItemCard({
   );
 }
 
-function isSameItem(request: PurchaseRequest, body: RegisterPurchaseRequestBody): boolean {
-  return (
-    request.item === body.item &&
-    Boolean(
-      request.quotes?.some(
-        (quote) => quote.store_name === body.quote?.store_name && quote.product_unit_price === body.quote.product_unit_price,
-      ),
-    )
-  );
-}
-
 export function TaskQuotes({
   task,
   isOpen,
@@ -432,14 +420,6 @@ export function TaskQuotes({
   const refresh = () => {
     void list.refetch();
     if (canUpdateQuote) void settings.refetch();
-  };
-
-  const findUnanswered = async (body: RegisterPurchaseRequestBody): Promise<Unanswered> => {
-    const known = new Set(requests.map((request) => request.id));
-    const fresh = await list.refetch();
-    if (fresh.isError || !fresh.data) return "unknown";
-    const found = fresh.data.data.some((row) => !known.has(row.id) && isSameItem({ ...row, quotes: row.quotes ?? null }, body));
-    return found ? "saved" : "not_saved";
   };
 
   const addButton = (label: string) => (
@@ -494,7 +474,6 @@ export function TaskQuotes({
         onSaved={() => {
           saved.current = true;
         }}
-        onUnanswered={findUnanswered}
         onRefresh={refresh}
         onCloseAutoFocus={(event) => {
           if (!saved.current) return;

@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { useWaitWindow } from "@/lib/wait-window";
 
@@ -24,6 +25,8 @@ export type DecisionBody = components["schemas"]["DecisionBody"];
 export type ProcurementSettings = components["schemas"]["ProcurementSettingsData"];
 
 export const PURCHASE_REQUESTS_PAGE_SIZE = 20;
+export const REGISTER_PURCHASE_REQUEST_PATH = "/purchase-requests";
+export const REGISTER_QUOTE_PATH = "/purchase-requests/{id}/quotes";
 
 export async function fetchPurchaseRequests(
   params: PurchaseRequestListParams,
@@ -125,12 +128,33 @@ function useSaveRequest() {
   };
 }
 
-export function useRegisterPurchaseRequest() {
+type Registered = { request: PurchaseRequest; alreadySaved: boolean };
+type Retry = { answerLost?: boolean };
+
+function useRefreshAfterLostAnswer() {
+  const queryClient = useQueryClient();
+  return (error: unknown) => {
+    if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.all });
+  };
+}
+
+export function useRegisterPurchaseRequest(taskId?: string) {
   const save = useSaveRequest();
+  const refresh = useRefreshAfterLostAnswer();
+  const { companyId, send } = useRegisterKey(REGISTER_PURCHASE_REQUEST_PATH, taskId);
   return useMutation({
-    mutationFn: async (body: RegisterPurchaseRequestBody) =>
-      dataOf(await api.POST("/purchase-requests", { body })).data,
-    onSuccess: save,
+    mutationFn: ({ answerLost, ...body }: RegisterPurchaseRequestBody & Retry) =>
+      send(async (key): Promise<Registered> => {
+        const result = await api.POST(REGISTER_PURCHASE_REQUEST_PATH, {
+          body,
+          params: { header: { "Idempotency-Key": key } },
+          headers: companyHeaders(companyId),
+        });
+        const saved = { request: dataOf(result).data, alreadySaved: result.response.status === 200 };
+        return refuseUnexpectedRepeat(saved, answerLost);
+      }),
+    onSuccess: ({ request }) => save(request),
+    onError: refresh,
   });
 }
 
@@ -145,10 +169,21 @@ export function useUpdatePurchaseRequest(id: string) {
 
 export function useRegisterQuote(id: string) {
   const save = useSaveRequest();
+  const refresh = useRefreshAfterLostAnswer();
+  const { companyId, send } = useRegisterKey(REGISTER_QUOTE_PATH, id);
   return useMutation({
-    mutationFn: async (body: RegisterQuoteBody) =>
-      dataOf(await api.POST("/purchase-requests/{id}/quotes", { params: { path: { id } }, body })).data,
-    onSuccess: save,
+    mutationFn: ({ answerLost, ...body }: RegisterQuoteBody & Retry) =>
+      send(async (key): Promise<Registered> => {
+        const result = await api.POST(REGISTER_QUOTE_PATH, {
+          body,
+          params: { path: { id }, header: { "Idempotency-Key": key } },
+          headers: companyHeaders(companyId),
+        });
+        const saved = { request: dataOf(result).data, alreadySaved: result.response.status === 200 };
+        return refuseUnexpectedRepeat(saved, answerLost);
+      }),
+    onSuccess: ({ request }) => save(request),
+    onError: refresh,
   });
 }
 

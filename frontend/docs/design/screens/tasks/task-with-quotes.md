@@ -31,7 +31,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **Several items:** one card per item, in the order they were created.
 - **Steps** are checkboxes; the new step field keeps the focus after "Adicionar". A rename or a move sends what the screen showed; when it changed meanwhile, nothing is saved, the API's message shows and the list is read again. Who may put the steps in order keeps the block after removing the last one.
 - **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
-- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending gets no answer, the block reloads before the form can be sent again.
+- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending a quote gets no answer, the dialog says so and the same quote may be sent again (`../procurement/quote-dialog.md`, "Sending again").
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
 
 ## New texts

@@ -5,8 +5,8 @@ import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
-import { ErrorAlert } from "@/components/shared/error-state";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -20,17 +20,27 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
-import { NETWORK_ERROR_CODE, errorMessage, isApiError } from "@/lib/api/api-error";
+import { isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import { usePoliteText } from "@/lib/use-polite-text";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { procurementKeys } from "../api/keys";
 import {
+  REGISTER_PURCHASE_REQUEST_PATH,
+  REGISTER_QUOTE_PATH,
   fetchStoreNames,
   useRegisterPurchaseRequest,
   useRegisterQuote,
@@ -38,7 +48,6 @@ import {
   useUpdateQuote,
   type PurchaseRequest,
   type Quote,
-  type RegisterPurchaseRequestBody,
   type UpdateQuoteBody,
 } from "../api/purchase-requests";
 import { PURCHASE_UNITS, TEXT_MAX, lowestAnnouncement, perUnit, quantityText, requestSummary } from "../lib/labels";
@@ -49,15 +58,17 @@ import { quoteSchema, type QuoteInput, type QuoteValues } from "../schemas/procu
 import { BACK_LABEL, CONFLICT_SHOWN, ChangedAlert, StaleAlert, useStaleError } from "./stale-alert";
 
 export type QuoteTask = { id: string; title: string };
-export type Unanswered = "saved" | "not_saved" | "unknown";
 
 const LONG_TEXT_MAX = 2000;
 
-const QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = { fallback: "toast", codes: CONFLICT_SHOWN };
+const QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = {
+  fallback: "toast",
+  codes: { ...CONFLICT_SHOWN, ...REGISTER_KEY_ERRORS },
+};
 
 const FIRST_QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = {
   fallback: "toast",
-  codes: CONFLICT_SHOWN,
+  codes: { ...CONFLICT_SHOWN, ...REGISTER_KEY_ERRORS },
   fields: {
     quantity: "amount",
     unit: "amount",
@@ -301,23 +312,28 @@ type FormProps = {
   changes: readonly RequestChange[];
   marked: boolean;
   task: QuoteTask | null;
-  onUnanswered?: (body: RegisterPurchaseRequestBody) => Promise<Unanswered>;
-  onDone: (saved: PurchaseRequest | null, focusStore: string | null) => void;
+  onDone: (saved: PurchaseRequest, focusStore: string | null) => void;
   onKept: (saved: PurchaseRequest) => void;
   onClose: () => void;
   onRefresh: (keep: boolean) => void;
 };
 
-function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone, onKept, onClose, onRefresh }: FormProps) {
-  const registerRequest = useRegisterPurchaseRequest();
+function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onClose, onRefresh }: FormProps) {
+  const registerRequest = useRegisterPurchaseRequest(task?.id);
   const register = useRegisterQuote(request?.id ?? "");
   const update = useUpdateQuote(request?.id ?? "");
+  const { renew: renewKey } = useRegisterKey(
+    request ? REGISTER_QUOTE_PATH : REGISTER_PURCHASE_REQUEST_PATH,
+    request?.id ?? task?.id,
+  );
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const me = useMe();
   const canSuggest = useCan("quote:read");
   const stale = useStaleError({ notFoundToast: true, onNotFound: () => onRefresh(false), version: request?.version, keepsForm: true });
   const again = useRef(false);
+  const repeatAnother = useRef(false);
   const [status, setStatus] = useState("");
-  const [unanswered, setUnanswered] = useState<{ body: RegisterPurchaseRequestBody; message: string } | null>(null);
   const totalId = useId();
   const form = useForm<QuoteInput, unknown, QuoteValues>({
     resolver: zodResolver(quoteSchema),
@@ -335,32 +351,34 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
     form.setFocus(requestId ? "store_name" : "item");
   }, [form, requestId]);
 
-  const reload = async (body: RegisterPurchaseRequestBody, error: unknown): Promise<boolean> => {
-    const outcome = (await onUnanswered?.(body)) ?? "unknown";
-    setUnanswered(outcome === "unknown" ? { body, message: errorMessage(error) } : null);
-    if (outcome !== "saved") return false;
-    notify.success("Cotação adicionada.");
-    onDone(null, null);
-    return true;
+  const send = async <T,>(register: () => Promise<T>): Promise<T | null> => {
+    try {
+      const saved = await register();
+      answerLost.current = false;
+      return saved;
+    } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return null;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (request && isApiError(error) && isEarlierRecordError(error.code)) onRefresh(true);
+      throw error;
+    }
   };
 
   const registerFirst = async (values: QuoteValues) => {
-    const body: RegisterPurchaseRequestBody = {
-      task_id: task?.id,
-      item: values.item,
-      quantity: values.amount.quantity,
-      unit: values.amount.unit,
-      requested_by: me.data?.name ?? "",
-      quote: newQuoteBody(values),
-    };
-    try {
-      const saved = await registerRequest.mutateAsync(body);
-      notify.success("Cotação adicionada.");
-      onDone(saved, null);
-    } catch (error) {
-      if (isApiError(error) && error.code === NETWORK_ERROR_CODE && (await reload(body, error))) return;
-      throw error;
-    }
+    const saved = await send(() =>
+      registerRequest.mutateAsync({
+        task_id: task?.id,
+        item: values.item,
+        quantity: values.amount.quantity,
+        unit: values.amount.unit,
+        requested_by: me.data?.name ?? "",
+        quote: newQuoteBody(values),
+        answerLost: answerLost.current,
+      }),
+    );
+    if (!saved) return;
+    outcome.saved(saved.alreadySaved, "Cotação adicionada.");
+    if (!outcome.hasLeft()) onDone(saved.request, null);
   };
 
   const onSubmit = async (values: QuoteValues) => {
@@ -383,16 +401,23 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
     }
     const keepOpen = again.current;
     again.current = false;
+    repeatAnother.current = keepOpen;
     await stale.run(async () => {
-      const saved = await register.mutateAsync({ ...newQuoteBody(values), version: request.version });
-      if (!keepOpen) {
-        notify.success(task ? "Cotação adicionada." : "Cotação registrada.");
-        onDone(saved, saved.quotes?.at(-1)?.id ?? null);
+      const result = await send(() =>
+        register.mutateAsync({ ...newQuoteBody(values), version: request.version, answerLost: answerLost.current }),
+      );
+      if (!result) return;
+      const { request: saved, alreadySaved } = result;
+      if (!keepOpen || outcome.hasLeft()) {
+        outcome.saved(alreadySaved, task ? "Cotação adicionada." : "Cotação registrada.");
+        if (!outcome.hasLeft()) onDone(saved, saved.quotes?.at(-1)?.id ?? null);
         return;
       }
+      if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
       onKept(saved);
       const lowest = lowestAnnouncement(saved.quotes ?? []);
-      setStatus([`Cotação da ${values.store_name} registrada. Formulário limpo.`, lowest].filter(Boolean).join(" "));
+      const done = alreadySaved ? ALREADY_SAVED_MESSAGE : `Cotação da ${values.store_name} registrada.`;
+      setStatus([`${done} Formulário limpo.`, lowest].filter(Boolean).join(" "));
       form.reset(defaultsOf(request, null, task));
       form.setFocus("store_name");
     });
@@ -418,6 +443,13 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
       warnOnLeave={false}
       className="gap-4"
     >
+      <EarlierRecordActions
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+          again.current = repeatAnother.current;
+        }}
+      />
       {request ? null : <ItemFields control={form.control} />}
       <FormField
         control={form.control}
@@ -477,12 +509,6 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
       </p>
       <ChangedAlert changes={changes} />
       <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
-      {unanswered ? (
-        <ErrorAlert
-          message={unanswered.message}
-          onRetry={() => void reload(unanswered.body, new Error(unanswered.message))}
-        />
-      ) : null}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
           {BACK_LABEL}
@@ -501,7 +527,6 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
         )}
         <SubmitButton
           pendingLabel="Salvando…"
-          disabled={unanswered !== null}
           onClick={() => {
             again.current = false;
           }}
@@ -522,7 +547,6 @@ export function QuoteDialog({
   open,
   onOpenChange,
   onSaved,
-  onUnanswered,
   onRefresh,
   onCloseAutoFocus,
 }: {
@@ -532,8 +556,7 @@ export function QuoteDialog({
   task?: QuoteTask | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved?: (saved: PurchaseRequest | null, quoteId: string | null) => void;
-  onUnanswered?: (body: RegisterPurchaseRequestBody) => Promise<Unanswered>;
+  onSaved?: (saved: PurchaseRequest, quoteId: string | null) => void;
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -559,7 +582,6 @@ export function QuoteDialog({
             changes={changes}
             marked={marked}
             task={task}
-            onUnanswered={onUnanswered}
             onKept={adopt}
             onClose={close}
             onRefresh={(keep) => {
