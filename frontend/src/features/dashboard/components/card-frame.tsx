@@ -88,7 +88,7 @@ export function CardFrame({
             data-card-content=""
             className={cn(
               "flex flex-col *:w-full *:shrink-0",
-              place && "lg:min-h-0 lg:flex-wrap lg:overflow-clip lg:has-[[data-card-height]]:grow",
+              place && "lg:min-h-0 lg:flex-wrap lg:overflow-clip lg:has-[[data-card-fill]]:grow",
             )}
           >
             {children}

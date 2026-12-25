@@ -95,6 +95,7 @@ function SmallChart(drawn: Drawn) {
       {chart.notes.includes("payroll_hidden") ? <Line>{CHART_NOTES.payroll_hidden}</Line> : null}
       <div
         data-card-item=""
+        data-card-fill=""
         data-card-height={SMALL_PLOT_HEIGHT}
         className="relative flex flex-col pt-2 lg:grow lg:basis-12"
       >
@@ -126,6 +127,7 @@ function MediumChart(drawn: Drawn) {
       <Legend {...drawn} />
       <div
         data-card-item=""
+        data-card-fill=""
         data-card-height={PLOT_HEIGHT}
         className="relative flex flex-col py-2 lg:grow lg:basis-32"
       >
@@ -139,13 +141,16 @@ function MediumChart(drawn: Drawn) {
 
 function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
   const { ref, width } = useWidth<HTMLDivElement>();
-  const table = <ChartTable {...drawn} dense={fills} />;
+  const isWide = width !== null && width >= SIDE_BY_SIDE;
+  const table = <ChartTable {...drawn} density={fills ? (isWide ? "compact" : "tight") : "normal"} />;
   return (
     <>
-      <div ref={ref} />
+      <div ref={ref} className="relative">
+        <p className="sr-only">{chartSentence(drawn.card, drawn.chart)}</p>
+      </div>
       <Subtitle {...drawn} />
-      {width !== null && width >= SIDE_BY_SIDE ? (
-        <div data-card-item="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
+      {isWide ? (
+        <div data-card-item="" data-card-fill="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
           <div className="flex min-w-0 grow flex-col">
             <ChartPlot chart={drawn.chart} className="min-h-28 grow" />
           </div>
@@ -155,6 +160,7 @@ function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
         <>
           <div
             data-card-item=""
+            data-card-fill=""
             data-card-height={fills ? PLOT_HEIGHT : undefined}
             className={cn("flex flex-col py-2", fills && "lg:grow lg:basis-32")}
           >
@@ -170,7 +176,12 @@ function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
 
 function LoadingChart({ model }: { model: ChartModel }) {
   return (
-    <div data-card-item="" data-card-height={SMALL_PLOT_HEIGHT} className="flex flex-col gap-2 lg:grow lg:basis-12">
+    <div
+      data-card-item=""
+      data-card-fill=""
+      data-card-height={SMALL_PLOT_HEIGHT}
+      className="flex flex-col gap-2 lg:grow lg:basis-12"
+    >
       <p className="text-sm text-muted-foreground">{CHART.loading}</p>
       <Skeleton
         className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", model === "chart_small" ? "h-24" : "h-52")}
@@ -216,14 +227,7 @@ export function ChartCard({
     if (!isKnown) return <UnsupportedBody />;
     if (drawn && model === "chart_small") return <SmallChart {...drawn} />;
     if (drawn && model === "chart") return <MediumChart {...drawn} />;
-    if (drawn) {
-      return (
-        <>
-          <p className="sr-only">{chartSentence(card, drawn.chart)}</p>
-          <WholeChart {...drawn} fills={place !== undefined} />
-        </>
-      );
-    }
+    if (drawn) return <WholeChart {...drawn} fills={place !== undefined} />;
     if (chart) {
       return (
         <>
@@ -253,12 +257,7 @@ export function ChartCard({
         drawn
           ? {
               always: place !== undefined && model !== "chart_table",
-              content: (
-                <>
-                  <p className="sr-only">{chartSentence(card, drawn.chart)}</p>
-                  <WholeChart {...drawn} />
-                </>
-              ),
+              content: <WholeChart {...drawn} />,
             }
           : undefined
       }

@@ -25,16 +25,16 @@ export function ChartTable({
   card,
   chart,
   names,
-  dense = false,
+  density = "normal",
 }: {
   card: ChartCard;
   chart: ColumnsChart;
   names: ChartNames;
-  dense?: boolean;
+  density?: "normal" | "compact" | "tight";
 }) {
-  const row = dense ? "py-0.5" : "py-1.5";
+  const row = density === "normal" ? "py-1.5" : "py-0.5";
   return (
-    <table className="w-full text-xs tabular-nums sm:text-sm">
+    <table className={cn("w-full text-xs tabular-nums", density !== "tight" && "sm:text-sm")}>
       <thead className="text-xs text-muted-foreground">
         <tr>
           <th scope="col" className={cn("text-start font-medium", row)}>

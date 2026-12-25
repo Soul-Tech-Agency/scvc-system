@@ -14,6 +14,14 @@ export function Swatch({ index }: { index: number }) {
   return <span aria-hidden="true" className={cn("inline-block size-2.5 shrink-0 rounded-[3px]", FILLS[index])} />;
 }
 
+function Missing({ bottom }: { bottom: string }) {
+  return (
+    <span className="absolute inset-x-0 text-center" style={{ bottom }}>
+      —
+    </span>
+  );
+}
+
 export function ChartPlot({
   chart,
   current,
@@ -55,7 +63,7 @@ export function ChartPlot({
               )}
             >
               {values.every((points) => points[index] === null) ? (
-                <span className="absolute inset-x-0 bottom-0.5 text-center">—</span>
+                <Missing bottom={percent(low)} />
               ) : (
                 values.map((points, series) => {
                   const value = points[index];
@@ -68,7 +76,7 @@ export function ChartPlot({
                       )}
                     >
                       {value === null ? (
-                        <span className="absolute inset-x-0 bottom-0.5 text-center">—</span>
+                        <Missing bottom={percent(low)} />
                       ) : value === 0 ? (
                         <span
                           data-slot="chart-zero"
