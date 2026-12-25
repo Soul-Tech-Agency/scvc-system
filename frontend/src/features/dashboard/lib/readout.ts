@@ -1,6 +1,10 @@
-import type { Catalog, Formula } from "../api/types";
+import type { Catalog, Formula, LayoutCard } from "../api/types";
+import { formulaPlainText, printFormula } from "./formula-text/print";
+import { FIGURE_WORDS } from "./formula-text/texts";
 import { fixedNumberError, fixedNumberText, fixedNumberToApi } from "./fixed-number";
+import { isPlainFormula } from "./leaves";
 import { metricName } from "./metrics";
+import { cardLabel } from "./references";
 import { additiveTerms, formulaToRows, type Row, type Term } from "./rows";
 import { OPERATIONS } from "./texts";
 
@@ -36,6 +40,9 @@ export function readRows(rows: readonly Row[], catalog?: Catalog): string {
     .join(" ");
 }
 
-export function readFormula(formula: Formula, catalog?: Catalog): string {
-  return readRows(formulaToRows(formula), catalog);
+export function readFormula(formula: Formula, catalog?: Catalog, cards: readonly LayoutCard[] = []): string {
+  if (isPlainFormula(formula)) return readRows(formulaToRows(formula), catalog);
+  return formulaPlainText(printFormula(formula), (leaf) =>
+    "card" in leaf ? FIGURE_WORDS.card(cardLabel(leaf.card, cards) ?? FIGURE_WORDS.gone) : metricName(leaf.metric, catalog),
+  );
 }

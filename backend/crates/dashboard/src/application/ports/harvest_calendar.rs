@@ -29,4 +29,11 @@ pub trait HarvestCalendar: Send {
         crop: &str,
         on: NaiveDate,
     ) -> Result<Vec<Harvest>, UseCaseError>;
+
+    /// Every harvest of a crop, the removed ones too: what was harvested in them still counts.
+    async fn harvests_of_crop(
+        &mut self,
+        call: SourceCall,
+        crop: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError>;
 }

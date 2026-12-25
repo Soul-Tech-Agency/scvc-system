@@ -1,4 +1,4 @@
-import { Plus, RefreshCw } from "lucide-react";
+import { Pencil, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 
@@ -9,23 +9,24 @@ import { formatTime } from "@/lib/formatters";
 
 import { MAX_CARDS } from "../lib/limits";
 import { NEW_CARD_PATH } from "../lib/paths";
-import { ADD_CARD, FULL_PANEL, PANEL } from "../lib/texts";
+import { ADD_CARD, EDIT_GRID, FULL_PANEL, PANEL } from "../lib/texts";
 
 export const ADD_CARD_ID = "adicionar-card";
+export const EDIT_GRID_ID = "editar-dashboard";
 
 export function DashboardToolbar({
   count,
   evaluatedAt,
   refreshing,
   onRefresh,
-  onOrganize,
+  onEdit,
   onRestore,
 }: {
   count: number;
   evaluatedAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
-  onOrganize: () => void;
+  onEdit: () => void;
   onRestore?: () => void;
 }) {
   const fullId = useId();
@@ -51,6 +52,17 @@ export function DashboardToolbar({
           <RefreshCw aria-hidden="true" />
           {PANEL.refresh}
         </PendingButton>
+        <Button
+          type="button"
+          id={EDIT_GRID_ID}
+          variant="outline"
+          size="sm"
+          className="max-md:h-11"
+          onClick={onEdit}
+        >
+          <Pencil aria-hidden="true" />
+          {EDIT_GRID.open}
+        </Button>
         <div className="max-sm:order-last max-sm:w-full">
           {isFull ? (
             <Button
@@ -73,13 +85,12 @@ export function DashboardToolbar({
             </Button>
           )}
         </div>
-        <ActionsMenu
-          label={PANEL.menu}
-          entries={[
-            { kind: "action", label: PANEL.organize, onSelect: onOrganize },
-            ...(onRestore ? [{ kind: "destructive" as const, label: PANEL.restore, onSelect: onRestore }] : []),
-          ]}
-        />
+        {onRestore ? (
+          <ActionsMenu
+            label={PANEL.menu}
+            entries={[{ kind: "destructive", label: PANEL.restore, onSelect: onRestore }]}
+          />
+        ) : null}
       </div>
       {isFull ? (
         <p id={fullId} className="text-sm text-muted-foreground">

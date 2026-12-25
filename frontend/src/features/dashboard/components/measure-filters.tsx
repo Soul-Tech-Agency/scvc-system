@@ -7,7 +7,7 @@ import { FieldDescription } from "@/components/ui/field";
 import { formatCalendarPeriod } from "@/lib/formatters";
 
 import type { Catalog, CatalogHarvest, MetricParam } from "../api/types";
-import { catalogMetric, findProduct, metricParams, requiresProduct, takesOnlyGrain } from "../lib/metrics";
+import { catalogMetric, findProduct, harvestsOf, metricParams, requiresProduct, takesOnlyGrain } from "../lib/metrics";
 import {
   CURRENT_HARVEST,
   changeProduct,
@@ -18,7 +18,7 @@ import {
   type SeasonChoice,
 } from "../lib/rows";
 import { BUILDER, GRAIN_UNITS, SEASONS, WORDS } from "../lib/texts";
-import { useBuilder } from "./builder-context";
+import type { FilterField, Readable } from "../lib/validation";
 import { BuilderField, OptionSelect } from "./builder-field";
 
 const ALL = "all";
@@ -29,16 +29,10 @@ const OWNERS = [
 
 const names = new Intl.ListFormat("pt-BR", { type: "conjunction" });
 
-function harvestLine(harvest: CatalogHarvest): string {
+export function harvestLine(harvest: CatalogHarvest): string {
   const period = formatCalendarPeriod(harvest.starts_on, harvest.ends_on);
   const season = harvestSeasonLabel(harvest);
   return season ? `${period} · ${season}` : period;
-}
-
-function harvestsOf(catalog: Catalog, crop: string | null): CatalogHarvest[] {
-  return catalog.harvests
-    .filter((harvest) => harvest.crop === crop)
-    .sort((one, other) => other.starts_on.localeCompare(one.starts_on));
 }
 
 function todayText(harvests: readonly CatalogHarvest[], season: SeasonChoice): string | null {
@@ -51,8 +45,21 @@ function todayText(harvests: readonly CatalogHarvest[], season: SeasonChoice): s
   return read.length > 0 ? BUILDER.today(names.format(read.map((harvest) => harvest.name))) : BUILDER.todayNone;
 }
 
-export function MeasureFilters({ rowKey, term }: { rowKey: string; term: MeasureTerm }) {
-  const { catalog, readable, alone, errorAt, touch, changeTerm } = useBuilder();
+export function MeasureFilters({
+  term,
+  alone,
+  errorAt,
+  catalog,
+  readable,
+  onChange,
+}: {
+  term: MeasureTerm;
+  alone: boolean;
+  errorAt: (field: FilterField) => string | undefined;
+  catalog: Catalog;
+  readable: Readable;
+  onChange: (term: MeasureTerm) => void;
+}) {
   const { metric, filters } = term;
   if (metric === null || catalogMetric(catalog, metric) === null) return null;
 
@@ -60,7 +67,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
   if (params.length === 0) return <FieldDescription>{BUILDER.noFilters}</FieldDescription>;
 
   const takes = (param: MetricParam) => params.includes(param);
-  const change = (next: Partial<Filters>) => changeTerm(rowKey, { ...term, filters: { ...filters, ...next } });
+  const change = (next: Partial<Filters>) => onChange({ ...term, filters: { ...filters, ...next } });
   const product = findProduct(catalog, filters.productId);
   const needsProduct = requiresProduct(metric, catalog);
   const isGrain = filters.productId !== null && isGrainTerm(term, catalog);
@@ -74,7 +81,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {takes("account_id") ? (
-        <BuilderField label={BUILDER.account} error={errorAt(rowKey, "account")}>
+        <BuilderField label={BUILDER.account} error={errorAt("account")}>
           {(control) => (
             <OptionSelect
               {...control}
@@ -85,19 +92,17 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
                 ...catalog.accounts.map((account) => ({ value: account.id, label: account.name })),
               ]}
               onChange={(value) => change({ accountId: value === ALL ? null : value })}
-              onClose={() => touch(rowKey, "account")}
             />
           )}
         </BuilderField>
       ) : null}
       {takes("due_until") ? (
-        <BuilderField label={BUILDER.due} optional error={errorAt(rowKey, "due")} help={BUILDER.dueHelp}>
+        <BuilderField label={BUILDER.due} optional error={errorAt("due")} help={BUILDER.dueHelp}>
           {(control) => (
             <DateInput
               {...control}
               value={filters.dueUntil}
               onChange={(value) => change({ dueUntil: value })}
-              onBlur={() => touch(rowKey, "due")}
             />
           )}
         </BuilderField>
@@ -106,7 +111,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
         <BuilderField
           label={BUILDER.product}
           optional={!needsProduct}
-          error={readable.products ? errorAt(rowKey, "product") : undefined}
+          error={readable.products ? errorAt("product") : undefined}
           help={
             !readable.products
               ? BUILDER.productNoPermission
@@ -122,8 +127,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
               value={filters.productId}
               selectedLabel={BUILDER.chooseProduct}
               options={products.map((option) => ({ value: option.id, label: option.name }))}
-              onChange={(value) => changeTerm(rowKey, changeProduct(term, value, catalog))}
-              onBlur={() => touch(rowKey, "product")}
+              onChange={(value) => onChange(changeProduct(term, value, catalog))}
               placeholder={BUILDER.chooseProduct}
               searchLabel={BUILDER.searchProduct}
               emptyText={BUILDER.noProduct}
@@ -135,7 +139,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
         </BuilderField>
       ) : null}
       {hasHarvest ? (
-        <BuilderField label={BUILDER.harvest} error={errorAt(rowKey, "harvest")}>
+        <BuilderField label={BUILDER.harvest} error={errorAt("harvest")}>
           {(control) => (
             <OptionSelect
               {...control}
@@ -154,7 +158,6 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
                 })),
               ]}
               onChange={(value) => change({ harvest: value })}
-              onClose={() => touch(rowKey, "harvest")}
             />
           )}
         </BuilderField>
@@ -162,7 +165,7 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
       {hasHarvest && isCurrent ? (
         <BuilderField
           label={BUILDER.season}
-          error={errorAt(rowKey, "season")}
+          error={errorAt("season")}
           help={
             today || filters.season === "none" ? (
               <>
@@ -180,7 +183,6 @@ export function MeasureFilters({ rowKey, term }: { rowKey: string; term: Measure
               placeholder={BUILDER.chooseSeason}
               options={seasonOptions}
               onChange={(value) => change({ season: value as SeasonChoice })}
-              onClose={() => touch(rowKey, "season")}
             />
           )}
         </BuilderField>

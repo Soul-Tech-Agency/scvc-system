@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use crate::application::ports::harvest_calendar::Harvest;
+use crate::enterprise::entities::references::Unusable;
 use crate::enterprise::value_objects::amount::ArithmeticError;
 use crate::enterprise::value_objects::unit::Unit;
 
@@ -11,6 +12,8 @@ pub enum Unavailable {
     NoPricedPurchase,
     NoPricedSale,
     NotServed,
+    CardRemoved,
+    CardNotUsable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +47,15 @@ pub enum CardState {
     NoCurrentHarvest,
     DivisionByZero,
     TooLarge,
+}
+
+impl From<Unusable> for CardState {
+    fn from(problem: Unusable) -> Self {
+        Self::Unavailable(match problem {
+            Unusable::Removed => Unavailable::CardRemoved,
+            _ => Unavailable::CardNotUsable,
+        })
+    }
 }
 
 impl From<ArithmeticError> for CardState {
