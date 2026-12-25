@@ -1,6 +1,7 @@
 export const FINANCE_PATHS = {
   accounts: "/financeiro/contas",
   newAccount: "/financeiro/contas/nova",
+  removedAccounts: "/financeiro/contas/removidas",
   transactions: "/financeiro/lancamentos",
   newTransaction: "/financeiro/lancamentos/novo",
   categories: "/financeiro/categorias",

@@ -14,7 +14,7 @@
 | opening_balance | `i64` | cents; can be negative |
 | opening_on | `NaiveDate` | the date of the opening balance; no transaction before it |
 | created_at | `DateTime<Utc>` | set in `new` |
-| deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+| deleted_at | `Option<DateTime<Utc>>` | set by `remove`, cleared by `restore` |
 
 The balance is never stored: it is `opening_balance` plus the account's transactions not removed, computed in `get` and `list`.
 
@@ -55,6 +55,8 @@ Money in or out of an account.
 | get / list | owner or `account:read` | with the balance; `list` is ordered by `name, id` |
 | update | owner or `account:update` | the name and the bank details at any time; before the first transaction (`has_transactions`, removed rows included) also `kind`, `opening_balance`, and `opening_on`. After it (ADR 0022, S3), in this order: the `kind` never changes (`account_has_transactions`, `field: kind`); `opening_balance` or `opening_on` change by the owner only (403 `forbidden`, "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos."); `opening_balance` takes any value under the cap (negative included) and every balance follows, no row changes; `opening_on` may move up to the first live transaction's date (`account_has_transactions`, `field: opening_on`, "A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa})."). The audit is `finance.account.update`, before and after. Under its `FOR UPDATE`, `write_account` refuses (409) a kind change when any row exists and a new `opening_on` after a live row (`EXISTS`); a new or moved transaction re-checks its account's `opening_on` under its `FOR SHARE`, so the two never cross |
 | remove | owner or `account:delete` | only with a zero balance (`DomainError::Rule` with code `account_has_balance`) |
+| list removed | owner or `account:delete` | `GET /accounts/removed`: the removed accounts, the latest removed first, with the balance and the `version` the restore expects |
+| restore | owner or `account:delete` | `POST /accounts/{id}/restore` with `version` (required): clears `deleted_at`, so the account is back in every list and total with the transactions it had. Checks in order: permission; 404 for a live, unknown, or other company's account; a stale `version` answers 409 `conflict`; a live account with the same name answers 409 `account_name_in_use`. Any balance is accepted. No transaction changes, so it is free of the period lock, as `remove`. Audit `finance.account.restore`, before and after. Closed to the assistant |
 | purge | owner only | only for an account without transactions; its offers to other companies, withdrawn ones included, are deleted in the same commit, before the account (`docs/sharing-links.md`) |
 | transfer | owner or `transaction:create` | `TransferBetweenAccountsUseCase`: from one account to another of the company, with amount, date, and description; creates two transactions (`Out` and `In`) with origin `Transfer` and the same `transfer_id` |
 

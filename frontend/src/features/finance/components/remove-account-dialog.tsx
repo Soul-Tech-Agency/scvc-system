@@ -11,7 +11,7 @@ import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_ACCOUNT_TEXTS = {
   description:
-    "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Esta ação não pode ser desfeita.",
+    "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
   balanceHint: "Zere o saldo com uma transferência ou um lançamento e tente de novo.",
   removed: "Conta removida.",
 };

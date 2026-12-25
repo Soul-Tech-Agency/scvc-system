@@ -1,8 +1,10 @@
 pub mod get;
 pub mod list;
+pub mod list_removed;
 pub mod purge;
 pub mod register;
 pub mod remove;
+pub mod restore;
 pub mod transfer;
 pub mod update;
 

@@ -109,6 +109,8 @@ pub fn router(
                 .patch(account::update)
                 .delete(account::remove),
         )
+        .route("/accounts/removed", get(account::list_removed))
+        .route("/accounts/{id}/restore", post(account::restore))
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
         .route(
@@ -733,6 +735,8 @@ pub struct StatementsApiDoc;
         account::get,
         account::update,
         account::remove,
+        account::list_removed,
+        account::restore,
         account::purge,
         account::transfer,
         transaction::register,

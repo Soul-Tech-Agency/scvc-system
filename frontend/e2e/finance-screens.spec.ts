@@ -112,6 +112,46 @@ test.describe("Contas e caixa", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("restores a removed account", { tag: "@visual" }, async ({ page }) => {
+    let removed = [
+      { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4 },
+      { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2 },
+    ];
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/financeiro/contas",
+      finance({
+        "GET /accounts/*": (_request, [id]) => ({
+          status: 200,
+          body: id === "removed" ? pageOf(removed) : { data: anAccount() },
+        }),
+        "POST /accounts/*/restore": (request, [id]) => {
+          body = request.postDataJSON();
+          removed = removed.filter((account) => account.id !== id);
+          return { status: 200, body: { data: anAccount({ id, name: "Itaú Antigo", balance: 0 }) } };
+        },
+      }),
+    );
+
+    await page.getByRole("link", { name: "Contas removidas" }).click();
+    await expect(page).toHaveURL(/\/financeiro\/contas\/removidas$/);
+    await expect(page).toHaveTitle("Contas removidas · SCVC Sistemas");
+    await expect(page.getByText("2 contas")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Restaurar a conta Itaú Antigo" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Restaurar a conta Itaú Antigo?" });
+    await expect(dialog).toBeVisible();
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Restaurar" }).click();
+
+    await expect(page.getByText("Conta restaurada.")).toBeVisible();
+    await expect(page.getByText("1 conta", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Contas removidas" })).toBeFocused();
+    expect(body).toEqual({ version: 4 });
+  });
+
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(

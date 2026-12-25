@@ -60,6 +60,18 @@ pub trait AccountRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError>;
 
+    async fn view_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError>;
+
+    async fn list_removed(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError>;
+
     async fn names(
         &self,
         company_id: Uuid,

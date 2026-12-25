@@ -12,8 +12,10 @@ import type { components } from "@/lib/api/schema";
 import {
   categoryReportKeys,
   financeAccountKeys,
+  removedAccountKeys,
   transactionKeys,
   type AccountListParams,
+  type RemovedAccountListParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import type { AccountDetailData } from "./correction-contract";
@@ -21,6 +23,9 @@ import type { AccountDetailData } from "./correction-contract";
 export type Account = components["schemas"]["AccountData"];
 export type AccountDetail = AccountDetailData;
 export type AccountPage = components["schemas"]["AccountListBody"];
+export type RemovedAccount = components["schemas"]["RemovedAccountData"];
+export type RemovedAccountPage = components["schemas"]["RemovedAccountListBody"];
+export type RestoreAccountBody = components["schemas"]["RestoreAccountBody"];
 export type RegisterAccountBody = components["schemas"]["RegisterAccountBody"];
 export type UpdateAccountBody = components["schemas"]["UpdateAccountBody"];
 export type TransferBody = components["schemas"]["TransferBody"];
@@ -51,6 +56,18 @@ export async function updateAccount(id: string, body: UpdateAccountBody): Promis
 
 export async function removeAccount(id: string): Promise<Account> {
   return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id } } })).data;
+}
+
+export async function fetchRemovedAccounts(
+  params: RemovedAccountListParams,
+  signal?: AbortSignal,
+): Promise<RemovedAccountPage> {
+  return dataOf(await api.GET("/accounts/removed", { params: { query: params }, signal }));
+}
+
+export async function restoreAccount(id: string, body: RestoreAccountBody): Promise<Account> {
+  const result = await api.POST("/accounts/{id}/restore", { params: { path: { id } }, body });
+  return dataOf(result).data;
 }
 
 export async function transferBetweenAccounts(id: string, body: TransferBody): Promise<Transfer> {
@@ -128,7 +145,32 @@ export function useRemoveAccount() {
   return useMutation({
     mutationFn: removeAccount,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: removedAccountKeys.all }),
+      ]),
+  });
+}
+
+export function useRemovedAccounts(params: RemovedAccountListParams) {
+  return useQuery({
+    queryKey: removedAccountKeys.list(params),
+    queryFn: ({ signal }) => fetchRemovedAccounts(params, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRestoreAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) => restoreAccount(id, { version }),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+        queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
+      ]),
   });
 }
 

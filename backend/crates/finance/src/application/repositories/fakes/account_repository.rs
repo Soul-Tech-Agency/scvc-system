@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use async_trait::async_trait;
@@ -88,6 +89,42 @@ impl AccountRepository for FakeFinance {
             .filter(|account| account.company_id() == company_id && !account.is_removed())
             .collect();
         accounts.sort_by(|a, b| (a.name(), a.id()).cmp(&(b.name(), b.id())));
+        Ok(paginate(
+            accounts
+                .into_iter()
+                .map(|account| view(&state, account))
+                .collect(),
+            page,
+        ))
+    }
+
+    async fn view_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .accounts
+            .iter()
+            .find(|account| {
+                account.company_id() == company_id && account.id() == id && account.is_removed()
+            })
+            .map(|account| view(&state, account)))
+    }
+
+    async fn list_removed(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError> {
+        let state = self.state();
+        let mut accounts: Vec<&Account> = state
+            .accounts
+            .iter()
+            .filter(|account| account.company_id() == company_id && account.is_removed())
+            .collect();
+        accounts.sort_by_key(|account| (Reverse(account.deleted_at()), account.id()));
         Ok(paginate(
             accounts
                 .into_iter()

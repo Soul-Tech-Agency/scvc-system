@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Landmark } from "lucide-react";
+import { Archive, Building2, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -26,6 +26,7 @@ import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/p
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
+import { REMOVED_ACCOUNTS_TEXTS } from "../lib/removed-accounts-texts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -92,6 +93,7 @@ function BankCell({ account }: { account: Account }) {
 function AccountsList() {
   const canCreate = useCan("account:create");
   const isOwner = useIsOwner();
+  const canRestore = useCan("account:delete");
   const pagination = usePaginationParams();
   const accounts = useAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
   const total = accounts.data?.meta.total;
@@ -168,14 +170,24 @@ function AccountsList() {
           />
         }
         actions={
-          isOwner ? (
-            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-              <Link href={SHARED_ACCOUNTS_PATH}>
-                <Building2 aria-hidden="true" data-icon="inline-start" />
-                {SHARED_ACCOUNTS_TEXTS.entry}
-              </Link>
-            </Button>
-          ) : null
+          <>
+            {canRestore ? (
+              <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Link href={FINANCE_PATHS.removedAccounts}>
+                  <Archive aria-hidden="true" data-icon="inline-start" />
+                  {REMOVED_ACCOUNTS_TEXTS.title}
+                </Link>
+              </Button>
+            ) : null}
+            {isOwner ? (
+              <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Link href={SHARED_ACCOUNTS_PATH}>
+                  <Building2 aria-hidden="true" data-icon="inline-start" />
+                  {SHARED_ACCOUNTS_TEXTS.entry}
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
         primaryAction={
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null

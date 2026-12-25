@@ -2064,6 +2064,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/close")
                 && !path.ends_with("/cancel")
                 && !path.ends_with("/reopen")
+                && !path.ends_with("/restore")
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
@@ -2157,7 +2158,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 166);
+    assert_eq!(total, 168);
 }
 
 impl Api {
@@ -7870,6 +7871,9 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
 
 #[path = "card_account_qa_tests.rs"]
 mod card_account_qa;
+
+#[path = "removed_account_tests.rs"]
+mod removed_accounts;
 
 #[sqlx::test(migrations = false)]
 async fn a_manual_salary_answers_what_it_did_to_the_automatic_launch_of_its_month(pool: PgPool) {

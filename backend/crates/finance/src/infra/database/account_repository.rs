@@ -190,6 +190,50 @@ impl AccountRepository for PgAccountRepository {
         Ok(Page { items, total })
     }
 
+    async fn view_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        self.fetch(
+            concat!(
+                select_accounts!(),
+                " WHERE a.company_id = $1 AND a.id = $2 AND a.deleted_at IS NOT NULL"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn list_removed(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<AccountView>, RepositoryError> {
+        let items = sqlx::query_as::<_, AccountRow>(concat!(
+            select_accounts!(),
+            " WHERE a.company_id = $1 AND a.deleted_at IS NOT NULL
+              ORDER BY a.deleted_at DESC, a.id LIMIT $2 OFFSET $3"
+        ))
+        .bind(company_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(AccountRow::into_view)
+        .collect::<Result<_, _>>()?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.accounts
+             WHERE company_id = $1 AND deleted_at IS NOT NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page { items, total })
+    }
+
     async fn names(
         &self,
         company_id: Uuid,

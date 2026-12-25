@@ -253,6 +253,10 @@ impl Account {
             self.deleted_at = Some(Utc::now());
         }
     }
+
+    pub fn bring_back(&mut self) {
+        self.deleted_at = None;
+    }
 }
 
 #[cfg(test)]
