@@ -304,6 +304,10 @@ check("Before: every terminated employee still has the access", Object.values(ac
 const foreseen = rows("scvc", readFileSync("ended-access.sql", "utf8"));
 check("The query for the publish guide lists who loses the access", foreseen.length === 1 && foreseen[0][1] === "Pessoa Desligado", JSON.stringify(foreseen));
 
+const decided = rows("scvc", readFileSync("ended-access-full.sql", "utf8"));
+const loses = decided.filter((row) => row[0] === "PERDE").map((row) => `${row[1]}|${row[3]}`);
+check("The reviewed query lists the same people", JSON.stringify(loses) === JSON.stringify(foreseen.map((row) => `${row[0]}|${row[1]}`)), decided.map((row) => row.join(" / ")).join("; "));
+
 const browser = await chromium.launch();
 const values = (await must(DonoUm, one, "GET", "/dashboard/values"));
 const balance = (await must(DonoUm, one, "GET", "/accounts?per_page=100")).reduce((total, account) => total + (account.balance ?? 0), 0);
