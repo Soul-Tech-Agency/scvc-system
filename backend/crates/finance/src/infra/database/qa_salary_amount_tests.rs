@@ -202,6 +202,7 @@ impl Pg {
                 &self.owner,
                 RegisterSettlementRequest {
                     card_id: None,
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,
@@ -225,6 +226,7 @@ impl Pg {
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: self.employee,
                     kind: Some(kind.to_string()),
                     reference_month: Some(month.to_string()),

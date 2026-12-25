@@ -44,6 +44,7 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         planting_id: None,
         purchase_request_id: Some(request),
         purchase_request_version: None,
+        retry: None,
     }
 }
 
@@ -112,6 +113,7 @@ async fn register_purchase_with(
                 paid_from: None,
                 purchase_request_id: Some(request),
                 purchase_request_version: version,
+                retry: None,
             },
         )
         .await

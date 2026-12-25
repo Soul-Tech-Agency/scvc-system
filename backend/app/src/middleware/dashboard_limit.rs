@@ -146,7 +146,7 @@ fn busy() -> Response {
     error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "busy",
-        "O painel está ocupado. Tente de novo em instantes.",
+        "O dashboard está ocupado. Tente de novo em instantes.",
     )
 }
 
@@ -238,7 +238,7 @@ mod tests {
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             json!({ "error": {
                 "code": "busy",
-                "message": "O painel está ocupado. Tente de novo em instantes."
+                "message": "O dashboard está ocupado. Tente de novo em instantes."
             } })
         );
     }

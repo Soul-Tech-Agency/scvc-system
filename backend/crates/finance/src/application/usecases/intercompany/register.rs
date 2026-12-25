@@ -1,6 +1,7 @@
 use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -12,6 +13,7 @@ use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
 use crate::application::usecases::title::check_version;
+use crate::application::usecases::{attempt_of, record_removed};
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
 };
@@ -33,6 +35,14 @@ pub struct RegisterIntercompanyPaymentRequest {
     pub discount: i64,
     pub settled_on: NaiveDate,
     pub version: Option<i64>,
+    pub retry: Option<RequestKey>,
+}
+
+#[derive(Debug)]
+pub struct RegisterIntercompanyPaymentResponse {
+    pub data: PaymentView,
+    /// The payment an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterIntercompanyPaymentUseCase {
@@ -53,10 +63,42 @@ impl RegisterIntercompanyPaymentUseCase {
         &self,
         actor: &Actor,
         request: RegisterIntercompanyPaymentRequest,
-    ) -> Result<PaymentView, UseCaseError> {
+    ) -> Result<RegisterIntercompanyPaymentResponse, UseCaseError> {
         let user_id = actor.caller().require_user()?;
         actor.require("settlement:create")?;
         actor.require(SHARED_ACCOUNT_USE)?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+        let repositories = &self.sharing.repositories;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| repositories.write_idempotency.find(attempt),
+            self.save(actor, user_id, &request, attempt.as_ref()),
+        )
+        .await?;
+        let (data, replayed) = match outcome {
+            Outcome::Saved(view) => (view, false),
+            Outcome::Replayed(id) => {
+                let mut view = repositories
+                    .sharing
+                    .intercompany_view(actor.company_id(), id)
+                    .await?
+                    .filter(|view| !view.reversed)
+                    .ok_or_else(record_removed)?;
+                view.other_company_purged &= actor.has("settlement:read");
+                (view, true)
+            }
+        };
+        Ok(RegisterIntercompanyPaymentResponse { data, replayed })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: &RegisterIntercompanyPaymentRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<PaymentView, UseCaseError> {
         let expense_company = actor.company_id();
         let repositories = &self.sharing.repositories;
 
@@ -247,6 +289,7 @@ impl RegisterIntercompanyPaymentUseCase {
         .personal_fields(["/description", "/account_name"]);
 
         let changes = Changes {
+            idempotency: attempt.map(|attempt| (attempt.clone(), payment_id)),
             actions: both_companies(actor, account_company, expense_copy, account_copy),
             offer_uses: vec![OfferUse {
                 link_id: offer.link_id,

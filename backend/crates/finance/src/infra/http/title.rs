@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -631,22 +631,24 @@ pub struct TitleListQuery {
     operation_id = "finance_title_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per title, sent again with every retry of the same request. For 7 days, the same key and body answer the title the first request saved, and save nothing")),
     request_body = RegisterTitleBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty, and its amounts as if nothing was settled for a caller without `title:read`; nothing is saved", body = TitleBody),
         (status = 201, description = "The manual title, its installments numbered by due date", body = TitleBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)", body = ErrorBody),
+        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterTitleBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTitleBody>,
 ) -> Result<(StatusCode, Json<TitleBody>), UseCaseError> {
     let response = RegisterTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
@@ -658,13 +660,19 @@ pub async fn register(
                 category_id: body.category_id,
                 installments: inputs(body.installments),
                 planting_id: body.planting_id,
+                retry,
                 purchase_request_id: body.purchase_request_id,
                 purchase_request_version: body.purchase_request_version,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TitleBody {
             data: TitleDetailData::new(&response.data, &response.labels),
         }),

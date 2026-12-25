@@ -57,7 +57,7 @@ fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
 fn stale() -> UseCaseError {
     UseCaseError::Conflict {
         code: "conflict",
-        message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual."
+        message: "O dashboard foi alterado em outra tela. Recarregue para ver a versão atual."
             .to_string(),
     }
 }

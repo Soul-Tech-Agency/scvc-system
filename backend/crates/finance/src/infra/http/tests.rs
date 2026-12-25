@@ -2143,7 +2143,22 @@ fn every_operation_documents_the_responses_it_can_give() {
                     continue;
                 }
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
-                if status != success && !same_bytes && !revalidated {
+                let replay = [
+                    "/titles",
+                    "/settlements",
+                    "/transactions",
+                    "/intercompany-payments",
+                    "/accounts/{id}/transfer",
+                    "/purchases",
+                    "/employee-payments",
+                    "/input-purchases",
+                    "/fixations",
+                    "/freights",
+                ]
+                .contains(&path.as_str())
+                    && method == "post"
+                    && status == "200";
+                if status != success && !same_bytes && !revalidated && !replay {
                     assert_eq!(
                         response["content"]["application/json"]["schema"]["$ref"],
                         "#/components/schemas/ErrorBody",

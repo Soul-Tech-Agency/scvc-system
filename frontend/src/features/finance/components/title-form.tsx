@@ -10,6 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "re
 import { useForm, useWatch } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
@@ -25,7 +26,8 @@ import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/par
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   REQUEST_REFUSALS,
@@ -35,14 +37,22 @@ import {
   supplierHint,
   type ExpensePreset,
 } from "@/lib/expense-preset";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
 
 import { categoryKeys, titleKeys } from "../api/keys";
 import {
+  REGISTER_TITLE_PATH,
   titleQueryOptions,
   useRegisterTitle,
   useTitle,
@@ -126,6 +136,7 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     period_closed: "alert",
     purchase_request_not_bought: "none",
     purchase_request_has_expense: "none",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     partner_id: "partner",
@@ -224,13 +235,17 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     mode: "onTouched",
     defaultValues: defaultsOf(mode, url.parceiro, today),
   });
-  const register = useRegisterTitle();
+  const register = useRegisterTitle(kind);
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   const update = useUpdateTitle(current?.id ?? "");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
+  const lastAnother = useRef(false);
+  const answerLost = useRef(false);
+  const outcome = useRegisterOutcome();
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
   const [status, setStatus] = useState("");
@@ -292,6 +307,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     setBlocking(null);
     const again = another.current;
     another.current = false;
+    lastAnother.current = again;
     if (blockers.length > 0) return;
     if (current) {
       const body = changesOf(current, values);
@@ -307,9 +323,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       router.push(titleHref(current.id, kind));
       return;
     }
-    let created: TitleDetail;
+    let created: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
       created = await register.mutateAsync({
+        answerLost: answerLost.current,
         kind,
         ...(values.partner ? { partner_id: values.partner } : {}),
         description: values.description,
@@ -319,17 +336,27 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
       });
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       handleError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
       await rereadIfChanged(error, preset);
       throw error;
     }
-    notify.success(formTexts.done);
+    answerLost.current = false;
+    const { title, alreadySaved } = created;
+    outcome.saved(alreadySaved, formTexts.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(titleListPath(kind));
+      return;
+    }
     if (preset) {
       router.push(launchedHref(preset));
       return;
     }
     if (!again) {
-      router.push(titleHref(created.id, kind));
+      router.push(titleHref(title.id, kind));
       return;
     }
     form.reset({
@@ -342,7 +369,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     });
     setFieldsKey((key) => key + 1);
     focusAfterSave.current = true;
-    setStatus(`${formTexts.done} ${TITLE_FORM_TEXTS.cleared}`);
+    setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : formTexts.done} ${TITLE_FORM_TEXTS.cleared}`);
   };
 
   const submitAnother = () => {
@@ -424,6 +451,15 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             </Alert>
           )
         ) : null}
+        <EarlierRecordActions
+          href={titleListPath(kind)}
+          label={`Ver ${kindTexts.listLower}`}
+          onRegisterAsNew={() => {
+            renewKey();
+            answerLost.current = false;
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         {generated && !locked && current ? (
           <Alert variant="info" role="status">
@@ -676,6 +712,7 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
 
 export function TitleCreatePage({ kind, preset = null }: { kind: TitleKind; preset?: ExpensePreset | null }) {
   const canCreate = useCan("title:create");
+  const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   const texts = KIND_FORM_TEXTS[kind];
   return (
@@ -687,7 +724,7 @@ export function TitleCreatePage({ kind, preset = null }: { kind: TitleKind; pres
         }
       />
       {preset?.notice}
-      <TitleFormBody mode={{ kind: "create", preset }} kind={kind} />
+      <TitleFormBody key={companyId} mode={{ kind: "create", preset }} kind={kind} />
     </div>
   );
 }

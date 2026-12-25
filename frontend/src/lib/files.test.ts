@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fileExtension, fileNameFromDisposition, formatFileSize } from "./files";
+import { DOWNLOAD_LIFETIME_MS, fileExtension, fileNameFromDisposition, formatFileSize, saveBlob } from "./files";
 
 describe("formatFileSize", () => {
   it.each([
@@ -46,5 +46,25 @@ describe("fileNameFromDisposition", () => {
   it("gives nothing without a header or a name", () => {
     expect(fileNameFromDisposition(null)).toBeNull();
     expect(fileNameFromDisposition("attachment")).toBeNull();
+  });
+});
+
+describe("saveBlob", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the file until the download can finish, then lets it go", () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+
+    saveBlob(new Blob(["x"]), "nota.pdf");
+    vi.advanceTimersByTime(DOWNLOAD_LIFETIME_MS - 1);
+    expect(revoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:file");
   });
 });

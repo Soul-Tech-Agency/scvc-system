@@ -71,7 +71,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
-| Pagar com (a receber: Receber na conta) | `AccountSelect`; the company's debit cards come in a second group, "Cartões" (`cards.md`); for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
+| Pagar com (a receber: Receber na conta) | `AccountSelect`; the company's debit cards come in a second group, "Cartões" (`cards.md`); for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · when the account or the card was removed: "Esta conta não está disponível para esta companhia." | `account_id` |
 | Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." (the screen's own check; the API's `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela.", lands under the same field when the parcela changed meanwhile) | `amount` |
 | Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
 | Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |
@@ -126,10 +126,25 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | 422 `invalid` | the API's message under the field in `field` (`amount` under the value, `settled_on` under the date, `interest` or `discount` under theirs, which opens the block); a field not in the form goes to an `Alert` at the top of the dialog |
 | 422 `settlement_exceeds_installment` ("O valor passa do que falta pagar desta parcela.") | under "Valor pago" (it has no `field`), and the conta is read again so "falta" is right; the person fixes the value |
 | 409 `conflict` (the conta changed since `version`, or at the same time) | `Alert` destructive: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar", which reloads the conta |
-| 404 `not_found` | the conta or the account was removed: the dialog closes; on the conta's page the not-found state of 6.7 applies |
+| 404 `not_found` | the conta is read again. If it is gone, the dialog closes with a toast; on the conta's page the not-found state of 6.7 applies. If it is still there, the account or the card chosen was removed: the dialog stays open, the field is cleared with "Esta conta não está disponível para esta companhia." under it, and the accounts and the cards are read again |
 | 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
-| Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the dialog that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver a conta a pagar" ("Ver a conta a receber"), in another tab, and the button "Registrar outro"; the conta is read again |
 | Success | the dialog closes and the toast "Baixa registrada." |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular to a baixa:
+
+- The pending key is of the conta (`/settlements` and the conta's id), in the company the dialog opened with. Another conta has its own, and the payment from another company's account shares the key of the conta.
+- After a lost answer the conta, the lists and the balances are read again, but the open dialog keeps the conta as it was sent, with its `version`. So sending the same baixa again answers that it was already saved, and not a conflict. A 409 `conflict` then means that the first try saved nothing; "Atualizar" reads the conta, and the same key goes with the new `version`.
+- After the dialog is closed or the page is reloaded, the new dialog sends the conta's current `version`. If the first try was saved, the answer is `idempotency_key_reused`, also for the same values, so a second equal part on purpose is never taken for the first one: "Registrar outro" pays it.
+- **A 200 in any other case** (the dialog was opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't close it and doesn't send the comprovante: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver a conta a pagar" ("Ver a conta a receber") and "Registrar outro". The key is kept until "Registrar outro", and the conta is read again.
+- **Debit card:** the card is part of the baixa. Another card, or the same one after it changed account, is another baixa for the server, which answers `idempotency_key_reused`. A card removed meanwhile leaves the field, and the member chooses again. When the first try was not saved, a 409 `card_account_changed` clears the field and the same key goes with the new choice.
+- Two equal parts of a parcela, on purpose, are two baixas: the key is renewed by each answer.
+- **Comprovante:** it is sent only after the baixa is answered, to the baixa saved first when the answer is the 200 of the dialog that lost the first one. In any other 200 it is not sent, so it never goes to an older baixa. If the member left the page and the file fails, the toast says "Baixa registrada. Sem comprovante."
+- The dialog doesn't close with Esc or the X while the baixa is going, also when it is paid from another company's account. If the page itself is left, the answer comes in a toast.
 
 ## Responsive
 

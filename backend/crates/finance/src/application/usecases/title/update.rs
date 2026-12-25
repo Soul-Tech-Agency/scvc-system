@@ -461,6 +461,7 @@ mod tests {
             &owner,
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
                 card_id: None,
+                retry: None,
                 title_id: title.id(),
                 version: None,
                 installment_number: 1,
@@ -495,6 +496,7 @@ mod tests {
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
                 card_id: None,
+                retry: None,
                 title_id: title.id(),
                 version: None,
                 installment_number: 1,

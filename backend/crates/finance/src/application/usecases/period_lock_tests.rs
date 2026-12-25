@@ -99,6 +99,7 @@ impl Locked {
 
     fn register_request(&self, occurred_on: &str) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            retry: None,
             account_id: self.cash.id(),
             direction: "out".to_string(),
             amount: 5_000,
@@ -144,6 +145,7 @@ impl Locked {
             .handle(
                 &self.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: self.cash.id(),
                     to_account_id: to.id(),
                     amount: 1_000,
@@ -161,6 +163,7 @@ impl Locked {
                 &self.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -508,6 +511,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterInputPurchaseRequest {
+                retry: None,
                 supplier_id: kit.supplier,
                 invoice_number: None,
                 purchased_on: date("2026-10-10"),
@@ -543,6 +547,7 @@ async fn an_employee_payment_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: jose,
                 kind: Some("salary".to_string()),
                 reference_month: Some("2026-09".to_string()),

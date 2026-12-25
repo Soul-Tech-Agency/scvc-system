@@ -3,6 +3,7 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
 };
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -17,7 +18,8 @@ use crate::application::usecases::purchase_request_expense::{
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
+    rule,
 };
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
@@ -42,6 +44,7 @@ pub struct RegisterInputPurchaseRequest {
     pub items: Vec<InputItemInput>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub paid_from: Option<PaidFromInput>,
+    pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
 }
@@ -49,6 +52,8 @@ pub struct RegisterInputPurchaseRequest {
 pub struct RegisterInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
+    /// The input purchase an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterInputPurchaseUseCase {
@@ -83,6 +88,35 @@ impl RegisterInputPurchaseUseCase {
         request: RegisterInputPurchaseRequest,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         actor.require("input_purchase:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let purchase = self
+                    .repositories
+                    .input_purchases
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|purchase| !purchase.is_undone())
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, purchase, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterInputPurchaseRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         for item in &request.items {
             capped_money("items", item.cost)?;
         }
@@ -224,6 +258,7 @@ impl RegisterInputPurchaseUseCase {
                     .collect(),
             },
         ));
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes
             .events
             .extend(input_purchase_changed(actor, &purchase, true));
@@ -233,16 +268,24 @@ impl RegisterInputPurchaseUseCase {
             .await
             .map_err(|error| has_expense_refusal(purchase_request.as_ref(), error))?;
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
-        )
-        .await?;
+        self.respond(actor, purchase, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        purchase: InputPurchase,
+        replayed: bool,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+        let mut ids = label_ids(std::iter::once(&purchase));
+        if replayed && !actor.has("input_purchase:read") {
+            ids.titles.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterInputPurchaseResponse {
             data: purchase,
             labels,
+            replayed,
         })
     }
 }
@@ -258,6 +301,7 @@ mod tests {
 
     fn request(kit: &Kit) -> RegisterInputPurchaseRequest {
         RegisterInputPurchaseRequest {
+            retry: None,
             supplier_id: kit.supplier,
             invoice_number: Some("4521".to_string()),
             purchased_on: date("2026-03-10"),
@@ -310,6 +354,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterInputPurchaseRequest {
+                    retry: None,
                     invoice_number: None,
                     installments: None,
                     paid_from: Some(PaidFromInput {
@@ -344,6 +389,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         installments: Some(vec![InstallmentInput {
                             due_on: date("2026-04-10"),
                             amount: 1,
@@ -362,6 +408,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         installments: None,
                         ..request(&kit)
                     }
@@ -385,6 +432,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         items: vec![InputItemInput {
                             product_id: kit.soybean.id,
                             quantity: 1,
@@ -404,6 +452,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         category_id: kit.income().id(),
                         ..request(&kit)
                     }
@@ -427,6 +476,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         supplier_id: Uuid::now_v7(),
                         ..request(&kit)
                     }
@@ -439,6 +489,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         items: vec![InputItemInput {
                             product_id: Uuid::now_v7(),
                             quantity: 1,

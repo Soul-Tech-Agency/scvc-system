@@ -261,6 +261,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         sharing: store.clone(),
         shareholders: store.clone(),
         competence: store.clone(),
+        write_idempotency: store.clone(),
         unit_of_work: store.clone(),
     }
 }

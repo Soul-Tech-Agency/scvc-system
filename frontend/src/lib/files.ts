@@ -45,6 +45,8 @@ export function fileNameFromDisposition(header: string | null): string | null {
   return name === "" ? null : name;
 }
 
+export const DOWNLOAD_LIFETIME_MS = 10 * 60_000;
+
 export function saveBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -54,5 +56,5 @@ export function saveBlob(blob: Blob, fileName: string): void {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  window.setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_LIFETIME_MS);
 }

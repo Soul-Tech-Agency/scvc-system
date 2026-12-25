@@ -77,9 +77,9 @@ Regions, top to bottom:
 | "Atualizado às 14:32" | muted text, `time` | `evaluated_at` of the last answer, in Brasília time (11, "A figure read live") |
 | "Atualizar" | `Button` `outline` `sm`, icon `RefreshCw` | reads the values again (all cards); pending: `Spinner` + "Atualizando…" |
 | "Adicionar card" | `Button` `default` `sm`, icon `Plus` | goes to `/painel/novo` (`card-editor.md`). It is the page's one primary action |
-| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do painel" | "Organizar cards" and "Voltar ao dashboard pronto" |
+| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do dashboard" | "Organizar cards" and "Voltar ao dashboard pronto" |
 
-With no card the toolbar is only the section heading: the states below carry the actions. At 24 cards "Adicionar card" is `disabled` and the line "O painel tem o máximo de 24 cards. Remova um para adicionar outro." is shown beside it (not a tooltip only).
+With no card the toolbar is only the section heading: the states below carry the actions. At 24 cards "Adicionar card" is `disabled` and the line "O dashboard tem o máximo de 24 cards. Remova um para adicionar outro." is shown beside it (not a tooltip only).
 
 Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the count; then "Adicionar card" full width at 44 px; "Atualizar" and ⋯ as 44 px buttons in the same row as the timestamp. See Responsive.
 
@@ -106,13 +106,13 @@ The page is never empty. When it opens and the layout just read has no card, it 
 | State | What the member sees |
 |---|---|
 | **Loading, first load** | the `h2` "Cards" is real. The layout (`GET /dashboard`) is fast: as soon as it arrives, each card is drawn with its **real title** and a `Skeleton` in the value's place (the card's shape; no layout shift), `aria-busy="true"` on the grid. While the layout itself loads: 3 skeleton cards in the grid. "Atualizado às …" is not shown yet |
-| **Layout failed** (`GET /dashboard` error) | `Alert` `destructive` in the section "Não foi possível carregar o seu painel." with "Tentar de novo" (reads only the layout and the values again). "Avisos" is never blocked |
-| **Values arrived** | the cards with their values; "Atualizado às 14:32"; a polite status "Painel atualizado às 14:32." for screen readers |
+| **Layout failed** (`GET /dashboard` error) | `Alert` `destructive` in the section "Não foi possível carregar o seu dashboard." with "Tentar de novo" (reads only the layout and the values again). "Avisos" is never blocked |
+| **Values arrived** | the cards with their values; "Atualizado às 14:32"; a polite status "Dashboard atualizado às 14:32." for screen readers |
 | **One card failed** (state `failed`) | that card shows "Não foi possível calcular." with its own "Tentar de novo"; the other cards and "Avisos" are untouched (AC-6, `card.md`) |
-| **All values failed** (the request itself: network, 500) | `Alert` `destructive` on top of the grid "Não foi possível calcular os números do painel." with "Tentar de novo"; the cards stay drawn with their titles and the failed body **without** their own button (the Alert's button is the retry) |
-| **Busy** (503 `busy`) | the page retries **once after 2 s** by itself (the cards keep their skeletons); if it is busy again, `Alert` `warning` "O painel está ocupado. Tente de novo em instantes." with "Tentar de novo" |
-| **Refreshing** (`Atualizar`) | old values stay at `opacity-60`, `aria-busy="true"`, the button shows "Atualizando…"; no skeleton, no layout shift; on error the old values stay and a toast says "Não foi possível atualizar o painel." (stays until dismissed, 6.8) |
-| **Dashboard too heavy** | the API refuses a save or a preview that needs more than 48 source reads with 422 `invalid`. The text is shown in an `Alert` `destructive` at the place of the action (the editor, the layout save): "O painel tem dados demais para calcular de uma vez. Remova alguns cards." with no retry button; the member removes a card |
+| **All values failed** (the request itself: network, 500) | `Alert` `destructive` on top of the grid "Não foi possível calcular os números do dashboard." with "Tentar de novo"; the cards stay drawn with their titles and the failed body **without** their own button (the Alert's button is the retry) |
+| **Busy** (503 `busy`) | the page retries **once after 2 s** by itself (the cards keep their skeletons); if it is busy again, `Alert` `warning` "O dashboard está ocupado. Tente de novo em instantes." with "Tentar de novo" |
+| **Refreshing** (`Atualizar`) | old values stay at `opacity-60`, `aria-busy="true"`, the button shows "Atualizando…"; no skeleton, no layout shift; on error the old values stay and a toast says "Não foi possível atualizar o dashboard." (stays until dismissed, 6.8) |
+| **Dashboard too heavy** | the API refuses a save or a preview that needs more than 48 source reads with 422 `invalid`. The text is shown in an `Alert` `destructive` at the place of the action (the editor, the layout save): "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." with no retry button; the member removes a card |
 | **No permission for a card** | per card, `card.md`. The page itself never shows a "no permission" screen |
 
 Values are read when the page opens and on "Atualizar" only. **No automatic refresh on window focus** (unlike the "Avisos" counters): each evaluation is bounded and capped per member and company (ADR 0030 D7), and a refresh on every focus would spend that budget for no new information. Q-H4 asks the user.
@@ -122,8 +122,8 @@ Values are read when the page opens and on "Atualizar" only. **No automatic refr
 Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do card {título}"): **"Editar"** (goes to `/painel/{id}`) and **"Remover"** (`ConfirmDialog` `simple`):
 
 - Title: "Remover o card {título}?" (the member's own title, cut at 40 characters with "…" in the dialog title).
-- Body: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
-- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta." A member who may read nothing gets the usual body.
+- Body: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
+- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita." A member who may read nothing gets the usual body.
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
 - Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the heading of the state with no card when none is left.
 - A card this version does not know also goes in `remove_unsupported` (`card.md`).
@@ -136,7 +136,7 @@ A member sees the ⋯ menu on every card, including cards in `no_permission`, `u
 "Organizar cards" in the panel's ⋯ menu turns the section into the reorder mode (AC-5). **Nothing is saved until "Salvar ordem"** (ADR 0030 D11: every `PUT` writes an audit record, so no save per step).
 
 ```
-Cards · Organizando
+Organizando os cards
 [ Salvar ordem ]  [ Cancelar ]     Use Subir e Descer para mudar a ordem.
 +--------------------------+  +--------------------------+
 | 1 de 5  Saldo das contas |  | 2 de 5  A receber ...    |
@@ -169,17 +169,17 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 
 ```
 +--------------------------------------------------+
-| O painel foi alterado em outra tela              |
-| O painel foi alterado em outra tela. Recarregue  |
-| para ver a versão atual.                         |
+| O dashboard foi alterado em outra tela           |
+| O dashboard foi alterado em outra tela.          |
+| Recarregue para ver a versão atual.              |
 | (when the member had changed the order:)         |
 | A nova ordem não foi salva.                      |
-|                                  [ Recarregar painel ] |
+|                         [ Recarregar dashboard ] |
 +--------------------------------------------------+
 ```
 
 - The body is the API's `message`, as it comes (6.8), plus, for the reorder mode, the line "A nova ordem não foi salva." and, for a removal or a clear, nothing more.
-- "Recarregar painel" reads `GET /dashboard` and `GET /dashboard/values` again, leaves the reorder mode, closes the dialog, and moves focus to the section heading. A removal or clear the member wanted is **not repeated** by itself: they look at the current panel and do it again if it still makes sense.
+- "Recarregar dashboard" reads `GET /dashboard` and `GET /dashboard/values` again, leaves the reorder mode, closes the dialog, and moves focus to the section heading. A removal or clear the member wanted is **not repeated** by itself: they look at the current panel and do it again if it still makes sense.
 - The editor's conflict is different (the typed card is kept): `card-editor.md`.
 - A 409 while the page fills itself opens no dialog: `suggestions.md`.
 
@@ -187,8 +187,8 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 flowchart TD
   A[Member does a write: remove, Salvar ordem, Voltar ao dashboard pronto] --> B{PUT or POST with version}
   B -- 200 --> C[Toast, new version, keep values]
-  B -- 409 conflict --> D[AlertDialog: O painel foi alterado em outra tela]
-  D --> E[Recarregar painel: GET layout + values]
+  B -- 409 conflict --> D[AlertDialog: O dashboard foi alterado em outra tela]
+  D --> E[Recarregar dashboard: GET layout + values]
   E --> F[Member sees the current panel and decides again]
   B -- 422 invalid --> G[Alert with the API message at the action]
   B -- 403 --> H[Page error state: Sem permissão]
@@ -233,7 +233,7 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 ## Accessibility
 
 - `h1` "Dashboard"; `h2` "Avisos" and "Cards"; each card is a `section` with `aria-labelledby` its title (`h3`). The grid is a plain list of sections in the reading order; the order of the DOM is the order of the layout on every width.
-- The refresh result is announced by a polite status ("Painel atualizado às 14:32."); a loading grid has `aria-busy="true"`; no live region on the cards (they would read out on every refresh).
+- The refresh result is announced by a polite status ("Dashboard atualizado às 14:32."); a loading grid has `aria-busy="true"`; no live region on the cards (they would read out on every refresh).
 - Errors: `role="alert"` for the section's errors after an action; `role="status"` for the others. A card's own state is text in the card, read in its place, with an icon that is `aria-hidden`.
 - Reorder: the buttons are real buttons in tab order with the card's title in their names; the position is announced politely; the mode has the visible text "Use Subir e Descer para mudar a ordem."; no gesture is required.
 - Focus: after a removal, to the next card's menu (or the fallback above); after the conflict dialog, to the section heading; after "Voltar ao dashboard pronto" and "Tentar de novo", to the section heading; the dialogs return focus to their trigger when they close without removing it.

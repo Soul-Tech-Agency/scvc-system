@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "re
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
@@ -27,8 +28,15 @@ import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import {
   REQUEST_REFUSALS,
   rereadIfChanged,
@@ -39,17 +47,17 @@ import {
 } from "@/lib/expense-preset";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { parseQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useAccounts } from "../api/accounts";
-import { useRegisterInputPurchase } from "../api/input-purchases";
+import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
@@ -102,6 +110,7 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     supplier_id: "supplier",
@@ -496,11 +505,15 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     defaultValues: preset ? presetDefaults(preset, today) : defaultsOf(today),
   });
   const register = useRegisterInputPurchase();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_INPUT_PURCHASE_PATH);
+  const outcome = useRegisterOutcome();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const another = useRef(false);
+  const lastAnother = useRef(false);
+  const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
   const focusProduct = useRef<number | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -575,10 +588,12 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     setRefusal(null);
     const again = another.current;
     another.current = false;
+    lastAnother.current = again;
     if (blockers.length > 0) return;
-    let id: string;
+    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
-      const created = await register.mutateAsync({
+      saved = await register.mutateAsync({
+        answerLost: answerLost.current,
         supplier_id: valid.supplier,
         purchased_on: valid.date,
         category_id: valid.category,
@@ -589,26 +604,37 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           ? { installments: valid.payment.installments }
           : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
       });
-      id = created.id;
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       placeError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
       await rereadIfChanged(error, preset);
       throw error;
     }
-    notify.success(INPUT_PURCHASE_FORM_TEXTS.done);
+    answerLost.current = false;
+    const { purchase, alreadySaved } = saved;
+    outcome.saved(alreadySaved, INPUT_PURCHASE_FORM_TEXTS.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(OPERATION_PATHS.inputPurchases);
+      return;
+    }
     if (preset) {
       router.push(launchedHref(preset));
       return;
     }
     if (!again) {
-      router.push(inputPurchasePath(id));
+      router.push(inputPurchasePath(purchase.id));
       return;
     }
     form.reset(defaultsOf(today, { date: valid.date, category: valid.category }));
     paidOnTouched.current = false;
     setResetKey((key) => key + 1);
     focusAfterSave.current = true;
-    setStatus(`${INPUT_PURCHASE_FORM_TEXTS.done} ${INPUT_PURCHASE_FORM_TEXTS.cleared}`);
+    setStatus(
+      `${alreadySaved ? ALREADY_SAVED_MESSAGE : INPUT_PURCHASE_FORM_TEXTS.done} ${INPUT_PURCHASE_FORM_TEXTS.cleared}`,
+    );
   };
 
   const submitAnother = () => {
@@ -703,6 +729,15 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             <AlertDescription>O produto do pedido não existe mais. Escolha o produto.</AlertDescription>
           </Alert>
         ) : null}
+        <EarlierRecordActions
+          href={OPERATION_PATHS.inputPurchases}
+          label="Ver compras de insumos"
+          onRegisterAsNew={() => {
+            renewKey();
+            answerLost.current = false;
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
           <FormField
@@ -822,8 +857,9 @@ function PresetForm({ preset, productId }: { preset: ExpensePreset; productId: s
 export function InputPurchaseFormPage({ preset = null }: { preset?: ExpensePreset | null }) {
   const canCreate = useCan("input_purchase:create");
   const canReadProducts = useCan("product:read");
+  const companyId = useActiveCompany()?.company.id;
   const [productId] = useState(preset?.productId);
   if (!canCreate) return <ForbiddenState />;
-  if (preset && productId && canReadProducts) return <PresetForm preset={preset} productId={productId} />;
-  return <InputPurchaseForm preset={preset ? { ...preset, productUnit: null } : null} productGone={false} />;
+  if (preset && productId && canReadProducts) return <PresetForm key={companyId} preset={preset} productId={productId} />;
+  return <InputPurchaseForm key={companyId} preset={preset ? { ...preset, productUnit: null } : null} productGone={false} />;
 }

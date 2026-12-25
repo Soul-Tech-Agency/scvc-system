@@ -747,6 +747,8 @@ function PurgeFlow({
   const [focusScheduled, setFocusScheduled] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const announcing = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(announcing.current), []);
   const registration = useRegistrationWatch(target, (purgeAt) => {
     notify.success(registeredToast(purgeAt));
     setFocusScheduled(true);
@@ -776,10 +778,11 @@ function PurgeFlow({
     setRequestedAt(Date.now());
     setAnnouncement("");
     void setParams({ pedido: request.id, canal: chosen });
-    window.setTimeout(() => setAnnouncement(PURGE_TEXTS.stepTwo), ANNOUNCE_DELAY_MS);
+    announcing.current = window.setTimeout(() => setAnnouncement(PURGE_TEXTS.stepTwo), ANNOUNCE_DELAY_MS);
   };
 
   const backToChoice = () => {
+    window.clearTimeout(announcing.current);
     setChooseFocus("return");
     setAnnouncement("");
     void setParams({ pedido: null });

@@ -102,6 +102,11 @@ pub async fn purge_expired_documents(
         std::sync::Arc::new(
             infra::database::document_repository::PgDocumentRepository::new(pool.clone()),
         ),
+        std::sync::Arc::new(
+            infra::database::write_idempotency_repository::PgWriteIdempotencyRepository::new(
+                pool.clone(),
+            ),
+        ),
         file_storage,
     )
     .handle(actor, today)

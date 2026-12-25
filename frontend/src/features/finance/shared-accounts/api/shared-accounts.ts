@@ -2,11 +2,12 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 
 import type { components } from "@/lib/api/schema";
 import { SHARING_KEY, type SharingLink } from "@/lib/sharing-links";
 import { FINANCE_SCOPE, inCompany } from "../../api/keys";
-import { refreshAfterSettlement } from "../../api/settlements";
+import { REGISTER_SETTLEMENT_PATH, refreshAfterSettlement } from "../../api/settlements";
 
 export { SHARING_KEY, sharingLinksQueryOptions, useSharingLinks } from "@/lib/sharing-links";
 export type { SharingLink } from "@/lib/sharing-links";
@@ -105,12 +106,30 @@ export function useWithdrawOffer() {
 
 export function useRegisterIntercompanyPayment() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   return useMutation({
-    mutationFn: async ({ companyId, ...body }: RegisterIntercompanyPaymentBody & { companyId?: string }) => {
-      return dataOf(await api.POST("/intercompany-payments", { body, headers: companyHeaders(companyId) })).data;
+    mutationFn: ({
+      companyId,
+      answerLost,
+      ...body
+    }: RegisterIntercompanyPaymentBody & { companyId?: string; answerLost?: boolean }) => {
+      const key = keyOf(body.title_id, companyId);
+      return key.send(async (value) => {
+        const result = await api.POST("/intercompany-payments", {
+          body,
+          headers: { ...companyHeaders(key.companyId), "Idempotency-Key": value },
+        });
+        return refuseUnexpectedRepeat(
+          { payment: dataOf(result).data, alreadySaved: result.response.status === 200 },
+          answerLost,
+        );
+      });
     },
     onSuccess: () => refreshAfterSettlement(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (isLostAnswer(error)) void refreshAfterSettlement(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

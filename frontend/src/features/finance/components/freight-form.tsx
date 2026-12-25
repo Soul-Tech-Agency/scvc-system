@@ -12,6 +12,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
@@ -35,13 +36,17 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
+  REGISTER_FREIGHT_PATH,
   freightQueryOptions,
   useFreight,
   useRegisterFreight,
@@ -131,6 +136,7 @@ const API_ERRORS: ApiErrorOptions<FreightFormInput> = {
     conflict: "none",
     title_has_settlements: "none",
     freight_payer_fixed: "none",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     carrier_id: "carrier",
@@ -315,6 +321,9 @@ function FreightFormBody({ mode }: { mode: Mode }) {
     defaultValues: defaultsOf(mode),
   });
   const register = useRegisterFreight();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_FREIGHT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const update = useUpdateFreight(current?.id ?? "");
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
@@ -423,13 +432,22 @@ function FreightFormBody({ mode }: { mode: Mode }) {
       router.push(OPERATION_PATHS.freights);
       return;
     }
+    let alreadySaved: boolean;
     try {
-      await register.mutateAsync(registerBody(valid));
+      ({ alreadySaved } = await register.mutateAsync({ ...registerBody(valid), answerLost: answerLost.current }));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       handleError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
-    notify.success(FREIGHT_FORM_TEXTS.done);
+    outcome.saved(alreadySaved, FREIGHT_FORM_TEXTS.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(OPERATION_PATHS.freights);
+      return;
+    }
     const back = mode.kind === "create" && mode.fromTicket && valid.ticket ? ticketPath(valid.ticket) : null;
     router.push(back ?? OPERATION_PATHS.freights);
   };
@@ -606,6 +624,14 @@ function FreightFormBody({ mode }: { mode: Mode }) {
           </Alert>
         )
       ) : null}
+      <EarlierRecordActions
+        href={OPERATION_PATHS.freights}
+        label="Ver fretes"
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       <InfoNotice messages={blockers} />
       {paymentLocked && current ? (
         <Alert variant="info" role="status">
@@ -890,7 +916,8 @@ function FreightCreate() {
 
 export function FreightCreatePage() {
   const canCreate = useCan("freight:create");
-  return canCreate ? <FreightCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <FreightCreate key={companyId} /> : <ForbiddenState />;
 }
 
 export function FreightEditPage({ id }: { id: string }) {

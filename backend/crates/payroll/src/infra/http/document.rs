@@ -127,7 +127,10 @@ pub async fn attach(
                 .get("file_name")
                 .is_some_and(|name| OriginalName::new(name).is_none())
             {
-                return Err(invalid("file_name", "Nome do arquivo inválido."));
+                return Err(invalid(
+                    "file_name",
+                    "Não foi possível enviar o arquivo. Selecione o arquivo de novo.",
+                ));
             }
             let upload_id = upload_id.trim().parse::<Uuid>().map_err(|_| {
                 invalid("upload_id", "Envio inválido. Selecione o arquivo de novo.")

@@ -402,6 +402,13 @@ impl Title {
             && self.status() == InstallmentStatus::Settled
     }
 
+    pub fn without_settlements(mut self) -> Self {
+        for installment in &mut self.installments {
+            installment.settled = 0;
+        }
+        self
+    }
+
     pub fn has_settlements(&self) -> bool {
         self.settled() > 0
     }

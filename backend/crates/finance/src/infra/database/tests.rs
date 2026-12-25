@@ -189,6 +189,7 @@ fn is_conflict(result: &Result<impl Sized, UseCaseError>) -> bool {
 fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
     RegisterSettlementRequest {
         card_id: None,
+        retry: None,
         title_id,
         version: None,
         installment_number: 1,
@@ -429,6 +430,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                         amount: 1_000,
                     }],
                     planting_id: None,
+                    retry: None,
                     purchase_request_id: None,
                     purchase_request_version: None,
                 }
@@ -468,6 +470,7 @@ async fn fixations_racing_on_one_contract_never_pass_its_quantity(pool: PgPool) 
         let contract = pg.sale_contract(1_000);
         pg.save_contract(&contract).await;
         let request = || RegisterFixationRequest {
+            retry: None,
             contract_id: contract.id(),
             quantity: sacks(600),
             price_per_sack: 13_000,
@@ -3274,6 +3277,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            retry: None,
             confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
@@ -3740,6 +3744,7 @@ mod withholdings {
             .handle(
                 &pg.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![funrural.id(), senar.id()]),
                     ..purchase_request(&pg, "2026-03-10", true)
                 },
@@ -6617,6 +6622,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
             },
         ],
         planting_id,
+        retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
     };
@@ -6665,6 +6671,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         .handle(
             &owner,
             RegisterTransactionRequest {
+                retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
                 amount: 80_000,
@@ -6846,6 +6853,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
             },
         ],
         planting_id: Some(talhao),
+        retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
     };
@@ -6897,6 +6905,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         .handle(
             &owner,
             RegisterTransactionRequest {
+                retry: None,
                 account_id: account.id(),
                 direction: "out".to_string(),
                 amount: 80_000,
@@ -7894,6 +7903,7 @@ mod barter {
                 amount: 85_000,
             }],
             planting_id: None,
+            retry: None,
             purchase_request_id: None,
             purchase_request_version: None,
         };

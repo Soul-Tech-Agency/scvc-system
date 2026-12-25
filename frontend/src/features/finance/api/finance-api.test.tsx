@@ -89,6 +89,7 @@ describe("finance query keys", () => {
 describe("accounts api", () => {
   it("lists, registers, updates, removes, and transfers through the typed client", async () => {
     let query = "";
+    let headers: (string | null)[] = [];
     const bodies: unknown[] = [];
     server.use(
       http.get("/accounts", ({ request, response }) => {
@@ -107,6 +108,7 @@ describe("accounts api", () => {
         response(200).json({ data: anAccount({ deleted_at: "2026-10-15T10:00:00Z" }) }),
       ),
       http.post("/accounts/{id}/transfer", async ({ request, params, response }) => {
+        headers = [request.headers.get("Idempotency-Key"), request.headers.get("X-Company-Id")];
         bodies.push({ from: params.id, ...((await request.json()) as object) });
         return response(201).json({
           data: {
@@ -124,13 +126,19 @@ describe("accounts api", () => {
     await expect(updateAccount("a1", { name: "Sicredi" })).resolves.toMatchObject({ name: "Sicredi" });
     await expect(removeAccount("a1")).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
     await expect(
-      transferBetweenAccounts("a1", {
-        to_account_id: "a2",
-        amount: 500_000,
-        occurred_on: "2026-10-10",
-        description: "Transferência entre contas",
-      }),
-    ).resolves.toMatchObject({ transfer_id: "t1" });
+      transferBetweenAccounts(
+        "a1",
+        {
+          to_account_id: "a2",
+          amount: 500_000,
+          occurred_on: "2026-10-10",
+          description: "Transferência entre contas",
+        },
+        "01960000-0000-7000-8000-0000000000f1",
+        "c1",
+      ),
+    ).resolves.toMatchObject({ transfer: { transfer_id: "t1" }, alreadySaved: false });
+    expect(headers).toEqual(["01960000-0000-7000-8000-0000000000f1", "c1"]);
 
     expect(bodies).toEqual([
       { name: "Caixa", kind: "cash", opening_balance: -500, opening_on: "2026-10-01" },
@@ -313,14 +321,17 @@ describe("transactions api", () => {
     );
     await expect(removeTransaction("t1")).rejects.toMatchObject({ code: "transaction_from_settlement" });
     await expect(
-      registerTransaction({
-        account_id: "a1",
-        direction: "in",
-        amount: 1,
-        occurred_on: "2026-10-01",
-        description: "x",
-        category_id: "c1",
-      }),
+      registerTransaction(
+        {
+          account_id: "a1",
+          direction: "in",
+          amount: 1,
+          occurred_on: "2026-10-01",
+          description: "x",
+          category_id: "c1",
+        },
+        "01960000-0000-7000-8000-0000000000f1",
+      ),
     ).rejects.toMatchObject({ status: 422, code: "category_kind_mismatch" });
   });
 });

@@ -1,4 +1,5 @@
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -8,7 +9,8 @@ use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, require_partner, require_planting,
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_partner,
+    require_planting,
 };
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -21,6 +23,7 @@ pub struct RegisterTitleRequest {
     pub category_id: Uuid,
     pub installments: Vec<InstallmentInput>,
     pub planting_id: Option<Uuid>,
+    pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
 }
@@ -28,6 +31,8 @@ pub struct RegisterTitleRequest {
 pub struct RegisterTitleResponse {
     pub data: TitleView,
     pub labels: Labels,
+    /// The title an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterTitleUseCase {
@@ -49,6 +54,34 @@ impl RegisterTitleUseCase {
         request: RegisterTitleRequest,
     ) -> Result<RegisterTitleResponse, UseCaseError> {
         actor.require("title:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let title = self
+                    .repositories
+                    .titles
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, title, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterTitleRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterTitleResponse, UseCaseError> {
         capped_installments(&request.installments)?;
 
         let kind = request.kind.parse::<TitleKind>()?;
@@ -92,6 +125,7 @@ impl RegisterTitleUseCase {
             .personal_fields(["/description"])
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), title.id()));
         changes.titles.push(Stored::New(title.clone()));
         changes.events.extend(title_changed(actor, &title, true));
         self.repositories
@@ -100,19 +134,33 @@ impl RegisterTitleUseCase {
             .await
             .map_err(|error| has_expense_refusal(purchase_request.as_ref(), error.into()))?;
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&title), &[]),
-        )
-        .await?;
+        self.respond(actor, title, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        title: Title,
+        replayed: bool,
+    ) -> Result<RegisterTitleResponse, UseCaseError> {
+        let hides_settlements = replayed && !actor.has("title:read");
+        let title = if hides_settlements {
+            title.without_settlements()
+        } else {
+            title
+        };
+        let mut ids = label_ids(std::iter::once(&title), &[]);
+        if hides_settlements {
+            ids.not_charged_amounts.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterTitleResponse {
             data: TitleView {
                 title,
                 settlements: Vec::new(),
             },
             labels,
+            replayed,
         })
     }
 }
@@ -141,9 +189,78 @@ mod tests {
                 },
             ],
             planting_id: None,
+            retry: None,
             purchase_request_id: None,
             purchase_request_version: None,
         }
+    }
+
+    fn keyed(kit: &Kit, key: Uuid, body: char) -> RegisterTitleRequest {
+        RegisterTitleRequest {
+            retry: Some(RequestKey {
+                key,
+                request_hash: body.to_string().repeat(64),
+            }),
+            ..request("payable", kit.supplier, kit.expense().id())
+        }
+    }
+
+    fn code(result: Result<RegisterTitleResponse, UseCaseError>) -> &'static str {
+        match result.err().unwrap() {
+            UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+            other => panic!("expected a rule: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_key_answers_the_first_title_with_one_audit() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let (owner, key) = (kit.owner(), Uuid::now_v7());
+
+        let first = usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
+        let again = usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
+
+        assert!(!first.replayed && again.replayed);
+        assert_eq!(first.data.title.id(), again.data.title.id());
+        assert_eq!(kit.store.live_titles().len(), 1);
+        assert_eq!(kit.store.action_names(), ["finance.title.register"]);
+    }
+
+    #[tokio::test]
+    async fn the_same_key_with_another_body_is_refused() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let (owner, key) = (kit.owner(), Uuid::now_v7());
+        usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
+
+        let refused = usecase.handle(&owner, keyed(&kit, key, 'b')).await;
+
+        assert_eq!(code(refused), "idempotency_key_reused");
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_claimed_key_is_a_conflict_that_saves_nothing() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let (owner, key) = (kit.owner(), Uuid::now_v7());
+        let request = keyed(&kit, key, 'a');
+        let attempt = Attempt::new(&owner, request.retry.clone().unwrap()).unwrap();
+        usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
+
+        let error = usecase
+            .save(&owner, &request, Some(&attempt))
+            .await
+            .err()
+            .unwrap();
+
+        assert!(matches!(
+            error,
+            UseCaseError::Repository(shared_kernel::RepositoryError::Conflict(name))
+                if name == shared_kernel::idempotency::CLAIMED
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
     }
 
     #[tokio::test]

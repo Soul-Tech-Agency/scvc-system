@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
@@ -227,6 +228,8 @@ pub struct SettingsChange {
 
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
+    /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
+    pub idempotency: Option<(Attempt, Uuid)>,
     /// ADR 0045 D3: the months this commit touches besides its transaction rows, whose old and
     /// new months the unit of work adds itself. Locked first (step -1) and checked under the lock.
     pub periods: Vec<PeriodTouch>,

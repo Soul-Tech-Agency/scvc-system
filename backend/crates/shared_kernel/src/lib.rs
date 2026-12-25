@@ -9,6 +9,7 @@ pub mod export;
 mod file_key;
 #[cfg(feature = "http")]
 pub mod http;
+pub mod idempotency;
 #[cfg(feature = "nfe")]
 pub mod nfe;
 mod pagination;

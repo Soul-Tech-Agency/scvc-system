@@ -2405,6 +2405,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -2478,6 +2479,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -3385,6 +3387,7 @@ mod tests {
                         .handle(
                             &kit.owner(),
                             RegisterPurchaseRequest {
+                                retry: None,
                                 confirm_negative_balance: false,
                                 producer_id: kit.producer,
                                 product_id: kit.soybean.id,
@@ -3684,6 +3687,7 @@ mod tests {
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
                 card_id: None,
+                retry: None,
                 title_id: receivable.id(),
                 version: None,
                 installment_number: 1,

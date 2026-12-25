@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -40,6 +39,7 @@ import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
 import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
@@ -852,7 +852,7 @@ const NO_PREFILL: Prefill = { partner: null, product: null, harvest: null };
 const NO_LOCKS: Locks = { linked: false, billed: false };
 
 function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today } = useServiceForm(null, prefill);
   const register = useRegisterServiceContract();
   const refreshPickers = useRefreshPickers();
@@ -918,7 +918,7 @@ function ServiceContractEditForm({
   locks: Locks;
   onRefresh: () => Promise<unknown>;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today } = useServiceForm(contract, NO_PREFILL);
   const update = useUpdateServiceContract(contract.id);
   const refreshPickers = useRefreshPickers();

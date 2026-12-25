@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -438,16 +438,20 @@ pub async fn purge(
     operation_id = "finance_account_transfer",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The account the money leaves")),
+    params(
+        ("id" = Uuid, Path, description = "The account the money leaves"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per transfer, sent again with every retry of the same request. For 7 days, the same key and body answer the transfer the first request saved, and save nothing"),
+    ),
     request_body = TransferBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key`, account and body again: the transfer the first request saved, as it is now with `transaction:read`, and as it was registered without it; nothing is saved", body = TransferResultBody),
         (status = 201, description = "The two transactions of the transfer, with the same `transfer_id` as their `origin_id`", body = TransferResultBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "One of the accounts doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "An account was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another account or body (`idempotency_key_reused`), or the transfer was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -455,12 +459,13 @@ pub async fn transfer(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<TransferBody>,
+    IdempotentJson(body, retry): IdempotentJson<TransferBody>,
 ) -> Result<(StatusCode, Json<TransferResultBody>), UseCaseError> {
     let response = TransferBetweenAccountsUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
             TransferBetweenAccountsRequest {
+                retry,
                 from_account_id: id,
                 to_account_id: body.to_account_id,
                 amount: body.amount,
@@ -469,23 +474,28 @@ pub async fn transfer(
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     let transfer = response.data;
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TransferResultBody {
             data: TransferData {
                 transfer_id: transfer.transfer_id,
                 outgoing: TransactionData::transfer_side(
                     &transfer.outgoing,
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                     transfer.incoming.account_id(),
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                 ),
                 incoming: TransactionData::transfer_side(
                     &transfer.incoming,
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                     transfer.outgoing.account_id(),
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                 ),
             },
         }),

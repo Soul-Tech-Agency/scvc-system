@@ -118,7 +118,7 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409':
-          description: conflict (the part was already received with another content) or part_order (part 1 has not passed yet; "Envie a primeira parte antes das outras.").
+          description: conflict (the part was already received with another content) or part_order (part 1 has not passed yet; "Não foi possível enviar o arquivo. Selecione o arquivo de novo.").
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }

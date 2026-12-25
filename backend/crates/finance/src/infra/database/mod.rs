@@ -51,6 +51,7 @@ pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
+pub mod write_idempotency_repository;
 
 use std::sync::Arc;
 
@@ -60,6 +61,7 @@ use sqlx::PgPool;
 use crate::application::usecases::Repositories;
 
 const INBOX: &str = "finance.inbox";
+const WRITE_IDEMPOTENCY: &str = "finance.write_idempotency";
 const FOREIGN_KEY_VIOLATION: &str = "23503";
 
 pub fn repositories(pool: &PgPool) -> Repositories {
@@ -144,6 +146,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         competence: Arc::new(competence::PgCompetence::new(pool.clone())),
+        write_idempotency: Arc::new(
+            write_idempotency_repository::PgWriteIdempotencyRepository::new(pool.clone()),
+        ),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

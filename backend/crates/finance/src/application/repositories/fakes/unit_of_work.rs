@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::CLAIMED;
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
@@ -1141,6 +1142,12 @@ fn settled_salary_events(
 impl UnitOfWork for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
         let mut state = self.state();
+        if let Some((attempt, _)) = &changes.idempotency
+            && super::write_idempotency_repository::stored(&state.write_idempotency, attempt)
+                .is_some()
+        {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
         if let Some(inbox) = &changes.inbox
             && state
                 .inbox
@@ -1221,6 +1228,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            idempotency,
             periods: _,
             sharing_links,
             account_offers,
@@ -1279,6 +1287,7 @@ impl UnitOfWork for FakeFinance {
             inbox,
             salary_month: _,
         } = changes;
+        state.write_idempotency.extend(idempotency);
 
         state
             .shareholder_prices

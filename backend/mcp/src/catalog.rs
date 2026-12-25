@@ -257,6 +257,12 @@ impl Catalog {
                     continue;
                 };
                 let ok = &operation["responses"]["200"];
+                let created = &operation["responses"]["201"];
+                let result = if ok.is_null() || created.is_null() || !takes_retries(operation) {
+                    ok
+                } else {
+                    created
+                };
                 let returns_json = ok["content"]
                     .as_object()
                     .is_some_and(|content| content.contains_key("application/json"));
@@ -301,7 +307,10 @@ impl Catalog {
                         id: id.to_owned(),
                         path: path.clone(),
                         module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
-                        summary: ok["description"].as_str().unwrap_or_default().to_owned(),
+                        summary: result["description"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
                         description: operation["description"]
                             .as_str()
                             .filter(|text| !text.is_empty())
@@ -440,6 +449,15 @@ fn expand<'a>(doc: &'a Value, schema: &'a Value, depth: usize, path: &mut Vec<&'
     }
 }
 
+/// Whether the operation answers a retry with its 200 (`Idempotency-Key`).
+fn takes_retries(operation: &Value) -> bool {
+    operation["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|param| param["in"] == "header" && param["name"] == "Idempotency-Key")
+}
+
 fn resolve(doc: &Value, schema: &Value) -> Value {
     let resolved = match schema["$ref"]
         .as_str()
@@ -510,6 +528,33 @@ mod tests {
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
         }
+    }
+
+    #[test]
+    fn an_operation_without_retries_is_summed_up_by_its_200() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+
+        assert_eq!(
+            json!(catalog().get("weighing_ticket_register").unwrap().summary),
+            doc["paths"]["/tickets"]["post"]["responses"]["200"]["description"]
+        );
+    }
+
+    #[test]
+    fn a_register_is_summed_up_by_what_it_creates_not_by_its_replay() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let created = &doc["paths"]["/settlements"]["post"]["responses"]["201"]["description"];
+
+        let catalog = catalog();
+
+        assert_eq!(
+            &json!(catalog.get("finance_settlement_register").unwrap().summary),
+            created
+        );
+        assert_eq!(
+            catalog.get("finance_category_register").unwrap().summary,
+            ""
+        );
     }
 
     fn methods_by_id() -> BTreeMap<String, String> {
