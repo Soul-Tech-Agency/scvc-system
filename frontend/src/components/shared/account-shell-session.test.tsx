@@ -263,7 +263,7 @@ describe("AccountShell with the session and company handling of the app", () => 
     visit("/companhia");
     await screen.findByRole("heading", { name: "Parceiros de 0" }, { timeout: 5_000 });
 
-    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Lauro" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/entrar/)));

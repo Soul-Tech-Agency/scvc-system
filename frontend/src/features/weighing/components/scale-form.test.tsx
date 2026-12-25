@@ -17,7 +17,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const me = aMember({ id: "m1", user_id: ME_ID, name: "Luan Dias", role: "owner", permissions: [] });
+const me = aMember({ id: "m1", user_id: ME_ID, name: "Lauro Tavares", role: "owner", permissions: [] });
 const ana = aMember({ id: "m2", user_id: "01960000-0000-7000-8000-000000000002", name: "Ana Souza", permissions: ["ticket:read"] });
 const pedro = aMember({ id: "m3", user_id: "u3", name: "Pedro Lima", permissions: ["partner:read"] });
 
@@ -57,7 +57,7 @@ describe("ScaleCreatePage", () => {
     const name = screen.getByRole("textbox", { name: "Nome" });
     expect(name).toHaveFocus();
     const responsible = await screen.findByRole("combobox", { name: "Responsável" });
-    await waitFor(() => expect(responsible).toHaveTextContent("Luan Dias (Você)"));
+    await waitFor(() => expect(responsible).toHaveTextContent("Lauro Tavares (Você)"));
 
     await userEvent.click(responsible);
     const listbox = await screen.findByRole("listbox");
@@ -103,7 +103,7 @@ describe("ScaleCreatePage", () => {
     );
     renderPage(<ScaleCreatePage />);
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias (Você)"),
+      expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares (Você)"),
     );
     const name = screen.getByRole("textbox", { name: "Nome" });
     await userEvent.type(name, "Balança da matriz");
@@ -123,7 +123,7 @@ describe("ScaleCreatePage", () => {
     const bodies = captureBody("post");
     renderPage(<ScaleCreatePage />, { membership: restrictedTo("scale:create", "ticket:read") });
 
-    expect(await screen.findByText("Luan Dias")).toBeInTheDocument();
+    expect(await screen.findByText("Lauro Tavares")).toBeInTheDocument();
     expect(screen.getByText("Só quem pode ver os membros escolhe outro responsável.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Balança da filial");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar balança" }));

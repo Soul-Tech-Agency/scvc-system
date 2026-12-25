@@ -42,7 +42,7 @@ pub const PARTNER_NAMES: [&str; 6] = [
     "Posto Estrada",
     "Transportes Rápidos",
     "Receita Federal",
-    "Vinicius Corretor",
+    "Valdemar Corretor",
 ];
 
 pub fn sacks(count: i64) -> i64 {

@@ -259,7 +259,7 @@ mod tests {
             assert!(response.data.owed.is_none());
             assert_eq!(
                 response.labels.partner(kit.broker),
-                Some("Vinicius Corretor")
+                Some("Valdemar Corretor")
             );
         }
 

@@ -55,7 +55,7 @@ export function aPaidBill(overrides: Partial<ShareholderPaidBillLine> = {}): Sha
     description: "Energia fazenda",
     last_settled_on: "2026-08-10",
     paid_amount: 4000000,
-    marked_by_name: "Luan",
+    marked_by_name: "Lauro",
     marked_at: "2026-12-11T14:00:00Z",
     ...overrides,
   };

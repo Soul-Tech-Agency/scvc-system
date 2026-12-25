@@ -85,12 +85,12 @@ describe("TicketPage header", () => {
         corrected: true,
         corrections: [
           { corrected_at: "2026-10-13T12:00:00Z", user_id: "u1", user_name: "Ana Souza", reason: "Primeira", fields: ["scale_code"] },
-          { corrected_at: "2026-10-14T17:40:00Z", user_id: "u2", user_name: "Luan Dias", reason: "Segunda", fields: ["direction"] },
+          { corrected_at: "2026-10-14T17:40:00Z", user_id: "u2", user_name: "Lauro Tavares", reason: "Segunda", fields: ["direction"] },
         ],
       }),
     );
 
-    expect(await screen.findByText(/Corrigido em 14\/10\/2026 14:40 por Luan Dias\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Corrigido em 14\/10\/2026 14:40 por Lauro Tavares\./)).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Segunda");
