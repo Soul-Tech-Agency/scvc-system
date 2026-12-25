@@ -11,9 +11,11 @@ use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date, m
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
+use crate::enterprise::entities::category::{Category, CategoryRecord};
 use crate::enterprise::entities::person_card_label::PersonCardLabel;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 const PERMISSIONS: [&str; 2] = ["settlement:create", "settlement:delete"];
@@ -270,29 +272,20 @@ async fn each_route_asks_its_permission_and_a_label_needs_a_user() {
 async fn a_payroll_title_does_not_exist_for_who_has_no_payroll() {
     let kit = Kit::new();
     let title = payable(&kit);
-    let payroll = kit
-        .categories()
-        .into_iter()
-        .find(|category| category.is_payroll())
-        .unwrap();
     kit.store.seed(|state| {
-        for category in &mut state.categories {
-            if category.id() == title.category_id() {
-                *category = crate::enterprise::entities::category::Category::restore(
-                    crate::enterprise::entities::category::CategoryRecord {
-                        id: title.category_id(),
-                        company_id: payroll.company_id(),
-                        name: payroll.name().to_string(),
-                        kind: payroll.kind(),
-                        system: payroll.system(),
-                        is_payroll: true,
-                        version: 0,
-                        created_at: payroll.created_at(),
-                        deleted_at: None,
-                    },
-                );
-            }
-        }
+        state
+            .categories
+            .retain(|category| category.id() != title.category_id());
+        state.categories.push(Category::restore(CategoryRecord {
+            id: title.category_id(),
+            company_id: kit.company_id,
+            name: "Folha".to_string(),
+            kind: CategoryKind::Expense,
+            system_key: None,
+            is_payroll: true,
+            created_at: title.created_at(),
+            deleted_at: None,
+        }));
     });
     let label_id = label(&kit, kit.company_id);
     let restricted = kit.member(&PERMISSIONS);
