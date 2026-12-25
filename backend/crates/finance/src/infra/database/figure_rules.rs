@@ -104,7 +104,7 @@ macro_rules! counted_sales {
 macro_rules! manual_entries_by_category {
     () => {
         "FROM finance.transactions x
-     JOIN finance.categories c ON c.id = x.category_id
+     JOIN finance.categories c ON c.id = x.category_id AND c.company_id = x.company_id
      WHERE x.company_id = $1 AND x.deleted_at IS NULL AND x.origin = 'manual'"
     };
 }
