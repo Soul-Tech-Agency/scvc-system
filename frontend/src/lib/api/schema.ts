@@ -20744,7 +20744,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `account:delete` (`forbidden`) */
+            /** @description Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

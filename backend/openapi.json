@@ -1658,7 +1658,7 @@
             }
           },
           "403": {
-            "description": "Missing `account:delete` (`forbidden`)",
+            "description": "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

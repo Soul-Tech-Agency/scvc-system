@@ -867,6 +867,72 @@ async fn ac6_a_removed_account_or_a_removed_company_answers_the_same_422(pool: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_restored_account_is_not_offered_and_its_past_payments_read_the_same(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, past) = api.pay(100).await;
+    let title = api.payable(1_000).await;
+    let payment = format!("{PAY}/{}", past["id"].as_str().unwrap());
+    let mut before = Vec::new();
+    for company in [api.grain, api.farm] {
+        before.push(
+            api.call(company, Who::Owner, Method::GET, &payment, None)
+                .await,
+        );
+        before.push(api.call(company, Who::Owner, Method::GET, PAY, None).await);
+    }
+    assert!(before.iter().all(|(status, _)| *status == StatusCode::OK));
+    let (rows, balance) = (api.rows().await, api.balance(api.card).await);
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(api.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let listed = api.read(api.farm, "/accounts/removed").await;
+
+    let (status, body) = api
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::POST,
+            &format!("/accounts/{}/restore", api.card),
+            Some(json!({ "version": listed["data"][0]["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, offered) = api
+        .call(
+            api.grain,
+            Who::Owner,
+            Method::GET,
+            "/offered-accounts",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(offered["data"], json!([]));
+    let (status, body) = api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(code(&body), "account_not_offered");
+    let mut after = Vec::new();
+    for company in [api.grain, api.farm] {
+        after.push(
+            api.call(company, Who::Owner, Method::GET, &payment, None)
+                .await,
+        );
+        after.push(api.call(company, Who::Owner, Method::GET, PAY, None).await);
+    }
+    assert_eq!(after, before);
+    assert_eq!(api.rows().await, rows);
+    assert_eq!(api.balance(api.card).await, balance);
+    assert_eq!(api.audits("finance.account_offer.remove").await.len(), 2);
+
+    api.offer(api.card).await;
+    let (status, body) = api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_title_is_found_in_b_only_and_must_be_an_ordinary_payable(pool: PgPool) {
     let api = Api::new(&pool).await;
     let (_, payment) = api.pay(1_000).await;

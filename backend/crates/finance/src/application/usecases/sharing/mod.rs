@@ -150,6 +150,39 @@ pub(crate) fn both_companies(
     vec![own, other]
 }
 
+/// Withdraws a live offer of the active company, with the audit copy of each company.
+pub(crate) async fn withdraw(
+    owners: &dyn OwnerDirectory,
+    actor: &Actor,
+    user_id: Uuid,
+    account_name: &str,
+    before: AccountOffer,
+) -> Result<(AccountOffer, Vec<ActionPerformed>), UseCaseError> {
+    let mut offer = before;
+    offer.withdraw(user_id, Utc::now());
+    let other = offer.offered_to_company_id();
+    let own_name = other_name(owners, actor.company_id()).await?;
+    let other_name = other_name(owners, other).await?;
+    let action = |name: &str, with_account_id: bool| {
+        ActionPerformed::new(
+            actor,
+            "finance.account_offer.remove",
+            "account_offer",
+            offer.id(),
+        )
+        .before(offer_json(&before, account_name, name, with_account_id))
+        .after(offer_json(&offer, account_name, name, with_account_id))
+        .personal_fields(["/account_name"])
+    };
+    let actions = both_companies(
+        actor,
+        other,
+        action(&other_name, true),
+        action(&own_name, false),
+    );
+    Ok((offer, actions))
+}
+
 fn named(offer: &NamedOffer) -> OfferedAccountView {
     OfferedAccountView {
         account_id: offer.offer.account_id(),
