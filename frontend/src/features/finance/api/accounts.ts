@@ -6,8 +6,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { companyHeader } from "@/lib/records/scope";
 
 import {
   categoryReportKeys,
@@ -59,14 +61,25 @@ export async function removeAccount(id: string): Promise<Account> {
 }
 
 export async function fetchRemovedAccounts(
+  companyId: string | undefined,
   params: RemovedAccountListParams,
   signal?: AbortSignal,
 ): Promise<RemovedAccountPage> {
-  return dataOf(await api.GET("/accounts/removed", { params: { query: params }, signal }));
+  return dataOf(
+    await api.GET("/accounts/removed", { params: { query: params }, signal, headers: companyHeader({ companyId }) }),
+  );
 }
 
-export async function restoreAccount(id: string, body: RestoreAccountBody): Promise<Account> {
-  const result = await api.POST("/accounts/{id}/restore", { params: { path: { id } }, body });
+export async function restoreAccount(
+  companyId: string | undefined,
+  id: string,
+  body: RestoreAccountBody,
+): Promise<Account> {
+  const result = await api.POST("/accounts/{id}/restore", {
+    params: { path: { id } },
+    body,
+    headers: companyHeader({ companyId }),
+  });
   return dataOf(result).data;
 }
 
@@ -154,17 +167,19 @@ export function useRemoveAccount() {
 }
 
 export function useRemovedAccounts(params: RemovedAccountListParams) {
+  const companyId = useActiveCompany()?.company.id;
   return useQuery({
-    queryKey: removedAccountKeys.list(params),
-    queryFn: ({ signal }) => fetchRemovedAccounts(params, signal),
+    queryKey: removedAccountKeys.list(companyId, params),
+    queryFn: ({ signal }) => fetchRemovedAccounts(companyId, params, signal),
     placeholderData: keepPreviousData,
   });
 }
 
 export function useRestoreAccount() {
+  const companyId = useActiveCompany()?.company.id;
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, version }: { id: string; version: number }) => restoreAccount(id, { version }),
+    mutationFn: ({ id, version }: { id: string; version: number }) => restoreAccount(companyId, id, { version }),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () =>
       Promise.all([

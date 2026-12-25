@@ -51,7 +51,8 @@ export const financeKeys = {
 export const financeAccountKeys = resourceKeys<AccountListParams>("accounts");
 export const removedAccountKeys = {
   all: [FINANCE_SCOPE, "accounts", "removed"] as const,
-  list: (params: RemovedAccountListParams) => [FINANCE_SCOPE, "accounts", "removed", params] as const,
+  list: (companyId: string | undefined, params: RemovedAccountListParams) =>
+    [FINANCE_SCOPE, "accounts", "removed", companyId ?? null, params] as const,
 };
 export const transactionKeys = resourceKeys<TransactionListParams>("transactions");
 export const categoryKeys = resourceKeys<CategoryListParams>("categories");

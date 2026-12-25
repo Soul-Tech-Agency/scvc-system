@@ -164,6 +164,7 @@ function AccountsList() {
     <div className="flex flex-col">
       <PageHeader
         title={ACCOUNTS_TEXTS.title}
+        className="sm:[&>div]:flex-wrap sm:[&>div>div]:shrink sm:[&>div>div]:flex-wrap"
         count={
           <ListCount
             text={total === undefined ? null : accountsCountText(total, accounts.data?.data)}

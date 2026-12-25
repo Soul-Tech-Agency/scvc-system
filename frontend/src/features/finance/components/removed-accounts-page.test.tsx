@@ -87,7 +87,8 @@ describe("RemovedAccountsPage", () => {
     expect(screen.getByText("2 contas")).toBeInTheDocument();
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]).getByText("Sicredi Principal")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("748 · Ag. 0101 · 12345-6")).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("cell", { name: "748 · Ag. 0101 · 12345-6" })).toBeInTheDocument();
+    expect(within(rows[1]).getAllByRole("cell")[0]).toHaveTextContent("748 · Ag. 0101 · 12345-6");
     expect(within(rows[1]).getByText("20/12/2026")).toBeInTheDocument();
     expect(within(rows[2]).getByText("não informado")).toBeInTheDocument();
     expect(within(rows[2]).getByText("−R$ 4.800,00")).toHaveClass("text-destructive");

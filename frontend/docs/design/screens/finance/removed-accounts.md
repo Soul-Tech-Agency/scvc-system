@@ -26,6 +26,8 @@ Entry: the `outline` button "Contas removidas" (`Archive`) in "Contas e caixa" (
 +------------------------------------------------------------------------------+
 ```
 
+Between 768 and 1023 px "Tipo" and "Banco" go below the name in the same cell, so the table keeps four columns.
+
 Phone (360 px): list rows: the name with the type badge, the balance at the right, "Banco 341 · Ag. 0911 · 55012-3" below, "Removida em {data}", and "Restaurar" at full width.
 
 ## Components
@@ -66,6 +68,7 @@ The order is the API's, the latest removed first. The screen requests `per_page=
 | Success | toast "Conta restaurada."; the row leaves the list |
 | 409 `account_name_in_use` | inside the dialog, the API's message and "Mude o nome da outra conta e tente de novo." |
 | 409 `conflict` | toast with the API's message; the list is read again and the dialog stays open, so a second try uses the new version |
+| 404 `not_found` | toast with the API's message; the dialog closes and the list is read again |
 
 ## Accessibility
 

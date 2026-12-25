@@ -14,7 +14,7 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
@@ -27,6 +27,7 @@ import {
   type RemovedAccount,
 } from "../api/accounts";
 import { accountCountText, bankText } from "../lib/labels";
+import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
 import {
   REMOVED_ACCOUNTS_TEXTS as TEXTS,
@@ -66,11 +67,13 @@ function RemovedAccountsList() {
   const restore = useRestoreAccount();
   const [target, setTarget] = useState<RemovedAccount | null>(null);
   const [open, setOpen] = useState(false);
-  const [restored, setRestored] = useState(false);
+  const [rowGone, setRowGone] = useState(false);
   const total = accounts.data?.meta.total;
 
+  if (isForbidden(accounts.error)) return <ForbiddenState />;
+
   const ask = (account: RemovedAccount) => {
-    setRestored(false);
+    setRowGone(false);
     setTarget(account);
     setOpen(true);
   };
@@ -81,16 +84,26 @@ function RemovedAccountsList() {
       id: "name",
       header: "Conta",
       meta: { className: "whitespace-normal wrap-anywhere" },
-      cell: (info) => <span className="font-medium">{info.row.original.name}</span>,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <span className="font-medium">{info.row.original.name}</span>
+          <span className="flex flex-col items-start gap-1 lg:hidden">
+            <AccountKindBadge kind={info.row.original.kind} />
+            <span className="text-muted-foreground tabular-nums">{bankText(info.row.original.bank)}</span>
+          </span>
+        </span>
+      ),
     }),
     helper.display({
       id: "kind",
       header: "Tipo",
+      meta: { className: "max-lg:hidden" },
       cell: (info) => <AccountKindBadge kind={info.row.original.kind} />,
     }),
     helper.display({
       id: "bank",
       header: "Banco",
+      meta: { className: "max-lg:hidden" },
       cell: (info) => {
         const text = bankText(info.row.original.bank);
         return text ? <span className="tabular-nums">{text}</span> : <EmptyValue />;
@@ -210,10 +223,15 @@ function RemovedAccountsList() {
           const current = accounts.data?.data.find((account) => account.id === target.id) ?? target;
           await restore.mutateAsync({ id: current.id, version: current.version });
           notify.success(TEXTS.restored);
-          setRestored(true);
+          setRowGone(true);
+        }}
+        onError={(error) => {
+          if (!isNotFound(error)) return;
+          setRowGone(true);
+          setOpen(false);
         }}
         onCloseAutoFocus={(event) => {
-          if (!restored) return;
+          if (!rowGone) return;
           event.preventDefault();
           focusPageHeading();
         }}
@@ -223,5 +241,6 @@ function RemovedAccountsList() {
 }
 
 export function RemovedAccountsPage() {
-  return useCan("account:delete") ? <RemovedAccountsList /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return useCan("account:delete") ? <RemovedAccountsList key={companyId} /> : <ForbiddenState />;
 }
