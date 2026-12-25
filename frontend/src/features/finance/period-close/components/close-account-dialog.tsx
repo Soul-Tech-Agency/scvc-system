@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
@@ -67,7 +68,7 @@ export function CloseAccountDialog({
   onRefresh,
   onCloseAutoFocus,
 }: CloseAccountDialogProps) {
-  const close = useCloseAccount();
+  const close = useCloseAccount(useCompanyWhileOpen(open) ?? undefined);
   const [orderMonth, setOrderMonth] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
 
