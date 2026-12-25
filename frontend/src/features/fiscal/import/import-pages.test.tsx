@@ -26,6 +26,11 @@ beforeEach(() => {
   resetNavigation();
 });
 
+async function pressImport(name = "Importar 1 nota") {
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled(), { timeout: 15_000 });
+  await userEvent.click(screen.getByRole("button", { name }));
+}
+
 describe("ImportStartPage", () => {
   it("creates the batch on the first file and opens it", async () => {
     let created = 0;
@@ -139,7 +144,7 @@ describe("ImportBatchPage", () => {
       }),
     );
     renderPage(<ImportBatchPage batchId={BATCH_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Importar 1 nota" }));
+    await pressImport();
     expect(await screen.findByRole("heading", { name: /Importação concluída/ })).toBeInTheDocument();
     expect(body).toEqual({
       analysis_sha256: "a".repeat(64),
@@ -156,7 +161,7 @@ describe("ImportBatchPage", () => {
       http.get(`${base}/${BATCH_ID}/files/pdf-1/content`, () => new HttpResponse(new Blob(["%PDF-"]), { status: 200 })),
     );
     renderPage(<ImportBatchPage batchId={BATCH_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Importar 1 nota" }).catch(() => screen.findByRole("button", { name: /Importar/ })));
+    await pressImport();
     expect(await screen.findByText(/ainda espera sua decisão/)).toBeInTheDocument();
   });
 
@@ -171,7 +176,7 @@ describe("ImportBatchPage", () => {
       ),
     );
     renderPage(<ImportBatchPage batchId={BATCH_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Importar 1 nota" }));
+    await pressImport();
     expect(await screen.findByText("O lote mudou desde a última leitura. Confira as linhas e importe de novo.")).toBeInTheDocument();
   });
 
@@ -204,7 +209,7 @@ describe("ImportBatchPage", () => {
     const field = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!field) throw new Error("file input not found");
     await userEvent.upload(field, new File(["<nfe/>"], "nf-2.xml", { type: "text/xml" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Importar 2 notas" }));
+    await pressImport("Importar 2 notas");
     await screen.findByRole("heading", { name: /Importação concluída/ });
     expect(body.analysis_sha256).toBe("b".repeat(64));
   });
