@@ -1053,11 +1053,10 @@ async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn a_refund_takes_a_payroll_category_as_a_transaction_does(pool: PgPool) {
     let (api, _, card) = with_card(&pool).await;
+    let category = api.category("Energia").await;
     api.make_energy_payroll().await;
     let clerk: Option<&[&str]> = Some(&["transaction:create"]);
-    let body = json!({
-        "amount": 100, "refunded_on": "2026-01-21", "category_id": api.category("Energia").await
-    });
+    let body = json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category });
     let uri = format!("{}/refunds", at("cards", &card));
 
     let (status, answer) = api.keyed(clerk, &uri, Uuid::now_v7(), &body).await;

@@ -888,6 +888,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
 
     find_account_balance_total(conn, company_id, None)
         .await
+        .unwrap()
         .unwrap();
     assert_one_statement(conn, &mut executed, "account balance").await;
     find_title_totals(conn, company_id, Some(today), today)

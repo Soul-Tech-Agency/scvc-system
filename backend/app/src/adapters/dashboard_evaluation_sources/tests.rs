@@ -64,7 +64,7 @@ async fn overflows(conn: &mut PgConnection, _: Uuid) -> Result<i64, RepositoryEr
 macro_rules! assert_one_statement {
     ($snapshot:ident, $method:ident($($argument:expr),*)) => {{
         let (before, _) = executed(&mut $snapshot).await;
-        $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
+        let _ = $snapshot.$method(call(LIMIT) $(, $argument)*).await.unwrap();
         let (after, timeout) = executed(&mut $snapshot).await;
         assert_eq!(after - before, 1, stringify!($method));
         assert_eq!(timeout, "7s", stringify!($method));
@@ -152,7 +152,7 @@ macro_rules! logged_statements {
             .finish();
         let _guard = tracing::subscriber::set_default(subscriber);
         tracing::callsite::rebuild_interest_cache();
-        $call.await.unwrap();
+        let _ = $call.await.unwrap();
         captured.text().matches("sqlx::query").count()
     }};
 }
