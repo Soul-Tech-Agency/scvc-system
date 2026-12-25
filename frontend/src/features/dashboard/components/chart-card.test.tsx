@@ -349,3 +349,21 @@ it("doesn't wait for a chart this version doesn't know", () => {
   render(<ChartCard card={card} place={SMALL} />);
   expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
 });
+
+describe("bars at the edges", () => {
+  it("keeps the marks of zero inside the bars when no value is positive", () => {
+    const chart = barsChart([
+      ["Conta parada", "0.00"],
+      ["Caixa da fazenda", "-35780.00"],
+    ]);
+    render(<ChartCard card={aChartCard("balance_by_account")} place={LARGE} value={aChartValue(chart)} />);
+    expect(slots("chart-zero")[0]).toHaveStyle({ right: "0%" });
+    expect(slots("chart-bar")[0]).toHaveStyle({ right: "0%" });
+  });
+
+  it("cuts the name before the value goes to another line", () => {
+    const chart = barsChart([["Manutenção de máquinas", "212571150.00"]], { total: { kind: "all", value: "212571150.00" } });
+    render(<ChartCard card={aChartCard("payable_by_category")} place={SMALL} value={aChartValue(chart)} />);
+    expect(screen.getByText("Manutenção de máquinas")).toHaveClass("lg:basis-6", "lg:line-clamp-1");
+  });
+});

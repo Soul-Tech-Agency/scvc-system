@@ -2,11 +2,13 @@ import { Fragment } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { ChartCard, ChartNames, ChartPoint, ColumnsChart } from "../api/chart-types";
-import { columnName, headerOf, missingText, seriesName } from "../lib/chart-text";
+import type { ChartPoint, ColumnsChart } from "../api/chart-types";
+import { chartSentence, columnName, headerOf, missingText, seriesName } from "../lib/chart-text";
 import { CHART } from "../lib/texts";
-import { ChartMoney } from "./chart-lines";
-import { Swatch } from "./chart-plot";
+import { ChartMoney, type Drawn } from "./chart-lines";
+import { ChartPlot, Swatch } from "./chart-plot";
+
+export const PLOT_HEIGHT = 8;
 
 function PointValue({ point }: { point: ChartPoint }) {
   if (point.value === null) {
@@ -25,12 +27,7 @@ export function ChartTable({
   chart,
   names,
   density = "normal",
-}: {
-  card: ChartCard;
-  chart: ColumnsChart;
-  names: ChartNames;
-  density?: "normal" | "compact" | "tight";
-}) {
+}: Drawn<ColumnsChart> & { density?: "normal" | "compact" | "tight" }) {
   const row = density === "normal" ? "py-1.5" : "py-0.5";
   const labels = chart.series.map(({ key }, index) => (
     <span key={key} className="inline-flex items-center gap-1.5">
@@ -101,5 +98,28 @@ export function ChartTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+export function HiddenTable(drawn: Drawn<ColumnsChart>) {
+  return (
+    <div className="sr-only">
+      <p>{chartSentence(drawn.card, drawn.chart)}</p>
+      <ChartTable {...drawn} />
+    </div>
+  );
+}
+
+export function PlotWithTable(drawn: Drawn<ColumnsChart>) {
+  return (
+    <div
+      data-card-item=""
+      data-card-fill=""
+      data-card-height={PLOT_HEIGHT}
+      className="relative flex flex-col py-2 lg:grow lg:basis-32"
+    >
+      <ChartPlot chart={drawn.chart} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
+      <HiddenTable {...drawn} />
+    </div>
   );
 }

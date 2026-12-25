@@ -182,6 +182,18 @@ export const SERIES: Record<SeriesKey, string> = {
   expected: "Caixa previsto",
   expenses: "Despesas pagas",
   category: "Valor",
+  value: "Valor no fim do mês",
+};
+
+export const HISTORY = {
+  failed: "Não foi possível calcular os meses passados.",
+  noPermission: "Sem permissão para ver os meses passados.",
+  nothing: "Sem valor no mês passado.",
+  past: (month: string) => `Fim de ${month}:`,
+  more: (month: string) => `a mais que no fim de ${month}`,
+  less: (month: string) => `a menos que no fim de ${month}`,
+  same: (month: string) => `Igual ao fim de ${month}`,
+  datedAhead: "O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês.",
 };
 
 export const CHART = {

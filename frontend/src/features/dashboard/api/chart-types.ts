@@ -53,7 +53,8 @@ export type SeriesKey =
   | "left"
   | "expected"
   | "expenses"
-  | "category";
+  | "category"
+  | "value";
 export type ChartSeries = { key: SeriesKey; label: string | null; points: ChartPoint[] };
 export type ChartNote =
   | "transfers_left_out"
@@ -88,5 +89,7 @@ export type BarsChart = {
 };
 export type ChartData = ColumnsChart | BarsChart;
 export type ChartValue = CardValue & { chart: ChartData | null };
+export type Comparison = { month: string; value: string; difference: string };
+export type NumberHistory = CardValue & { chart: ColumnsChart | null; comparison: Comparison | null };
 export type CategoryKind = "income" | "expense";
 export type ChartNames = { account?: string | null; categoryKind?: CategoryKind };

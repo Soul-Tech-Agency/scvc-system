@@ -43,7 +43,7 @@ function NameAndValue({
     <>
       <span
         data-card-clamp={clamps ? "" : undefined}
-        className={cn("min-w-0 flex-1 wrap-anywhere", className, clamps && "lg:line-clamp-1 lg:break-all")}
+        className={cn("min-w-0 flex-1 wrap-anywhere", className, clamps && "lg:line-clamp-1 lg:basis-6 lg:break-all")}
       >
         {name}
       </span>
@@ -106,7 +106,11 @@ function Bar({ value, high, low, isRest }: { value: number; high: number; low: n
   return (
     <span aria-hidden="true" className="relative block h-2.5">
       {value === 0 ? (
-        <span data-slot="chart-zero" className={cn("absolute inset-y-0 w-0.5", color)} style={{ left: percent(low) }} />
+        <span
+          data-slot="chart-zero"
+          className={cn("absolute inset-y-0 w-0.5", color)}
+          style={low < 0 ? { right: percent(high) } : { left: 0 }}
+        />
       ) : (
         <span
           data-slot="chart-bar"
@@ -115,7 +119,7 @@ function Bar({ value, high, low, isRest }: { value: number; high: number; low: n
         />
       )}
       {low < 0 ? (
-        <span className="absolute top-0 -bottom-0.5 border-l border-input" style={{ left: percent(low) }} />
+        <span className="absolute top-0 -bottom-0.5 border-l border-input" style={{ right: percent(high) }} />
       ) : null}
     </span>
   );

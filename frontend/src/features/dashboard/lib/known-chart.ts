@@ -1,8 +1,9 @@
 import { isYearMonth } from "@/lib/month";
 
-import type { BarNameCode, ChartCard, ChartColumn, ChartNote, ChartValue } from "../api/chart-types";
+import type { BarNameCode, ChartCard, ChartColumn, ChartNote, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
 import { CHART_DEFINITIONS, columnCount, isKnownChart } from "./chart-model";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
+import { HISTORY_MONTHS, LAST_MONTH } from "./number-model";
 import { CHART, CHART_NOTES } from "./texts";
 
 const NOTES = { ...CHART_NOTES, offsets_included: "" } satisfies Record<ChartNote, string>;
@@ -31,11 +32,11 @@ function isPoint(point: unknown): boolean {
   );
 }
 
-function areColumns({ ready }: ChartCard, { columns, series }: Fields, keys: readonly string[]): boolean {
+function areColumns({ columns, series }: Fields, keys: readonly string[], count: number): boolean {
   return (
     isListOf(columns, isColumn) &&
     columns.length > 0 &&
-    columns.length === columnCount(ready) &&
+    columns.length === count &&
     isListOf(series, isObject) &&
     series.length === keys.length &&
     (series as Fields[]).every(
@@ -94,7 +95,35 @@ export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean 
     typeof chart.empty === "boolean" &&
     isListOf(chart.notes, (note) => isOneOf(NOTES, note)) &&
     (definition.shape === "columns"
-      ? areColumns(card, chart, definition.series)
+      ? areColumns(chart, definition.series, columnCount(card.ready))
       : areBars(card, chart, definition.hasPeriod))
+  );
+}
+
+export function isKnownHistory(answer: NumberHistory): boolean {
+  const { state, unit, value, chart, comparison }: Fields = answer;
+  if (!isKnownEnvelope(answer)) return false;
+  if (state !== "ok") return true;
+  if (
+    unit !== "brl" ||
+    value === null ||
+    !isObject(chart) ||
+    chart.shape !== "columns" ||
+    typeof chart.empty !== "boolean" ||
+    !isListOf(chart.notes, (note) => isOneOf(NOTES, note)) ||
+    !areColumns(chart, ["value"], HISTORY_MONTHS)
+  ) {
+    return false;
+  }
+  const { columns, series } = chart as unknown as ColumnsChart;
+  if (!columns.every(({ kind, in_progress: isCurrent }, index) => kind === "month" && isCurrent === (index === LAST_MONTH + 1))) {
+    return false;
+  }
+  return (
+    comparison === null ||
+    (isObject(comparison) &&
+      isDecimal(comparison.difference) &&
+      comparison.month === columns[LAST_MONTH].month &&
+      comparison.value === series[0].points[LAST_MONTH].value)
   );
 }

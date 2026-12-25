@@ -9,10 +9,12 @@ import type {
   ChartValue,
   ColumnsChart,
   ColumnsChartId,
+  NumberHistory,
   SeriesKey,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "../lib/chart-model";
-import { aValue, cardId, IDS } from "./dashboard-factories";
+import type { Catalog } from "../api/types";
+import { aCatalog, aValue, cardId, IDS } from "./dashboard-factories";
 
 const DELAYS = ["30", "60", "90", "over_90"] as const;
 
@@ -198,4 +200,27 @@ export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
 
 export function aChartValue(chart: ChartData | null, change: Partial<ChartValue> = {}): ChartValue {
   return { ...aValue({ value: null }), chart, ...change };
+}
+
+export function catalogWithPast(): Catalog {
+  const catalog = aCatalog();
+  return { ...catalog, metrics: catalog.metrics.map((metric) => ({ ...metric, reads: ["now", "month_end"] })) };
+}
+
+export function aHistory(
+  value: string,
+  past: string | null,
+  {
+    difference = "0.00",
+    reason = "no_account",
+    notes = [],
+  }: { difference?: string; reason?: "no_account" | "too_large"; notes?: ColumnsChart["notes"] } = {},
+): NumberHistory {
+  const chart = columnsChart(HALF_YEAR, [["value", [null, "39240.40", "-24489.85", "0.00", past, value]]], { notes });
+  if (past === null) chart.series[0].points[4] = { value: null, reason };
+  return {
+    ...aValue({ value }),
+    chart,
+    comparison: past === null ? null : { month: "2026-11", value: past, difference },
+  };
 }

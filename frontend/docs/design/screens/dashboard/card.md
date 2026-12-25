@@ -48,7 +48,31 @@ From 1024 px the card has the cells of its place (`home.md`, "The grid") and sho
 | A card this version does not know | the size it has | its title and its sentence |
 
 - **Nothing is cut in silence.** A line appears whole or not at all. When something doesn't fit, or a text is cut by its number of lines, the card shows "Ver tudo" (`Button` `link`, 24 px high, name "Ver tudo: {título}"), which opens a `Dialog` with the title and the whole content; focus returns to the button. If everything came to fit meanwhile, the button is gone and focus goes to the card's title. A screen reader reads the whole content in the card itself.
-- The server's chosen `model` is not read yet (G10): the model comes from the size.
+- The model is the richest that fits, or the member's choice (`model`) while it fits. The menu to choose is not built yet.
+
+### Past months (G10)
+
+Not on the page yet. Only for a card whose every figure is the accounts' balance, in R$, when the catalog's `reads` has `month_end`. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
+
+| Element | Size | Shows, after the filters |
+|---|---|---|
+| Número e comparação (`number_comparison`) | from 4 × 3 | the value at the end of last month and the difference, in words |
+| Número e gráfico (`number_chart`) | from 6 × 4 | "Últimos 6 meses" and the columns; "Ver tudo" always, with the table |
+
+- The arrow beside the difference is gray: up or down is in the words, with no color and no judgement. There is no percentage.
+- With another number of today in that answer (`value`), the difference is left out: it would not match the number on the card.
+
+| Past months | Text |
+|---|---|
+| Last month without an account, the first month included | Sem valor no mês passado. |
+| Last month was zero | Fim de {mês}: R$ 0,00, and the difference |
+| Last month too large to calculate | Fim de {mês}: Valor grande demais para mostrar. |
+| Loading | a skeleton, under the number |
+| Failed, or not known to this version | Não foi possível calcular os meses passados. · Tentar de novo |
+| Without `transaction:read` | the model is not offered; if it was lost meanwhile, "Sem permissão para ver os meses passados." |
+| `money_dated_ahead` | O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês. |
+
+**Texts that wait for approval:** "Fim de {mês}: {valor}", "Não foi possível calcular os meses passados.", "Sem permissão para ver os meses passados.", "O valor de hoje inclui…", and "Valor no fim do mês" (the column of the table).
 
 ## Value formats (AC-7, ADR 0030 D5)
 

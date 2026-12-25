@@ -10,7 +10,6 @@ import type {
   ChartNames,
   ChartNote,
   ChartPoint,
-  ColumnsChart,
   SeriesKey,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "./chart-model";

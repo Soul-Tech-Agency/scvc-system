@@ -19,12 +19,11 @@ import { FigureLine, FigureNumber } from "./card-value";
 import { BarsWhole, PeriodLine, TopBars } from "./chart-bars";
 import { ChartLine, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
 import { ChartPlot, Swatch } from "./chart-plot";
-import { ChartTable } from "./chart-table";
+import { ChartTable, HiddenTable, PLOT_HEIGHT, PlotWithTable } from "./chart-table";
 import { stateAction, StateLines } from "./dashboard-card";
 import { UnsupportedBody } from "./unsupported-card";
 
 const SIDE_BY_SIDE = 35;
-const PLOT_HEIGHT = 8;
 const SMALL_PLOT_HEIGHT = 3;
 
 type DrawnColumns = Drawn<ColumnsChart>;
@@ -32,15 +31,6 @@ type DrawnColumns = Drawn<ColumnsChart>;
 function Subtitle({ card, names }: Pick<DrawnColumns, "card" | "names">) {
   const subtitle = chartSubtitle(card, names);
   return subtitle ? <ChartLine>{subtitle}</ChartLine> : null;
-}
-
-function HiddenTable(drawn: DrawnColumns) {
-  return (
-    <div className="sr-only">
-      <p>{chartSentence(drawn.card, drawn.chart)}</p>
-      <ChartTable {...drawn} />
-    </div>
-  );
 }
 
 function SmallChart(drawn: DrawnColumns) {
@@ -122,15 +112,7 @@ function MediumChart(drawn: DrawnColumns) {
       <Subtitle {...drawn} />
       <PayrollNotice notes={drawn.chart.notes} />
       <Legend {...drawn} />
-      <div
-        data-card-item=""
-        data-card-fill=""
-        data-card-height={PLOT_HEIGHT}
-        className="relative flex flex-col py-2 lg:grow lg:basis-32"
-      >
-        <ChartPlot chart={drawn.chart} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
-        <HiddenTable {...drawn} />
-      </div>
+      <PlotWithTable {...drawn} />
       <ChartNotes {...drawn} />
     </>
   );

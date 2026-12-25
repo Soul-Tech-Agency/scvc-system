@@ -7,17 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
+import type { NumberHistory } from "../api/chart-types";
 import type { Card, CardValue, Catalog } from "../api/types";
 import { mixedUnitsText } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
 import type { Place } from "../lib/grid/geometry";
 import { mayHaveLines } from "../lib/grid/placed-cards";
+import { isKnownHistory } from "../lib/known-chart";
 import { isKnownValue } from "../lib/known-value";
+import { hasPastValues, numberModel, showsHistory } from "../lib/number-model";
 import { editCardPath } from "../lib/paths";
 import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
+import { HistoryLines, WholeHistory } from "./number-history";
 import { UnsupportedBody } from "./unsupported-card";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
@@ -27,6 +31,8 @@ const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
   failed: TriangleAlert,
   too_large: TriangleAlert,
 };
+
+const ANSWERED: readonly CardValue["state"][] = ["ok", "no_permission"];
 
 function LoadingBody({ card }: { card: Card }) {
   return (
@@ -141,6 +147,7 @@ export type DashboardCardProps = {
   retrying?: boolean;
   canEdit?: boolean;
   place?: Place;
+  history?: { answer?: NumberHistory; failed?: boolean; retrying?: boolean; onRetry?: () => void };
 };
 
 export function DashboardCard({
@@ -154,6 +161,7 @@ export function DashboardCard({
   retrying = false,
   canEdit = false,
   place,
+  history,
 }: DashboardCardProps) {
   const shown: CardValue | null = loading
     ? null
@@ -169,6 +177,25 @@ export function DashboardCard({
       });
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
+  const model = place && history ? numberModel(place, hasPastValues(card, catalog), card.model) : null;
+  const hasHistory = !isUnsupported && showsHistory(model, shown);
+  const answer = history?.answer;
+  const isHistoryFailed =
+    history?.failed === true || (answer !== undefined && (!isKnownHistory(answer) || !ANSWERED.includes(answer.state)));
+  const chart = hasHistory && model === "number_chart" && !isHistoryFailed ? answer?.chart : null;
+  const action = () => {
+    if (!shown || isUnsupported) return null;
+    if (hasHistory && isHistoryFailed) {
+      return stateAction("failed", { card, canEdit, onRetry: history?.onRetry, retrying: history?.retrying === true });
+    }
+    return stateAction(shown.state, { card, canEdit, onRetry, retrying });
+  };
+  const today = (
+    <>
+      {shown?.state === "ok" ? <CardFigure card={card} value={shown} catalog={catalog} /> : null}
+      <Words card={card} value={value} catalog={catalog} />
+    </>
+  );
 
   return (
     <CardFrame
@@ -178,7 +205,20 @@ export function DashboardCard({
       busy={retrying}
       dimmed={dimmed}
       place={place}
-      action={shown && !isUnsupported ? stateAction(shown.state, { card, canEdit, onRetry, retrying }) : null}
+      action={action()}
+      details={
+        chart && !chart.empty
+          ? {
+              always: true,
+              content: (
+                <>
+                  {today}
+                  <WholeHistory card={card} chart={chart} />
+                </>
+              ),
+            }
+          : undefined
+      }
     >
       {shown === null ? (
         <LoadingBody card={card} />
@@ -199,6 +239,9 @@ export function DashboardCard({
       ) : null}
       {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words card={card} value={value} catalog={catalog} />
+      ) : null}
+      {hasHistory && shown ? (
+        <HistoryLines card={card} value={shown} model={model} answer={answer} failed={isHistoryFailed} />
       ) : null}
     </CardFrame>
   );
