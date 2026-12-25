@@ -4,6 +4,7 @@ use shared_kernel::RepositoryError;
 use shared_kernel::storage::FileStorage;
 use uuid::Uuid;
 
+use super::claimed::Claimed;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::import_repository::ImportRepository;
 use crate::enterprise::entities::document::Document;
@@ -43,10 +44,17 @@ struct StoredFile {
     company_id: Uuid,
     document_id: Uuid,
     key: String,
+    /// Held until the file is decided, so an interrupted request frees its upload only then.
+    _claimed: Option<Arc<Claimed>>,
 }
 
 impl Unsaved {
-    pub(crate) fn new(record: Record, storage: Arc<dyn FileStorage>, document: &Document) -> Self {
+    pub(crate) fn new(
+        record: Record,
+        storage: Arc<dyn FileStorage>,
+        document: &Document,
+        claimed: Option<Arc<Claimed>>,
+    ) -> Self {
         Self {
             file: StoredFile {
                 record,
@@ -54,6 +62,7 @@ impl Unsaved {
                 company_id: document.company_id(),
                 document_id: document.id(),
                 key: document.storage_key(),
+                _claimed: claimed,
             },
             done: false,
         }

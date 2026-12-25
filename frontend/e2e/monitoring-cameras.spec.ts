@@ -75,7 +75,7 @@ test.describe("Câmeras", () => {
     const details = page.getByRole("region", { name: "Transmissão" });
     await expect(details.getByText("H.265 (última conexão)")).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Páginas da câmera" }).getByRole("link")).toHaveText(["Ao vivo", "Configuração"]);
-    expect(calls.filter((call) => call === `POST /cameras/${OTHER_CAMERA_ID}/viewer-tokens`)).toHaveLength(1);
+    await expect.poll(() => calls.filter((call) => call === `POST /cameras/${OTHER_CAMERA_ID}/viewer-tokens`)).toHaveLength(1);
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });

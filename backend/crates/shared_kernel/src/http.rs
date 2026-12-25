@@ -311,7 +311,9 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         page_count,
     } = detailed;
     let status = match status {
+        DetailedStatus::NotFound => StatusCode::NOT_FOUND,
         DetailedStatus::Conflict => StatusCode::CONFLICT,
+        DetailedStatus::Gone => StatusCode::GONE,
         DetailedStatus::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
         DetailedStatus::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -727,6 +729,24 @@ mod tests {
             .into(),
             StatusCode::SERVICE_UNAVAILABLE,
             json!({ "error": { "code": "render_busy", "message": "O sistema está ocupado. Tente de novo em instantes." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_detailed_not_found_and_a_detailed_gone_answer_404_and_410() {
+        assert_error(
+            Detailed::new(DetailedStatus::NotFound, "not_found", "Envio não encontrado.")
+                .with_field("upload_id")
+                .into(),
+            StatusCode::NOT_FOUND,
+            json!({ "error": { "code": "not_found", "message": "Envio não encontrado.", "field": "upload_id" } }),
+        )
+        .await;
+        assert_error(
+            Detailed::new(DetailedStatus::Gone, "upload_expired", "O envio expirou.").into(),
+            StatusCode::GONE,
+            json!({ "error": { "code": "upload_expired", "message": "O envio expirou." } }),
         )
         .await;
     }

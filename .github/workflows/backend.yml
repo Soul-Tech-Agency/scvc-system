@@ -223,6 +223,7 @@ jobs:
           PACKAGES: ${{ steps.select.outputs.packages }}
         run: |
           if [ "$MODE" = full ]; then targets=(--workspace); else read -ra targets <<< "$PACKAGES"; fi
+          cargo fetch --locked
           cargo test "${targets[@]}" --locked --no-run
 
       - name: Test

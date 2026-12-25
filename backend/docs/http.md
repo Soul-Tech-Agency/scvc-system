@@ -15,7 +15,7 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
 | `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
 | `UseCaseError::RateLimited { code, message }` | a per-user limit the usecase detects | 429, the limit's `code` |
-| `UseCaseError::Detailed(Box<Detailed>)` | a refusal with run-time paths or several items (ADR 0035; see `crates/shared_kernel/docs/errors-and-http.md`); its `DetailedStatus` gives the status: `Conflict` → 409, `UnprocessableEntity` → 422, `ServiceUnavailable` → 503 (`render_busy`: the document renderer is busy) | its `status`, its own `code`, with the fields it sets |
+| `UseCaseError::Detailed(Box<Detailed>)` | a refusal with run-time paths or several items (ADR 0035; see `crates/shared_kernel/docs/errors-and-http.md`); its `DetailedStatus` gives the status: `NotFound` → 404 (a 404 with its own text and field), `Conflict` → 409, `Gone` → 410 (`upload_expired`), `UnprocessableEntity` → 422, `ServiceUnavailable` → 503 (`render_busy`: the document renderer is busy) | its `status`, its own `code`, with the fields it sets |
 | `UseCaseError::Gateway { service, source }` | an external service failed | 502 `gateway_error` |
 | `RepositoryError::Conflict(_)` | a unique or foreign key violation, or a version mismatch | 409 `conflict` |
 | `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |

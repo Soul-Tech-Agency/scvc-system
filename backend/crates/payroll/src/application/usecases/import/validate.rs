@@ -190,6 +190,7 @@ impl ValidateImportUseCase {
             Record::Import(self.import_repository.clone()),
             self.storage.clone(),
             &document,
+            None,
         );
         let body = single_chunk(request.bytes);
         if let Err(error) = self.storage.put(&document.storage_key(), body).await {

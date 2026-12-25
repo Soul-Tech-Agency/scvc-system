@@ -7,6 +7,7 @@ import {
   sessionEndedError,
 } from "@/lib/api/api-error";
 import { API_BASE_URL, COMPANY_HEADER, createApiClient } from "@/lib/api/client";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { blocksRequestsFrom, isSessionGateClosed, openSessionGate } from "@/lib/session-gate";
 
 import type {
@@ -173,11 +174,11 @@ export function uploadFile(
         status: request.status,
         headers: { "Content-Type": request.getResponseHeader("Content-Type") ?? "application/json" },
       });
-      void apiErrorFromResponse(response).then(reject, () => reject(networkError()));
+      void apiErrorFromResponse(response).then(reject, () => reject(networkError(UPLOAD_TEXTS.cut)));
     };
     request.onerror = () => {
       finish();
-      reject(networkError());
+      reject(networkError(UPLOAD_TEXTS.cut));
     };
     request.ontimeout = request.onerror;
     request.onabort = () => {

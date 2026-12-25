@@ -3,6 +3,7 @@ mod auth_clean_up;
 mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
+mod employee_terminations;
 mod expired_documents;
 mod expired_exports;
 mod expired_statements;
@@ -22,6 +23,7 @@ mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
+pub mod upload_sessions;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -178,8 +180,11 @@ pub fn all(
         expired_exports::job(gateways.file_storage.clone()),
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
+        upload_sessions::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
+        employee_terminations::daily(chrono::Utc::now()),
+        employee_terminations::at_startup(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -391,8 +396,11 @@ mod tests {
                 ("expired_exports", DAY),
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
+                ("upload_sessions", 5 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
+                ("employee_terminations", DAY),
+                ("employee_terminations_startup", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );
@@ -419,6 +427,7 @@ mod tests {
                 "certificate_expiry"
                 | "scale_auto_reversal_summaries"
                 | "salary_launch"
+                | "employee_terminations"
                 | "expired_documents"
                 | "expired_statements"
                 | "stream_event_cleanup" => {

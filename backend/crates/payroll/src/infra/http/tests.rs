@@ -15,6 +15,7 @@ use tower::ServiceExt;
 use utoipa::OpenApi;
 use uuid::Uuid;
 
+use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
@@ -51,6 +52,7 @@ async fn app(pool: PgPool, now: &str) -> App {
             finance: directories,
             storage: storage.clone(),
         },
+        Arc::new(NoStagedUploads),
         Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
     ));
     App {
@@ -340,6 +342,7 @@ async fn an_import_committed_after_24_hours_answers_410(pool: PgPool) {
                 finance: Arc::new(FakeDirectories::default()),
                 storage: early.storage.clone(),
             },
+            Arc::new(NoStagedUploads),
             Arc::new(FixedClock("2026-11-03T12:00:00Z".parse().unwrap())),
         ))),
         company_id: early.company_id,

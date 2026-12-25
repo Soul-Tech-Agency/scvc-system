@@ -27,6 +27,42 @@ pub trait FileStorage: Send + Sync {
 - A failure is `UseCaseError::Gateway` with service `file_storage`.
 - The feature also has `InMemoryFileStorage`, a fake for the modules' tests, which keeps the objects and the calls.
 
+## Files sent in parts (ADR 0029)
+
+The browser sends a file in parts of 1 MiB to a staging area, then calls the record's usual upload route with `upload_id` and `file_name` in place of the `file` part. The kernel holds the gateway; `app` implements it over its schema `upload` (slice S1-A) with the four `/uploads` routes, and each module that serves a purpose implements the checks and the claim.
+
+```rust
+#[async_trait]
+pub trait StagedUploads: Send + Sync {
+    async fn claim(&self, actor: &Actor, id: Uuid, purpose: UploadPurpose, target: &UploadTargetKey) -> Result<StagedFile, UseCaseError>;
+    async fn settle(&self, claim: &StagedClaim) -> Result<(), UseCaseError>;
+    async fn release(&self, claim: &StagedClaim) -> Result<(), UseCaseError>;
+}
+
+#[async_trait]
+pub trait UploadPrecheck: Send + Sync {
+    async fn check(&self, actor: &Actor, target: &serde_json::Value, size_bytes: u64) -> Result<UploadTargetKey, UseCaseError>;
+}
+```
+
+- `UploadPurpose` names one target route each, with the types it takes (`media_types()`), its largest size (`max_bytes()`), and its text for another type (`refused_message()`), all from `media.rs`. `check_declared_size(size)` answers on `size_bytes` before the type is known; `check_first_bytes(bytes, size)` reads the type from the first part and holds the declared size to that type's limit, on `file`. A purpose is added only with its slice (S2: `tasks`; S3: `fiscal`), and `app` widens `sessions_purpose_known` with it.
+
+| Purpose | Route | Types (limit) |
+|---|---|---|
+| `finance_document` | `POST /documents` | JPEG, PNG (10 MB), PDF (20 MB), XML (1 MB) |
+| `finance_document_replace` | `POST /documents/{id}/replace` | as above |
+| `finance_contract_attachment` | `POST /contracts/{id}/attachments` | JPEG, PNG, WebP (10 MB), PDF (20 MB) |
+| `finance_partner_contract_attachment` | `POST /partner-contracts/{id}/attachments` | as the contract's |
+| `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | as the contract's |
+| `payroll_run_document` | `POST /payroll/runs/{id}/documents` | PDF (20 MB) |
+
+- `UploadPrecheck` is read-only and answers the codes and texts of the route's own checks before the body. It returns the `UploadTargetKey`: the SHA-256 of the target's canonical form, which the route computes the same way, so a staged file is bound to one record.
+- The route claims after its own checks before the body, reads `StagedFile.body` as it reads the request's file, calls `settle` after its commit, and `release` when nothing was saved. `settle` and `release` with a lease no longer held change nothing.
+- `claim` refuses, with `StagedRefusal`'s texts in every implementation: 404 `not_found` on `upload_id` (unknown, another member's or another company's), 422 `invalid` on `upload_id` (another purpose or record), 409 `upload_incomplete`, 409 `upload_in_use` (a live lease, 15 minutes), 410 `upload_expired` (settled, expired, canceled or failed). The body ends with 422 `upload_corrupt` when its size or SHA-256 isn't the declared one, and the upload is failed.
+- Only a user session owns an upload: `upload_member(actor)` answers its user and refuses an integration key, `System` and the assistant with 403 (`claim` uses it too).
+- The digest, the target's key and the upload's id never go to a log: the `Debug` of `StagedFile` and `UploadTargetKey` hides them.
+- `InMemoryStagedUploads` is the fake for the modules' tests: `stage(actor, StagedContent)` puts a complete file, `set_state`, `run_out_lease`, `corrupt`, `fail_settles` and `fail_releases` set the cases up, and `state(id)` reads the result.
+
 ## Keys
 
 - A company's file: `<module>/<company_id>/<file_id>`, and a file made from it (a photo's preview) the same key with a suffix (`.preview`). Ids are lowercase hyphenated UUIDs. Nothing a user typed, no name, and no date goes in a key.
@@ -104,6 +140,7 @@ A photo or video can show people (employees at work), plates, and voices: person
 
 | Version | Date | Change |
 |---|---|---|
+| 4 | 2026-12-24 | ADR 0029 S1-K: `StagedUploads`, `UploadPrecheck`, `UploadPurpose`, `UploadTargetKey`, `StagedRefusal`, `upload_member` and the `InMemoryStagedUploads` fake; `DetailedStatus` gains `NotFound` (404) and `Gone` (410). |
 | 3 | 2026-11-05 | ADR 0016/0018 (S0a): `MediaType::Xml` (`MediaKind::Document`, 1 MB) and `MediaType::Zip` with `MediaKind::Archive` (50 MB); `OriginalName`. A policy that takes `Document` now also sniffs an XML: finance's contract attachments refuse it in `ContractFileType::try_from`, and a `match` on `MediaKind` has an `Archive` arm (`tasks` refuses it). |
 | 2 | 2026-10-30 | PDF (#68, reused by #30): `MediaType::Pdf` (`application/pdf`, `%PDF-` at offset 0), `MediaKind::Document` with `DOCUMENT_LIMIT` (20 MB), per-consumer `MediaPolicy` with `MediaType::sniff_for`, `MediaKind::limit_bytes()`, `PHOTO_OR_VIDEO_REFUSED`; PDFs served as `attachment` and never processed. `sniff` and its message unchanged, so `tasks` still refuses PDFs. A `match` on `MediaKind` in a consumer now has a `Document` arm (`tasks` refuses it in `AttachmentUpload::new`). |
 | 1 | | Photos and videos (`tasks`). |
