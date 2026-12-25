@@ -225,7 +225,10 @@ The writers that could do it refuse first, with a clear message:
 
 All additive: new tables, two new nullable columns, wider `CHECK`s. The numbers are chosen when each is built. Every widened `CHECK` is added `NOT VALID` and validated by the next migration, in its own transaction. A `CHECK` is replaced only after a `DO` block recognises its present text; a value added by another branch stops the migration instead of being lost.
 
-**M1, with C1.** An older binary ignores both tables, so C1 can be rolled back.
+**M1, with C1. Só para a frente.** An older `api` that is already running ignores both tables, but one that starts after M1 has run does not come up. On start it runs every module's migrations before it opens its port, and `finance` finds in `finance._sqlx_migrations` a version its binary doesn't have. It applies no `finance` migration, logs `stopped error=migration 20261224100000 was previously applied but is missing in the resolved migrations`, exits with an error, and Docker restarts it in a loop. This doesn't depend on any card being registered. The two ways back are those of [easypanel.md](../deploy/easypanel.md), "Voltar para uma versão anterior":
+
+- **Fix forward (preferred):** deploy a new commit with the fix. If the `api` is down because only the code went back, deploying the new version again brings it up. Nothing is lost.
+- **Restore the dump taken before M1, together with the older commit.** Everything recorded after that dump is lost.
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -1499,7 +1502,7 @@ Another company's card, bill, payment, entry, label, partner, account or categor
 
 ## Consequences
 
-- C1 is small and can be rolled back. C2 to C5 are built one by one and offered at once. From the first credit card, only forward.
+- C1 is small, but its migration makes it só para a frente: an older `api` doesn't start on the new database (M1). C2 to C5 are built one by one and offered at once. They only go forward too, and from the first credit card on the older code couldn't read the data either.
 - `GET /titles` and `GET /payables` give different totals when there are bills. The screen and the dashboard use the second meaning.
 - "Saldo das contas" rises on the day a card is converted. It is the same money in another place, and the preview shows it first.
 - Three figures about cash exist (accounts, cards, receiving capacity). Their labels carry the difference.
