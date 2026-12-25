@@ -2,6 +2,7 @@ pub mod account_repository;
 pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
+pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
@@ -49,6 +50,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -88,6 +90,9 @@ pub struct State {
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
     pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
     pub accounts: Vec<Account>,
+    pub cards: Vec<Card>,
+    /// The marks of ADR 0053 D3, one by transaction.
+    pub card_marks: Vec<crate::application::repositories::traits::unit_of_work::CardMark>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
     pub titles: Vec<Title>,

@@ -4,6 +4,7 @@ pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
 pub mod brokerage;
+pub mod card;
 pub mod category;
 pub mod commercial;
 pub mod commission;
@@ -70,6 +71,7 @@ use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
 use crate::application::repositories::traits::board_price_repository::BoardPriceRepository;
 use crate::application::repositories::traits::brokerage_repository::BrokerageRepository;
+use crate::application::repositories::traits::card_repository::{CardLabel, CardRepository};
 use crate::application::repositories::traits::category_repository::CategoryRepository;
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
@@ -119,6 +121,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 #[derive(Clone)]
 pub struct Repositories {
     pub accounts: Arc<dyn AccountRepository>,
+    pub cards: Arc<dyn CardRepository>,
     pub transactions: Arc<dyn TransactionRepository>,
     pub categories: Arc<dyn CategoryRepository>,
     pub titles: Arc<dyn TitleRepository>,
@@ -436,6 +439,8 @@ pub struct Labels {
     products: HashMap<Uuid, ProductInfo>,
     harvests: HashMap<Uuid, String>,
     accounts: HashMap<Uuid, String>,
+    transaction_cards: HashMap<Uuid, CardLabel>,
+    settlement_cards: HashMap<Uuid, CardLabel>,
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
@@ -508,6 +513,15 @@ impl Labels {
         self.accounts.get(&id).map(String::as_str)
     }
 
+    /// The card a transaction was paid with (ADR 0053 D3).
+    pub fn transaction_card(&self, transaction_id: Uuid) -> Option<&CardLabel> {
+        self.transaction_cards.get(&transaction_id)
+    }
+
+    pub fn settlement_card(&self, settlement_id: Uuid) -> Option<&CardLabel> {
+        self.settlement_cards.get(&settlement_id)
+    }
+
     pub fn category(&self, id: Uuid) -> Option<&Category> {
         self.categories.get(&id)
     }
@@ -576,6 +590,9 @@ pub struct LabelIds {
     pub products: Vec<Uuid>,
     pub harvests: Vec<Uuid>,
     pub accounts: Vec<Uuid>,
+    /// The transactions, and the settlements, whose card is wanted.
+    pub transaction_cards: Vec<Uuid>,
+    pub settlement_cards: Vec<Uuid>,
     pub categories: Vec<Uuid>,
     pub tickets: Vec<Uuid>,
     pub contracts: Vec<Uuid>,
@@ -729,6 +746,20 @@ pub async fn load_labels(
         labels.accounts = repositories
             .accounts
             .names(company_id, &account_ids)
+            .await?;
+    }
+    let marked = unique(ids.transaction_cards);
+    if !marked.is_empty() {
+        labels.transaction_cards = repositories
+            .cards
+            .of_transactions(company_id, &marked)
+            .await?;
+    }
+    let marked = unique(ids.settlement_cards);
+    if !marked.is_empty() {
+        labels.settlement_cards = repositories
+            .cards
+            .of_settlements(company_id, &marked)
             .await?;
     }
     let category_ids = unique(ids.categories);

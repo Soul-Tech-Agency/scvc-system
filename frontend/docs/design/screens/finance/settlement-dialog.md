@@ -34,7 +34,7 @@ Dar baixa, a conta a pagar with a partial payment possible, desktop:
 | Parcela                                                      |
 | [ 2 · vence 13/12/2026 · falta R$ 10.980,00              v ] |
 |                                                              |
-| Pagar com a conta                                            |
+| Pagar com                                                    |
 | [ Sicredi Principal   Banco 748 · R$ 120.000,00          v ] |
 |                                                              |
 | Valor pago                        Data da baixa              |
@@ -71,7 +71,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
-| Pagar com a conta (a receber: Receber na conta) | `AccountSelect`; for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
+| Pagar com (a receber: Receber na conta) | `AccountSelect`; the company's debit cards come in a second group, "Cartões" (`cards.md`); for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
 | Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." (the screen's own check; the API's `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela.", lands under the same field when the parcela changed meanwhile) | `amount` |
 | Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
 | Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |

@@ -188,6 +188,7 @@ fn is_conflict(result: &Result<impl Sized, UseCaseError>) -> bool {
 
 fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
     RegisterSettlementRequest {
+        card_id: None,
         title_id,
         version: None,
         installment_number: 1,
@@ -8014,7 +8015,7 @@ mod barter {
         let settlements = file("financeiro/baixas.csv");
         let rows: Vec<&str> = settlements
             .lines()
-            .filter(|line| line.ends_with(&format!(";Compensação na troca;{}", offset.id())))
+            .filter(|line| line.ends_with(&format!(";Compensação na troca;{};", offset.id())))
             .collect();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));

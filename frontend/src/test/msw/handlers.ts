@@ -24,6 +24,9 @@ export const handlers = [
   http.get("/producer-withholdings/{producer_id}", ({ params, response }) =>
     response(200).json({ data: { producer_id: params.producer_id, producer_name: null, taxes: [] } }),
   ),
+  http.get("/cards", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
   http.get("/harvests", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
   ),

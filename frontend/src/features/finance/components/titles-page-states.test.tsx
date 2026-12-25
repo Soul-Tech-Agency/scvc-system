@@ -405,7 +405,7 @@ describe("TitlesPage: the baixa from a row", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações da conta Energia de setembro" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Dar baixa em Energia de setembro" }));
     const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Energia de setembro" });
-    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Sicredi Principal"));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa registrada."));

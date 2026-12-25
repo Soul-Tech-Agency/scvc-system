@@ -25,6 +25,7 @@ use super::corrupt;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_month;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -52,6 +53,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const ACCOUNTS: &str = "financeiro/contas.csv";
+const CARDS: &str = "financeiro/cartoes.csv";
 const TRANSACTIONS: &str = "financeiro/lancamentos.csv";
 const CATEGORIES: &str = "financeiro/categorias.csv";
 const TITLES: &str = "financeiro/titulos.csv";
@@ -109,6 +111,7 @@ async fn tables(
         .await?;
     let files = vec![
         accounts(&mut tx, company_id).await?,
+        cards(&mut tx, company_id).await?,
         transactions(&mut tx, company_id).await?,
         categories(&mut tx, company_id).await?,
         titles(&mut tx, company_id).await?,
@@ -349,6 +352,58 @@ async fn accounts(
     )
     .await?;
     csv.finish(ACCOUNTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct CardRow {
+    id: Uuid,
+    kind: String,
+    name: String,
+    brand: String,
+    last_digits: String,
+    bank_account_id: Uuid,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn cards(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Bandeira",
+        "Últimos dígitos",
+        "Id da conta do banco",
+        "Criado em",
+        "Removido em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, kind, name, brand, last_digits, bank_account_id, created_at, deleted_at
+         FROM finance.cards
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &CardRow| row.id,
+        |row: CardRow| {
+            let kind: CardKind = row.kind.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.name),
+                CsvField::text(labels::card_kind(kind)),
+                CsvField::text(row.brand),
+                CsvField::text(row.last_digits),
+                CsvField::uuid(row.bank_account_id),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(CARDS).map_err(corrupt)
 }
 
 #[derive(FromRow)]
@@ -669,6 +724,7 @@ struct SettlementRow {
     offset_id: Option<Uuid>,
     purpose: Option<String>,
     title_kind: String,
+    card_id: Option<Uuid>,
     title_id: Uuid,
     installment_number: i16,
     account_id: Option<Uuid>,
@@ -697,12 +753,18 @@ async fn settlements(
         "Estornada em",
         "Tipo",
         "Id da compensação",
+        "Id do cartão",
     ]);
     each_row(
         conn,
         "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
                 s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
-                o.purpose, t.kind AS title_kind
+                o.purpose, t.kind AS title_kind,
+                (SELECT m.card_id FROM finance.transactions x
+                 JOIN finance.transaction_cards m
+                   ON m.transaction_id = x.id AND m.account_id = x.account_id
+                 WHERE x.company_id = s.company_id AND x.origin = 'settlement'
+                   AND x.origin_id = s.id) AS card_id
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -730,6 +792,7 @@ async fn settlements(
                     &row.title_kind,
                 )?),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
+                row.card_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
