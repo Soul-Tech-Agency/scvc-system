@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
 import { resetNavigation } from "@/test/navigation";
@@ -19,10 +19,16 @@ const switchToB = () => act(() => setActiveCompanyId(COMPANY_B.id));
 const findCard = (title: string) => screen.findByRole("region", { name: title });
 const button = (name: string) => screen.getByRole("button", { name });
 
-async function organize(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Mais ações do dashboard" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Organizar cards" }));
+async function moveDown(user: ReturnType<typeof userEvent.setup>, title: string) {
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
+  (await screen.findByRole("button", { name: `Mover: ${title}` })).focus();
+  await user.keyboard("{Enter}{ArrowDown}{Enter}");
 }
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 
 beforeEach(() => {
   resetNavigation();
@@ -67,20 +73,18 @@ describe("another tab changes the active company", () => {
     expect(api.fills).toEqual([COMPANY_A.id]);
   });
 
-  it("drops the order being changed, and orders only the cards of the new company", async () => {
+  it("drops the edit being made, and moves only the cards of the new company", async () => {
     const api = twoDashboards(CARDS_OF_A, CARDS_OF_B);
     const user = userEvent.setup();
     renderInTheShell(<DashboardPage />);
-    await organize(user);
-    await user.click(button("Descer o card Primeiro de A"));
+    await moveDown(user, "Primeiro de A");
 
     switchToB();
 
     await findCard("Primeiro de B");
-    expect(screen.queryByRole("button", { name: "Salvar ordem" })).not.toBeInTheDocument();
-    await organize(user);
-    await user.click(button("Descer o card Primeiro de B"));
-    await user.click(button("Salvar ordem"));
+    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    await moveDown(user, "Primeiro de B");
+    await user.click(button("Salvar"));
     await waitFor(() => expect(api.titlesOf(COMPANY_B.id)).toEqual(["Segundo de B", "Primeiro de B"]));
     expect(api.saves).toHaveLength(1);
     expect(api.titlesOf(COMPANY_A.id)).toEqual(["Primeiro de A", "Segundo de A"]);
@@ -108,7 +112,7 @@ describe("another tab changes the active company", () => {
     switchToB();
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue(""));
-    await user.click(screen.getByRole("combobox", { name: "Número" }));
+    await user.click(screen.getByRole("button", { name: "Número" }));
     await user.click(await screen.findByRole("option", { name: "Saldo das contas R$" }));
     await user.click(button("Salvar card"));
     await waitFor(() =>
@@ -122,9 +126,8 @@ describe("another tab changes the active company", () => {
     const release = api.holdSaves();
     const user = userEvent.setup();
     renderInTheShell(<DashboardPage />);
-    await organize(user);
-    await user.click(button("Descer o card Primeiro de A"));
-    await user.click(button("Salvar ordem"));
+    await moveDown(user, "Primeiro de A");
+    await user.click(button("Salvar"));
     await waitFor(() => expect(api.saves).toHaveLength(1));
 
     switchToB();

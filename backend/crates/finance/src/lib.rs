@@ -231,10 +231,20 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
     Ok(())
 }
 
+pub use enterprise::value_objects::category_kind::CategoryKind;
+pub use enterprise::value_objects::title_kind::TitleKind;
+pub use infra::database::dashboard_chart_queries::{
+    AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryMonths, CategoryOpen,
+    OpenByDue, OpenSchedule, PartnerAmount, find_account_balances, find_account_months,
+    find_board_prices_by_month, find_bought_by_producer, find_categories_by_month,
+    find_category_by_month, find_input_purchases_by_month, find_open_by_due, find_open_by_partner,
+    find_paid_by_partner, find_payable_by_category, find_sold_by_buyer, find_totals_of_plantings,
+    find_trades_by_month, find_withdrawn_by_month,
+};
 pub use infra::database::dashboard_queries::{
-    AccountName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
+    AccountName, CategoryName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
     ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
-    count_unsigned_contracts, find_account_balance_total, find_account_names,
+    count_unsigned_contracts, find_account_balance_total, find_account_names, find_category_names,
     find_contract_open_quantities, find_harvest_trade_totals, find_receiving_capacity_totals,
     find_title_totals,
 };

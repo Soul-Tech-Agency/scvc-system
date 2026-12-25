@@ -1,5 +1,7 @@
 use async_trait::async_trait;
-use dashboard::{AccountOption, Harvest, ProductMeasure, ProductOption};
+use dashboard::{
+    AccountOption, CategoryKind, CategoryOption, Harvest, ProductMeasure, ProductOption,
+};
 use inventory::{HarvestSummary, ProductSummary};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
@@ -71,6 +73,22 @@ impl dashboard::CatalogOptions for DashboardCatalogOptions {
             .map(|account| AccountOption {
                 id: account.id,
                 name: account.name,
+            })
+            .collect())
+    }
+
+    async fn categories(&self, company_id: Uuid) -> Result<Vec<CategoryOption>, UseCaseError> {
+        Ok(finance::find_category_names(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .map(|category| CategoryOption {
+                id: category.id,
+                name: category.name,
+                kind: match category.kind {
+                    finance::CategoryKind::Income => CategoryKind::Income,
+                    finance::CategoryKind::Expense => CategoryKind::Expense,
+                },
+                is_payroll: category.is_payroll,
             })
             .collect())
     }
