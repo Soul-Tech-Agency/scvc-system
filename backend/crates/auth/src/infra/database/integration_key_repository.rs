@@ -205,6 +205,36 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         Ok(())
     }
 
+    async fn update(
+        &self,
+        previous: &IntegrationKey,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE auth.integration_keys SET name = $3, permissions = $4
+             WHERE id = $1 AND company_id = $2 AND revoked_at IS NULL
+               AND name = $5 AND permissions @> $6 AND permissions <@ $6",
+        )
+        .bind(key.id())
+        .bind(key.company_id())
+        .bind(key.name())
+        .bind(permissions_of(key))
+        .bind(previous.name())
+        .bind(permissions_of(previous))
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict(
+                "auth.integration_keys".to_string(),
+            ));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn revoke(
         &self,
         company_id: Uuid,
@@ -484,6 +514,55 @@ mod tests {
                 .await
                 .unwrap();
         assert!(revoked_at.is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_update_read_before_another_update_writes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let original = key(company_id, "Balança", &["partner:read", "ticket:create"]);
+        registered(&repository, &original).await;
+        let mut first = original.clone();
+        first
+            .change_permissions(
+                ["ticket:create"]
+                    .iter()
+                    .map(|value| Permission::new(value, CATALOG).unwrap())
+                    .collect(),
+            )
+            .unwrap();
+        repository
+            .update(&original, &first, &action(&first))
+            .await
+            .unwrap();
+        let mut second = original.clone();
+        second.rename("ERP").unwrap();
+
+        let result = repository
+            .update(&original, &second, &action(&second))
+            .await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        assert_eq!(
+            repository
+                .find_by_id(company_id, original.id())
+                .await
+                .unwrap(),
+            Some(first.clone())
+        );
+        let mut renamed = first.clone();
+        renamed.rename("ERP").unwrap();
+        repository
+            .update(&first, &renamed, &action(&renamed))
+            .await
+            .unwrap();
+        let mut late = first.clone();
+        late.rename("Outra").unwrap();
+        assert!(matches!(
+            repository.update(&first, &late, &action(&late)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
     }
 
     #[sqlx::test(migrations = false)]

@@ -171,7 +171,11 @@ test.describe("Chaves de integração with the keyboard only", () => {
 
     await expect(page).toHaveURL(/\/chaves-de-integracao$/);
     await expect(page.getByText("Alterações salvas.")).toBeVisible();
-    expect(sent).toEqual({ permissions: ["ticket:read", "ticket:create", "ticket:update"] });
+    expect(sent).toEqual({
+      permissions: ["ticket:read", "ticket:create", "ticket:update"],
+      current_name: scale.name,
+      current_permissions: scale.permissions,
+    });
   });
 
   test("shows a visible focus on the list and on the edit page", { tag: "@visual" }, async ({ page }) => {

@@ -20,6 +20,7 @@ import { DateTime, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { OperationInvoices } from "@/components/shared/operation-invoices";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -29,7 +30,6 @@ import { Button } from "@/components/ui/button";
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -260,14 +260,14 @@ function MeasureInput({
 }) {
   return (
     <InputGroup className="md:max-w-60">
-      <InputGroupInput
+      <NumberTextInput
         {...props}
-        type="text"
         inputMode="decimal"
-        autoComplete="off"
         value={value}
-        onChange={(event) => onChange(sanitizeMeasure(event.target.value))}
+        sanitize={sanitizeMeasure}
+        onChange={onChange}
         className="text-right tabular-nums max-md:h-11"
+        grouped
       />
       <InputGroupAddon align="inline-end">
         <InputGroupText>{unit}</InputGroupText>

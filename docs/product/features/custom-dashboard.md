@@ -77,7 +77,8 @@ A card shows one **measure** of the catalog, or a **formula** of measures and fi
 
 | Measure (pt-BR) | Unit | Filters | Source (existing rule) | Permission | Kinds |
 |---|---|---|---|---|---|
-| Saldo das contas | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
+| Saldo das contas (bank and cash; a card account without bills is still subtracted, #146) | R$ | account (optional; all by default) | [finance, accounts](../../../backend/crates/finance/docs/accounts-and-transactions.md) | `account:read` | every kind with `finance` |
+| Total devido nos cartões (#146, with its slice C2) | R$ | — (company-wide) | [credit-and-debit-cards](credit-and-debit-cards.md), AC-41 | `account:read` | every kind with `finance` |
 | A receber em aberto | R$ | due until (optional; counts as the titles list: a title with an installment due in the period enters whole, user 2026-12-24) | [finance, titles](../../../backend/crates/finance/docs/titles-and-settlements.md) | `title:read` | same |
 | A pagar em aberto | R$ | due until (optional; same rule) | same | `title:read` | same |
 | Vencidos a receber / a pagar | R$ | — | same | `title:read` | same |
@@ -105,7 +106,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
   3. "A pagar em aberto" (R$);
-  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one); skipped if any of its three measures is unreadable;
+  4. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto (R$; a formula, so the member sees one); skipped if any of its three measures is unreadable. A credit card's debt enters once, through its bills in "A pagar em aberto", never through the balance too (user, 2026-12-24; [credit-and-debit-cards](credit-and-debit-cards.md), AC-41);
   5. "Estoque · {produto}": one per grain product with a positive balance of the company's own in a harvest in progress of its crop; current harvest, sc, one line per harvest in progress (AC-8a);
   6. "Contratos: a entregar · {produto}" then "Contratos: a receber · {produto}": per grain product, each side only when it has an open quantity in a harvest in progress of the product's crop; current harvest, sc, one line per harvest in progress — grain merchant;
   7. "Capacidade de recebimento · {produto}": one per grain product with a lousa in effect now (sc, the module's `per_product`; a product with no lousa would be an empty card) — grain merchant;
@@ -198,7 +199,7 @@ Two shapes only (C-2): **columns by month**, with one to three series, and **hor
 | # | Chart (pt-BR) | Shape | Shows | Choices | Permission | Σ |
 |---|---|---|---|---|---|---|
 | 1 | Entradas e saídas por mês | columns, 2 series | R$ in and out of the accounts, by `occurred_on` | months; all accounts or one | `transaction:read`; the list of accounts needs `account:read` | yes |
-| 2 | Saldo das contas por mês | columns | R$ at the end of each month | months; all accounts or one | `account:read` | yes |
+| 2 | Saldo das contas por mês | columns | R$ at the end of each month | months; all accounts or one | `account:read` and `transaction:read` | yes |
 | 3 | A receber e a pagar por vencimento | columns, 2 series | R$ open today: "Vencidos", this month and the next five, "Depois" | none | `title:read` | no |
 | 4 | Despesas por categoria | bars | R$ of expenses paid | period | `finance_report:read`; "Pessoal" also needs `payroll_summary:read` or `payroll:read` | no |
 | 5 | Sobra do mês | columns | R$ entradas − saídas | months; all accounts or one | as 1 | yes |
@@ -257,13 +258,14 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 
 **What each figure counts:**
 
-- **Entradas e saídas** and **Saldo das contas** use the same set of accounts, the one S1's "Saldo das contas" counts. A transfer between two accounts of the set is neither in nor out; an opening balance is not money in. So, in any month: balance at the end = balance of the previous month + in − out + the opening balances of accounts opened in that month. An account removed since (only possible at zero) still counts in the months it had money.
+- **Entradas e saídas** and **Saldo das contas** use the same set of accounts, the one S1's "Saldo das contas" counts. A transfer between two accounts of the set is neither in nor out; an opening balance is not money in. So, from the second month with a balance on (the first takes every earlier entry into it): balance at the end = balance of the previous month + in − out + the opening balances of accounts opened in that month. An account removed since still counts in the months it had money. **Saldo das contas por mês** asks for both permissions because the difference of two months gives "Sobra do mês" (ruled in the review of 2026-12-24).
 - **Saldo das contas** counts the entries dated up to the month's last day. An entry may carry a future date: then the current month differs from S1's card, which adds every entry, by the entries dated in later months only.
 - **A receber e a pagar** counts what each **installment** still owes, in the month it is due. S1's card with a date limit counts a title with an installment due in the period whole (user, 2026-12-24); a chart by month can't, or one title would count in several months. The sum of every column of a series equals S1's "A receber em aberto" / "A pagar em aberto" without a date.
 - **Despesas por categoria** follows "Pago" of the [expense report](../../../backend/crates/finance/docs/expense-report.md) (user, 2026-11-07): settlements by `settled_on` plus manual expenses by `occurred_on`; never "Não cobrar"; inter-company categories, `Compra de grão` and `Impostos retidos` out; payroll in the single line "Pessoal" (C-5).
 - **Compras e vendas** counts as S1's "comprado" and "vendido": canceled and reverted ones out, those still without a price in.
 - **One account only** (charts 1, 2 and 5): then a transfer to or from another account counts as money out or in, or the balance wouldn't close.
 - **Caixa previsto** starts from S1's "Saldo das contas" and adds what is overdue in the current month, as if settled now. Its last column, "Depois", equals S1's "Caixa projetado".
+- **"Pago" and "recebido"** in charts 4, 9, 10 and 11 include compensations, where no money moves: barter today, and what was paid by someone else's card with #146. The charts say so.
 - **Receitas por categoria** is chart 4's rule on the income categories (`done` of the [category report](../../../backend/crates/finance/docs/categories-and-report.md)); inter-company categories out. `Venda de grão` is in.
 - **Despesas por mês** without a payroll permission is chart 4's "Total sem pessoal" and says so. **Uma categoria por mês** may be `Compra de grão` or `Impostos retidos`, because the member chose it.
 - **Valor de compras e vendas** and **Preço médio** read only what has a price. A sale a fixar enters its own month (`sold_on`) on the day it gets a price. The average is of the month, exact, weighted by quantity as S1's; it is never an average of averages.
@@ -457,6 +459,8 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Payroll | Pessoal · Sem os gastos com pessoal: você não tem permissão para ver. |
 | Left out of the expenses | Compra de grão e impostos retidos não entram neste gráfico. |
 | Products left out | Mais {n} produtos fora do gráfico. · Mais 1 produto fora do gráfico. |
+| Compensations note (charts 4, 9, 10 and 11) | to be written |
+| Money dated after this month (charts 1, 2 and 5) | to be written |
 | Entries note | Transferências entre as suas contas não entram. |
 | Outros of the other bars | Outros ({n} nomes) · Outros (1 nome) · Outras ({n} contas) · Outras (1 conta) · Outras ({n} safras) · Outras (1 safra) · Outros ({n} produtos) · Outros (1 produto) |
 | Talhões left out | Mais {n} talhões fora do gráfico. · Mais 1 talhão fora do gráfico. |

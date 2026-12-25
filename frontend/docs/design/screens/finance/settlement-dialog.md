@@ -81,7 +81,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 - **A value below what is owed** is a partial baixa. A line under the field says it: "Falta R$ 3.000,00 nesta parcela." (`text-muted-foreground`); the parcela becomes Parcial.
 - **The line "Sai da conta {nome}: R$ …"** (a receber: "Entra na conta …") is `valor + juros e multa − desconto`, updated as the person types. Before an account is chosen it has no name: "Sai da conta: R$ 10.980,00". When that sum is zero or below, the line is `text-destructive` with `AlertCircle` and the message "O valor que sai da conta precisa ser maior que zero." (a receber: "O valor que entra na conta precisa ser maior que zero.") appears under "Valor pago" on submit (the module refuses a lançamento of zero).
 - **The "Juros, multa ou desconto" block** is a `Collapsible`, closed; it opens by itself when it has a value or an error.
-- **Autofocus:** the account when the company has more than one; otherwise the value. Enter submits; the primary button is the form's submit.
+- **Autofocus:** the account when the company has more than one; otherwise the value. Enter submits; the primary button is the form's submit. The filled value is selected, on the first click or tap too, so what is typed replaces it (2026-12-24).
 - **Without `account:read`** the account field is replaced by "Você não tem permissão para ver as contas." and the button stays disabled, with an `Alert` info at the top (6.12).
 
 ## Actions

@@ -18,6 +18,7 @@ import {
   parseMoneyDigits,
   significantDigits,
 } from "@/lib/money";
+import { digitsOverZero, isZero, useFilledInput } from "@/lib/filled-input";
 
 export type MoneyInputProps = Omit<
   ComponentProps<"input">,
@@ -38,6 +39,7 @@ export function MoneyInput({
   ...props
 }: MoneyInputProps) {
   const [tooLarge, setTooLarge] = useState<string | null>(null);
+  const filled = useFilledInput(value, props);
   const display =
     isInvalidNumber(value) && tooLarge !== null
       ? formatCentsDigits(tooLarge)
@@ -54,9 +56,9 @@ export function MoneyInput({
   };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const text = event.target.value;
+    const text = isZero(value) ? digitsOverZero(event.target, display) : event.target.value;
     const digits = significantDigits(text);
-    if (digits === "" || (digits === "0" && text.length < display.length)) {
+    if (digits === "" || (digits === "0" && text !== "0" && text.length < display.length)) {
       setTooLarge(null);
       onChange(null);
       return;
@@ -74,7 +76,9 @@ export function MoneyInput({
     if (event.defaultPrevented) return;
     event.preventDefault();
     const digits = parseMoneyDigits(event.clipboardData.getData("text"));
-    if (digits !== null) emit(digits);
+    if (digits === null) return;
+    filled.markTyped();
+    emit(digits);
   };
 
   return (
@@ -84,6 +88,7 @@ export function MoneyInput({
       </InputGroupAddon>
       <InputGroupInput
         {...props}
+        {...filled.handlers}
         type="text"
         inputMode="numeric"
         autoComplete="off"

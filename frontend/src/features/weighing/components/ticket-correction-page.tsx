@@ -24,6 +24,7 @@ import { Form } from "@/components/shared/form";
 import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -35,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
@@ -496,6 +497,10 @@ function DateTimeField({
   );
 }
 
+function keepText(text: string): string {
+  return text;
+}
+
 function DiscountRows({
   form,
   scaleId,
@@ -558,11 +563,11 @@ function DiscountRows({
                 label="Medido"
                 optional
                 render={({ field, controlProps }) => (
-                  <Input
+                  <NumberTextInput
                     {...controlProps}
                     {...field}
+                    sanitize={keepText}
                     inputMode="decimal"
-                    autoComplete="off"
                     className="tabular-nums max-md:h-11 max-md:text-base"
                   />
                 )}
@@ -574,11 +579,12 @@ function DiscountRows({
                 optional
                 render={({ field, controlProps }) => (
                   <InputGroup className="max-md:h-11">
-                    <InputGroupInput
+                    <NumberTextInput
+                      grouped
                       {...controlProps}
                       {...field}
+                      sanitize={keepText}
                       inputMode="decimal"
-                      autoComplete="off"
                       className="tabular-nums max-md:text-base"
                     />
                     <InputGroupAddon align="inline-end">

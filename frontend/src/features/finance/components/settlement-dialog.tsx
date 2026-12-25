@@ -242,7 +242,7 @@ function SettlementForm({
   });
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
-  const typedAmount = useRef(false);
+  const [typedAmount, setTypedAmount] = useState(false);
   const accountTouched = useRef(false);
   const focused = useRef(false);
   const [conflict, setConflict] = useState(false);
@@ -291,7 +291,7 @@ function SettlementForm({
   const changeInstallment = (next: string) => {
     form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
     const installment = open.find((each) => String(each.number) === next);
-    if (installment && !typedAmount.current) form.setValue("amount", installment.open);
+    if (installment && !typedAmount) form.setValue("amount", installment.open);
   };
 
   const refresh = async () => {
@@ -500,7 +500,7 @@ function SettlementForm({
               name={field.name}
               value={field.value}
               onChange={(next) => {
-                typedAmount.current = true;
+                setTypedAmount(true);
                 field.onChange(next);
               }}
               onBlur={field.onBlur}

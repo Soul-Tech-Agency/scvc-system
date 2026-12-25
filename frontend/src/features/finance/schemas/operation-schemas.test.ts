@@ -11,7 +11,7 @@ import {
   purchaseValueOf,
   type PurchaseFormInput,
 } from "./purchase-schema";
-import { changedSaleBody, salePriceSchema } from "./sale-price-schema";
+import { changedSaleBody, rereadSaleValues, salePriceSchema } from "./sale-price-schema";
 import { withdrawalFeeSchema } from "./withdrawal-fee-schema";
 
 const TODAY = "2026-03-10";
@@ -174,7 +174,42 @@ describe("salePriceSchema", () => {
     expect(changedSaleBody({ buyer_id: "b1", contract_id: "c1" }, { buyer_id: "b1", price_per_sack: null, contract_id: "c1" })).toBeNull();
     expect(
       changedSaleBody({ buyer_id: "b2", contract_id: "c1" }, { buyer_id: "b1", price_per_sack: null, contract_id: "c1" }),
-    ).toEqual({ buyer_id: "b2", contract_id: "c1" });
+    ).toEqual({ buyer_id: "b2" });
+    expect(
+      changedSaleBody({ buyer_id: "b1", price_per_sack: 5_800 }, { buyer_id: "b1", price_per_sack: 5_800, contract_id: "c1" }),
+    ).toEqual({ price_per_sack: 5_800 });
+  });
+
+  it("takes from a reread sale only what the person did not change", () => {
+    const seen = { buyer_id: "b1", price_per_sack: null, contract_id: null };
+    const fresh = { buyer_id: "b2", price_per_sack: null, contract_id: "c2" };
+    expect(rereadSaleValues({ buyer: "b1", mode: "typed", price: null, contract: null }, seen, fresh)).toEqual({
+      buyer: "b2",
+      mode: "contract",
+      price: null,
+      contract: "c2",
+    });
+    expect(rereadSaleValues({ buyer: "b1", mode: "typed", price: 5_000, contract: null }, seen, fresh)).toEqual({
+      buyer: "b2",
+      mode: "typed",
+      price: 5_000,
+      contract: null,
+    });
+    expect(rereadSaleValues({ buyer: "b3", mode: "typed", price: null, contract: null }, seen, fresh)).toEqual({
+      buyer: "b3",
+      mode: "typed",
+      price: null,
+      contract: null,
+    });
+  });
+
+  it("empties the chosen contract when the reread brings another buyer, and keeps it when it is still of the buyer", () => {
+    const opened = { buyer_id: "b1", price_per_sack: null, contract_id: null };
+    const chosen = { buyer: "b1", mode: "contract", price: null, contract: "c1" } as const;
+    expect(rereadSaleValues(chosen, opened, { ...opened, buyer_id: "b2" })).toEqual({ ...chosen, buyer: "b2", contract: null });
+    expect(rereadSaleValues(chosen, opened, { ...opened, buyer_id: "b2", contract_id: "c1" })).toEqual({ ...chosen, buyer: "b2" });
+    expect(rereadSaleValues(chosen, opened, { ...opened, price_per_sack: 5_800 })).toEqual(chosen);
+    expect(rereadSaleValues({ ...chosen, buyer: "b3" }, opened, { ...opened, buyer_id: "b2" })).toEqual({ ...chosen, buyer: "b3" });
   });
 });
 

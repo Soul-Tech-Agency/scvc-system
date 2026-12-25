@@ -211,7 +211,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 |---|---|---|---|---|---|
 | Comprador | `PartnerCombobox` | yes | the sale's buyer, when it has one | "Escolha o comprador." | `buyer_id` |
 | Como cobrar | `RadioGroup`: "Preço digitado", "Contrato de venda" | yes | "Preço digitado"; "Contrato de venda" when the sale already has a contract | "Escolha como cobrar." | the shape of the price (below) |
-| Preço por saca | `MoneyInput` with the addon "por saca" | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
+| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
 | Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
 
 - **One contract only (#121):** "Contrato de venda" here puts the **whole** ticket on one contract (the `PATCH` shortcut, only while Pendente). Under the radio, the line "Para dividir o ticket entre contratos, use «Dividir entre contratos»." with that link. A sale that already has two or more allocations opens the dialog with "Contrato de venda" disabled and the line "Esta venda está dividida entre contratos. Mude a divisão em «Dividir entre contratos»."
@@ -222,8 +222,10 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced`, otherwise "Alterações salvas."; the page asks for the sale again. When nothing changed since the dialog opened it sends nothing and says "Alterações salvas." | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
+| Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced` ("Venda precificada para {comprador}." when the answer's buyer is not the one the dialog showed), otherwise "Alterações salvas."; the page asks for the sale again. It sends only what the person changed, compared with the sale the dialog last read; when nothing changed it sends nothing and says "Alterações salvas." | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
+
+**A sale reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): the buyer and the way to charge that the person did not change take the reread values; what they changed stays, with the current value under the field when it differs: "Hoje: Empresa C", "Hoje: sem comprador", "Hoje: R$ 58,00 por saca", or "Hoje: contrato 003/2026". When the reread brings another buyer, a contract the person had chosen goes back to empty, unless it is the reread sale's own. When the sale cannot be read the alert stays.
 
 Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 

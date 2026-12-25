@@ -118,7 +118,7 @@ describe("InstallmentsField", () => {
     expect(screen.getByRole("textbox", { name: "Vencimento da parcela 2" })).toHaveValue("10/12/2026");
     expect(text(shown(/^Soma das parcelas/))).toBe("Soma das parcelas: R$ 10,00 de R$ 10,00");
 
-    await userEvent.type(screen.getByRole("textbox", { name: "Valor da parcela 2" }), "0");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor da parcela 2" }), "4000");
     expect(text(shown(/^Passam/))).toBe("Passam R$ 36,00 do valor.");
 
     await userEvent.click(screen.getByRole("button", { name: "Remover a parcela 2" }));

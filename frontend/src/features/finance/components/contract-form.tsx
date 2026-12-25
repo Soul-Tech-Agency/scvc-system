@@ -19,6 +19,7 @@ import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/comp
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb, type BreadcrumbStep } from "@/components/shared/page-breadcrumb";
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -29,7 +30,7 @@ import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
@@ -1000,17 +1001,17 @@ function useContractSteps({
           description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
           render={({ field, controlProps }) => (
             <InputGroup className="md:max-w-40">
-              <InputGroupInput
+              <NumberTextInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
+                sanitize={(text) => text.replace(/[^\d,.-]/g, "")}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
-                type="text"
                 inputMode="numeric"
-                autoComplete="off"
                 className="text-right tabular-nums max-md:h-11"
+                grouped
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText>{CONTRACT_FORM_TEXTS.daysUnit}</InputGroupText>

@@ -149,7 +149,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa de secagem e limpeza | `MoneyInput` with the addon "por saca", zero allowed | yes | the retirada's current fee, else the company's default, else empty | "Informe a taxa. Use R$ 0,00 para não cobrar." | `fee_per_sack` (cents) |
 
 - **The line under the field** is the value (`valueOf`, 7.1) and the due date, which is the retirada's date. With R$ 0,00: "Com taxa de R$ 0,00 não há conta a receber." (the module makes no conta for a value of zero). It is a preview; the API values the retirada and makes or updates the conta.
-- **The default** is read from the settings (any member can read them). When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
+- **The default** is read from the settings (any member can read them). The filled fee is selected when the dialog opens, when the default arrives and on the first click or tap, so what is typed replaces it (2026-12-24); a fee typed, or cleared, before the default arrives stays. When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
 - **Zero and "Não cobrar" both end with no conta,** but they read differently in the list: a fee of R$ 0,00 keeps the retirada as "Taxa definida", and "Não cobrar" marks it "Não cobrada".
 - Autofocus: the fee. Enter submits.
 
@@ -157,6 +157,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|
 | Definir taxa (submit; pending "Salvando…") | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0. When the fee is the one the retirada already has it sends nothing and says "Alterações salvas." | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
+
+**A withdrawal reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): a fee the person did not type takes the reread one; a typed fee stays, with "Hoje: R$ 3,00 por saca" under the field when it differs. When the withdrawal cannot be read the alert stays.
 
 Errors: `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.") as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; `withdrawal_undone` ("Esta retirada foi cancelada ou desfeita.") as an `Alert` with "Atualizar", which reads the retirada again; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 

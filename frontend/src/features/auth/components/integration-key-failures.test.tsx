@@ -20,6 +20,7 @@ import { IntegrationKeysPage } from "./integration-keys-page";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const scale = anIntegrationKey();
+const OPENED = { current_name: scale.name, current_permissions: scale.permissions };
 const SERVER_ERROR = "Erro interno. Tente novamente.";
 
 function serveCatalog() {
@@ -248,7 +249,10 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ name: "Automação da balança 2" }, { name: "Automação da balança 2" }]);
+    expect(bodies).toEqual([
+      { name: "Automação da balança 2", ...OPENED },
+      { name: "Automação da balança 2", ...OPENED },
+    ]);
   });
 
   it("keeps the edits after a server failure", async () => {
@@ -292,7 +296,7 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     await userEvent.type(nameField(), " 2{Enter}");
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ name: "Automação da balança 2" }]);
+    expect(bodies).toEqual([{ name: "Automação da balança 2", ...OPENED }]);
   });
 
   it("asks before discarding what was changed, and leaves at once when nothing was", async () => {
@@ -330,7 +334,7 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ permissions: ["ticket:create"] }]);
+    expect(bodies).toEqual([{ permissions: ["ticket:create"], ...OPENED }]);
   });
 
   it("marks only what the editor holds when Marcar tudo is pressed", async () => {
@@ -363,7 +367,13 @@ describe("Editing a key when something goes wrong", { timeout: 20_000 }, () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
-    expect(bodies).toEqual([{ permissions: ["ticket:read"] }]);
+    expect(bodies).toEqual([
+      {
+        permissions: ["ticket:read"],
+        ...OPENED,
+        current_permissions: ["partner:read", "ticket:read"],
+      },
+    ]);
   });
 
   it("offers Editar but not Revogar to a member who may update and not delete", async () => {

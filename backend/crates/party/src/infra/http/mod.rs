@@ -1766,6 +1766,71 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_save_over_a_changed_member_answers_409_and_changes_nothing(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+        let (_, created) = send(
+            &pool,
+            who(),
+            Method::POST,
+            "/members",
+            Some(member_request(
+                "ana@example.com",
+                "restricted",
+                json!(["partner:read", "ticket:read"]),
+            )),
+        )
+        .await;
+        let path = format!("/members/{}", created["data"]["id"].as_str().unwrap());
+        let opened = json!(["partner:read", "ticket:read"]);
+        let save = |permissions: serde_json::Value| {
+            json!({
+                "permissions": permissions,
+                "current_role": "restricted",
+                "current_permissions": opened
+            })
+        };
+
+        let (first, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(save(json!(["ticket:read"]))),
+        )
+        .await;
+        let (second, body) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(save(json!([
+                "partner:read",
+                "ticket:read",
+                "ticket:update"
+            ]))),
+        )
+        .await;
+        let (_, read) = send(&pool, who(), Method::GET, &path, None).await;
+        let (without, _) = send(
+            &pool,
+            who(),
+            Method::PATCH,
+            &path,
+            Some(json!({ "permissions": ["partner:read"] })),
+        )
+        .await;
+
+        assert_eq!(first, StatusCode::OK);
+        assert_eq!(second, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "conflict");
+        assert!(body.get("data").is_none());
+        assert_eq!(read["data"]["permissions"], json!(["ticket:read"]));
+        assert_eq!(without, StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_member_leaves_the_company_but_the_last_owner_cannot(pool: PgPool) {
         migrate(&pool).await;
         let (owner, ana, company) = seed(&pool).await;
