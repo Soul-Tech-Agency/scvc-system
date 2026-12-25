@@ -154,7 +154,7 @@ test.describe("the dashboard's grid (G3a)", () => {
           if (name === "placed" && width >= 1024) {
             const [first] = cards;
             const column = (widthOf("Vendas por mês") + 16) / 12;
-            for (const { title, grid } of layout) {
+            for (const { title = "", grid } of layout) {
               if (!grid) continue;
               const { left, top, right, bottom } = find(title);
               expect(Math.abs(left - first.left - grid.x * column), title).toBeLessThanOrEqual(1);
@@ -165,9 +165,9 @@ test.describe("the dashboard's grid (G3a)", () => {
           }
           if (width === 768) {
             const one = widthOf("Saldo das contas");
-            for (const { title, grid, width: size } of layout) {
+            for (const { title = "", grid, width: size } of layout) {
               const cells = grid?.w ?? (size ?? 1) * 4;
-              expect(widthOf(title ?? ""), title).toBeCloseTo(cells > 6 ? one * 2 + 16 : one, -1);
+              expect(widthOf(title), title).toBeCloseTo(cells > 6 ? one * 2 + 16 : one, -1);
             }
           }
           expect(await readCards(page)).toHaveLength(8);
