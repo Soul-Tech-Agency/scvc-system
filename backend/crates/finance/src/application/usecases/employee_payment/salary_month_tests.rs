@@ -96,6 +96,7 @@ async fn manual_as(
         .handle(
             &kit.member(granted),
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: employee,
                 kind: Some(kind.to_string()),
                 reference_month: Some(month.to_string()),

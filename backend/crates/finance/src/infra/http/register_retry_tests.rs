@@ -1,6 +1,8 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use shared_kernel::events::{BalanceChange, Event, EventEnvelope, MovementRegistered};
+use shared_kernel::events::{
+    BalanceChange, EmployeeSalaryLaunchRequested, Event, EventEnvelope, MovementRegistered,
+};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, Caller};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -575,4 +577,147 @@ async fn the_key_of_an_input_purchase_undone_since_is_refused(pool: PgPool) {
 
         assert_eq!(refused, "idempotency_record_removed", "{status}");
     }
+}
+
+fn payment_case(http: &Http, employee: Uuid, kind: &str, paid: Value) -> Case {
+    let body = |amount: i64| {
+        json!({
+            "employee_id": employee, "kind": kind, "reference_month": "2026-09",
+            "amount": amount, "category_id": http.kit.expense().id(), "paid_from": paid
+        })
+    };
+    Case {
+        uri: "/employee-payments",
+        permission: "employee_payment:create",
+        table: "finance.employee_payments",
+        body: body(250_000),
+        other: body(260_000),
+    }
+}
+
+async fn employee_payment(http: &Http) -> Case {
+    let account = cash(http).await;
+    payment_case(
+        http,
+        http.kit.employee("José"),
+        "salary",
+        json!({ "account_id": account, "settled_on": "2026-10-05" }),
+    )
+}
+
+/// The automatic launch of September, delivered as `staff` sends it.
+async fn launched(http: &Http, employee: Uuid) -> Uuid {
+    let launch_id = Uuid::now_v7();
+    deliver(
+        http,
+        &EmployeeSalaryLaunchRequested {
+            company_id: http.kit.company_id,
+            launch_id,
+            partner_id: employee,
+            reference_month: "2026-09-01".parse().unwrap(),
+            amount: 250_000,
+            due_on: "2026-10-07".parse().unwrap(),
+            category_id: http.kit.expense().id(),
+        },
+    )
+    .await;
+    sqlx::query_scalar("SELECT id FROM finance.employee_payments WHERE origin_id = $1")
+        .bind(launch_id)
+        .fetch_one(&http.pool)
+        .await
+        .unwrap()
+}
+
+const PAYMENT_READER: &[&str] = &["employee_payment:create", "employee_payment:read"];
+
+retries!(employee_payment);
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_salary_cancels_the_automatic_one_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = employee_payment(&http).await;
+    let employee = case.body["employee_id"].as_str().unwrap().parse().unwrap();
+    let launch = launched(&http, employee).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let reader = reader(&clerk, PAYMENT_READER);
+    let saved = case.saved(&http, &reader, Some(key)).await;
+    let before = case.rows(&http).await;
+
+    let shown = case.repeated(&http, &reader, key).await;
+
+    assert_eq!(saved["salary_duplicate"]["outcome"], "canceled");
+    assert_eq!(
+        saved["salary_duplicate"]["canceled_payment_ids"],
+        json!([launch])
+    );
+    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(shown["salary_duplicate"], Value::Null);
+    assert_eq!(case.rows(&http).await, before);
+    assert_eq!(
+        http.count(
+            "SELECT count(*) FROM outbox.events
+             WHERE event_type = 'ScheduledSalaryReplacedByManual'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_salary_warns_of_a_paid_automatic_one_only_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = employee_payment(&http).await;
+    let employee = case.body["employee_id"].as_str().unwrap().parse().unwrap();
+    let launch = launched(&http, employee).await;
+    let title: Uuid = sqlx::query_scalar("SELECT id FROM finance.titles WHERE origin_id = $1")
+        .bind(launch)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    owner_calls(
+        &http,
+        Method::POST,
+        "/settlements",
+        json!({
+            "title_id": title, "installment_number": 1,
+            "account_id": case.body["paid_from"]["account_id"], "amount": 250_000,
+            "settled_on": "2026-10-07"
+        }),
+    )
+    .await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let hidden = case.repeated(&http, &clerk, key).await;
+    let shown = case
+        .repeated(&http, &reader(&clerk, PAYMENT_READER), key)
+        .await;
+
+    assert_eq!(saved["salary_duplicate"]["outcome"], "warning");
+    assert_eq!(shown["salary_duplicate"], saved["salary_duplicate"]);
+    assert_eq!(shown["data"], saved["data"]);
+    assert_eq!(hidden["salary_duplicate"], Value::Null);
+    assert_eq!(hidden["data"]["title_id"], Value::Null);
+    assert_eq!(hidden["data"]["title_status"], Value::Null);
+    assert_eq!(hidden["data"]["open_amount"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_payment_canceled_since_is_refused(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let mut case = payment_case(&http, http.kit.employee("José"), "bonus", Value::Null);
+    case.body["due_on"] = json!("2026-10-05");
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    owner_calls(
+        &http,
+        Method::POST,
+        &format!("{}/cancel", uri_of(case.uri, &saved)),
+        json!({}),
+    )
+    .await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+
+    assert_eq!(refused, "idempotency_record_removed");
 }

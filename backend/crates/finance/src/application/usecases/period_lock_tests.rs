@@ -543,6 +543,7 @@ async fn an_employee_payment_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: jose,
                 kind: Some("salary".to_string()),
                 reference_month: Some("2026-09".to_string()),

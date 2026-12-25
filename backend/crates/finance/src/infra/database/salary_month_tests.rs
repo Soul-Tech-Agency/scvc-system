@@ -138,6 +138,7 @@ impl Pg {
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: self.employee,
                     kind: Some("salary".to_string()),
                     reference_month: Some("2026-10".to_string()),
@@ -507,6 +508,7 @@ async fn a_manual_salary_paid_at_registration_still_commits_under_the_guard(pool
         .handle(
             &pg.clerk,
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: pg.employee,
                 kind: Some("salary".to_string()),
                 reference_month: Some("2026-10".to_string()),
