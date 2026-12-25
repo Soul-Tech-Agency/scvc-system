@@ -105,7 +105,7 @@ const CHART_CARDS = [
 function chartHandlers(asked: string[]): Handlers {
   return {
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: catalogWithCharts() } }),
-    "POST /dashboard/charts/preview": ({ request }) => {
+    "POST /dashboard/charts/preview": (request) => {
       const body = request.postDataJSON() as { card_id?: string; card?: LayoutCard };
       const card = body.card ?? CHART_CARDS.find(({ id }) => id === body.card_id);
       asked.push(card?.id ?? "");
