@@ -90,7 +90,7 @@ function isGone(error: unknown): boolean {
 
 function ConsentCard({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:rounded-xl sm:border sm:p-6">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:surface sm:p-6">
       {children}
     </div>
   );
