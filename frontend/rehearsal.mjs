@@ -211,6 +211,12 @@ for (const person of [Desligado, Readicionado, SaiHoje, Recontratado, Ativo]) aw
 await member(one, DonoUm, Socio, "owner");
 await member(two, DonoDois, Desligado, "restricted", ["account:read"]);
 
+async function soft(name, task) {
+  try { return await task(); } catch (error) { check(`Data: ${name}`, false, error.message); return undefined; }
+}
+async function partnerOf(owner, companyId, name, types) {
+  return (await must(owner, companyId, "POST", "/partners", { name, document: document(), types, phone: phone() })).id;
+}
 const categories = {};
 const accounts = {};
 const titles = {};
@@ -225,9 +231,11 @@ for (const [companyId, owner, tag] of [[one, DonoUm, "one"], [two, DonoDois, "tw
     (await must(owner, companyId, "POST", "/accounts", { name: "Banco ensaio", kind: "bank", bank: { bank_code: "001", branch: "1", number: tag === "one" ? "12-3" : "45-6" }, opening_balance: 12_345_678, opening_on: plus(-60) })).id,
   ];
   titles[tag] = [];
+  const supplier = await partnerOf(owner, companyId, "Fornecedor Ensaio", ["supplier"]);
+  const buyer = await partnerOf(owner, companyId, "Comprador Ensaio", ["customer"]);
   for (let index = 0; index < (tag === "one" ? 120 : 30); index += 1) {
     const kind = index % 3 === 0 ? "receivable" : "payable";
-    const title = await must(owner, companyId, "POST", "/titles", { kind, description: `Título ${index + 1}`, category_id: kind === "payable" ? categories[tag].out : categories[tag].in, installments: [{ due_on: plus((index % 40) - 20), amount: 10_007 + index * 131 }, { due_on: plus((index % 40) + 10), amount: 5_003 + index * 17 }] });
+    const title = await must(owner, companyId, "POST", "/titles", { kind, description: `Título ${index + 1}`, category_id: kind === "payable" ? categories[tag].out : categories[tag].in, partner_id: kind === "payable" ? supplier : buyer, installments: [{ due_on: plus((index % 40) - 20), amount: 10_007 + index * 131 }, { due_on: plus((index % 40) + 10), amount: 5_003 + index * 17 }] });
     titles[tag].push(title);
     if (index % 4 === 0) await must(owner, companyId, "POST", "/settlements", { title_id: title.id, version: title.version, installment_number: 1, account_id: accounts[tag][index % 2], amount: 10_007 + index * 131, interest: 0, discount: 0, settled_on: plus(-11) });
     if (index % 10 === 1) await must(owner, companyId, "POST", "/settlements", { title_id: title.id, version: title.version, installment_number: 1, account_id: accounts[tag][0], amount: 1_000, interest: 7, discount: 0, settled_on: plus(-12) });
@@ -235,9 +243,7 @@ for (const [companyId, owner, tag] of [[one, DonoUm, "one"], [two, DonoDois, "tw
 }
 
 const employees = {};
-async function partner(name, types) {
-  return (await must(DonoUm, one, "POST", "/partners", { name, document: document(), types, phone: phone() })).id;
-}
+const partner = (name, types) => partnerOf(DonoUm, one, name, types);
 const hire = async (partnerId, userId, admittedOn) => (await must(DonoUm, one, "POST", "/employees", { partner_id: partnerId, kind: "registered", job_title: "Operador", admitted_on: admittedOn, salary: 250_000, salary_category_id: categories.one.pay, ...(userId ? { user_id: userId } : {}) })).id;
 const partners = {};
 for (const [label, person] of Object.entries({ Desligado, Readicionado, SaiHoje, Recontratado, Socio, Ativo, SemAcesso: null })) {
@@ -248,15 +254,15 @@ const terminate = (label, day) => must(DonoUm, one, "POST", `/employees/${employ
 for (const label of ["Desligado", "Readicionado", "Recontratado", "Socio", "SemAcesso"]) await terminate(label, plus(-5));
 await terminate("SaiHoje", today);
 employees.Recontratado2 = await hire(partners.Recontratado, Recontratado.id, plus(-4));
-const payroll = await must(DonoUm, one, "POST", "/employee-payments", { employee_id: employees.Ativo, kind: "advance", amount: 45_600, category_id: categories.one.pay, due_on: plus(5), reference_month: today.slice(0, 7) });
-await must(DonoUm, one, "POST", "/employee-payments", { employee_id: employees.Ativo, kind: "advance", amount: 12_300, category_id: categories.one.pay, reference_month: today.slice(0, 7), paid_from: { account_id: accounts.one[0], settled_on: plus(-11) } });
+const payroll = await soft("payroll title", () => must(DonoUm, one, "POST", "/employee-payments", { employee_id: partners.Ativo, kind: "advance", amount: 45_600, category_id: categories.one.pay, due_on: plus(5), reference_month: today.slice(0, 7) }));
+await soft("paid payroll title", () => must(DonoUm, one, "POST", "/employee-payments", { employee_id: partners.Ativo, kind: "advance", amount: 12_300, category_id: categories.one.pay, reference_month: today.slice(0, 7), paid_from: { account_id: accounts.one[0], settled_on: plus(-11) } }));
 
 const soy = (await must(DonoUm, one, "POST", "/products", { name: "Soja ensaio", category: "grain", subcategory: "soybean", unit: "kilogram" })).id;
 const harvest = (await must(DonoUm, one, "POST", "/harvests", { crop: "soybean", name: "Soja ensaio", starts_on: plus(-90), ends_on: plus(120) })).id;
-await must(DonoUm, one, "POST", "/movements", { kind: "entry", lines: [{ product_id: soy, harvest_id: harvest, quantity: 90_000_000, cost: 15_000_000 }] });
+await soft("stock entry", () => must(DonoUm, one, "POST", "/movements", { kind: "entry", lines: [{ product_id: soy, harvest_id: harvest, quantity: 90_000_000 }] }));
 const producer = await partner("Produtor Ensaio", ["producer"]);
 const customer = await partner("Cliente Ensaio", ["customer"]);
-for (const [kind, partnerId, price] of [["purchase", producer, 11_000], ["sale", customer, 12_500], ["sale", customer, 12_700]]) await must(DonoUm, one, "POST", "/contracts", { kind, partner_id: partnerId, product_id: soy, harvest_id: harvest, quantity: 30_000_000, pricing: "fixed", price_per_sack: price, payment_modality: "term", payment_term_days: 30, delivery_from: plus(1), delivery_until: plus(40) });
+for (const [kind, partnerId, price] of [["purchase", producer, 11_000], ["sale", customer, 12_500], ["sale", customer, 12_700]]) await soft(`${kind} contract`, () => must(DonoUm, one, "POST", "/contracts", { kind, partner_id: partnerId, product_id: soy, harvest_id: harvest, quantity: 30_000_000, pricing: "fixed", price_per_sack: price, payment_modality: "term", payment_term_days: 30, delivery_from: plus(1), delivery_until: plus(40) }));
 
 const metric = (title, formula) => ({ id: randomUUID(), kind: "number", title, width: 1, format: "auto", formula });
 const cards = [

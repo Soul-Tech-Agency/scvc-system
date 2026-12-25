@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: upgrade-rehearsal-${{ github.ref }}
@@ -27,108 +28,8 @@ defaults:
     shell: bash
 
 jobs:
-  api:
-    name: Build the API (${{ matrix.version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { version: old, ref: f5592415754091430173c760f2a9407f75821cdd }
-          - { version: new, ref: 6cb3f59d36eb6c8bdd4b6a8098673c6a0f89a8e0 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Check out
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          ref: ${{ matrix.ref }}
-
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
-        with:
-          workspaces: backend
-          cache-on-failure: true
-
-      - name: Build
-        working-directory: backend
-        run: cargo build --locked -p app
-
-      - name: Keep the API for the shards
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: api-${{ matrix.version }}-${{ github.run_id }}
-          path: backend/target/debug/app
-          if-no-files-found: error
-          retention-days: 1
-
-  web:
-    name: Build the web (${{ matrix.version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { version: old, ref: f5592415754091430173c760f2a9407f75821cdd }
-          - { version: new, ref: 6cb3f59d36eb6c8bdd4b6a8098673c6a0f89a8e0 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - name: Check out
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          ref: ${{ matrix.ref }}
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Cache the Next.js build
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: frontend/.next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/next.config.ts', 'frontend/tsconfig.json') }}
-          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
-
-      - name: Build
-        run: pnpm build
-
-      - name: Pack the build
-        run: tar --exclude=.next/cache -czf "$RUNNER_TEMP/web.tgz" .next
-
-      - name: Keep the web for the shards
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: web-${{ matrix.version }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/web.tgz
-          if-no-files-found: error
-          retention-days: 1
-
   rehearsal:
     name: Upgrade rehearsal
-    needs: [api, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -163,6 +64,8 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: ${{ runner.temp }}/built
+          run-id: "51763097872"
+          github-token: ${{ github.token }}
 
       - name: Start Postgres
         run: bash .github/scripts/start-postgres.sh scvc-ci-rehearsal 5432
@@ -170,7 +73,7 @@ jobs:
       - name: Rehearse
         working-directory: frontend
         run: |
-          built="$RUNNER_TEMP/built"; run="$GITHUB_RUN_ID"
+          built="$RUNNER_TEMP/built"; run=51763097872
           tar -xzf "$built/web-old-$run/web.tgz" -C "$GITHUB_WORKSPACE/production/frontend"
           tar -xzf "$built/web-new-$run/web.tgz" -C "$GITHUB_WORKSPACE/frontend"
           chmod +x "$built/api-old-$run/app" "$built/api-new-$run/app"
