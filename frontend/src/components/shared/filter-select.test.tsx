@@ -34,6 +34,15 @@ describe("FilterSelect", () => {
     expect(trigger).toHaveTextContent("Tipo: Todos");
   });
 
+  it("marks a chosen value, and not the screen's default when told so", () => {
+    const props = { label: "Tipo", value: "customer", onChange: () => undefined, options: TYPES };
+    const { rerender } = render(<FilterSelect {...props} />);
+    expect(screen.getByRole("combobox")).toHaveAttribute("data-active", "true");
+
+    rerender(<FilterSelect {...props} active={false} />);
+    expect(screen.getByRole("combobox")).toHaveAttribute("data-active", "false");
+  });
+
   it("chooses an option and goes back to all", async () => {
     render(<Controlled />);
 

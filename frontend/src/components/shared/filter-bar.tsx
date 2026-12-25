@@ -153,7 +153,7 @@ export function FilterBar<TValues extends object>({
   };
 
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" size={isDesktop ? "sm" : "default"} onClick={handleClear} className="shrink-0">
+    <Button type="button" variant="ghost" size={isDesktop ? "sm" : "default"} onClick={handleClear} className="shrink-0 max-md:h-11">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
@@ -186,7 +186,13 @@ export function FilterBar<TValues extends object>({
     const sheetCount = sheetActiveCount ?? activeCount;
     const buttonLabel = inlineCount > 0 ? MORE_FILTERS_LABEL : FILTERS_LABEL;
     return (
-      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
+      <div
+        ref={group}
+        role="group"
+        aria-label={BAR_LABEL}
+        data-filtered={isFiltered || undefined}
+        className="filter-pills flex flex-col gap-2"
+      >
         <div className="flex items-center gap-2">
           {search ? <div className="min-w-0 flex-1">{search}</div> : null}
           <Button
@@ -205,7 +211,7 @@ export function FilterBar<TValues extends object>({
         </div>
 
         {hasMore ? (
-          <div className="flex items-center gap-2 overflow-x-auto empty:hidden">
+          <div className="-m-2 flex items-center gap-2 overflow-x-auto p-2 empty:hidden">
             {wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}
           </div>
         ) : null}
@@ -227,7 +233,7 @@ export function FilterBar<TValues extends object>({
               <SheetDescription className="sr-only">{FILTERS_DESCRIPTION}</SheetDescription>
             </SheetHeader>
             <FilterSheetContext.Provider value>
-              <div className="flex flex-col gap-4 overflow-y-auto px-4">
+              <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-1">
                 {hasMore ? (
                   <>
                     <section
@@ -359,7 +365,13 @@ export function FilterBar<TValues extends object>({
   ) : null;
 
   return (
-    <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
+    <div
+      ref={group}
+      role="group"
+      aria-label={BAR_LABEL}
+      data-filtered={isFiltered || undefined}
+      className="filter-pills flex flex-col gap-2"
+    >
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
         {search}
 

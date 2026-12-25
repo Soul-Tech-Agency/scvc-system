@@ -44,6 +44,7 @@ export type MonthRangeFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  active?: boolean;
   className?: string;
 };
 
@@ -60,6 +61,7 @@ export function MonthRangeFilter({
   allowAll = false,
   label = MONTH_PERIOD_LABEL,
   description,
+  active,
   className,
 }: MonthRangeFilterProps) {
   const fromId = useId();
@@ -119,7 +121,15 @@ export function MonthRangeFilter({
 
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("w-full md:w-auto", className)}>
+    <Button
+      type="button"
+      variant="outline"
+      data-active={active ?? !isAll}
+      className={cn(
+        "h-11 w-full justify-between border-input bg-transparent px-3 font-normal shadow-none md:h-10 dark:bg-input/30 md:w-auto",
+        className,
+      )}
+    >
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}

@@ -76,6 +76,7 @@ export type HarvestSelectProps = {
   companyId?: string;
   disabled?: boolean;
   className?: string;
+  active?: boolean;
   ref?: Ref<HTMLButtonElement>;
   onBlur?: () => void;
   "aria-invalid"?: boolean;
@@ -124,6 +125,7 @@ export function HarvestSelect({
   companyId,
   disabled,
   className,
+  active,
   ref,
   onBlur,
   ...aria
@@ -210,6 +212,7 @@ export function HarvestSelect({
           ref={ref}
           aria-label={isFilter ? shown ?? undefined : undefined}
           title={name ?? undefined}
+          data-active={isFilter ? (active ?? value !== null) : undefined}
           className={cn("w-full", clear && "pr-12")}
           {...aria}
         >

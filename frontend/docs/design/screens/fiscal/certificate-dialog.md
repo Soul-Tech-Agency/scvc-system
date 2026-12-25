@@ -76,7 +76,7 @@ The screen never repeats the API's reason with its own guess: the module's messa
 
 ## Responsive
 
-360 px: the dialog is full width with 16 px margins, "Escolher arquivo" full width at 44 px, the footer stacked with the confirm button on top (6.4). The system file picker opens from the button; no camera.
+360 px: the dialog is full width at the bottom, with rounded top corners, "Escolher arquivo" full width at 44 px, the footer stacked with the confirm button on top (6.4). The system file picker opens from the button; no camera.
 
 ## Accessibility
 

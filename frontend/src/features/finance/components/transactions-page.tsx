@@ -492,7 +492,7 @@ function TransactionsList() {
           <>
             <FilterField kind="period">
               <div ref={periodRef}>
-                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+                <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_PERIOD} allowAll onChange={(next) => change({ period: next })} />
               </div>
             </FilterField>
             <FilterField kind="select">

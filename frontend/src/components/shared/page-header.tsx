@@ -31,7 +31,7 @@ export function PageHeader({
         <div className="flex min-w-0 flex-col gap-1">
           {badges ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+              <h1 className="text-[1.75rem]/8 font-semibold tracking-tight wrap-anywhere sm:text-[1.625rem]/8">
                 {title}
               </h1>
               <div data-slot="page-header-badges" className="flex flex-wrap items-center gap-2">
@@ -39,7 +39,7 @@ export function PageHeader({
               </div>
             </div>
           ) : (
-            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl">
+            <h1 className="text-[1.75rem]/8 font-semibold tracking-tight wrap-anywhere sm:text-[1.625rem]/8">
               {title}
             </h1>
           )}

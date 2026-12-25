@@ -71,9 +71,10 @@ describe("AccountSelect", () => {
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Conta: Caixa da balança" })).toBeInTheDocument(),
     );
+    expect(screen.getByRole("combobox", { name: "Conta: Caixa da balança" })).toHaveAttribute("data-active", "true");
     await userEvent.click(screen.getByRole("combobox", { name: "Conta: Caixa da balança" }));
     await userEvent.click(await screen.findByRole("option", { name: "Todas as contas" }));
-    expect(screen.getByRole("combobox", { name: "Conta: Todas" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Conta: Todas" })).toHaveAttribute("data-active", "false");
     expect(screen.getByRole("status")).toHaveTextContent("nenhuma");
   });
 

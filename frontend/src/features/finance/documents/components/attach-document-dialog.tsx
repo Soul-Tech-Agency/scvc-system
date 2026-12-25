@@ -779,7 +779,7 @@ export function AttachDocumentDialog({
     <>
       <Dialog open={open} onOpenChange={request}>
         <DialogContent
-          className="flex max-h-dvh flex-col gap-4 max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
+          className="flex max-h-dvh flex-col gap-4 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <DialogHeader>

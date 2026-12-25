@@ -154,6 +154,7 @@ function SingleMemberCombobox({
       ref={ref}
       disabled={disabled}
       fit={isFilter}
+      active={isFilter && value !== null}
       className={className}
       onBlur={onBlur}
       aria-invalid={ariaInvalid}

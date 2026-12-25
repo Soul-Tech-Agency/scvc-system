@@ -45,6 +45,7 @@ export type PeriodFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  active?: boolean;
   error?: string;
   errorField?: "from" | "to";
   className?: string;
@@ -156,6 +157,7 @@ export function PeriodFilter({
   allowAll = false,
   label = PERIOD_LABEL,
   description,
+  active,
   error,
   errorField = "to",
   className,
@@ -226,7 +228,11 @@ export function PeriodFilter({
       variant="outline"
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${toId}-api-error` : undefined}
-      className={cn("w-full font-normal md:w-auto", className)}
+      data-active={active ?? !isAll}
+      className={cn(
+        "h-11 w-full justify-between border-input bg-transparent px-3 font-normal shadow-none md:h-10 dark:bg-input/30 md:w-auto",
+        className,
+      )}
     >
       {isAll ? null : (
         <>

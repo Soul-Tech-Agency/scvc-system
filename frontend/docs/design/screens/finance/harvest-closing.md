@@ -133,7 +133,7 @@ flowchart TD
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4). The confirm button is `default`, not destructive: nothing is removed, the closing is kept. Pending "Reabrindo…", both buttons disabled; the dialog does not close until the API answers. Focus starts in the reason and returns to the "Mais ações" button, or to the page heading when the button is gone.
+`sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4). The confirm button is `default`, not destructive: nothing is removed, the closing is kept. Pending "Reabrindo…", both buttons disabled; the dialog does not close until the API answers. Focus starts in the reason and returns to the "Mais ações" button, or to the page heading when the button is gone.
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|

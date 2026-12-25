@@ -54,7 +54,7 @@ export function FormActions({
       <Button
         type="button"
         variant="outline"
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
         onClick={cancel}
       >
         {cancelLabel}
@@ -64,7 +64,7 @@ export function FormActions({
         pendingLabel={pendingLabel}
         disabled={submitDisabled}
         aria-describedby={submitDescribedBy}
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
       >
         {submitLabel}
       </SubmitButton>

@@ -397,7 +397,7 @@ function BoardPricesView() {
                     />
                   </FilterField>
                   <FilterField kind="period">
-                    <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+                    <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_BOARD_PRICE_PERIOD} allowAll onChange={(next) => change({ period: next })} />
                   </FilterField>
                 </>
               )}

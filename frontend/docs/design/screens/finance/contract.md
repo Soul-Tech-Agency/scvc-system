@@ -330,7 +330,7 @@ As built (flat names; Q34 and Q42 answered):
 
 ## Responsive
 
-360 px as above. The tables become blocks: a fixation is a block with the date as its heading, then "Quantidade", "Preço", "Usada", and "Conta a receber" as pairs and "Remover" at 44 px; a link is a block with the partner's name as a link, the price and the quantity as pairs, and its menu button. Dialogs are full width with 16 px margins and stacked footers.
+360 px as above. The tables become blocks: a fixation is a block with the date as its heading, then "Quantidade", "Preço", "Usada", and "Conta a receber" as pairs and "Remover" at 44 px; a link is a block with the partner's name as a link, the price and the quantity as pairs, and its menu button. Dialogs are full width at the bottom, with rounded top corners and stacked footers.
 
 ## Accessibility
 

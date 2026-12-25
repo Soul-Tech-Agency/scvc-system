@@ -105,7 +105,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 "Marcar compra, loja aprovada": the title is "Marcar compra na Loja C?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
 
-Phone: full width with 16 px margins, fields at 44 px, "Data da compra" and "Quem comprou" stacked, the footer stacked with the confirm on top.
+Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Data da compra" and "Quem comprou" stacked, the footer stacked with the confirm on top.
 
 ## Components
 

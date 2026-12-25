@@ -7,7 +7,12 @@
 :root {
   color-scheme: light dark;
 
-  --radius: 0.5rem;
+  --radius: 1rem;
+  --radius-card: 1.25rem;
+  --elevation-card: 0 1px 2px rgb(16 32 22 / 0.05), 0 6px 20px -6px rgb(16 32 22 / 0.1);
+  --elevation-float: 0 2px 6px rgb(16 32 22 / 0.08), 0 18px 44px -10px rgb(16 32 22 / 0.24);
+  --control: var(--card);
+  --control-shadow: var(--elevation-card);
 
   --background: oklch(0.985 0.004 150);
   --foreground: oklch(0.21 0.02 155);
@@ -170,13 +175,98 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: var(--radius-card);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.75);
+  --ease-app: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-sm: var(--elevation-card);
+  --shadow-md: var(--elevation-float);
+  --shadow-lg: var(--elevation-float);
   --font-sans: var(--font-plex-sans);
   --font-mono: var(--font-plex-mono);
   --font-heading: var(--font-plex-sans);
+}
+
+@media (width >= 48rem) {
+  :root {
+    --radius-card: 1rem;
+  }
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --elevation-card: 0 0 0 1px color-mix(in oklch, var(--border) 70%, transparent);
+    --elevation-float: 0 0 0 1px var(--border), 0 20px 48px rgb(0 0 0 / 0.5);
+  }
+}
+
+@utility on-surface {
+  --control: var(--secondary);
+  --control-shadow: 0 0 #0000;
+}
+
+@utility surface {
+  --control: var(--secondary);
+  --control-shadow: 0 0 #0000;
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-card);
+
+  @media print {
+    border-color: var(--border);
+    box-shadow: none;
+  }
+}
+
+@utility filter-pills {
+  & :is(button[role="combobox"], button[aria-haspopup="dialog"]) {
+    height: 2.75rem;
+    padding-inline: 1rem;
+    border-radius: calc(infinity * 1px);
+    background-color: var(--card);
+    --tw-shadow: var(--elevation-card);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    font-weight: 500;
+
+    &:not([aria-invalid="true"]) {
+      border-color: transparent;
+    }
+
+    &:is(:hover, [aria-expanded="true"]) {
+      background-color: var(--muted);
+    }
+
+    @media (width >= 48rem) {
+      height: 2.5rem;
+      padding-inline: 0.625rem;
+      font-weight: 400;
+    }
+
+    @media (width >= 90rem) {
+      padding-inline: 1rem;
+      font-weight: 500;
+    }
+  }
+
+  & button[data-clearable] {
+    padding-right: 3rem;
+  }
+
+  &[data-filtered] button[data-active="true"] {
+    background-color: var(--accent);
+    color: var(--primary);
+    --tw-inset-ring-shadow: inset 0 0 0 1.5px var(--primary);
+    --tw-shadow: 0 0 #0000;
+  }
+
+  & [role="search"] [data-slot="input-group"] {
+    border-radius: calc(infinity * 1px);
+  }
 }
 
 @layer base {
@@ -205,5 +295,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

@@ -76,7 +76,7 @@ A `simple` `ConfirmDialog`, `default` confirm.
 
 ## Responsive
 
-Dialogs are full width with 16 px margins and stacked footers (6.4); the confirm is on top. The `Textarea` is 44 px minimum high.
+Dialogs are full width at the bottom, with rounded top corners and stacked footers (6.4); the confirm is on top. The `Textarea` is 44 px minimum high.
 
 ## Accessibility
 

@@ -178,7 +178,7 @@ function InvoiceRows({
 
   if (!isWide) {
     return (
-      <ul aria-label={caption} className="flex flex-col divide-y rounded-lg border">
+      <ul aria-label={caption} className="surface flex flex-col divide-y">
         {invoices.map((invoice) => (
           <li key={invoice.id} className="flex items-start gap-2 p-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
@@ -199,11 +199,11 @@ function InvoiceRows({
   }
 
   return (
-    <div className="rounded-lg border">
+    <div className="surface overflow-clip">
       <Table>
         <TableCaption className="sr-only">{caption}</TableCaption>
         <TableHeader>
-          <TableRow className="bg-muted">
+          <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Nota</TableHead>
             {received ? <TableHead scope="col">Emitente</TableHead> : null}
             <TableHead scope="col">Situação</TableHead>

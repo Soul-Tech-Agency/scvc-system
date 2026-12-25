@@ -280,6 +280,7 @@ function HarvestRecordsList() {
       allOptionLabel={HARVEST_RECORDS_TEXTS.allHarvests}
       allLabel={HARVEST_RECORDS_TEXTS.allHarvests}
       value={value === ALL_HARVESTS ? null : (value ?? defaultHarvest.id)}
+      active={value !== null && value !== ALL_HARVESTS}
       onChange={(next) => change(next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next)}
     />
   );
