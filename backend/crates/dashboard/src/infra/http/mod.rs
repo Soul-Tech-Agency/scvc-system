@@ -49,7 +49,7 @@ use data::{
     DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
 };
 
-const LAYOUT_BODY_LIMIT: usize = 32 * 1024;
+const LAYOUT_BODY_LIMIT: usize = 36 * 1024;
 
 struct UseCases {
     get: GetDashboardUseCase,
@@ -198,7 +198,7 @@ async fn read(
     request_body = DashboardInput,
     responses(
         (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`", body = DashboardBody),
-        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 409, description = "A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`)", body = ErrorBody),
@@ -371,7 +371,7 @@ async fn values(
     request_body = DashboardPreviewInput,
     responses(
         (status = 200, description = "The value of one card, unsaved (`card`) or stored (`card_id`); nothing is stored", body = DashboardCardValueBody),
-        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),

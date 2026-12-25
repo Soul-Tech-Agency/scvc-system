@@ -63,7 +63,7 @@ The three fields of a later version (`layout-and-formula.md`) are personal becau
 
 | Table | Description |
 |---|---|
-| `dashboard.dashboards` | one row per member and company; `layout` is JSON with its number in `layout_schema` (1). The 65 536-byte check is a backstop of the route's 32 KB |
+| `dashboard.dashboards` | one row per member and company; `layout` is JSON with its number in `layout_schema` (1). The 65 536-byte check is a backstop of the route's 36 KB |
 | `dashboard.inbox` | events already processed |
 
 A new layout shape gets a new `layout_schema` that reads the old one; nothing stored is rewritten.

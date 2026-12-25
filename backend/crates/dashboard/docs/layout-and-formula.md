@@ -34,7 +34,7 @@ A stored card may also have `grid` (`{ x, y, w, h }`, on 12 columns), `model` (a
 - A save takes them from the stored card with the same id, whatever else changes in it. A new card has none, and a removed one takes its own away.
 - Their values are not checked. A malformed one is kept as it is stored, and the card works.
 - With another unknown field, or anything else this version cannot read, the card is an unsupported one, kept whole.
-- They do not count in the 32 KB of a save, which is the body's. Well formed, they add about 2 KB to 24 cards, far from the table's 65 536 bytes. A save that kept values take over that limit fails (500) and changes nothing.
+- They do not count in the 36 KB of a save, which is the body's. Well formed, they add about 2 KB to 24 cards, far from the table's 65 536 bytes. A number-card layout at the limit is stored in less than 65 536 bytes with them. A save that kept values take over that limit fails (500) and changes nothing.
 - The screen also accepts them in a card, for a tab of this version still open when a later one is published. It sends them back as received; if the server has gone back to this version by then, the save is a 400 until the page is reloaded.
 
 ### Unsupported card
@@ -61,7 +61,7 @@ A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
 
 ## Errors of a save
 
-Unknown fields, an unknown `kind` or `format`, and a body over 32 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `card/format` in a preview, or `cards` for the whole layout.
+Unknown fields, an unknown `kind` or `format`, and a body over 36 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `card/format` in a preview, or `cards` for the whole layout.
 
 These need the product, read from the company:
 

@@ -402,7 +402,7 @@ async fn unknown_fields_and_large_bodies_are_bad_requests(pool: PgPool) {
     let mut extra = card(cash());
     extra["color"] = json!("red");
     let mut large = card(cash());
-    large["title"] = json!("x".repeat(33 * 1024));
+    large["title"] = json!("x".repeat(37 * 1024));
 
     for cards in [json!([extra]), json!([large])] {
         let body = json!({ "version": 0, "cards": cards });
@@ -1432,23 +1432,29 @@ async fn the_audit_and_the_export_carry_a_later_versions_fields(pool: PgPool) {
 }
 
 fn full_layout(world: &World) -> Vec<Value> {
-    let leaf = || world.stock(world.diesel, json!({}));
-    let cards = |leaves: usize| -> Vec<Value> {
-        let formula = (1..leaves).fold(leaf(), |inner, _| op("add", &[inner, leaf()]));
-        (0..24).map(|_| card(formula.clone())).collect()
-    };
+    let leaf = world.stock(world.diesel, json!({}));
     let size = |cards: &[Value]| json!({ "version": 1, "cards": cards }).to_string().len();
-    let largest = (1..=12)
-        .map(cards)
-        .take_while(|cards| size(cards) <= LAYOUT_BODY_LIMIT)
-        .last()
-        .unwrap();
-    assert!(size(&largest) > 28 * 1024);
-    largest
+    let mut cards: Vec<Value> = (0..24).map(|_| card(leaf.clone())).collect();
+    for index in (0..24).cycle() {
+        let mut grown = cards.clone();
+        grown[index]["formula"] = op("add", &[grown[index]["formula"].clone(), leaf.clone()]);
+        if size(&grown) > LAYOUT_BODY_LIMIT {
+            break;
+        }
+        cards = grown;
+    }
+    let mut missing = LAYOUT_BODY_LIMIT - size(&cards);
+    for card in &mut cards {
+        let more = missing.min(40);
+        card["title"] = json!(format!("Card de teste{}", "x".repeat(more)));
+        missing -= more;
+    }
+    assert_eq!(size(&cards), 36 * 1024);
+    cards
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_kept_fields_do_not_count_in_the_32_kb_of_a_save(pool: PgPool) {
+async fn the_kept_fields_do_not_count_in_the_36_kb_of_a_save(pool: PgPool) {
     let api = api(&pool).await;
     let plain = full_layout(&api.world);
     let cards: Vec<Value> = plain.iter().map(|card| placed(card, 11)).collect();
@@ -1457,6 +1463,43 @@ async fn the_kept_fields_do_not_count_in_the_32_kb_of_a_save(pool: PgPool) {
     let (status, body) = api.put(1, &plain).await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.stored().await, json!(cards));
+    let bytes: i32 =
+        sqlx::query_scalar("SELECT octet_length(layout::text) FROM dashboard.dashboards")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!((36 * 1024..=65_536).contains(&bytes), "{bytes}");
+
+    let mut above = plain;
+    let title = format!("{}x", above[23]["title"].as_str().unwrap());
+    above[23]["title"] = json!(title);
+    assert_eq!(api.put(2, &above).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_read_can_always_be_sent_back(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut malformed = known();
+    malformed["grid"] = json!("x");
+    malformed["model"] = json!(null);
+    malformed["phone"] = json!({ "order": [1] });
+    let mut unknown = placed(&known(), 4);
+    unknown["note"] = json!("x");
+    let cards = [placed(&known(), 0), malformed, unknown, placed(&chart(), 8)];
+    api.store(&cards).await;
+
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    let answered = read["data"]["cards"].as_array().unwrap();
+    for card in answered {
+        for name in ["grid", "model", "phone"] {
+            assert!(card.get(name).is_none(), "{card}");
+        }
+    }
+    let (status, saved) = api.put(1, answered).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"], read["data"]["cards"]);
     assert_eq!(api.stored().await, json!(cards));
 }
 

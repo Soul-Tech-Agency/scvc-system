@@ -27202,7 +27202,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27425,7 +27425,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardCardValueBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
