@@ -5,25 +5,29 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
+import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { RadioField } from "@/components/shared/radio-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, type ApiError } from "@/lib/api/api-error";
-import type { ApiErrorOptions } from "@/lib/form-errors";
+import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
 
 import { accountQueryOptions } from "../api/accounts";
 import {
@@ -32,19 +36,39 @@ import {
   useRegisterCard,
   useUpdateCard,
   type Card,
+  type RegisterCardBody,
   type UpdateCardBody,
 } from "../api/cards";
 import { financeAccountKeys } from "../api/keys";
-import { CARD_TEXTS } from "../lib/card-texts";
+import {
+  CARD_TEXTS,
+  controlledFromText,
+  openingBillText,
+  openingTotalText,
+  registerCardTitle,
+} from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
-import { CARD_MESSAGES, cardFormSchema, type CardFormInput, type CardFormValues } from "../schemas/card-schema";
+import {
+  CARD_MESSAGES,
+  cardFormSchema,
+  type CardFormInput,
+  type CardFormValues,
+  type CreditCardFormValues,
+} from "../schemas/card-schema";
 import { AccountSelect } from "./account-select";
+import { CreditBillFields, CreditStartFields } from "./credit-card-fields";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { RemoveCardDialog } from "./remove-card-dialog";
 
 const LIST_PATH = FINANCE_PATHS.accounts;
 const TRAIL = [{ label: "Contas e caixa", href: LIST_PATH }] as const;
+
+const KIND_OPTIONS = [
+  { value: "debit", label: CARD_TEXTS.debit, description: CARD_TEXTS.debitDescription },
+  { value: "credit", label: CARD_TEXTS.credit, description: CARD_TEXTS.creditDescription },
+] as const;
 
 const API_ERRORS: ApiErrorOptions<CardFormInput> = {
   codes: { account_name_in_use: "name", conflict: "none", not_found: "none" },
@@ -53,16 +77,39 @@ const API_ERRORS: ApiErrorOptions<CardFormInput> = {
     brand: "brand",
     last_digits: "last_digits",
     bank_account_id: "bank_account_id",
+    closing_day: "closing_day",
+    due_day: "due_day",
+    limit: "limit",
+    controlled_from: "controlled_from",
+    opening: "opening.0.amount",
   },
 };
 
 function defaultsOf(card: Card | null): CardFormInput {
   return {
+    kind: card?.credit ? "credit" : "debit",
     name: card?.name ?? "",
     brand: card?.brand ?? "",
     last_digits: card?.last_digits ?? "",
     bank_account_id: card?.bank_account_id ?? null,
+    closing_day: card?.credit ? String(card.credit.closing_day) : "",
+    due_day: card?.credit ? String(card.credit.due_day) : "",
+    limit: card?.credit?.limit ?? null,
+    controlled_from: todayInBrasilia(),
+    opening: [],
   };
+}
+
+function kindText(card: Card | null): string {
+  return card?.credit ? CARD_TEXTS.credit : CARD_TEXTS.debit;
+}
+
+function registerBody(values: CardFormValues): RegisterCardBody {
+  const { kind, name, brand, last_digits, bank_account_id } = values;
+  const card = { kind, name, brand, last_digits, bank_account_id };
+  if (values.kind === "debit") return card;
+  const { closing_day, due_day, limit, controlled_from, opening } = values;
+  return { ...card, credit: { closing_day, due_day, limit, controlled_from, opening } };
 }
 
 function changesOf(card: Card, values: CardFormValues): UpdateCardBody {
@@ -71,7 +118,32 @@ function changesOf(card: Card, values: CardFormValues): UpdateCardBody {
   if (values.brand !== card.brand) body.brand = values.brand;
   if (values.last_digits !== card.last_digits) body.last_digits = values.last_digits;
   if (values.bank_account_id !== card.bank_account_id) body.bank_account_id = values.bank_account_id;
+  if (card.credit && values.kind === "credit") {
+    if (values.closing_day !== card.credit.closing_day) body.closing_day = values.closing_day;
+    if (values.due_day !== card.credit.due_day) body.due_day = values.due_day;
+    if (values.limit !== card.credit.limit) body.limit = values.limit;
+  }
   return body;
+}
+
+function RegisterSummary({ values }: { values: CreditCardFormValues }) {
+  const total = values.opening.reduce((sum, bill) => sum + bill.amount, 0);
+  return (
+    <span className="flex flex-col gap-3 text-foreground tabular-nums">
+      <span>{controlledFromText(values.controlled_from)}</span>
+      {values.opening.length === 0 ? (
+        <span>{CARD_TEXTS.noOpening}</span>
+      ) : (
+        <span className="flex flex-col">
+          {values.opening.map((bill) => (
+            <span key={bill.month}>{openingBillText(bill.month, bill.amount)}</span>
+          ))}
+          <span className="font-medium">{openingTotalText(total)}</span>
+        </span>
+      )}
+      <span>{CARD_TEXTS.confirmFinal}</span>
+    </span>
+  );
 }
 
 function CardForm({ card }: { card: Card | null }) {
@@ -83,11 +155,14 @@ function CardForm({ card }: { card: Card | null }) {
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
   const editing = current !== null;
+  const [toRegister, setToRegister] = useState<CreditCardFormValues | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const form = useForm<CardFormInput, unknown, CardFormValues>({
     resolver: zodResolver(cardFormSchema),
     mode: "onTouched",
     defaultValues: defaultsOf(card),
   });
+  const credit = useWatch({ control: form.control, name: "kind" }) === "credit";
 
   useEffect(() => {
     if (!editing) form.setFocus("name");
@@ -125,20 +200,36 @@ function CardForm({ card }: { card: Card | null }) {
       return;
     }
     form.setValue("bank_account_id", null);
-    form.setError("bank_account_id", { type: error.code, message: CARD_MESSAGES.account }, { shouldFocus: true });
+    form.setError("bank_account_id", { type: error.code, message: credit ? CARD_MESSAGES.billAccount : CARD_MESSAGES.account }, { shouldFocus: true });
+  };
+
+  const create = async (values: CardFormValues) => {
+    try {
+      await register.mutateAsync(registerBody(values));
+    } catch (error) {
+      if (isApiError(error) && isNotFound(error)) await showNotFound(error, values.bank_account_id);
+      throw error;
+    }
+    notify.success(CARD_TEXTS.created);
+    router.push(LIST_PATH);
+  };
+
+  const confirmCreate = async () => {
+    if (!toRegister) return;
+    try {
+      await create(toRegister);
+    } catch (error) {
+      setConfirming(false);
+      applyApiError(form, error, API_ERRORS);
+    }
   };
 
   const onSubmit = async (values: CardFormValues) => {
     setConflict(false);
     if (!current) {
-      try {
-        await register.mutateAsync({ kind: "debit", ...values });
-      } catch (error) {
-        if (isApiError(error) && isNotFound(error)) await showNotFound(error, values.bank_account_id);
-        throw error;
-      }
-      notify.success(CARD_TEXTS.created);
-      router.push(LIST_PATH);
+      if (values.kind === "debit") return create(values);
+      setToRegister(values);
+      setConfirming(true);
       return;
     }
     const body = changesOf(current, values);
@@ -160,9 +251,20 @@ function CardForm({ card }: { card: Card | null }) {
       {conflict ? (
         <RefreshAlert alertRef={conflictRef} message={CARD_TEXTS.conflict} onRefresh={() => void refresh()} />
       ) : null}
-      <LabeledValueList>
-        <LabeledValue label="Tipo" value={CARD_TEXTS.debit} />
-      </LabeledValueList>
+      {CREDIT_CARDS_OFFERED && !editing ? (
+        <RadioField
+          control={form.control}
+          name="kind"
+          legend="Tipo"
+          options={KIND_OPTIONS}
+          onValueChange={() => form.clearErrors()}
+          className="sm:grid-cols-2"
+        />
+      ) : (
+        <LabeledValueList>
+          <LabeledValue label="Tipo" value={kindText(current)} />
+        </LabeledValueList>
+      )}
       <FormField
         control={form.control}
         name="name"
@@ -199,7 +301,7 @@ function CardForm({ card }: { card: Card | null }) {
       <FormField
         control={form.control}
         name="bank_account_id"
-        label={CARD_TEXTS.debitAccount}
+        label={credit ? CARD_TEXTS.billAccount : CARD_TEXTS.debitAccount}
         description={editing ? CARD_TEXTS.accountHelp : undefined}
         render={({ field, controlProps }) => (
           <AccountSelect
@@ -212,9 +314,21 @@ function CardForm({ card }: { card: Card | null }) {
           />
         )}
       />
+      {credit ? <CreditBillFields control={form.control} editing={editing} /> : null}
+      {credit && !editing ? <CreditStartFields control={form.control} /> : null}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={registerCardTitle(toRegister?.name ?? "")}
+        description={toRegister ? <RegisterSummary values={toRegister} /> : null}
+        confirmLabel={CARD_TEXTS.register}
+        pendingLabel={CARD_TEXTS.registering}
+        variant="default"
+        onConfirm={confirmCreate}
+      />
       <FormActions
-        submitLabel={editing ? "Salvar" : "Cadastrar cartão"}
-        pendingLabel={editing ? "Salvando…" : "Cadastrando…"}
+        submitLabel={editing ? "Salvar" : CARD_TEXTS.register}
+        pendingLabel={editing ? "Salvando…" : CARD_TEXTS.registering}
         onCancel={() => router.push(LIST_PATH)}
       />
     </Form>
@@ -230,11 +344,21 @@ function CardReadOnly({ card }: { card: Card }) {
         <AlertDescription>{CARD_TEXTS.readOnly}</AlertDescription>
       </Alert>
       <LabeledValueList>
-        <LabeledValue label="Tipo" value={CARD_TEXTS.debit} />
+        <LabeledValue label="Tipo" value={kindText(card)} />
         <LabeledValue label="Nome" value={card.name} />
         <LabeledValue label={CARD_TEXTS.brand} value={card.brand} />
         <LabeledValue label={CARD_TEXTS.lastDigits} value={card.last_digits} />
-        <LabeledValue label={CARD_TEXTS.debitAccount} value={card.bank_account_name} />
+        <LabeledValue
+          label={card.credit ? CARD_TEXTS.billAccount : CARD_TEXTS.debitAccount}
+          value={card.bank_account_name}
+        />
+        {card.credit ? (
+          <>
+            <LabeledValue label={CARD_TEXTS.closingDay} value={card.credit.closing_day} />
+            <LabeledValue label={CARD_TEXTS.dueDay} value={card.credit.due_day} />
+            <LabeledValue label={CARD_TEXTS.limit} value={card.credit.limit === null ? null : <Money value={card.credit.limit} />} />
+          </>
+        ) : null}
       </LabeledValueList>
       <div className="flex md:justify-end">
         <Button

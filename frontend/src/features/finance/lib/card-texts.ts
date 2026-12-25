@@ -1,3 +1,6 @@
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatYearMonth } from "@/lib/month";
+
 export const CARD_TEXTS = {
   section: "Cartões",
   caption: "Lista de cartões",
@@ -18,6 +21,36 @@ export const CARD_TEXTS = {
   saved: "Alterações salvas.",
   removed: "Cartão removido.",
   removeAction: "Remover cartão",
+  credit: "Cartão de crédito",
+  debitSection: "Cartões de débito",
+  creditSection: "Cartões de crédito",
+  creditCaption: "Lista de cartões de crédito",
+  debitDescription: "O valor sai da conta no dia do pagamento.",
+  creditDescription: "As compras entram na fatura, que é paga depois.",
+  billAccount: "Conta que paga a fatura",
+  closingDay: "Dia de fechamento",
+  dueDay: "Dia de vencimento",
+  daysHelp: "Os dias novos valem a partir da fatura seguinte à atual.",
+  limit: "Limite",
+  controlledFrom: "Controlar a partir de",
+  controlledFromHelp: "Nenhuma compra entra antes desta data. Depois de salvar, ela não pode ser corrigida.",
+  billSection: "A fatura",
+  startSection: "O começo do controle",
+  opening: "O que já era devido",
+  openingHelp: "Se o cartão já devia alguma fatura nesta data, informe cada uma. Não conta como despesa.",
+  openingFinal: "Confira antes de salvar: depois, este valor não pode ser corrigido.",
+  openingMonth: "Mês em que a fatura fecha",
+  openingAmount: "Já devido nesta fatura",
+  addOpening: "Adicionar fatura",
+  removeOpening: "Remover",
+  register: "Cadastrar cartão",
+  registering: "Cadastrando…",
+  noOpening: "Sem valor já devido.",
+  confirmFinal: "Depois de salvar, a data e o valor já devido não podem ser corrigidos.",
+  currentBill: "Fatura atual",
+  owed: "Total devido",
+  available: "Limite disponível",
+  creditLeft: "Crédito no cartão",
   removeDescription:
     "Ele sai da lista de cartões. Os pagamentos feitos com ele continuam com o nome dele. Esta ação não pode ser desfeita.",
   conflict: "Este cartão foi alterado por outra pessoa. Atualize e tente de novo.",
@@ -38,4 +71,24 @@ export function cardNumberText(card: { brand: string; last_digits: string }): st
 
 export function removeCardTitle(name: string): string {
   return `Remover ${name}?`;
+}
+
+export function registerCardTitle(name: string): string {
+  return `Cadastrar ${name}?`;
+}
+
+export function controlledFromText(date: string): string {
+  return `Controlado a partir de ${formatCalendarDate(date)}.`;
+}
+
+export function openingBillText(month: string, amount: number): string {
+  return `Fatura que fecha em ${formatYearMonth(month)}: ${formatMoney(amount)}`;
+}
+
+export function openingTotalText(total: number): string {
+  return `Total já devido: ${formatMoney(total)}`;
+}
+
+export function dueOnText(date: string): string {
+  return `Vence em ${formatCalendarDate(date)}`;
 }

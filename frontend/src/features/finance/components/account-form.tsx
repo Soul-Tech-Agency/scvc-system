@@ -42,6 +42,7 @@ import {
   type AccountDetail as Account,
   type UpdateAccountBody,
 } from "../api/accounts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNT_KIND_LABELS, isAccountKind } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
@@ -52,7 +53,7 @@ import {
   type BankValues,
 } from "../schemas/account-schema";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
-import { RadioField } from "@/components/shared/radio-field";
+import { RadioField, type RadioFieldOption } from "@/components/shared/radio-field";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 
 const LIST_PATH = FINANCE_PATHS.accounts;
@@ -87,11 +88,13 @@ export const ACCOUNT_FORM_TEXTS = {
     `O saldo depois de cada lançamento ${diff < 0 ? "cai" : "sobe"} ${formatMoney(Math.abs(diff))}.`,
 };
 
-const KIND_OPTIONS = [
+const KIND_OPTIONS: readonly RadioFieldOption[] = [
   { value: "bank", label: "Conta bancária" },
   { value: "cash", label: "Caixa", description: ACCOUNT_FORM_TEXTS.cashDescription },
   { value: "card", label: "Cartão", description: ACCOUNT_FORM_TEXTS.cardDescription },
-] as const;
+];
+
+const KIND_OPTIONS_BESIDE_CREDIT_CARDS = KIND_OPTIONS.filter((option) => option.value !== "card");
 
 const KIND_NAMES: Readonly<Record<string, string>> = {
   bank: "Conta bancária",
@@ -395,7 +398,7 @@ function AccountForm({ account }: { account: Account | null }) {
           control={form.control}
           name="kind"
           legend="Tipo"
-          options={KIND_OPTIONS}
+          options={CREDIT_CARDS_OFFERED ? KIND_OPTIONS_BESIDE_CREDIT_CARDS : KIND_OPTIONS}
           onValueChange={chooseKind}
           className="sm:grid-cols-3"
         />

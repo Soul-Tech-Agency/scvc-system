@@ -1,17 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { cn } from "@/lib/utils";
 
-import { useCards, type Card } from "../api/cards";
-import { CARD_TEXTS, cardNumberText, debitedFrom } from "../lib/card-texts";
+import { useCards, type Card, type CreditCard } from "../api/cards";
+import { CARD_TEXTS, cardNumberText, debitedFrom, dueOnText } from "../lib/card-texts";
 import { cardPath, historyPath } from "../lib/paths";
 import { RemoveCardDialog } from "./remove-card-dialog";
 import { RowActions, type RowAction } from "./row-actions";
+
+function isCreditCard(card: Card): card is CreditCard {
+  return card.credit !== null;
+}
 
 function useCardActions() {
   const canUpdate = useCan("account:update");
@@ -24,6 +30,122 @@ function useCardActions() {
       : []),
     ...(canDelete ? [{ kind: "destructive" as const, label: "Remover", onSelect: onRemove }] : []),
   ];
+}
+
+function CurrentBill({ card, className }: { card: CreditCard; className?: string }) {
+  const bill = card.credit.current_bill;
+  if (!bill) return <EmptyValue />;
+  return (
+    <span className={cn("flex flex-col", className)}>
+      <Money value={bill.total - bill.credit_in} />
+      <span className="text-sm text-muted-foreground tabular-nums">{dueOnText(bill.due_on)}</span>
+    </span>
+  );
+}
+
+function Available({ value }: { value: number | null }) {
+  if (value === null) return <EmptyValue />;
+  return (
+    <span className={cn(value < 0 && "text-destructive")}>
+      <Money value={value} />
+    </span>
+  );
+}
+
+function CreditCardsTable({ cards, actions }: { cards: CreditCard[]; actions: (card: Card) => ReactNode }) {
+  const helper = createDataTableColumnHelper<CreditCard>();
+  const columns = helper.columns([
+    helper.display({
+      id: "name",
+      header: CARD_TEXTS.single,
+      meta: { className: "whitespace-normal wrap-anywhere" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          <TextLink href={cardPath(info.row.original.id)}>{info.row.original.name}</TextLink>
+          <span className="text-sm text-muted-foreground tabular-nums">{cardNumberText(info.row.original)}</span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "bill",
+      header: CARD_TEXTS.currentBill,
+      meta: { align: "right" },
+      cell: (info) => <CurrentBill card={info.row.original} />,
+    }),
+    helper.display({
+      id: "owed",
+      header: CARD_TEXTS.owed,
+      meta: { align: "right" },
+      cell: (info) => <Money value={info.row.original.credit.owed} />,
+    }),
+    helper.display({
+      id: "available",
+      header: CARD_TEXTS.available,
+      meta: { align: "right" },
+      cell: (info) => <Available value={info.row.original.credit.available} />,
+    }),
+    helper.display({
+      id: "credit",
+      header: CARD_TEXTS.creditLeft,
+      meta: { align: "right" },
+      cell: (info) => <Money value={info.row.original.credit.credit} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => actions(info.row.original),
+    }),
+  ]);
+  return (
+    <DataTable<CreditCard>
+      caption={CARD_TEXTS.creditCaption}
+      columns={columns}
+      data={cards}
+      getRowId={(card) => card.id}
+      isPending={false}
+      empty={null}
+      mobileRow={(card) => (
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex flex-col gap-1">
+              <TextLink href={cardPath(card.id)} className="wrap-anywhere">
+                {card.name}
+              </TextLink>
+              <span className="text-sm text-muted-foreground tabular-nums">{cardNumberText(card)}</span>
+            </div>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm *:even:text-right">
+              <dt className="text-muted-foreground">{CARD_TEXTS.currentBill}</dt>
+              <dd>
+                <CurrentBill card={card} />
+              </dd>
+              <dt className="text-muted-foreground">{CARD_TEXTS.owed}</dt>
+              <dd>
+                <Money value={card.credit.owed} />
+              </dd>
+              {card.credit.available === null ? null : (
+                <>
+                  <dt className="text-muted-foreground">{CARD_TEXTS.available}</dt>
+                  <dd>
+                    <Available value={card.credit.available} />
+                  </dd>
+                </>
+              )}
+              {card.credit.credit === 0 ? null : (
+                <>
+                  <dt className="text-muted-foreground">{CARD_TEXTS.creditLeft}</dt>
+                  <dd>
+                    <Money value={card.credit.credit} />
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+          {actions(card)}
+        </div>
+      )}
+    />
+  );
 }
 
 export function CardsSection() {
@@ -76,15 +198,25 @@ export function CardsSection() {
     }),
   ]);
 
-  const rows = cards.data?.data ?? [];
+  const all = cards.data?.data ?? [];
+  const rows = all.filter((card) => card.credit === null);
+  const creditCards = all.filter(isCreditCard);
   const shown = rows.length > 0 || cards.isError;
 
   return (
     <>
+      {creditCards.length > 0 ? (
+        <section aria-labelledby="credit-cards-heading" className="flex flex-col gap-3 pt-8">
+          <h2 id="credit-cards-heading" className="text-lg font-semibold">
+            {CARD_TEXTS.creditSection}
+          </h2>
+          <CreditCardsTable cards={creditCards} actions={actions} />
+        </section>
+      ) : null}
       {shown ? (
         <section aria-labelledby="cards-heading" className="flex flex-col gap-3 pt-8">
           <h2 id="cards-heading" className="text-lg font-semibold">
-            {CARD_TEXTS.section}
+            {creditCards.length > 0 ? CARD_TEXTS.debitSection : CARD_TEXTS.section}
           </h2>
           <DataTable<Card>
             caption={CARD_TEXTS.caption}

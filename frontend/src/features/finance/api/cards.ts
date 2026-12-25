@@ -1,5 +1,6 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
@@ -7,6 +8,7 @@ import type { components } from "@/lib/api/schema";
 import { cardKeys, financeKeys, inCompany, type CardListParams } from "./keys";
 
 export type Card = components["schemas"]["CardData"];
+export type CreditCard = Card & { credit: components["schemas"]["CreditData"] };
 export type CardPage = components["schemas"]["CardListBody"];
 export type RegisterCardBody = components["schemas"]["RegisterCardBody"];
 export type UpdateCardBody = components["schemas"]["UpdateCardBody"];
@@ -25,16 +27,21 @@ export async function fetchCard(id: string, signal?: AbortSignal): Promise<Card>
   return dataOf(await api.GET("/cards/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function registerCard(body: RegisterCardBody): Promise<Card> {
-  return dataOf(await api.POST("/cards", { body })).data;
+export async function registerCard(body: RegisterCardBody, companyId?: string): Promise<Card> {
+  return dataOf(await api.POST("/cards", { body, headers: companyHeaders(companyId) })).data;
 }
 
-export async function updateCard(id: string, body: UpdateCardBody): Promise<Card> {
-  return dataOf(await api.PATCH("/cards/{id}", { params: { path: { id } }, body })).data;
+export async function updateCard(id: string, body: UpdateCardBody, companyId?: string): Promise<Card> {
+  const result = await api.PATCH("/cards/{id}", {
+    params: { path: { id } },
+    body,
+    headers: companyHeaders(companyId),
+  });
+  return dataOf(result).data;
 }
 
-export async function removeCard(id: string): Promise<void> {
-  await api.DELETE("/cards/{id}", { params: { path: { id } } });
+export async function removeCard(id: string, companyId?: string): Promise<void> {
+  await api.DELETE("/cards/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
 }
 
 export function cardQueryOptions(id: string) {
@@ -59,17 +66,19 @@ export function useCard(id: string) {
 
 export function useRegisterCard() {
   const queryClient = useQueryClient();
+  const companyId = useActiveCompany()?.company.id;
   return useMutation({
-    mutationFn: registerCard,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    mutationFn: (body: RegisterCardBody) => registerCard(body, companyId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
 
 export function useUpdateCard(id: string) {
   const queryClient = useQueryClient();
+  const companyId = useActiveCompany()?.company.id;
   return useMutation({
-    mutationFn: (body: UpdateCardBody) => updateCard(id, body),
+    mutationFn: (body: UpdateCardBody) => updateCard(id, body, companyId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -77,8 +86,9 @@ export function useUpdateCard(id: string) {
 
 export function useRemoveCard() {
   const queryClient = useQueryClient();
+  const companyId = useActiveCompany()?.company.id;
   return useMutation({
-    mutationFn: removeCard,
+    mutationFn: (id: string) => removeCard(id, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => queryClient.invalidateQueries({ queryKey: cardKeys.lists() }),
   });

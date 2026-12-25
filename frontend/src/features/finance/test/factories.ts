@@ -160,6 +160,49 @@ export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
   };
 }
 
+export const CREDIT_CARD_ID = "01960000-0000-7000-8000-0000000000c6";
+export const CARD_BILL_ID = "01960000-0000-7000-8000-0000000000c7";
+
+export function aCardBill(overrides: Partial<components["schemas"]["CardBillData"]> = {}) {
+  return {
+    id: CARD_BILL_ID,
+    card_id: CREDIT_CARD_ID,
+    card_name: "Cartão Exemplo",
+    closes_on: "2026-10-25",
+    due_on: "2026-11-05",
+    state: "open",
+    total: 100_000,
+    credit_in: 0,
+    paid: 0,
+    taken: 0,
+    open_amount: 100_000,
+    ...overrides,
+  };
+}
+
+export function aCreditCard(
+  overrides: Partial<CardData> = {},
+  credit: Partial<components["schemas"]["CreditData"]> = {},
+): CardData {
+  return aDebitCard({
+    id: CREDIT_CARD_ID,
+    kind: "credit",
+    name: "Cartão Exemplo",
+    credit: {
+      account_id: CARD_ID,
+      closing_day: 25,
+      due_day: 5,
+      limit: 500_000,
+      available: 350_000,
+      owed: 150_000,
+      credit: 0,
+      current_bill: aCardBill(),
+      ...credit,
+    },
+    ...overrides,
+  });
+}
+
 export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
   return {
     id: "01960000-0000-7000-8000-0000000000d1",

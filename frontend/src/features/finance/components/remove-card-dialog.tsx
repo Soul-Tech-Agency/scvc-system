@@ -33,6 +33,7 @@ export function RemoveCardDialog({
       description={CARD_TEXTS.removeDescription}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
+      codes={["card_has_balance"]}
       onConfirm={async () => {
         if (!target) return;
         try {
