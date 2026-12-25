@@ -49,6 +49,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import {
   draftKey,
   draftSnapshot,
@@ -65,6 +67,7 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { isSessionGateClosed } from "@/lib/session-gate";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -430,7 +433,8 @@ function StepFormSteps<
   });
 
   const flush = useEffectEvent(() => {
-    if (!key || closed.current || !ready || isSubmitting || !isDirty) return;
+    if (!key || closed.current || !ready || !isDirty) return;
+    if (isSubmitting && !isSessionGateClosed()) return;
     writeNow();
   });
 
@@ -709,6 +713,9 @@ function StepFormSteps<
     await form
       .handleSubmit(
         async (submitted) => {
+          const companyAtClick = getActiveCompanyId();
+          await new Promise<void>(whenAddressSettles);
+          if (getActiveCompanyId() !== companyAtClick) return;
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";

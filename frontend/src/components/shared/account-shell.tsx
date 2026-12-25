@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AppShell } from "@/components/shared/app-shell";
 import { BareShell } from "@/components/shared/bare-shell";
@@ -48,6 +48,7 @@ import {
   shareSessionUser,
   useActiveCompanyId,
 } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import { errorMessage } from "@/lib/api/api-error";
 import {
   settleCompanyChoice,
@@ -66,6 +67,7 @@ import {
   PROFILE_PATH,
   SESSIONS_PATH,
 } from "@/lib/routes";
+import { blocksRequestsFrom, subscribeSessionGate } from "@/lib/session-gate";
 
 export const BARE_WHEN_NO_COMPANY = [CREATE_COMPANY_PATH, PROFILE_PATH, SESSIONS_PATH] as const;
 
@@ -118,6 +120,9 @@ function ActiveFrame({
   const { company, gone } = watched;
   const lost = !gone && isCompanyGoneError(watched.query.error);
   const leaving = useRef<string | null>(null);
+  const [leftPath, setLeftPath] = useState<string | null>(null);
+
+  if (leftPath !== null && leftPath !== pathname) setLeftPath(null);
 
   useEffect(() => {
     if (lost) leaveCompany(active.id);
@@ -148,8 +153,11 @@ function ActiveFrame({
               active={company}
               showRemoved={showRemoved}
               onChoose={(chosen) => {
-                switchCompany(chosen.id);
-                router.push(HOME_PATH);
+                whenAddressSettles(() => {
+                  setLeftPath(pathname === HOME_PATH ? null : pathname);
+                  switchCompany(chosen.id);
+                  router.push(HOME_PATH);
+                });
               }}
             />
             <DefaultHarvestMenu />
@@ -171,7 +179,7 @@ function ActiveFrame({
           </>
         }
       >
-        {children}
+        {leftPath === pathname ? <LoadingState /> : children}
         <p role="status" className="sr-only">
           {watched.announcement}
         </p>
@@ -179,7 +187,7 @@ function ActiveFrame({
           open={gone}
           onChoose={() => {
             leaving.current = active.id;
-            router.replace(PICKER_PATH);
+            whenAddressSettles(() => router.replace(PICKER_PATH));
           }}
         />
       </AppShell>
@@ -197,7 +205,7 @@ function GoneCompanyFrame({ companyId, userMenu }: { companyId: string; userMenu
         onChoose={() => {
           if (getStoredCompanyId() === companyId) clearActiveCompanyId();
           forgetCompanyData(queryClient);
-          router.replace(PICKER_PATH);
+          whenAddressSettles(() => router.replace(PICKER_PATH));
         }}
       />
     </BareShell>
@@ -214,6 +222,11 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const storedId = useActiveCompanyId();
   const choiceRequested = useCompanyChoiceRequested();
   const showExports = useHasActiveExports();
+  const sessionEnded = useSyncExternalStore(
+    subscribeSessionGate,
+    () => blocksRequestsFrom(pathname),
+    () => false,
+  );
 
   const userId = me.data?.id;
   const list = companies.data;
@@ -239,9 +252,17 @@ export function AccountShell({ children }: { children: ReactNode }) {
   }, [staleStoredId, goneId]);
 
   useEffect(() => {
-    if (needsPicker) router.replace(pickerHref(window.location));
+    if (!needsPicker) return;
+    let waiting = true;
+    whenAddressSettles(() => {
+      if (waiting) router.replace(pickerHref(window.location));
+    });
+    return () => {
+      waiting = false;
+    };
   }, [needsPicker, router]);
 
+  if (sessionEnded) return <ShellLoading />;
   if (me.isError) {
     return isUnauthenticated(me.error) ? (
       <ShellLoading />
