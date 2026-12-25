@@ -815,7 +815,6 @@ function MovementForm() {
     setRepeatAnother(false);
     const { done } = KIND_TEXT[valid.kind];
     outcome.saved(alreadySaved, done);
-    if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
     if (companyChanged || (!context.another && !repeatAnother)) {

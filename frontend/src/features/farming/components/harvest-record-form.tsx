@@ -360,7 +360,6 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
     answerLost.current = false;
     setRepeatAnother(false);
     outcome.saved(alreadySaved, HARVEST_FORM_TEXTS.done);
-    if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(FARMING_PATHS.harvestRecords);

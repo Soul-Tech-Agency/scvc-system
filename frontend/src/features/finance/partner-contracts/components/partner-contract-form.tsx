@@ -4,7 +4,7 @@ import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUser } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -43,6 +43,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
@@ -535,7 +536,7 @@ export function prefillOf(search: URLSearchParams): Partial<PartnerContractFormI
 type FormShellProps = { contract: PartnerContract | null; sellers: readonly SellerOption[]; prefill?: Partial<PartnerContractFormInput> };
 
 function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellProps) {
-  const router = useRouter();
+  const router = useFormRouter();
   const editing = contract !== null;
   const register = useRegisterPartnerContract();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PARTNER_CONTRACT_PATH);
@@ -577,7 +578,6 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
         ...(valid.notes ? { notes: valid.notes } : {}),
       });
       outcome.saved(alreadySaved, PARTNER_FORM_TEXTS.done(created.number));
-      if (outcome.hasLeft()) return;
       const activeCompanyId = getActiveCompanyId();
       const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
       router.push(canReadContracts && !companyChanged ? partnerContractPath(created.id) : leavePath);
