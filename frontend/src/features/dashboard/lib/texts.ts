@@ -21,7 +21,7 @@ export const NOTHING_TO_READ = {
 export const PANEL = {
   page: "Dashboard",
   title: "Cards",
-  organizing: "Cards · Organizando",
+  organizing: "Organizando os cards",
   count: (cards: number) => `${cards} de ${MAX_CARDS} cards`,
   updatedAt: (time: string) => `Atualizado às ${time}`,
   updatedStatus: (time: string) => `Dashboard atualizado às ${time}.`,

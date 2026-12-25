@@ -415,11 +415,11 @@ describe("organizing", () => {
     const user = open();
     await within(await findCard("Saldo")).findByText("R$ 182.340,55");
     await choose(user, "Mais ações do dashboard", "Organizar cards");
-    await screen.findByRole("heading", { name: "Cards · Organizando" });
+    await screen.findByRole("heading", { name: "Organizando os cards" });
     return { fake, user };
   }
   const order = () =>
-    within(screen.getByRole("region", { name: "Cards · Organizando" }))
+    within(screen.getByRole("region", { name: "Organizando os cards" }))
       .getAllByRole("listitem")
       .map((item) => item.textContent);
 
@@ -480,7 +480,7 @@ describe("organizing", () => {
     const user = open();
     await findCard("Saldo");
     await choose(user, "Mais ações do dashboard", "Organizar cards");
-    await screen.findByRole("heading", { name: "Cards · Organizando" });
+    await screen.findByRole("heading", { name: "Organizando os cards" });
     const added = [...THREE(), aCard(4, { title: "De outra aba" })];
     fake.dashboard = { version: 4, cards: added };
     release();
@@ -497,7 +497,7 @@ describe("organizing", () => {
 
   it("leaves with Esc before anything inside was used", async () => {
     const { user } = await organize();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Cards · Organizando" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Organizando os cards" })).toHaveFocus());
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("heading", { name: "Cards" })).toBeInTheDocument();
     await waitFor(() => expect(button("Mais ações do dashboard")).toHaveFocus());

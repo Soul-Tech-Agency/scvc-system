@@ -105,7 +105,7 @@ test.describe("#80 the custom dashboard", () => {
 
     await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
     await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    await expect(page.getByRole("heading", { name: "Cards · Organizando" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Organizando os cards" })).toBeFocused();
     await expectClean(page);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Mais ações do dashboard" })).toBeFocused();

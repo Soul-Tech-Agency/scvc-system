@@ -136,7 +136,7 @@ A member sees the ⋯ menu on every card, including cards in `no_permission`, `u
 "Organizar cards" in the panel's ⋯ menu turns the section into the reorder mode (AC-5). **Nothing is saved until "Salvar ordem"** (ADR 0030 D11: every `PUT` writes an audit record, so no save per step).
 
 ```
-Cards · Organizando
+Organizando os cards
 [ Salvar ordem ]  [ Cancelar ]     Use Subir e Descer para mudar a ordem.
 +--------------------------+  +--------------------------+
 | 1 de 5  Saldo das contas |  | 2 de 5  A receber ...    |

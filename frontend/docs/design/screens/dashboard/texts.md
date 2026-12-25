@@ -9,7 +9,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Menu entry | Dashboard | approve |
 | `h1` | Dashboard | approve |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
-| Section | Cards · Cards · Organizando | approve |
+| Section | Cards · Organizando os cards | approve |
 | Loading · loading again | Carregando o dashboard… · Recarregando… | approve |
 | Count | 5 de 24 cards | approve |
 | Refresh time | Atualizado às 14:32 | system / spec |
