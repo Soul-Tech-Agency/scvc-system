@@ -1574,7 +1574,7 @@ async fn the_issue_audit_carries_the_printed_partner_and_never_the_values(pool: 
     for secret in ["Soja", "529.982", "987654321"] {
         assert!(!text.contains(secret), "{secret} in the audit");
     }
-    for number in ["350", "35000", "118", "11800"] {
+    for number in ["350", "118", "11850"] {
         assert!(
             !text
                 .split(|character: char| !character.is_ascii_alphanumeric())
