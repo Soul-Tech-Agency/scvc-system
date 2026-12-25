@@ -128,7 +128,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/harvest-records`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar outro" after "Registrar e adicionar outra carga" clears the form for another, opened on step 1; otherwise it goes to the colheitas, or to the plantio it was opened from.
+- "Registrar outro" after "Registrar e adicionar outra carga" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the colheitas, or to the plantio it was opened from.
 - Only registering takes a key; saving a change of a colheita keeps its answers.
 - A repeated one after "Registrar e adicionar outra carga" says "Este registro já tinha sido salvo. Nada foi duplicado. Formulário limpo para a próxima carga."
 - After a lost answer or an earlier record the colheitas, the costs of the plantios and the comparison are read again.

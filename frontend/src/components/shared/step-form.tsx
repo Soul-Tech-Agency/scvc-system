@@ -772,7 +772,7 @@ function StepFormSteps<
       setVisited(new Set());
       setIncomplete(new Set());
       setFurthest(0);
-      const openAt = withAnother ? await firstIncomplete(list) : 0;
+      const openAt = await firstIncomplete(list);
       setFurthest(openAt);
       setOpening(openAt);
       goTo(openAt, list, {

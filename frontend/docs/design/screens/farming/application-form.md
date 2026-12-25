@@ -224,7 +224,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/field-applications`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar outro" after "Registrar e repetir em outro talhão" clears the form for another, opened on step 1; otherwise it goes to the page of the application.
+- "Registrar outro" after "Registrar e repetir em outro talhão" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the page of the application.
 - A repeated one after "Registrar e repetir em outro talhão" says "Este registro já tinha sido salvo. Nada foi duplicado. Escolha o próximo talhão."
 - After a lost answer or an earlier record the applications are read again.
 

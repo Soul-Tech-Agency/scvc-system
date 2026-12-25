@@ -200,7 +200,7 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/movements`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the movements.
+- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the movements.
 - **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed movement loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the movement was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again. The repeated answer brings no negative balances, so nothing is said about the partner's balance.
 - When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.
 - After a lost answer or an earlier record the movements, the balances and the harvest costs are read again. "Disponível:" shows the new balance, but the harvests already in the form stay, also the suggested ones, so what goes again is the same movement.
