@@ -130,7 +130,7 @@ impl CategoryRepository for PgCategoryRepository {
                       WHERE company_id = $2 AND name = $3 AND deleted_at IS NULL)
                     THEN $3 || ' (sistema)' ELSE $3 END,
                     $4, $5, $6
-             ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING",
+             ON CONFLICT DO NOTHING",
         )
         .bind(category.id())
         .bind(category.company_id())
