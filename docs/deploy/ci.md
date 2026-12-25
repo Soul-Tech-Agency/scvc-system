@@ -9,7 +9,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test-part` (4 parts), `test`, `migration-gate` |
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
 | `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test-part` (whole workspace, 4 parts), `backend-test` |
-| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit` |
+| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit`, `credit-cards` |
 | `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -64,7 +64,7 @@ The job uploads `migration-gate-out/` (seed reports for both schemas, findings, 
 
 The script was exercised locally against Postgres 16 with a psql stand-in for sqlx-cli (upgrade from `1dcb6a30^`, 14 new migrations: passed; a migration dropping a column and rewriting a value: failed with both findings; an edited and a deleted migration, a stray file, an old version, a missing down and a folder outside `migrate()`: each failed; the seed-coverage step passed with 149 of 188 tables). Its first run with the real sqlx-cli is the first CI run.
 
-**The seed** (`.github/migration-gate/autoseed.sql`) is generated from the catalog of the base schema, so it follows the schema without upkeep. Each application table gets up to two rows: row 1 fills every column without a default (nullable ones too), row 2 only the `NOT NULL` ones (nullables stay `NULL`). All `company_id` columns hold one company. Values come from the column types, the literals in the table's `CHECK` constraints (filtered through the single-column checks), and common Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). Foreign keys take a row of the parent table, so children are seeded after their parents. Range-partitioned tables get an October 2026 partition named like the app's (`<table>_2026_10`). On the schema of 2026-11-27 it seeds 149 of 188 tables with 281 rows.
+**The seed** (`.github/migration-gate/autoseed.sql`) is generated from the catalog of the base schema, so it follows the schema without upkeep. Each application table gets up to two rows: row 1 fills every column without a default (nullable ones too), row 2 only the `NOT NULL` ones (nullables stay `NULL`). All `company_id` columns hold one company. Values come from the column types, the literals in the table's `CHECK` constraints (filtered through the single-column checks), and common Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). Foreign keys take a row of the parent table, so children are seeded after their parents; a nullable key to a table that can't be seeded stays `NULL`. Range-partitioned tables get an October 2026 partition named like the app's (`<table>_2026_10`). On the schema of 2026-11-27 it seeds 149 of 188 tables with 281 rows.
 
 **Gaps** (known, not hidden):
 
@@ -88,6 +88,8 @@ Vitest in CI:
 - **Workers.** `vitest.config.mts` switches on `CI` (GitHub sets `CI=true`): `pool: "forks"`, `maxWorkers: 2` (one per vCPU of the 2 vCPU runner), `isolate: true`. Locally, without `CI`, Vitest keeps its defaults (one worker per CPU).
 - **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
 - **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
+
+The credit card specs (`finance-credit-cards.spec.ts`, and the credit card test of `real-backend-cards.spec.ts`) skip themselves while `CREDIT_CARDS_OFFERED` is false. `pnpm exec playwright test --config playwright.credit-cards.config.ts` builds the app with it on (`E2E_CREDIT_CARDS=on`, read by `next.config.ts`; never set in a deploy) and runs them at 360 px and on a computer. The job `credit-cards` of `e2e-nightly.yml` runs it, without the shared build cache. `finance-screens.spec.ts` checks, in the normal production build, that they are off.
 
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
 

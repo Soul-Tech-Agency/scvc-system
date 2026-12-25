@@ -82,9 +82,9 @@ function watch(page: Page): Seen {
     if (path === "/uploads") {
       const body = (await response.json()) as { data?: { id: string } };
       seen.opened.push({ status: response.status(), id: body.data?.id ?? "" });
-    } else if (/\/(documents|attachments|replace)$/.test(path)) {
+    } else if (/\/(documents|attachments|replace|files)$/.test(path)) {
       const sent = request.postDataBuffer()?.toString("latin1") ?? "";
-      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('name="upload_id"'), name: /name="file_name"\r\n\r\n([^\r]*)/.exec(sent)?.[1] });
+      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('upload_id"'), name: /name="file_name"\r\n\r\n([^\r]*)/.exec(sent)?.[1] });
     }
   });
   return seen;
@@ -183,6 +183,51 @@ test.describe("#81 files sent in parts against the real API", () => {
     const { data } = JSON.parse(seen.targets[0].body) as { data: Json };
     expect(data).toMatchObject({ size_bytes: file.buffer.length, original_name: "contrato.pdf" });
     expect(await stored(session, `/contracts/${contract}/attachments/${data.id as string}`)).toBe(digest(file));
+  });
+
+  test("a file of a task: cut by the network, resumed after a reload, then removed", async ({ page }) => {
+    const session = await owner(page);
+    const area = await created(session, "/areas", { name: "Pátio E2E" });
+    const me = await call(session, "get", "/me");
+    const task = await created(session, "/tasks", { title: "Trocar a correia", area_id: area, responsible_ids: [me.data.id] });
+    const seen = watch(page);
+    await open(page, `/tarefas/${task}`);
+    const file = pdf("orcamento.pdf", 5);
+    let cut = true;
+    await page.route(`${API_URL}/uploads/*/parts/*`, async (route) => {
+      const part = Number(new URL(route.request().url()).pathname.split("/").at(-1));
+      if (cut && part > 2 && route.request().method() === "PUT") await route.abort("connectionreset");
+      else await route.continue();
+    });
+    const files = page.getByRole("region", { name: "Arquivos" });
+    await files.locator("input[type=file]").setInputFiles(file);
+    await expect(files.getByRole("button", { name: /Tentar de novo/ }).first()).toBeVisible({ timeout: 60_000 });
+    expect(seen.parts.filter((one) => one.status === 200).map((one) => one.number).sort()).toEqual([1, 2]);
+    expect(seen.targets).toEqual([]);
+
+    cut = false;
+    await page.reload();
+    await waitForHydration(page);
+    const [first] = seen.opened;
+    await files.locator("input[type=file]").setInputFiles(file);
+    await expect.poll(() => seen.targets.length, { timeout: 60_000 }).toBe(1);
+    expect(seen.opened.at(-1)).toEqual({ status: 200, id: first.id });
+    expect(seen.parts.filter((one) => one.status === 200).map((one) => one.number).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(seen.targets[0].status, seen.targets[0].body).toBe(201);
+    expect(seen.targets[0].file, "the route got the upload, not the file").toBe(false);
+    const { data } = JSON.parse(seen.targets[0].body) as { data: Json };
+    expect(data).toMatchObject({ kind: "pdf", name: "orcamento.pdf", size_bytes: file.buffer.length });
+    const address = `/tasks/${task}/files/${data.id as string}`;
+    expect(await stored(session, address)).toBe(digest(file));
+
+    await files.getByRole("button", { name: "Ações do arquivo orcamento.pdf" }).click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    const question = page.getByRole("alertdialog", { name: "Remover o arquivo “orcamento.pdf”?" });
+    const gone = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith(address));
+    await question.getByRole("button", { name: "Remover" }).click();
+    expect((await gone).status()).toBe(204);
+    await expect(files.getByText("orcamento.pdf")).toHaveCount(0);
+    expect((await call(session, "get", address)).status).toBe(404);
   });
 
   test("signed copies of a partner contract and of a service contract", async ({ page }) => {

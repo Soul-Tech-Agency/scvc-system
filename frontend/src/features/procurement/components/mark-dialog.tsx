@@ -90,10 +90,10 @@ function MarkForm({ request, quote, changes, onDone, onClose, onRefresh }: Props
       <ChangedAlert changes={changes} />
       <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>
           {BACK_LABEL}
         </Button>
-        <SubmitButton pendingLabel="Escolhendo…" className="max-sm:h-11">
+        <SubmitButton pendingLabel="Escolhendo…">
           Escolher esta
         </SubmitButton>
       </DialogFooter>

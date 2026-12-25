@@ -8,8 +8,9 @@ use crate::enterprise::value_objects::card_number::{
 };
 use crate::enterprise::value_objects::text::{CARD_BRAND, NAME};
 
-/// A debit card of the company (ADR 0053 D2). It holds no money: what it pays leaves its bank
-/// account.
+/// A card of the company (ADR 0053 D2). A debit card holds no money: what it pays leaves its bank
+/// account. A credit card's name is its own account's, and its bank account is the one that pays
+/// the bills.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     id: Uuid,
@@ -57,7 +58,8 @@ fn written_brand(text: &str) -> Result<String, DomainError> {
 }
 
 impl Card {
-    pub fn debit(
+    pub fn new(
+        kind: CardKind,
         company_id: Uuid,
         name: &str,
         brand: &str,
@@ -67,7 +69,7 @@ impl Card {
         Ok(Self {
             id: Uuid::now_v7(),
             company_id,
-            kind: CardKind::Debit,
+            kind,
             name: written_name(name)?,
             brand: written_brand(brand)?,
             last_digits: LastDigits::new(last_digits)?,
@@ -183,8 +185,16 @@ mod tests {
     #[test]
     fn a_full_number_is_refused_in_each_name_and_each_change() {
         let account = Uuid::now_v7();
-        let new =
-            |name: &str, brand: &str| Card::debit(Uuid::now_v7(), name, brand, "0000", account);
+        let new = |name: &str, brand: &str| {
+            Card::new(
+                CardKind::Debit,
+                Uuid::now_v7(),
+                name,
+                brand,
+                "0000",
+                account,
+            )
+        };
 
         assert_eq!(field_of(new(NUMBER, "Bandeira").unwrap_err()), "name");
         assert_eq!(field_of(new("Cartão", NUMBER).unwrap_err()), "brand");

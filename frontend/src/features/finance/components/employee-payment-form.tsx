@@ -43,7 +43,7 @@ import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
@@ -433,8 +433,7 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
   const accounts = useAccounts(undefined, { enabled: canReadAccounts && paid });
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === values.paidAccount) ?? null;
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(

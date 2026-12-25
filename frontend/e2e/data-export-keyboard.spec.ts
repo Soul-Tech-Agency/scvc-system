@@ -52,7 +52,7 @@ test.describe("company data exports, keyboard", () => {
     expect(back).toBeGreaterThanOrEqual(0);
     expect(crumb).toBeGreaterThan(back);
     expect(stops.length - 1).toBeGreaterThan(crumb);
-    expect(stops.filter((stop) => stop.startsWith("button:") && !stop.includes("Luan"))).toEqual([]);
+    expect(stops.filter((stop) => stop.startsWith("button:") && !stop.includes("Lauro"))).toEqual([]);
 
     const download = page.waitForEvent("download");
     await page.keyboard.press("Enter");
@@ -96,7 +96,7 @@ test.describe("company data exports, keyboard", () => {
   }) => {
     await openExports(page, { presence: reply(exportsPage([ready])) });
     await expect(page.getByRole("link", { name: DOWNLOAD_NAME })).toBeVisible();
-    const trigger = page.getByRole("button", { name: "Luan" });
+    const trigger = page.getByRole("button", { name: "Lauro" });
 
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -117,7 +117,7 @@ test.describe("company data exports, keyboard", () => {
       presence: reply(exportsPage([ready])),
       list: reply(exportsPage([anExpiredExport()])),
     });
-    const trigger = page.getByRole("button", { name: "Luan" });
+    const trigger = page.getByRole("button", { name: "Lauro" });
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Dados exportados" })).toBeVisible();
@@ -126,7 +126,7 @@ test.describe("company data exports, keyboard", () => {
 
     await expect(page).toHaveURL(EXPORTS_PATH);
     await expect(page.getByText("Expirado")).toBeVisible();
-    await page.getByRole("button", { name: "Luan" }).click();
+    await page.getByRole("button", { name: "Lauro" }).click();
     await expect(page.getByRole("menuitem", { name: "Meu perfil" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Dados exportados" })).toHaveCount(0);
   });

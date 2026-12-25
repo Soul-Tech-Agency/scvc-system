@@ -8,7 +8,10 @@ import { aPartnerListItem, pageOf } from "@/test/factories";
 import { wcagViolations } from "./support/axe";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
-const accounts = Array.from({ length: 12 }, (_, index) => anAccount({ id: `a${index}`, name: `Conta ${index + 1}` }));
+const accounts = [
+  ...Array.from({ length: 12 }, (_, index) => anAccount({ id: `a${index}`, name: `Conta ${index + 1}` })),
+  aCashBox({ id: "a12", name: "Caixa da balança", balance: 0 }),
+];
 
 async function open(page: Page, path: string, width = 360, height = 700) {
   await page.setViewportSize({ width, height });
@@ -180,7 +183,7 @@ test.describe("the phone's bottom bar", () => {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;
       }, text);
-      await page.getByRole("button", { name: "Ações da conta Conta 1", exact: true }).click();
+      await page.getByRole("button", { name: "Ações da conta Caixa da balança" }).click();
       await page.getByRole("menuitem", { name: "Remover" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
       const toast = page.locator("[data-sonner-toast]");

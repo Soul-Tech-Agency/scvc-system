@@ -36,6 +36,7 @@ test("registers a task in two steps and lands on it, accessible at every width",
       return { status: 201, body: { data: created } };
     },
     "GET /tasks/*": () => ({ status: 200, body: { data: created } }),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
     "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
   });
   await page.goto("/tarefas/nova");

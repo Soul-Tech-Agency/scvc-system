@@ -4,6 +4,7 @@ use chrono::Utc;
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::board_price_repository::BoardPriceFilter;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
@@ -12,6 +13,7 @@ use crate::application::usecases::settings::{Shareholder, shareholders};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -69,6 +71,9 @@ pub struct ServiceClientGrain {
 pub struct ReceivingCapacity {
     pub accounts: Vec<AccountBalance>,
     pub cash: i64,
+    /// `cash` = `cash_in_accounts` - `cash_on_cards`, both only for who has `account:read`.
+    pub cash_in_accounts: Option<i64>,
+    pub cash_on_cards: Option<i64>,
     pub receivable_titles: i64,
     pub contracts_to_deliver: i64,
     pub receivable: i64,
@@ -116,8 +121,28 @@ impl ReceivingCapacityUseCase {
         let now = Utc::now();
         let today = calendar::today();
 
-        let accounts = self.accounts(company_id).await?;
-        let cash = sum(accounts.iter().map(|account| account.balance))?;
+        let views = self.accounts(company_id).await?;
+        let on_cards = sum(views
+            .iter()
+            .filter(|view| view.account.kind() == AccountKind::Card)
+            .map(|view| (-view.balance).max(0)))?;
+        let in_accounts = sum(views
+            .iter()
+            .filter(|view| !view.has_bills)
+            .map(|view| match view.account.kind() {
+                AccountKind::Card => view.balance.max(0),
+                AccountKind::Bank | AccountKind::Cash => view.balance,
+            }))?;
+        let cash = sum([in_accounts, -on_cards].into_iter())?;
+        let reads_accounts = actor.has("account:read");
+        let accounts = views
+            .into_iter()
+            .map(|view| AccountBalance {
+                account_id: view.account.id(),
+                account_name: view.account.name().to_string(),
+                balance: view.balance,
+            })
+            .collect();
         let sale_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Sale)
             .await?;
@@ -283,6 +308,8 @@ impl ReceivingCapacityUseCase {
             data: ReceivingCapacity {
                 accounts,
                 cash,
+                cash_in_accounts: reads_accounts.then_some(in_accounts),
+                cash_on_cards: reads_accounts.then_some(on_cards),
                 receivable_titles,
                 contracts_to_deliver,
                 receivable,
@@ -345,17 +372,13 @@ impl ReceivingCapacityUseCase {
         Ok(list)
     }
 
-    async fn accounts(&self, company_id: Uuid) -> Result<Vec<AccountBalance>, UseCaseError> {
+    async fn accounts(&self, company_id: Uuid) -> Result<Vec<AccountView>, UseCaseError> {
         let mut all = Vec::new();
         for number in 1.. {
             let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
             let found = self.repositories.accounts.list(company_id, &page).await?;
             let last = found.items.is_empty();
-            all.extend(found.items.into_iter().map(|view| AccountBalance {
-                account_id: view.account.id(),
-                account_name: view.account.name().to_string(),
-                balance: view.balance,
-            }));
+            all.extend(found.items);
             if last || all.len() as i64 >= found.total {
                 break;
             }

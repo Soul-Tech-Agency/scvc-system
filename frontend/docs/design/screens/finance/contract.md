@@ -75,7 +75,7 @@ Desktop, a sale contract a fixar, open, with one link:
 |   Coberto             500,00 de 10.000,00 sc     [barra]                     |
 |                                                                              |
 | Corretor e comissão                                                          |
-|   Corretor            Vinicius                                               |
+|   Corretor            Valdemar                                               |
 |   Comissão            R$ 0,10 por saca de cada venda                         |
 |   Pagamento ao corretor  [Sem data]  [ Definir a data de pagamento ]         |
 |   Comissões ganhas    R$ 95,75                                               |

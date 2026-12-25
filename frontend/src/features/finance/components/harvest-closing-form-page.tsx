@@ -192,7 +192,7 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
         const all = included.length === total;
         return (
           <div className="flex flex-col gap-2">
-            <div className="rounded-lg border">
+            <div className="surface">
               <Table className={STACKED}>
                 <caption className="sr-only">{`Cargas recusadas por falta de saldo, de ${name}`}</caption>
                 <TableHeader>
@@ -516,12 +516,12 @@ function ConfirmClosing({
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{refusal.message}</p>
               {refusal.kind === "closed" && canReadReports && closingId ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                <Button asChild variant="outline" className="text-foreground">
                   <Link href={harvestClosingPath(closingId)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
                 </Button>
               ) : null}
               {refusal.kind === "conflict" && canReadHarvests ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                <Button asChild variant="outline" className="text-foreground">
                   <Link href={harvestPath(preview.harvest_id)}>{HARVEST_CLOSING_FORM_TEXTS.viewHarvest}</Link>
                 </Button>
               ) : null}
@@ -529,7 +529,7 @@ function ConfirmClosing({
           </Alert>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending} className="max-sm:h-11">
+          <AlertDialogCancel disabled={pending}>
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </AlertDialogCancel>
           <PendingButton
@@ -537,7 +537,6 @@ function ConfirmClosing({
             pending={pending}
             pendingLabel={HARVEST_CLOSING_FORM_TEXTS.pending}
             disabled={blocked}
-            className="max-sm:h-11"
             onClick={() => void confirm()}
           >
             {HARVEST_CLOSING_FORM_TEXTS.submit}
@@ -725,12 +724,12 @@ function ClosingForm({
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:flex-1"
+            className="max-md:flex-1"
             onClick={() => (canReadHarvests ? router.push(harvestPath(preview.harvest_id)) : router.back())}
           >
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </Button>
-          <Button type="submit" className="max-md:h-11 max-md:flex-1">
+          <Button type="submit" className="max-md:flex-1">
             {HARVEST_CLOSING_FORM_TEXTS.submit}
           </Button>
         </div>
@@ -780,7 +779,7 @@ function AlreadyClosed({ message, harvestId }: { message: string; harvestId: str
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
         {canReadReports && latest?.status === "closed" ? (
-          <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+          <Button asChild variant="outline" className="text-foreground">
             <Link href={harvestClosingPath(latest.id)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
           </Button>
         ) : null}

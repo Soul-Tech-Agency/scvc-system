@@ -9,6 +9,7 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{CARD_ACCOUNT_CHANGED, CARD_GONE};
+use crate::application::usecases::card::has_bills;
 use crate::application::usecases::{LabelIds, Repositories, conflict};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::card_kind::CardKind;
@@ -50,8 +51,10 @@ pub(super) async fn check_card(
         .cards
         .find(company_id, card_id)
         .await?
-        .filter(|view| view.card.kind() == CardKind::Debit)
         .ok_or(UseCaseError::NotFound("card"))?;
+    if view.card.kind() == CardKind::Credit {
+        return Err(has_bills());
+    }
     let debited = view.card.bank_account_id();
     if repositories
         .accounts

@@ -2,6 +2,7 @@ import { companyHeaders, createApiClient, API_BASE_URL, dataOf } from "@/lib/api
 import { singleUpload, uploadWithProgress, type UploadOptions, type UploadProgress } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
+import { MAX_DOCUMENTS } from "../lib/labels";
 import type { DocumentPaths } from "./paths";
 import type {
   CreateDocumentInput,
@@ -25,6 +26,20 @@ type SendOptions = Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "c
 export async function fetchTitleDocuments(titleId: string, signal?: AbortSignal, companyId?: string): Promise<TitleDocuments> {
   return dataOf(
     await documentsApi.GET("/titles/{id}/documents", { params: { path: { id: titleId } }, signal, headers: companyHeaders(companyId) }),
+  ).data;
+}
+
+export async function fetchCardBillPaymentDocuments(
+  paymentId: string,
+  signal?: AbortSignal,
+  companyId?: string,
+): Promise<FinanceDocument[]> {
+  return dataOf(
+    await documentsApi.GET("/documents", {
+      params: { query: { card_bill_payment_id: paymentId, per_page: MAX_DOCUMENTS } },
+      signal,
+      headers: companyHeaders(companyId),
+    }),
   ).data;
 }
 

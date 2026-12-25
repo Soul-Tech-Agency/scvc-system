@@ -299,7 +299,7 @@ function ItemCard({
   }
 
   return (
-    <li aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+    <li aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 surface p-4">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 id={headingId} tabIndex={-1} className="font-semibold wrap-anywhere focus-visible:outline-none">
@@ -324,21 +324,20 @@ function ItemCard({
       {request.expense ? <ExpenseLine request={request} /> : null}
       <div className="flex flex-wrap gap-2 empty:hidden max-md:flex-col">
         {step && "href" in step ? (
-          <Button asChild variant={isPrimary ? "default" : "outline"} className="max-md:h-11">
+          <Button asChild variant={isPrimary ? "default" : "outline"}>
             <Link href={step.href}>{step.label}</Link>
           </Button>
         ) : step ? (
           <Button
             type="button"
             variant={isPrimary ? "default" : "outline"}
-            className="max-md:h-11"
             onClick={() => open({ kind: "buy", face: step.face, quote: step.quote })}
           >
             {step.label}
           </Button>
         ) : null}
         {rights.add && (editable || request.status === "waiting") ? (
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => open({ kind: "add" })}>
+          <Button type="button" variant="outline" onClick={() => open({ kind: "add" })}>
             Adicionar cotação
           </Button>
         ) : null}
@@ -443,7 +442,7 @@ export function TaskQuotes({
   };
 
   const addButton = (label: string) => (
-    <Button type="button" variant="outline" className="self-start max-md:h-11 max-md:w-full" onClick={() => setAdding(true)}>
+    <Button type="button" variant="outline" className="self-start max-md:w-full" onClick={() => setAdding(true)}>
       {label}
     </Button>
   );
@@ -454,7 +453,7 @@ export function TaskQuotes({
         Cotações
       </h2>
       {isEmpty ? (
-        <div className="flex flex-col gap-3 rounded-lg border p-4">
+        <div className="flex flex-col gap-3 surface p-4">
           <p className="text-muted-foreground">{INVITE}</p>
           {addButton("Adicionar cotação")}
         </div>

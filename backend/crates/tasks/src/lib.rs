@@ -12,8 +12,10 @@ pub use application::ports::member_directory::{MemberDirectory, Person};
 pub use application::queries::task::{TaskResponsible, TaskSummary};
 pub use infra::database::export::export_company_page;
 pub use infra::database::queries::{find_task_responsibles, find_task_summaries};
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
+pub use infra::task_file_precheck;
 
 pub const PERMISSIONS: &[&str] = &[
     "sector:create",

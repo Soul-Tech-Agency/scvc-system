@@ -530,6 +530,8 @@ Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("A
 
 O serviço `backup-files` (imagem `rclone/rclone`) lê o bucket da API (`S3_BUCKET`; por padrão no RustFS, pela rede interna) e todo dia, às `BACKUP_FILES_TIME` (UTC), sincroniza uma cópia criptografada em `files/current/`. Um arquivo que foi apagado ou substituído desde a última cópia não some: a versão antiga é movida para `files/deleted/<data e hora da cópia>/` e fica lá por `BACKUP_FILES_KEEP_DAYS` dias (30). Cada execução deixa um marcador em `files/runs/`. O conteúdo é criptografado pelo `crypt` do rclone (XSalsa20-Poly1305, autenticado; a chave vem da `BACKUP_FILES_ENCRYPTION_PASSPHRASE`); os **nomes** ficam legíveis, com `.bin` no fim. Os nomes são ids gerados pelo sistema (`modulo/<id da empresa>/<id do arquivo>`), sem dados pessoais.
 
+A pasta `upload/` do bucket fica **fora da cópia**: ali só há os pedaços temporários dos arquivos que ainda estão sendo enviados, e o sistema os apaga em cerca de 24 horas (o arquivo pronto é gravado na pasta do seu módulo, que é copiada). Se entrassem na cópia, os pedaços apagados de um dia para o outro contariam como remoções, poderiam passar do limite de `BACKUP_FILES_MAX_DELETE_PERCENT` e parar a cópia de todos os arquivos. Por isso a contagem das remoções também ignora `upload/`, no bucket e na cópia, e o que uma versão anterior tenha copiado para `files/current/upload/` fica como está. Depois de restaurar tudo, quem estava no meio de um envio envia o arquivo de novo.
+
 O `backup-files` não mexe em nada e grava `files/runs/<data>.failed` quando:
 
 - não consegue listar o bucket de origem (RustFS fora do ar, chave errada) ou a cópia;

@@ -22,7 +22,7 @@ describe("TicketPage of a manual ticket", () => {
     renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Ticket M-12" })).toBeInTheDocument();
-    expect(screen.getByText(/Lançado manualmente por Luan Dias em 15\/12\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Lançado manualmente por Lauro Tavares em 15\/12\/2026/)).toBeInTheDocument();
     expect(screen.getAllByText("Manual").length).toBeGreaterThan(0);
     const section = screen.getByRole("region", { name: "Lançamento manual" });
     expect(within(section).getByText("Outro: Balança sem energia desde cedo")).toBeInTheDocument();

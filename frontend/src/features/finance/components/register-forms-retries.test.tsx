@@ -18,6 +18,7 @@ import {
   choose,
   describeConfirmedRetries,
   describeRegisterRetries,
+  expectTrailWithoutLink,
   finished,
   formAlert,
   lose,
@@ -63,6 +64,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  renderPage,
   serveAccounts,
   serveBoardPrices,
   serveCategories,
@@ -262,6 +264,18 @@ afterEach(() => vi.restoreAllMocks());
 
 describeRegisterRetries(CASES);
 describeConfirmedRetries(purchase);
+
+describe("the purchase while its contract loads", () => {
+  it("shows the list as text to who can't open it", async () => {
+    server.use(http.get("/contracts/{id}", () => new Promise<never>(() => undefined)));
+    renderPage(<PurchaseFormPage />, {
+      membership: restrictedTo("purchase:create", "contract:read"),
+      searchParams: `?contrato=${SALE_CONTRACT_ID}`,
+    });
+    expect(await screen.findByText("Carregando…")).toBeInTheDocument();
+    expectTrailWithoutLink("Compras de grão");
+  });
+});
 
 describe("values read again after a lost answer", () => {
   it("keeps the suggested harvest of the purchase when the balances change", async () => {

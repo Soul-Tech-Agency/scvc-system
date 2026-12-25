@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
+
 import { randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
@@ -138,4 +140,71 @@ test("pays a bill with a debit card: the money leaves its account once, and come
   expect(await call<Entry[]>(world, "get", "/transactions?per_page=100")).toEqual([]);
   const reopened = await call<Bill>(world, "get", `/titles/${bill.id}`);
   expect(reopened).toMatchObject({ status: "open", open_amount: 20_000, settlements: [] });
+});
+
+test("buys with a credit card in installments, pays a bill and undoes the payment", async ({ page }) => {
+  test.skip(!CREDIT_CARDS_OFFERED, "Credit cards are not offered yet.");
+  test.setTimeout(180_000);
+  const world = await setup(page);
+  const bank = await registerBank(world, "Banco Exemplo", "10");
+  const categories = await call<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
+  const title = await call<Bill>(world, "post", "/titles", {
+    kind: "payable",
+    description: BILL,
+    category_id: categories.find((category) => category.name === "Energia")?.id,
+    installments: [{ due_on: "2026-12-10", amount: 20_000 }],
+  });
+
+  await page.goto("/financeiro/contas/cartoes/novo");
+  await waitForHydration(page);
+  await page.getByRole("radio", { name: "Cartão de crédito" }).click();
+  await page.getByRole("textbox", { name: "Nome" }).fill("Cartão Exemplo");
+  await page.getByRole("textbox", { name: "Bandeira" }).fill("Bandeira Exemplo");
+  await page.getByRole("textbox", { name: "4 últimos dígitos" }).fill("0000");
+  await page.getByRole("combobox", { name: "Conta que paga a fatura" }).click();
+  await page.getByRole("option", { name: /^Banco Exemplo/ }).click();
+  await page.getByRole("textbox", { name: "Dia de fechamento" }).fill("25");
+  await page.getByRole("textbox", { name: "Dia de vencimento" }).fill("5");
+  await page.getByRole("button", { name: "Cadastrar cartão" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cadastrar cartão" }).click();
+  await expect(page.getByText("Cartão cadastrado.")).toBeVisible();
+
+  await page.goto(`/financeiro/contas-a-pagar/${title.id}`);
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Dar baixa" }).first().click();
+  const purchase = page.getByRole("dialog");
+  await purchase.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await purchase.getByRole("textbox", { name: "Parcelas no cartão" }).fill("2");
+  await expect(purchase.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(2);
+  await purchase.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(page.getByText("Baixa registrada.")).toBeVisible();
+  expect((await balances(world))[bank.name]).toBe(100_000);
+  expect(await call<Bill>(world, "get", `/titles/${title.id}`)).toMatchObject({ status: "settled", open_amount: 0 });
+
+  const cards = await call<{ id: string }[]>(world, "get", "/cards?per_page=100");
+  const readBills = async () => {
+    const bills = await call<{ id: string; due_on: string; open_amount: number }[]>(world, "get", `/cards/${cards[0].id}/bills?per_page=100`);
+    return bills.filter((bill) => bill.open_amount > 0).sort((a, b) => a.due_on.localeCompare(b.due_on));
+  };
+  const bills = await readBills();
+  expect(bills.map((bill) => bill.open_amount)).toEqual([10_000, 10_000]);
+
+  await page.goto("/financeiro/contas-a-pagar");
+  await expect(page.getByRole("link", { name: /^Fatura Cartão Exemplo/ }).filter({ visible: true })).toHaveCount(2);
+  await page.goto(`/financeiro/contas-a-pagar/faturas/${bills[0].id}`);
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Pagar fatura" }).click();
+  const payment = page.getByRole("dialog", { name: "Pagar fatura" });
+  await expect(payment.getByRole("combobox", { name: "Pagar com" })).toContainText(bank.name);
+  await payment.getByRole("button", { name: "Pagar fatura" }).click();
+  await expect(page.getByText("Pagamento da fatura registrado.")).toBeVisible();
+  expect((await balances(world))[bank.name]).toBe(90_000);
+  expect(await readBills()).toHaveLength(1);
+
+  await page.getByRole("button", { name: /^Estornar o pagamento de/ }).filter({ visible: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Estornar" }).click();
+  await expect(page.getByText("Pagamento estornado.")).toBeVisible();
+  expect((await balances(world))[bank.name]).toBe(100_000);
+  expect(await readBills()).toHaveLength(2);
 });

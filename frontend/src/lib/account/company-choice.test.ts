@@ -32,7 +32,7 @@ describe("entryAfterLogin", () => {
 describe("switchActiveCompany", () => {
   it("stores the company and forgets the data of the previous one, keeping the account's", () => {
     const client = new QueryClient();
-    client.setQueryData(accountKeys.me(), { name: "Luan" });
+    client.setQueryData(accountKeys.me(), { name: "Lauro" });
     client.setQueryData(accountKeys.companies(), [first, second]);
     client.setQueryData(["partners", { page: 1 }], []);
     client.setQueryData(["company", "c1"], first);
@@ -40,7 +40,7 @@ describe("switchActiveCompany", () => {
     switchActiveCompany(client, "c2");
 
     expect(getActiveCompanyId()).toBe("c2");
-    expect(client.getQueryData(accountKeys.me())).toEqual({ name: "Luan" });
+    expect(client.getQueryData(accountKeys.me())).toEqual({ name: "Lauro" });
     expect(client.getQueryData(accountKeys.companies())).toHaveLength(2);
     expect(client.getQueryData(["partners", { page: 1 }])).toBeUndefined();
     expect(client.getQueryData(["company", "c1"])).toBeUndefined();

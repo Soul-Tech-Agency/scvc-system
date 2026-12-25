@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   FREIGHT_ID,
   INPUT_PURCHASE_ID,
@@ -71,7 +72,7 @@ function handlers({ word, long }: Dataset): Handlers {
   const freight = aFreight({ carrier_name: word });
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: accounts[0] } }),
     "GET /categories": () => ({
       status: 200,
