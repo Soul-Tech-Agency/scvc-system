@@ -22,19 +22,21 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyDataCounts, RepositoryError> {
-        let (scales, tickets, participant_aliases, product_aliases, discount_aliases): (
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
+        let (
+            scales,
+            tickets,
+            participant_aliases,
+            product_aliases,
+            discount_aliases,
+            write_idempotency,
+        ): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM weighing.scales WHERE company_id = $1 AND kind = 'scale'),
                (SELECT count(*) FROM weighing.tickets WHERE company_id = $1),
                (SELECT count(*) FROM weighing.participant_aliases WHERE company_id = $1),
                (SELECT count(*) FROM weighing.product_aliases WHERE company_id = $1),
-               (SELECT count(*) FROM weighing.discount_aliases WHERE company_id = $1)",
+               (SELECT count(*) FROM weighing.discount_aliases WHERE company_id = $1),
+               (SELECT count(*) FROM weighing.write_idempotency WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -45,6 +47,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             participant_aliases,
             product_aliases,
             discount_aliases,
+            write_idempotency,
         })
     }
 
@@ -65,6 +68,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM weighing.discount_aliases WHERE company_id = $1",
             "DELETE FROM weighing.scales WHERE company_id = $1",
             "DELETE FROM weighing.manual_ticket_counters WHERE company_id = $1",
+            "DELETE FROM weighing.write_idempotency WHERE company_id = $1",
         ] {
             sqlx::query(statement)
                 .bind(company_id)

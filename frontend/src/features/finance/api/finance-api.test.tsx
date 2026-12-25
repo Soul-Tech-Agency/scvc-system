@@ -26,6 +26,7 @@ import {
   useAccounts,
   useRegisterAccount,
   useRemoveAccount,
+  useRestoreAccount,
   useTransfer,
   useUpdateAccount,
 } from "./accounts";
@@ -42,6 +43,7 @@ import {
   categoryKeys,
   financeAccountKeys,
   financeSettingsKeys,
+  removedAccountKeys,
   titleKeys,
   transactionKeys,
   withdrawalKeys,
@@ -173,6 +175,7 @@ describe("accounts api", () => {
       http.post("/accounts", ({ response }) => response(201).json({ data: anAccount() })),
       http.patch("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.delete("/accounts/{id}", ({ response }) => response(200).json({ data: anAccount() })),
+      http.post("/accounts/{id}/restore", ({ response }) => response(200).json({ data: anAccount() })),
       http.post("/accounts/{id}/transfer", ({ response }) =>
         response(201).json({
           data: { transfer_id: "t1", outgoing: aTransaction(), incoming: aTransaction() },
@@ -211,7 +214,12 @@ describe("accounts api", () => {
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveAccount(), { wrapper });
     await remove.result.current.mutateAsync("a1");
-    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists()]);
+    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists(), removedAccountKeys.all]);
+
+    invalidate.mockClear();
+    const restore = renderHook(() => useRestoreAccount(), { wrapper });
+    await restore.result.current.mutateAsync({ id: "a1", version: 1 });
+    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.all, transactionKeys.lists()]);
 
     invalidate.mockClear();
     const transfer = renderHook(() => useTransfer(), { wrapper });

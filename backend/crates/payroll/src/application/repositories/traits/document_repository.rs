@@ -16,13 +16,6 @@ pub trait DocumentRepository: Send + Sync {
         run_id: Uuid,
     ) -> Result<Vec<(RunDocument, Document)>, RepositoryError>;
 
-    async fn attach(
-        &self,
-        document: &Document,
-        link: &RunDocument,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
-
     /// Attaches the document unless the run already has the same bytes, checked and written under
     /// the run's lock. Answers the one already attached, or `None` when this one was.
     async fn attach_once(

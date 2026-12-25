@@ -946,12 +946,18 @@ impl DocumentRepository for FakeStore {
             .collect())
     }
 
-    async fn attach(
+    async fn attach_once(
         &self,
         document: &Document,
         link: &RunDocument,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
+        let attached = self.run_documents(link.company_id(), link.run_id()).await?;
+        if let Some(found) = attached.into_iter().find(|(_, stored)| {
+            stored.sha256() == document.sha256() && stored.purged_at().is_none()
+        }) {
+            return Ok(Some(found));
+        }
         let failure = *self.attach_failure.lock().unwrap();
         let down = || RepositoryError::Unexpected("the database is down".into());
         if failure == Some(AttachFailure::BeforeCommit) {
@@ -968,24 +974,8 @@ impl DocumentRepository for FakeStore {
         }
         match failure {
             Some(_) => Err(down()),
-            None => Ok(()),
+            None => Ok(None),
         }
-    }
-
-    async fn attach_once(
-        &self,
-        document: &Document,
-        link: &RunDocument,
-        action: &ActionPerformed,
-    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
-        let attached = self.run_documents(link.company_id(), link.run_id()).await?;
-        if let Some(found) = attached.into_iter().find(|(_, stored)| {
-            stored.sha256() == document.sha256() && stored.purged_at().is_none()
-        }) {
-            return Ok(Some(found));
-        }
-        self.attach(document, link, action).await?;
-        Ok(None)
     }
 
     async fn is_saved(

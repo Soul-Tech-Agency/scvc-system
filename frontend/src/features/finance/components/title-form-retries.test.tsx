@@ -13,7 +13,7 @@ import { aCompany, aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { titleKeys } from "../api/keys";
 import { INCOME_ID, PARTNER_ID, TITLE_ID, aCategory, aTitle } from "../test/factories";
@@ -57,13 +57,14 @@ function serveTitles() {
   return world;
 }
 
-function open(kind: "payable" | "receivable" = "payable") {
+function open(kind: "payable" | "receivable" = "payable", membership?: ReturnType<typeof restrictedTo>) {
   return renderInCompany(
     <NuqsTestingAdapter searchParams={`?parceiro=${PARTNER_ID}`} hasMemory>
       <TitleCreatePage kind={kind} />
     </NuqsTestingAdapter>,
     {
       company: aCompany({ id: "c1" }),
+      membership,
       userId: "u1",
       queryClient: createQueryClient({ onUnauthenticated: () => undefined }),
     },
@@ -280,6 +281,17 @@ describe("TitleCreatePage: sending again", () => {
     expect(world.sent[1].key).toBe(world.sent[0].key);
     expect(world.sent[2].key).not.toBe(world.sent[0].key);
     expect(world.saved.size).toBe(2);
+  });
+
+  it("offers no list to who can't open it", async () => {
+    const world = serveTitles();
+    world.resent = true;
+    open("payable", restrictedTo("title:create", "partner:read", "category:read"));
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Ver contas a pagar/ })).not.toBeInTheDocument();
   });
 
   it("keeps 'cadastrar outra' when registering as new", async () => {

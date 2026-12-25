@@ -381,6 +381,7 @@ function PurchaseForm({
   const canReadBoardPrices = useCan("board_price:read");
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
+  const canReadPurchases = useCan("purchase:read");
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -617,7 +618,7 @@ function PurchaseForm({
       if (confirmed.current === typed) await saveConfirmed();
       else {
         await save(valid).catch((refusal: unknown) => {
-          if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
+          if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
           return negativeBalance.ask(refusal, saveConfirmed);
         });
       }
@@ -707,7 +708,7 @@ function PurchaseForm({
       </p>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} errorSummary className="gap-6">
         <EarlierRecordActions
-          href={COMMERCIAL_PATHS.purchases}
+          href={canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined}
           label="Ver compras de grão"
           onRegisterAsNew={() => {
             renewKey();

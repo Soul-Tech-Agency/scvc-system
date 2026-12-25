@@ -225,6 +225,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const update = useUpdateTitle(current?.id ?? "");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
+  const canReadTitles = useCan("title:read");
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
@@ -410,7 +411,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           )
         ) : null}
         <EarlierRecordActions
-          href={titleListPath(kind)}
+          href={canReadTitles ? titleListPath(kind) : undefined}
           label={`Ver ${kindTexts.listLower}`}
           onRegisterAsNew={() => {
             renewKey();

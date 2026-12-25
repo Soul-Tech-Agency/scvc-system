@@ -587,6 +587,7 @@ function EmployeePaymentForm() {
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
+  const canReadPayments = useCan("employee_payment:read");
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -670,7 +671,7 @@ function EmployeePaymentForm() {
     setRepeatAnother(false);
     if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
-    const duplicate = alreadySaved ? null : (saved.salary_duplicate ?? null);
+    const duplicate = saved.salary_duplicate ?? null;
     const doneText = salaryDuplicateDone(duplicate);
     if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
@@ -687,7 +688,13 @@ function EmployeePaymentForm() {
       return;
     }
     const kept = form.getValues();
-    announcement.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : doneText} Formulário limpo.`;
+    announcement.current = [
+      alreadySaved ? ALREADY_SAVED_MESSAGE : null,
+      !alreadySaved || duplicate ? doneText : null,
+      "Formulário limpo.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     form.reset(defaultsOf(today, month, kept));
     kindTouched.current = true;
     monthTouched.current = true;
@@ -727,7 +734,7 @@ function EmployeePaymentForm() {
       render: ({ goToStep }) => (
         <>
           <EarlierRecordActions
-            href={OPERATION_PATHS.employeePayments}
+            href={canReadPayments ? OPERATION_PATHS.employeePayments : undefined}
             label="Ver pagamentos a funcionários"
             onRegisterAsNew={() => {
               renewKey();
@@ -749,6 +756,7 @@ function EmployeePaymentForm() {
         mode="steps"
         formId={FORM_ID}
         draftVersion={DRAFT_VERSION}
+        filledByForm={["kind", "month", "category", "paidAccount"]}
         submitLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.submit}
         pendingLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.pending}
         onSubmit={onSubmit}

@@ -9,20 +9,28 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::sharing::SharingState;
 use super::transaction::TransactionData;
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::usecases::account::BankInput;
 use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
 use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
+use crate::application::usecases::account::list_removed::{
+    ListRemovedAccountsRequest, ListRemovedAccountsUseCase,
+};
 use crate::application::usecases::account::purge::{PurgeAccountRequest, PurgeAccountUseCase};
 use crate::application::usecases::account::register::{
     RegisterAccountRequest, RegisterAccountUseCase,
 };
 use crate::application::usecases::account::remove::{RemoveAccountRequest, RemoveAccountUseCase};
+use crate::application::usecases::account::restore::{
+    RestoreAccountRequest, RestoreAccountUseCase,
+};
 use crate::application::usecases::account::transfer::{
     TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
 };
 use crate::application::usecases::account::update::{UpdateAccountRequest, UpdateAccountUseCase};
+use crate::application::usecases::sharing::Sharing;
 use crate::enterprise::entities::account::Account;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -183,6 +191,31 @@ pub struct AccountDetailBody {
 pub struct AccountListBody {
     data: Vec<AccountData>,
     meta: PageMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountData {
+    #[serde(flatten)]
+    account: AccountData,
+    /// The version `POST /accounts/{id}/restore` expects
+    #[schema(example = 1)]
+    version: i64,
+    /// Whether it was offered to another company when it was removed; the restore withdraws that
+    #[schema(example = false)]
+    shared: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountListBody {
+    data: Vec<RemovedAccountData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreAccountBody {
+    #[schema(example = 1)]
+    version: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -390,6 +423,88 @@ pub async fn remove(
 ) -> Result<Json<AccountBody>, UseCaseError> {
     let response = RemoveAccountUseCase::new(finance.repositories.clone())
         .handle(&actor, RemoveAccountRequest { id })
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/removed",
+    operation_id = "finance_account_removed_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AccountListQuery),
+    responses(
+        (status = 200, description = "The company's removed accounts, the latest removed first, each with its balance and the version its restore expects", body = RemovedAccountListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_removed(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AccountListQuery>,
+) -> Result<Json<RemovedAccountListBody>, UseCaseError> {
+    let response = ListRemovedAccountsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListRemovedAccountsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(RemovedAccountListBody {
+        data: response
+            .data
+            .iter()
+            .map(|row| RemovedAccountData {
+                account: AccountData::from(&row.view),
+                version: row.view.account.version(),
+                shared: row.shared,
+            })
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/restore",
+    operation_id = "finance_account_restore",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The removed account's id")),
+    request_body = RestoreAccountBody,
+    responses(
+        (status = 200, description = "The account, back in the list with the transactions it had", body = AccountBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it isn't removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn restore(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RestoreAccountBody>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = RestoreAccountUseCase::new(Sharing::clone(&sharing))
+        .handle(
+            &actor,
+            RestoreAccountRequest {
+                id,
+                version: body.version,
+            },
+        )
         .await?;
     Ok(Json(AccountBody {
         data: AccountData::from(&response.data),

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
 use shared_kernel::{
     Actor, CallerKind, DomainError, RepositoryError, StockShortfall, UseCaseError,
@@ -46,6 +47,7 @@ pub struct RegisterMovementRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     pub lines: Vec<MovementLineInput>,
     pub confirm_negative_balance: bool,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterMovementResponse {
@@ -57,6 +59,8 @@ pub struct RegisterMovementResponse {
     /// (ADR 0013 D9). Without it the answer only says which balances went
     /// below zero.
     pub shows_balances: bool,
+    /// The movement an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterMovementUseCase {
@@ -312,9 +316,46 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
     ) -> Result<RegisterMovementResponse, UseCaseError> {
         actor.require("movement:create")?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+        if attempt.is_some() {
+            let destination = request.lines.get(1).and_then(|line| line.company_id);
+            if let Some(destination) = destination.filter(|id| *id != actor.company_id()) {
+                self.require_destination(actor, destination).await?;
+            }
+        }
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.movement_repository.find_attempt(attempt),
+            self.save(actor, request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let movement = self
+                    .movement_repository
+                    .find_by_id(actor.company_id(), id)
+                    .await?
+                    .filter(|movement| movement.reversed_by_id().is_none())
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, movement, Vec::new(), true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: RegisterMovementRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterMovementResponse, UseCaseError> {
         let confirm = request.confirm_negative_balance && may_confirm(actor, request.kind);
         let (movement, product) = self.prepare(actor, request, confirm).await?;
-        let company_id = actor.company_id();
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
@@ -327,10 +368,18 @@ impl RegisterMovementUseCase {
                 .collect(),
         };
         let own_stock = movement.first_line().owner_id().is_none();
-        let registration = self
-            .movement_repository
-            .register(std::slice::from_ref(&movement), None, &records)
-            .await?;
+        let registration = match attempt {
+            Some(attempt) => {
+                self.movement_repository
+                    .register_attempt(&movement, attempt, &records)
+                    .await?
+            }
+            None => {
+                self.movement_repository
+                    .register(std::slice::from_ref(&movement), None, &records)
+                    .await?
+            }
+        };
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
                 return Err(refusal(
@@ -342,12 +391,22 @@ impl RegisterMovementUseCase {
             }
             other => registered(other).map_err(|error| own_stock_message(error, own_stock))?,
         };
-        let movement = single(saved)?;
+        self.respond(actor, single(saved)?, negative_balances, false)
+            .await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        movement: Movement,
+        negative_balances: Vec<NegativeBalance>,
+        replayed: bool,
+    ) -> Result<RegisterMovementResponse, UseCaseError> {
         let labels = movement_labels(
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
-            company_id,
+            actor.company_id(),
             std::slice::from_ref(&movement),
         )
         .await?;
@@ -357,6 +416,7 @@ impl RegisterMovementUseCase {
             labels,
             negative_balances,
             shows_balances: actor.has("stock_balance:read"),
+            replayed,
         })
     }
 
@@ -721,7 +781,7 @@ impl RegisterMovementUseCase {
         Ok((movement, product))
     }
 
-    async fn check_destination_company(
+    async fn require_destination(
         &self,
         actor: &Actor,
         destination: Uuid,
@@ -734,6 +794,15 @@ impl RegisterMovementUseCase {
         {
             return Err(UseCaseError::Forbidden("movement:create"));
         }
+        Ok(())
+    }
+
+    async fn check_destination_company(
+        &self,
+        actor: &Actor,
+        destination: Uuid,
+    ) -> Result<(), UseCaseError> {
+        self.require_destination(actor, destination).await?;
         let documents = self
             .company_directory
             .documents(&[actor.company_id(), destination])
@@ -922,6 +991,7 @@ mod tests {
 
     fn request(kind: MovementKind, lines: Vec<MovementLineInput>) -> RegisterMovementRequest {
         RegisterMovementRequest {
+            retry: None,
             kind,
             transfer_purpose: None,
             direction: None,
@@ -2755,6 +2825,25 @@ mod tests {
             >,
         ) -> Result<Registration, shared_kernel::RepositoryError> {
             self.0.register(movements, inbox, records).await
+        }
+
+        async fn register_attempt(
+            &self,
+            movement: &Movement,
+            attempt: &shared_kernel::idempotency::Attempt,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0.register_attempt(movement, attempt, records).await
+        }
+
+        async fn find_attempt(
+            &self,
+            attempt: &shared_kernel::idempotency::Attempt,
+        ) -> Result<Option<shared_kernel::idempotency::Stored>, shared_kernel::RepositoryError>
+        {
+            self.0.find_attempt(attempt).await
         }
 
         async fn register_batch(

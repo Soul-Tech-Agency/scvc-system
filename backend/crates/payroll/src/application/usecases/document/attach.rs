@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::unsaved::{Record, Unsaved};
-use super::{NewReport, attachable_run, check_report, new_report, report_date};
+use super::{NewReport, attachable_run, attached, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
@@ -22,6 +22,7 @@ pub struct AttachRunDocumentRequest {
 
 pub struct AttachRunDocumentResponse {
     pub data: (RunDocument, Document),
+    pub already_attached: bool,
 }
 
 pub struct AttachRunDocumentUseCase {
@@ -66,6 +67,12 @@ impl AttachRunDocumentUseCase {
             document_date,
             self.clock.now(),
         )?;
+        if let Some(data) = attached(&*self.document_repository, &run, document.sha256()).await? {
+            return Ok(AttachRunDocumentResponse {
+                data,
+                already_attached: true,
+            });
+        }
 
         let unsaved = Unsaved::new(
             Record::RunDocument {
@@ -81,24 +88,33 @@ impl AttachRunDocumentUseCase {
             unsaved.discard().await;
             return Err(error);
         }
-        if let Err(error) = self
+        match self
             .document_repository
-            .attach(&document, &link, &action)
+            .attach_once(&document, &link, &action)
             .await
         {
-            if !unsaved.confirm().await {
-                return Err(error.into());
+            Ok(None) => unsaved.saved(),
+            Ok(Some(data)) => {
+                unsaved.discard().await;
+                return Ok(AttachRunDocumentResponse {
+                    data,
+                    already_attached: true,
+                });
             }
-            tracing::warn!(
-                document_id = %document.id(),
-                %error,
-                "payroll document attached by a commit that answered an error"
-            );
-        } else {
-            unsaved.saved();
+            Err(error) => {
+                if !unsaved.confirm().await {
+                    return Err(error.into());
+                }
+                tracing::warn!(
+                    document_id = %document.id(),
+                    %error,
+                    "payroll document attached by a commit that answered an error"
+                );
+            }
         }
         Ok(AttachRunDocumentResponse {
             data: (link, document),
+            already_attached: false,
         })
     }
 }

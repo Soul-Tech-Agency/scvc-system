@@ -819,6 +819,7 @@ mod tests {
 
     fn registration(kit: &Kit, kind: &str, ids: Vec<Uuid>) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: kind.to_string(),
             number: None,
             partner_id: kit.buyer,

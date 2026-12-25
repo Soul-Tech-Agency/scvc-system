@@ -51,6 +51,10 @@ Owner or `manual_ticket:create` (owner-granted, people only): a user is required
 
 **Logs:** the create and the duplicate check log ids, the outcome, and counts only; never a plate, the reason text, the document, or a name.
 
+## Retries of a register
+
+`POST /manual-tickets` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `weighing.write_idempotency` for 7 days. The same key and body again answers 200 with the ticket it saved, and saves nothing: no other ticket, number, action or event. A caller with `ticket:read` gets the ticket as it is now. Without it, the ticket comes as it was created, without what the stock answered since, and one corrected since answers `idempotency_key_reused`. A ticket removed since answers `idempotency_record_removed`. The key is claimed before every other lock of the creation.
+
 ## Correcting (`UpdateTicketUseCase`, `PATCH /tickets/{id}`)
 
 The rules of `docs/corrections.md` (reason, "Corrigido", the fields that move the stock only out of the stock, `ticket_in_stock`), with these differences for a manual ticket:

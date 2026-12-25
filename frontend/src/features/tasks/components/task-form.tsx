@@ -466,6 +466,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
       mode="steps"
       formId={FORM_ID}
       draftVersion={DRAFT_VERSION}
+      filledByForm={["area_id"]}
       submitLabel={TASK_FORM_TEXTS.register}
       pendingLabel={TASK_FORM_TEXTS.registering}
       onSubmit={onSubmit}

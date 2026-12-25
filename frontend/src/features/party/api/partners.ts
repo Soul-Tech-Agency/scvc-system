@@ -8,7 +8,8 @@ import {
 
 import { companyKeys } from "@/lib/account/keys";
 import { isApiError } from "@/lib/api/api-error";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import {
   partnerKeys,
@@ -20,14 +21,21 @@ import {
 
 import { DUPLICATE_PER_PAGE, sameNamePartners } from "./partner-duplicates";
 
+export const REGISTER_PARTNER_PATH = "/partners";
+
 export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
 export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
 export type PartnerPersonKind = components["schemas"]["PartnerPersonKindData"];
 export type PartnerPhoneInput = components["schemas"]["PartnerPhoneInput"];
 export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
 
-export async function registerPartner(body: RegisterPartnerBody): Promise<Partner> {
-  return dataOf(await api.POST("/partners", { body })).data;
+export async function registerPartner(body: RegisterPartnerBody, key: string, companyId?: string) {
+  const result = await api.POST(REGISTER_PARTNER_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { partner: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function updatePartner(id: string, body: UpdatePartnerBody): Promise<Partner> {
@@ -78,10 +86,16 @@ export function refreshPermissionsOnForbidden(queryClient: QueryClient, error: u
 
 export function useRegisterPartner() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_PARTNER_PATH);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: partnerKeys.lists() });
   return useMutation({
-    mutationFn: registerPartner,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: partnerKeys.lists() }),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    mutationFn: ({ answerLost, ...body }: RegisterPartnerBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerPartner(body, key, companyId), answerLost)),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+      refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 
 import { sacks } from "@/features/finance/test/factories";
 import { aCompany, aPartner, aSession, pageOf } from "@/test/factories";
@@ -423,6 +423,83 @@ test.describe("The page always leaves the form after a save", () => {
       await page.waitForTimeout(500);
       expect(arrivals).toEqual([]);
       expect(page.url()).toBe(there);
+    });
+  }
+
+  for (const how of ["saved after the member signed out", "refused after the member left by a link"] as const) {
+    test(`and tells only the member who sent it when it is ${how}`, async ({ page }) => {
+      test.slow();
+      const refusal = "O contrato não pode ser cadastrado com estes dados.";
+      const signsOut = how === "saved after the member signed out";
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const { world } = await openHeld(page, NEW_CONTRACT, RECORD, {
+        "POST /contracts": async () => {
+          await answered;
+          return signsOut
+            ? { status: 201, body: { data: saved } }
+            : { status: 422, body: errorBody("invalid", refusal) };
+        },
+      });
+      await goToLastStep(page, world.harvest.name, async () => {});
+      const isRegister = (request: Request) => request.method() === "POST" && request.url().endsWith("/contracts");
+      const sent = page.waitForRequest(isRegister);
+      await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+      await sent;
+      if (signsOut) {
+        await signOut(page);
+        await expect(page).toHaveURL(/\/entrar$/);
+      } else {
+        await page.locator('main a[href="/comercial/contratos"]:visible').first().click();
+        await expect(page).toHaveURL(/\/comercial\/contratos$/);
+      }
+      const ended = page.waitForEvent("requestfinished", isRegister);
+      answer();
+      await ended;
+      if (signsOut) {
+        await page.waitForTimeout(500);
+        expect(await page.getByText(/^Contrato .*cadastrado\.$/).count()).toBe(0);
+        await expect(page).toHaveURL(/\/entrar$/);
+        return;
+      }
+      await expect(page.getByText(refusal)).toBeVisible();
+      await expect(page).toHaveURL(/\/comercial\/contratos$/);
+    });
+  }
+
+  for (const how of ["at once", "after the member left by a link"] as const) {
+    test(`and Back never finds it ready to be saved again: answered ${how}`, async ({ page }) => {
+      test.slow();
+      let saves = 0;
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      if (how === "at once") answer();
+      const { world } = await openHeld(page, NEW_CONTRACT, RECORD, {
+        "POST /contracts": async () => {
+          saves += 1;
+          await answered;
+          return { status: 201, body: { data: saved } };
+        },
+      });
+      await goToLastStep(page, world.harvest.name, async () => {});
+      const register = page.getByRole("button", { name: "Cadastrar contrato" });
+      await register.click();
+      if (how === "at once") {
+        await expect(page).toHaveURL(new RegExp(`${RECORD}$`));
+      } else {
+        await expect.poll(() => saves).toBe(1);
+        await page.locator('main a[href="/comercial/contratos"]:visible').first().click();
+        await expect(page).toHaveURL(/\/comercial\/contratos$/);
+        answer();
+        await expect(page.getByText(/^Contrato .*cadastrado\.$/)).toBeVisible();
+      }
+
+      await page.goBack();
+
+      await expect(page).toHaveURL(/\/comercial\/contratos\/novo/);
+      await expect(page.getByRole("button", { name: "Continuar", exact: true })).toBeVisible();
+      await expect(register).toHaveCount(0);
+      expect(saves).toBe(1);
     });
   }
 });
