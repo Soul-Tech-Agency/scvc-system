@@ -362,7 +362,7 @@ async fn once_the_store_is_chosen_only_quote_update_removes_and_a_canceled_reque
     api.ok(
         Method::POST,
         &format!("/purchase-requests/{id}/choose"),
-        Some(json!({ "quote_id": quote })),
+        Some(json!({ "quote_id": quote, "version": 0 })),
     )
     .await;
 
