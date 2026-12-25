@@ -19,7 +19,7 @@ describe("RemoveCardDialog", () => {
     const { dialog, onConfirm } = open([aCard(1, { title: "Caixa" }), aCard(2, { title: "Metade", formula: use(1) })]);
     expect(dialog).toHaveAccessibleName("Remover o card Caixa?");
     expect(dialog).toHaveAccessibleDescription(
-      "Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: Metade. Esta ação não pode ser desfeita.",
+      "Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: Metade. Esta ação não pode ser desfeita.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Remover" }));
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -32,11 +32,11 @@ describe("RemoveCardDialog", () => {
       aCard(3, { title: "Metade", formula: use(2) }),
     ]);
     expect(dialog).toHaveAccessibleDescription(
-      /2 contas usam este card e vão parar de mostrar o valor: Metade \(posição 2\) e Metade \(posição 3\)\./,
+      /2 cards usam este na fórmula e vão parar de mostrar o valor: Metade \(posição 2\) e Metade \(posição 3\)\./,
     );
   });
 
   it("keeps the usual text when nothing uses the card", () => {
-    expect(open([aCard(1), aCard(2)]).dialog).toHaveAccessibleDescription(/^Ele sai do seu painel\. Os outros cards e os avisos não mudam\./);
+    expect(open([aCard(1), aCard(2)]).dialog).toHaveAccessibleDescription(/^Ele sai do seu dashboard\. Os outros cards e os avisos não mudam\./);
   });
 });

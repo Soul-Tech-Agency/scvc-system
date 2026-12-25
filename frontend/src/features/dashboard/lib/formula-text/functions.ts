@@ -16,7 +16,7 @@ export const FUNCTIONS: readonly FunctionInfo[] = [
     fn: "if",
     name: "SE",
     help: "Compara dois números e mostra um valor ou outro.",
-    args: ["comparação", "valor se sim", "valor se não"],
+    args: ["comparação", "se for verdade", "se não for"],
   },
   {
     fn: "if_error",

@@ -116,7 +116,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const session = await ownerWithAccount(page);
     await open(page, "/painel/novo");
 
-    const formula = page.getByRole("textbox", { name: "Conta" });
+    const formula = page.getByRole("textbox", { name: "Fórmula" });
     await formula.click();
     await page.keyboard.type("saldo");
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
@@ -180,7 +180,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const cash = card("Caixa", BALANCE);
     await store(session, [cash]);
     await open(page, "/painel/novo");
-    const formula = page.getByRole("textbox", { name: "Conta" });
+    const formula = page.getByRole("textbox", { name: "Fórmula" });
     const preview = page.getByRole("region", { name: "Prévia do card" });
     await formula.click();
     await page.keyboard.type("arred(caixa");
@@ -200,7 +200,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await formula.click();
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("=[Card: Um quinto]");
-    await expect(page.getByText("Este card já depende de Um quinto. A conta ficaria dando voltas.")).toBeVisible();
+    await expect(page.getByText("Este card já usa Um quinto. Um não pode depender do outro.")).toBeVisible();
     await page.getByRole("button", { name: "Salvar card" }).click();
     await expect(page).toHaveURL(new RegExp(cash.id));
     const { version, cards } = await stored(session);
@@ -214,9 +214,9 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await page.getByRole("button", { name: "Ações do card Caixa" }).click();
     await page.getByRole("menuitem", { name: "Remover" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Remover o card Caixa?" });
-    await expect(confirm).toContainText("1 conta usa este card e vai parar de mostrar o valor: Um quinto.");
+    await expect(confirm).toContainText("1 card usa este na fórmula e vai parar de mostrar o valor: Um quinto.");
     await confirm.getByRole("button", { name: "Remover" }).click();
-    await expect(page.getByText("O card usado nesta conta foi removido.")).toBeVisible();
+    await expect(page.getByText("O card usado nesta fórmula foi removido.")).toBeVisible();
     expect(await titles(session)).toEqual(["Um quinto"]);
   });
 
@@ -227,12 +227,12 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const second = card("Segundo", PAYABLE);
     await store(session, [first, second]);
     await open(page, `/painel/${first.id}`);
-    const formula = page.getByRole("textbox", { name: "Conta" });
+    const formula = page.getByRole("textbox", { name: "Fórmula" });
     await store(session, [first, { ...second, formula: { card: first.id } }]);
     await formula.click();
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("=[Card: Segundo]");
-    await expect(page.getByRole("alert").filter({ hasText: "dando voltas" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Um não pode depender do outro" })).toBeVisible();
     await expect(formula).toHaveAttribute("aria-invalid", "true");
   });
 

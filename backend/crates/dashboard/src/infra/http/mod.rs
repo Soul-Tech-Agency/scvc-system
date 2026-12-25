@@ -443,11 +443,7 @@ async fn preview(
 
 fn check_uses(uses: &[CardJson], card_id: Option<Uuid>) -> Result<(), UseCaseError> {
     if uses.len() >= MAX_CARDS || (card_id.is_some() && !uses.is_empty()) {
-        return Err(invalid(
-            USES,
-            "Informe no máximo 23 cards usados, só com um card novo.",
-        )
-        .into());
+        return Err(invalid(USES, "Esta fórmula usa cards demais. Use no máximo 23.").into());
     }
     Ok(())
 }

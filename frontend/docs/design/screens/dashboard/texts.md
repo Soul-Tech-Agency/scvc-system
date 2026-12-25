@@ -32,10 +32,10 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Card menu name | Ações do card {título} | approve |
 | Card menu items | Editar · Remover | approve |
 | Remove dialog title | Remover o card {título}? | system pattern |
-| Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
-| Remove dialog body, used by others | Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} contas usam este card e vão parar de mostrar o valor: {títulos}. | approve |
+| Remove dialog body | Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. | approve |
-| Remove dialog body, used by others | Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} contas usam este card e vão parar de mostrar o valor: {títulos}. | approve |
+| Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove toast | Card removido. | system pattern |
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |
 | Start over: dialog body | Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. | approve |
@@ -75,7 +75,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | The same card without a title · two or more of them | Card sem título · Card sem título (posição 2) | approve |
 | The names of a card without a title | Ações do card sem título · Remover o card sem título? · Subir o card sem título · Descer o card sem título | approve |
 | What does not fit in the card: button · its name | Ver tudo · Ver tudo: {título} | approve |
-| Shortened number | {n} mil · {n} mi · {n} bi · {n} tri (R$ 1,2 tri) | approve |
+| Shortened number | {n} mil · {n} mi · {n} bi · {n} trilhões (R$ 1,2 trilhão) | approve |
 | Value too large for the browser | Valor muito grande | system (7.12) |
 | Units warning | Atenção: este card combina unidades diferentes (R$ e sc). | spec (AC-11) |
 | Current harvest (one) | Safra atual: Soja 2026/27 | spec (AC-8) |
@@ -99,11 +99,11 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Title help | Os títulos dos cards entram na exportação dos dados da companhia. | approve (the note the user asked for) |
 | Title errors | Dê um título ao card. · O título pode ter até 60 caracteres. | approve |
 | Suggested title link | Usar o título sugerido | approve |
-| Formula field | Conta | approve |
+| Formula field | Fórmula | user, 2026-12-25 |
 | Size | Tamanho · Pequeno (1 de 3 colunas) · Médio (2 de 3 colunas) · Largo (a linha toda) | approve |
 | Size phone hint | No celular, todos os cards ocupam a linha toda. | approve |
 | Format | Formato · Automático (pela unidade) · Número · Número inteiro · Porcentagem | approve |
-| Percent help | Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade. | approve |
+| Percent help | Mostra 0,25 como 25,00 %. Use em fórmulas que dividem uma coisa por outra da mesma unidade. | approve |
 | Preview heading | Prévia | approve |
 | Preview waiting | Preencha o que falta para ver o resultado. | approve |
 | Preview announce | Prévia: R$ 182.340,55 | approve |
@@ -121,12 +121,12 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 
 | Where | Text | Source |
 |---|---|---|
-| Buttons | Número · Filtros · Ir para o erro | approve |
+| Buttons | Número · Detalhes do número · Ir para o erro | approve |
 | List | Escolha o número, a função ou o card · Nenhum número encontrado. · {n} opções | approve |
-| Names in the bar | Card: {título} · não encontrado · sem permissão · nome oculto · sem tipo · até {data} | approve |
+| Names in the bar | Card: {título} · não encontrado · sem permissão · nome oculto · sem tipo de safra · até {data} | approve |
 | Hidden name | Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. | approve |
 | Problems of the formula | the messages of `lib/formula-text/texts.ts` (`FORMULA_ERRORS`), one per case of AC-89 | spec / approve |
-| Card used was removed | O card usado nesta conta foi removido. | spec |
+| Card used was removed | O card usado nesta fórmula foi removido. | spec |
 | Groups | Dinheiro · Estoque · Contratos · Posição da safra · Recebimento e lousa | approve |
 | Account | Conta · Todas as contas | approve |
 | Account trigger | Escolha a conta | user, 2026-12-24 |

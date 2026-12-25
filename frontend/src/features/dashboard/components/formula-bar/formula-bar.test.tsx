@@ -74,7 +74,7 @@ function open(formula: Formula | null = null, props: { catalog?: Catalog; readab
   return { fake, onChange, user, submit: () => view.rerender(bar(true)), change: ({ board }: { board: Board }) => view.rerender(bar(false, board)) };
 }
 
-const field = () => screen.getByRole("textbox", { name: "Conta" });
+const field = () => screen.getByRole("textbox", { name: "Fórmula" });
 const figure = (name: string) => within(field()).getByRole("img", { name });
 const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
 const press = (key: string, init = {}) => fireEvent.keyDown(field(), { key, ...init });
@@ -144,7 +144,7 @@ describe("FormulaBar", () => {
       "Soja 2025/26 01/09/2025 a 31/08/2026 · 1ª safra",
     ]);
     await user.click(screen.getByRole("option", { name: "Safra atual, Sem tipo" }));
-    expect(figure("Estoque · Soja · safra atual, sem tipo")).toBeInTheDocument();
+    expect(figure("Estoque · Soja · safra atual, sem tipo de safra")).toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith(stock({ season: "none" }));
   });
 
@@ -254,7 +254,7 @@ describe("FormulaBar", () => {
     });
     const chip = figure("Estoque · nome oculto · safra atual, 1ª safra · sem permissão");
     expect(chip).toHaveAttribute("title", expect.stringContaining("Você não tem permissão para ver este nome."));
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     expect(screen.getByText("Você não pode ver este dado agora.")).toBeInTheDocument();
     paste("*2");
     expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [stock({ season: "first" }), { const: "2" }] });
@@ -285,9 +285,9 @@ describe("FormulaBar", () => {
 
   it("changes a figure's filters with today's fields and rewrites the text", async () => {
     const { user, onChange } = open({ op: "mul", args: [stock({ season: "first" }), { const: "2" }] });
-    expect(screen.queryByRole("button", { name: "Filtros" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Detalhes do número" })).not.toBeInTheDocument();
     await user.click(figure("Estoque · Soja · safra atual, 1ª safra"));
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     await user.click(screen.getByRole("combobox", { name: "Unidade" }));
     await user.click(await screen.findByRole("option", { name: "Quilos (kg)" }));
     expect(figure("Estoque · Soja · safra atual, 1ª safra · em quilos")).toBeInTheDocument();
@@ -306,7 +306,7 @@ describe("FormulaBar", () => {
     paste("*2");
     expect(await screen.findByRole("alert")).toHaveTextContent("Escolha o tipo de safra para Soja.");
     await user.click(screen.getByRole("button", { name: "Ir para o erro" }));
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     await user.click(screen.getByRole("combobox", { name: "Tipo da safra" }));
     await user.click(await screen.findByRole("option", { name: "3ª safra" }));
     expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [stock({ season: "third" }), { const: "2" }] });
@@ -325,18 +325,18 @@ describe("FormulaBar", () => {
     const { user, onChange, fake } = open({ op: "mul", args: [RECEIVABLE, { const: "2" }] });
     expect(await within(result()).findByText("R$ 182.340,55")).toBeInTheDocument();
     await user.click(figure("A receber em aberto"));
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     const due = screen.getByRole("textbox", { name: /Vencimento até/ });
     await user.type(due, "31022026");
     expect(due).toHaveValue("31/02/2026");
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(result()).toHaveTextContent("Preencha o que falta para ver o resultado.");
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Data inválida. Use dd/mm/aaaa.");
     expect(figure("A receber em aberto · até 31/02/2026")).toBeInTheDocument();
     expect(fake.callsTo("preview")).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     await user.clear(screen.getByRole("textbox", { name: /Vencimento até/ }));
     await user.type(screen.getByRole("textbox", { name: /Vencimento até/ }), "31122026");
     expect(onChange).toHaveBeenLastCalledWith({
@@ -349,11 +349,11 @@ describe("FormulaBar", () => {
     const fixed = stock({ harvest: IDS.soyPast });
     const { user, onChange } = open({ op: "mul", args: [fixed, { const: "2" }] });
     await user.click(figure("Estoque · Soja · Soja 2025/26"));
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     await user.click(screen.getByRole("combobox", { name: "Safra" }));
     await user.click(await screen.findByRole("option", { name: /^Safra atual/ }));
     expect(onChange).toHaveBeenLastCalledWith(null);
-    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("button", { name: "Detalhes do número" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Escolha o tipo de safra para Soja.");
   });
 
@@ -446,7 +446,7 @@ describe("FormulaBar", () => {
     expect(optionNames()).toEqual(["Card: Caixa "]);
     press("Enter");
     expect(figure("Card: Caixa")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Filtros" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Detalhes do número" })).not.toBeInTheDocument();
     paste("/2");
     const half: Formula = { op: "div", args: [{ card: used.id }, { const: "2" }] };
     expect(onChange).toHaveBeenLastCalledWith(half);
@@ -454,7 +454,7 @@ describe("FormulaBar", () => {
     expect(fake.callsTo("preview")[0].body).toMatchObject({ card: { id: cardId(9) }, uses: [used] });
     expect(await within(result()).findByText("=[Card: Caixa]/2")).toBeInTheDocument();
     paste("+[Card: Volta]");
-    expect(await screen.findByText("Este card já depende de Volta. A conta ficaria dando voltas.")).toBeInTheDocument();
+    expect(await screen.findByText("Este card já usa Volta. Um não pode depender do outro.")).toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
@@ -491,7 +491,7 @@ describe("FormulaBar", () => {
     const { fake } = open({ card: cardId(3) }, { board: { cardId: cardId(9), cards: [] } });
     expect(figure("Card: não encontrado")).toHaveAttribute("data-problem", "gone");
     paste("+1");
-    expect(await within(result()).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(await within(result()).findByText("O card usado nesta fórmula foi removido.")).toBeInTheDocument();
   });
 
   it("copies a figure as its name, without its ids", async () => {

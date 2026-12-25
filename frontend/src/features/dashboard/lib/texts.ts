@@ -62,13 +62,13 @@ export const CARD_MENU = {
 
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
-  description: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
+  description: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
   lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
   inUse: (names: readonly string[]) =>
-    `Ele sai do seu painel. ${
+    `Ele sai do seu dashboard. ${
       names.length === 1
-        ? "1 conta usa este card e vai parar de mostrar o valor"
-        : `${names.length} contas usam este card e vão parar de mostrar o valor`
+        ? "1 card usa este na fórmula e vai parar de mostrar o valor"
+        : `${names.length} cards usam este na fórmula e vão parar de mostrar o valor`
     }: ${new Intl.ListFormat("pt-BR").format(names)}. Esta ação não pode ser desfeita.`,
   confirm: "Remover",
   pending: "Removendo…",
@@ -119,9 +119,9 @@ export const CARD = {
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",
-  cardRemoved: "O card usado nesta conta foi removido.",
+  cardRemoved: "O card usado nesta fórmula foi removido.",
   cardNotUsable:
-    "Esta conta usa um card que não funciona nesta versão do sistema. Escolha outro card na conta ou tente mais tarde.",
+    "Esta fórmula usa um card que não funciona nesta versão do sistema. Escolha outro card na fórmula ou tente mais tarde.",
   unavailable: "Este dado não está disponível agora.",
   unavailableHelp: "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card.",
   notFound: "Produto ou safra não encontrado.",
@@ -338,7 +338,7 @@ export const EDITOR = {
   size: "Tamanho",
   sizeHelp: "No celular, todos os cards ocupam a linha toda.",
   format: "Formato",
-  percentHelp: "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade.",
+  percentHelp: "Mostra 0,25 como 25,00 %. Use em fórmulas que dividem uma coisa por outra da mesma unidade.",
   preview: "Prévia",
   previewRegion: "Prévia do card",
   previewWaiting: "Preencha o que falta para ver o resultado.",
@@ -381,7 +381,7 @@ export const BUILDER = {
   noMeasure: "Nenhum número encontrado.",
   measureLocked: "Você não pode ver este dado agora.",
   noFilters: "Sem filtros.",
-  tooManyNumbers: `A conta tem números demais. O máximo é ${MAX_NUMBERS}.`,
+  tooManyNumbers: `A fórmula tem números demais. O máximo é ${MAX_NUMBERS}.`,
   fixedRequired: "Digite o valor fixo.",
   fixedInvalid: "Digite um número, por exemplo 0,10.",
   fixedWithDot: "Use vírgula para as casas decimais.",

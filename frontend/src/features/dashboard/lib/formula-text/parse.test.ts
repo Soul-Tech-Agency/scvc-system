@@ -30,7 +30,7 @@ const errorOf = (text: FormulaText) => {
 };
 
 const COMMA = "Dentro de uma função, separe os números com ponto e vírgula, como em SOMA(1;2).";
-const SEPARATOR = 'Use ";" só entre as partes de uma função, como em SOMA(1;2).';
+const SEPARATOR = "Use “;” só entre as partes de uma função, como em SOMA(1;2).";
 const COMPARISON = "Uma comparação só pode ser a primeira parte de SE, como em SE(5>3;1;0).";
 const CONDITION = "SE começa com uma comparação entre dois números, como 5>3.";
 const PLACES = "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.";
@@ -38,7 +38,7 @@ const twoNumbers = (name: string) => `${name} precisa de pelo menos dois número
 const noFunction = (name: string) =>
   `A função ${name} não existe aqui. Funções que você pode usar: SOMA, MÉDIA, MÍNIMO, MÁXIMO, SE, SEERRO, ABS, ARRED.`;
 const DOT = "Use vírgula para as casas decimais e não use ponto.";
-const TOO_MANY = "A conta tem números demais. O máximo é 12.";
+const TOO_MANY = "A fórmula tem números demais. O máximo é 12.";
 const TOO_LONG = "Use até 13 dígitos antes da vírgula e até 6 depois.";
 const NOT_A_NUMBER = "Digite um número, por exemplo 0,10.";
 
@@ -90,12 +90,12 @@ describe("parseFormula", () => {
     ["one parenthesis too many", "=2+3)", "Há um parêntese fechado a mais.", 4, 5],
     ["only a closed parenthesis", "=)", "Há um parêntese fechado a mais.", 1, 2],
     ["empty parentheses", "=()", "Falta um número depois de (.", 1, 2],
-    ["an unknown name", "=saldo+10", 'Não conheço "saldo". Escolha um nome da lista.', 1, 6],
-    ["an unknown name in brackets", "=2*[Caixa]", 'Não conheço "Caixa". Escolha um nome da lista.', 3, 10],
-    ["an unfinished figure", "=[Saldo das contas", 'Não conheço "Saldo das contas". Escolha um nome da lista.', 1, 18],
+    ["an unknown name", "=saldo+10", 'Não conheço “saldo”. Escolha um nome da lista.', 1, 6],
+    ["an unknown name in brackets", "=2*[Caixa]", 'Não conheço “Caixa”. Escolha um nome da lista.', 3, 10],
+    ["an unfinished figure", "=[Saldo das contas", 'Não conheço “Saldo das contas”. Escolha um nome da lista.', 1, 18],
     ["a figure not yet named", "=2+[", "Falta um número depois de +.", 2, 3],
-    ["a cell", "=A1:A9", 'Não conheço "A1". Escolha um nome da lista.', 1, 3],
-    ["a power", "=2^3", 'Não conheço "^". Escolha um nome da lista.', 2, 3],
+    ["a cell", "=A1:A9", 'Não conheço “A1”. Escolha um nome da lista.', 1, 3],
+    ["a power", "=2^3", 'Não conheço “^”. Escolha um nome da lista.', 2, 3],
     ["a function that does not exist", "=2+SOMAR(1;2)", noFunction("SOMAR"), 3, 8],
     ["a function without its parenthesis", "=media+1", "Falta abrir um parêntese depois de MÉDIA.", 1, 6],
     ["a decimal comma as a separator", "=SOMA(1,2)", twoNumbers("SOMA"), 1, 5],
@@ -112,7 +112,7 @@ describe("parseFormula", () => {
     ["an open condition", "=SE(1", "Falta fechar um parêntese.", 3, 4],
     ["a number too many in ABS", "=ABS(1;2)", "Escreva ABS assim: ABS(número).", 1, 4],
     ["SEERRO with one part", "=SEERRO(1)", "Escreva SEERRO assim: SEERRO(valor;valor se houver divisão por zero).", 1, 7],
-    ["SE with two parts", "=SE(5>3;1)", "Escreva SE assim: SE(comparação;valor se sim;valor se não).", 1, 3],
+    ["SE with two parts", "=SE(5>3;1)", "Escreva SE assim: SE(comparação;se for verdade;se não for).", 1, 3],
     ["SE without a comparison", "=SE(5+1;1;0)", CONDITION, 4, 7],
     ["SE with a comparison in parentheses", "=SE((5>3);1;0)", COMPARISON, 6, 7],
     ["a second comparison", "=SE(5>3>1;1;0)", COMPARISON, 7, 8],
@@ -125,14 +125,14 @@ describe("parseFormula", () => {
     ["decimal places from a calculation", "=ARRED(2;1+1)", PLACES, 9, 12],
     ["ARRED without its places", "=ARRED(2)", "Escreva ARRED assim: ARRED(número;casas decimais, de 0 a 6).", 1, 6],
     ["a separator in parentheses inside a function", "=SOMA((1;2);3)", SEPARATOR, 8, 9],
-    ["a function in a longer name", "=x soma(1;2)", 'Não conheço "x soma". Escolha um nome da lista.', 1, 7],
+    ["a function in a longer name", "=x soma(1;2)", 'Não conheço “x soma”. Escolha um nome da lista.', 1, 7],
     ["a figure of the current harvest without its type in a function", ["=ABS(", SOY, ")"], "Escolha o tipo de safra para Soja.", 5, 6],
     ["the 13th number, the places included", `=ARRED(${Array(12).fill("1").join("+")};2)`, TOO_MANY, 31, 32],
     ["a comparison", "=2>=3", COMPARISON, 2, 4],
     ["a separator", "=(1;2)", SEPARATOR, 3, 4],
     ["a second equals sign", "=2=3", COMPARISON, 2, 3],
     ["an invalid due date", ["=2*", { ...RECEIVABLE, params: { due_until: "31/02/2026" } } as MetricLeaf], "Data inválida. Use dd/mm/aaaa.", 3, 4],
-    ["another card", "=[Card: Caixa projetado]/2", 'Não conheço "Card: Caixa projetado". Escolha um nome da lista.', 1, 24],
+    ["another card", "=[Card: Caixa projetado]/2", 'Não conheço “Card: Caixa projetado”. Escolha um nome da lista.', 1, 24],
     ["a thousands dot", "=1.000+2", DOT, 1, 6],
     ["a thousands dot and a comma", "=1.000,50", DOT, 1, 9],
     ["a decimal dot", "=0.10*2", DOT, 1, 5],
@@ -167,7 +167,7 @@ describe("parseFormula", () => {
     const nested = (levels: number) => `=${"(".repeat(levels)}1${")".repeat(levels)}`;
     expect(read(nested(MAX_DEPTH))).toEqual(n("1"));
     expect(errorOf(nested(MAX_DEPTH + 1))).toEqual({
-      message: "A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar.",
+      message: "A fórmula tem parênteses ou funções demais, uns dentro dos outros. Simplifique a fórmula para salvar.",
       start: 25,
       end: 26,
     });

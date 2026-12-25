@@ -48,8 +48,8 @@ function open(id: string | null = null, options: Parameters<typeof renderInCompa
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const title = () => screen.getByRole("textbox", { name: "Título" });
-const formula = () => screen.getByRole("textbox", { name: "Conta" });
-const findFormula = () => screen.findByRole("textbox", { name: "Conta" });
+const formula = () => screen.getByRole("textbox", { name: "Fórmula" });
+const findFormula = () => screen.findByRole("textbox", { name: "Fórmula" });
 const preview = () => screen.getByRole("region", { name: "Prévia do card" });
 const paste = (text: string) =>
   fireEvent.paste(formula(), {
@@ -211,7 +211,7 @@ describe("a formula with functions and other cards", () => {
     await findFormula();
     paste("+[Card: Metade]");
     await user.click(button("Salvar card"));
-    expect(await screen.findByText("Este card já depende de Metade. A conta ficaria dando voltas.")).toBeInTheDocument();
+    expect(await screen.findByText("Este card já usa Metade. Um não pode depender do outro.")).toBeInTheDocument();
     await waitFor(() => expect(formula()).toHaveFocus());
     expect(fake.callsTo("save")).toHaveLength(0);
   });
@@ -232,7 +232,7 @@ describe("a formula with functions and other cards", () => {
     await user.type(title(), " novo");
     await user.click(button("Salvar card"));
     await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
-    expect(await within(await screen.findByRole("region", { name: "Prévia do card" })).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("region", { name: "Prévia do card" })).findByText("O card usado nesta fórmula foi removido.")).toBeInTheDocument();
     expect(within(formula()).getByRole("img", { name: "Card: não encontrado" })).toBeInTheDocument();
     await user.click(button("Salvar card"));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
@@ -458,7 +458,7 @@ describe("editing a card", () => {
     expect(title()).toHaveValue("Caixa novo");
     expect(preview()).toHaveTextContent("Preencha o que falta para ver o resultado.");
     await user.click(button("Salvar card"));
-    expect(await screen.findByText(/^Não conheço "Card: Outro"/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Não conheço “Card: Outro”/)).toBeInTheDocument();
     await waitFor(() => expect(formula()).toHaveFocus());
     expect(fake.callsTo("save")).toHaveLength(0);
   });

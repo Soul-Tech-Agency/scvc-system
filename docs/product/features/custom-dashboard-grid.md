@@ -158,7 +158,7 @@ The formula bar appears for a "Conta", and for any number, which is a formula of
 ```
 =[Saldo das contas]+[A receber em aberto]-[A pagar em aberto]
 =[A receber em aberto · até 31/12/2026]*0,10
-=[Preço da lousa em vigor · Soja]*[Estoque · Soja · safra atual, sem tipo]
+=[Preço da lousa em vigor · Soja]*[Estoque · Soja · safra atual, sem tipo de safra]
 =SE([Estoque · Soja · safra atual, 1ª safra]>1000;1;0)
 ```
 
@@ -173,7 +173,7 @@ The formula bar appears for a "Conta", and for any number, which is a formula of
 | Another card | `[Card: Caixa projetado]` (G13) |
 | Not read | `%`, `^`, cell addresses (A1), intervals (A1:A9), text in quotes |
 
-**A figure's filters** (account, product, harvest and its type, whose stock, unit, due date) are picked, never typed as codes. Choosing "Estoque" in the list asks for the product and the harvest in the same list, by name, and writes the figure. With the cursor on a figure, "Filtros" shows its fields, the pickers of today, and changing one rewrites the text. Two records with the same name are told apart in the list by period, type or unit, and the choice, not the name, is what is kept. A period of months belongs to the charts; the figures of today take "até" a due date only.
+**A figure's filters** (account, product, harvest and its type, whose stock, unit, due date) are picked, never typed as codes. Choosing "Estoque" in the list asks for the product and the harvest in the same list, by name, and writes the figure. With the cursor on a figure, "Detalhes do número" shows its fields, the pickers of today, and changing one rewrites the text. Two records with the same name are told apart in the list by period, type or unit, and the choice, not the name, is what is kept. A period of months belongs to the charts; the figures of today take "até" a due date only.
 
 ### Criteria
 
@@ -187,14 +187,14 @@ The formula bar appears for a "Conta", and for any number, which is a formula of
   | `=[Saldo das contas]+` | Falta um número depois de +. |
   | `=(2+3` | Falta fechar um parêntese. |
   | `=2+3)` | Há um parêntese fechado a mais. |
-  | `=saldo+10` | Não conheço "saldo". Escolha um nome da lista. |
+  | `=saldo+10` | Não conheço “saldo”. Escolha um nome da lista. |
   | `=SOMA(1;2)`, or any function, from G7 until G12 | Ainda não dá para usar funções. Faça a conta com + - * / e parênteses. |
   | `=SOMAR(1;2)`, from G12 on | A função SOMAR não existe aqui. Funções que você pode usar: {lista}. |
   | `=1.000+2` or `=0.10*2` | Use vírgula para as casas decimais e não use ponto. |
   | `=[Saldo das contas][A pagar em aberto]` | Falta uma operação entre os dois números. |
   | `=10%*2` | Escreva 0,10 no lugar de 10%. |
   | a grain figure of the current harvest without its type | Escolha o tipo de safra para Soja. (AC-8b) |
-  | the 13th number | A conta tem números demais. O máximo é 12. |
+  | the 13th number | A fórmula tem números demais. O máximo é 12. |
 
 - **AC-91** **Division by zero** isn't an error of writing: it saves, and shows "—" and "Divisão por zero" while the divisor is zero (AC-12).
 - **AC-92** **Units** follow AC-11: R$ ÷ sc is R$/sc; mixing others shows the number without a unit and the warning, in the bar and on the card, and it saves.
@@ -227,8 +227,8 @@ Left out: SOMASE, PROCV and any function over a table, because a card has figure
 ### Using another card (G13, G14)
 
 - **AC-105** Given the card "Caixa projetado", when Carla writes `=[Card: Caixa projetado]/2`, then it uses that card's exact result, before rounding, with its unit, and follows any change made to it. The card is recognized by itself, not by its title: renaming it changes only the text, and two cards of the same title are told apart in the list by their value. Only her own dashboard's cards are offered.
-- **AC-106** **Circles.** Given A uses B, when she makes B use A, or a card use itself, directly or through others, then it isn't saved: "Este card já depende de {título}. A conta ficaria dando voltas." The server refuses it too. The list doesn't offer such cards.
-- **AC-107** A card with one line per harvest, or a chart, can't be used: "{título} mostra mais de um valor. Escolha um card com um valor só." The limit of 12 numbers counts those of the card used. Its state passes on: without permission, unavailable, failed, no harvest in progress, or division by zero. Before removing a card in use, the confirmation names who uses it ("1 conta usa este card e vai parar de mostrar o valor."); the others stay saved and show "O card usado nesta conta foi removido."
+- **AC-106** **Circles.** Given A uses B, when she makes B use A, or a card use itself, directly or through others, then it isn't saved: "Este card já usa {título}. Um não pode depender do outro." The server refuses it too. The list doesn't offer such cards.
+- **AC-107** A card with one line per harvest, or a chart, can't be used: "{título} mostra mais de um valor. Escolha um card com um valor só." The limit of 12 numbers counts those of the card used. Its state passes on: without permission, unavailable, failed, no harvest in progress, or division by zero. Before removing a card in use, the confirmation names who uses it ("1 card usa este na fórmula e vai parar de mostrar o valor."); the others stay saved and show "O card usado nesta fórmula foi removido."
 
 ## Charts and models
 
@@ -313,7 +313,7 @@ All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are
 | Missing choice | Falta escolher o {campo} em {card}. |
 | Formula | Conta · Ir para o erro · não encontrado · sem permissão |
 | Place or size refused (proposed, ADR 0030 D14.9) | O card {título} não cabe nesse lugar ou nesse tamanho. Mude o lugar ou o tamanho e salve de novo. |
-| Another card pushed over 12 numbers by this edit (proposed, D14.9) | Com esta mudança, a conta do card {título} passa de 12 números. Use menos números neste card ou no card {título}. |
-| A formula uses a card that can't be used in this version (proposed, D14.9) | Esta conta usa um card que não funciona nesta versão do sistema. Escolha outro card na conta ou tente mais tarde. |
+| Another card pushed over 12 numbers by this edit (proposed, D14.9) | Com esta mudança, a fórmula do card {título} passa de 12 números. Use menos números neste card ou no card {título}. |
+| A formula uses a card that can't be used in this version (proposed, D14.9) | Esta fórmula usa um card que não funciona nesta versão do sistema. Escolha outro card na fórmula ou tente mais tarde. |
 | A name the member can't see, inside a figure (proposed, D14.9); the same for an account, a product or a harvest, removed or not | In the figure: nome oculto. Explanation: Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. |
-| Too many levels (proposed, D14.9) | A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar. |
+| Too many levels (proposed, D14.9) | A fórmula tem parênteses ou funções demais, uns dentro dos outros. Simplifique a fórmula para salvar. |

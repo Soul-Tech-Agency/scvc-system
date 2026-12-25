@@ -77,10 +77,10 @@ describe("a formula that uses another card", () => {
     expect(readFormula(sum(use(1), one), catalog, [card(1, "Caixa")])).toBe("=SOMA([Card: Caixa];1)");
   });
 
-  const circle = (title: string) => `Este card já depende de ${title}. A conta ficaria dando voltas.`;
+  const circle = (title: string) => `Este card já usa ${title}. Um não pode depender do outro.`;
   const several = (title: string) => `${title} mostra mais de um valor. Escolha um card com um valor só.`;
-  const TOO_MANY = "A conta tem números demais. O máximo é 12.";
-  const TOO_DEEP = "A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar.";
+  const TOO_MANY = "A fórmula tem números demais. O máximo é 12.";
+  const TOO_DEEP = "A fórmula tem parênteses ou funções demais, uns dentro dos outros. Simplifique a fórmula para salvar.";
   it.each<[string, string, LayoutCard[], string, number, number]>([
     ["itself", "=1+[Card: Este]", [card(9, "Este")], circle("Este"), 3, 15],
     ["a card that uses it", "=[Card: A]", [card(9, "Este"), card(1, "A", use(9))], circle("A"), 1, 10],
@@ -115,7 +115,7 @@ describe("a formula that uses another card", () => {
     const cards = [card(9, "Este"), card(1, "A", sum(many(8), use(9)))];
     expect(parse("=1+2+3+4", board(cards)).ok).toBe(true);
     expect(errorOf("=1+2+3+4+5", board(cards))).toEqual({
-      message: "Com esta mudança, a conta do card A passa de 12 números. Use menos números neste card ou no card A.",
+      message: "Com esta mudança, a fórmula do card A passa de 12 números. Use menos números neste card ou no card A.",
       start: 0,
       end: 10,
     });

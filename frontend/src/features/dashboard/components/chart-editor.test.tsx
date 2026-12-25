@@ -61,7 +61,7 @@ describe("a new chart", () => {
     const { user, container } = open();
     await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
     expect(title()).toHaveValue("Entradas e saídas por mês");
-    expect(screen.queryByRole("textbox", { name: "Conta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Fórmula" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Médio" })).toBeChecked();
     expect(screen.queryByRole("combobox", { name: "Formato" })).not.toBeInTheDocument();
     await waitFor(() => expect(preview()).toHaveTextContent("Entradas"));
@@ -120,7 +120,7 @@ describe("a new chart", () => {
     const { user } = open();
     await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
     await user.click(screen.getByRole("radio", { name: "Número" }));
-    expect(screen.getByRole("textbox", { name: "Conta" })).toHaveTextContent("=");
+    expect(screen.getByRole("textbox", { name: "Fórmula" })).toHaveTextContent("=");
     expect(screen.getByRole("radio", { name: "Pequeno" })).toBeChecked();
     expect(title()).toHaveValue("");
   });

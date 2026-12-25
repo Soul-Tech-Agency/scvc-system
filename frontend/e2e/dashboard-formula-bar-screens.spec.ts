@@ -10,7 +10,7 @@ test.beforeAll(async () => {
   await startInteractiveServer("formula-bar");
 });
 
-const bar = (page: Page) => page.getByRole("textbox", { name: "Conta" });
+const bar = (page: Page) => page.getByRole("textbox", { name: "Fórmula" });
 const formula = async (page: Page) => JSON.parse((await page.getByTestId("formula").textContent()) ?? "null");
 const sum = (...ids: number[]) =>
   ids.map((id): unknown => ({ card: cardId(id) })).reduce((left, right) => ({ op: "add", args: [left, right] }));

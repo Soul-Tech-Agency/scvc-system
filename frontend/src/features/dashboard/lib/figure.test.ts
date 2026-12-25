@@ -30,7 +30,9 @@ describe("formatFigure", () => {
   });
 
   it.each<[string, FigureUnit | null, CardFormat, string]>([
-    ["1234567890123.45", "brl", "auto", "R$ 1,2 tri"],
+    ["1234567890123.45", "brl", "auto", "R$ 1,2 trilhão"],
+    ["2000000000000.00", "brl", "auto", "R$ 2 trilhões"],
+    ["10000000000000.00", "brl", "auto", "R$ 10 trilhões"],
     ["-9876543210.99", "brl", "auto", "−R$ 9,9 bi"],
     ["2000000.00", "sc", "auto", "2 mi sc"],
     ["999949.00", "brl", "number", "999,9 mil"],

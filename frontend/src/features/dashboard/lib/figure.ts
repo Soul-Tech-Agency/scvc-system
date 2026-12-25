@@ -28,11 +28,12 @@ const UNIT_NAMES: Record<Exclude<FigureUnit, "product_unit">, string> = {
 
 export type Figure = { text: string; short: string; negative: boolean; money: boolean; isTooLarge: boolean };
 
+const TRILLION = 12;
 const SCALES = [
   ["mil", 3],
   ["mi", 6],
   ["bi", 9],
-  ["tri", 12],
+  ["trilhões", TRILLION],
 ] as const;
 
 function tenthsOf(whole: string, zeros: number): string {
@@ -47,7 +48,8 @@ function shorten(whole: string): string | null {
   const [name, zeros] = SCALES[isRoundedUp ? largest + 1 : largest];
   const tenths = tenthsOf(whole, zeros);
   const fraction = tenths.endsWith("0") ? "" : `,${tenths.slice(-1)}`;
-  return `${groupDigits(tenths.slice(0, -1))}${fraction}${SPACE}${name}`;
+  const scale = zeros === TRILLION && tenths.length === 2 && tenths < "20" ? "trilhão" : name;
+  return `${groupDigits(tenths.slice(0, -1))}${fraction}${SPACE}${scale}`;
 }
 
 export function formatFigure(

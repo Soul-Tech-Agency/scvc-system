@@ -225,10 +225,10 @@ describe("removing and starting over", () => {
     expect(await within(await findCard("Metade")).findByText("R$ 182.340,55")).toBeInTheDocument();
     await choose(user, "Ações do card Caixa", "Remover");
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Caixa?" });
-    expect(dialog).toHaveAccessibleDescription(/1 conta usa este card e vai parar de mostrar o valor: Metade\./);
+    expect(dialog).toHaveAccessibleDescription(/1 card usa este na fórmula e vai parar de mostrar o valor: Metade\./);
     fake.values = { [cardId(2)]: { state: "unavailable", value: null, unit: null, reason: { code: "card_removed" } } };
     await user.click(within(dialog).getByRole("button", { name: "Remover" }));
-    expect(await within(await findCard("Metade")).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(await within(await findCard("Metade")).findByText("O card usado nesta fórmula foi removido.")).toBeInTheDocument();
     expect(fake.dashboard.cards.map(({ id }) => id)).toEqual([cardId(2), cardId(3)]);
     expect(fake.callsTo("values")).toHaveLength(2);
   });

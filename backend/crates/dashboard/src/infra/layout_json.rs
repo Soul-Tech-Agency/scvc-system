@@ -232,7 +232,7 @@ fn presentation(
     let phone = phone
         .map(|order| {
             phone_order(order)
-                .ok_or_else(|| invalid(field.phone, "A ordem do card no celular é de 0 a 999."))
+                .ok_or_else(|| invalid(field.phone, "Não foi possível guardar a ordem dos cards. Recarregue a página e tente de novo."))
         })
         .transpose()?;
     Ok(SentPresentation {
@@ -308,7 +308,7 @@ fn option_field(option: ChartOption, field: OptionField) -> &'static str {
 }
 
 fn unreadable(field: &'static str) -> LayoutError {
-    invalid(field, "Não foi possível ler a conta deste card.").into()
+    invalid(field, "Não foi possível ler a fórmula deste card.").into()
 }
 
 fn formula(value: &Value, depth: usize, field: &'static str) -> Result<Formula, LayoutError> {
@@ -412,7 +412,7 @@ fn function(
         ("if" | "if_error" | "abs" | "round", _) => {
             return Err(invalid(
                 field,
-                "A conta tem uma função com a quantidade errada de números.",
+                "Uma função da fórmula tem números a mais ou a menos.",
             )
             .into());
         }

@@ -1,4 +1,4 @@
-# "Conta": the formula bar
+# "Fórmula": the formula bar
 
 **Not a route.** The central block of `card-editor.md` (`FormulaBar`, feature-local to `features/dashboard`). **Users:** any member. **Backlog:** #80, slices G7, G12 and G14 (AC-87 to AC-96, AC-101 to AC-107).
 
@@ -11,7 +11,7 @@ Conta
 [ =MÁXIMO([Card: Caixa projetado]+[Estoque · Soja · safra atual, 1ª safra];0) ]
   MÁXIMO(número 1; número 2; …)          (while the cursor is inside a function)
   Falta um número depois de +.   Ir para o erro
-[ + Número ]  [ Filtros ]
+[ + Número ]  [ Detalhes do número ]
 ```
 
 - A text field that starts with "=". A figure or another card is one piece, with its name; a function, a number and an operation are text.
@@ -31,11 +31,11 @@ Conta
 
 ## A card that is gone
 
-When the calculation reaches a card that is not on the screen, directly or through another card, the preview says "O card usado nesta conta foi removido.", whatever the server answers, except for "no permission", which comes first.
+When the calculation reaches a card that is not on the screen, directly or through another card, the preview says "O card usado nesta fórmula foi removido.", whatever the server answers, except for "no permission", which comes first.
 
 ## The filters of each measure
 
-The fields appear under the bar with **"Filtros"**, for the figure at the cursor, in this order, only the ones the measure takes (the catalog's `params`). Labels are above the controls.
+The fields appear under the bar with **"Detalhes do número"**, for the figure at the cursor, in this order, only the ones the measure takes (the catalog's `params`). Labels are above the controls.
 
 | Measure | Fields (label · control · default) |
 |---|---|
@@ -77,7 +77,7 @@ A product that is **not grain** (diesel, adubo) has no "Safra" nor "Tipo da safr
 
 ## Accessibility
 
-- `role="textbox"` with the name "Conta"; the list is a `listbox` tied by `aria-controls` and `aria-activedescendant`, each option with its position and the total. Arrows and Enter choose; Escape closes the list, and only then leaves the page.
+- `role="textbox"` with the name "Fórmula"; the list is a `listbox` tied by `aria-controls` and `aria-activedescendant`, each option with its position and the total. Arrows and Enter choose; Escape closes the list, and only then leaves the page.
 - The error is tied by `aria-describedby`, with `aria-invalid`. A failed save, by the screen or by the server, puts the focus in the bar.
 - What was chosen, and the part of the function at the cursor, are read by a polite status. The result is announced once, by the preview.
 - 44 px targets under 768 px. On a touch screen the list opens without the keyboard.

@@ -225,7 +225,7 @@ test.describe("#80 the custom dashboard", () => {
 
   test("builds a new card from one choice", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel/novo");
-    await expect(page.getByRole("textbox", { name: "Conta" })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Fórmula" })).toBeFocused();
     await page.keyboard.type("saldo");
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
     await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Saldo das contas");
@@ -236,7 +236,7 @@ test.describe("#80 the custom dashboard", () => {
   test("writes a function over another card in a stored formula", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/painel/${cardId(4)}`);
     await expect(page.getByRole("textbox", { name: "Título" })).toBeFocused();
-    const formula = page.getByRole("textbox", { name: "Conta" });
+    const formula = page.getByRole("textbox", { name: "Fórmula" });
     await expect(formula).toHaveText("=Saldo das contas+Estoque · Soja · safra atual, 1ª safra");
     await formula.click();
     await page.keyboard.press("ControlOrMeta+a");
@@ -260,7 +260,7 @@ test.describe("#80 the custom dashboard", () => {
     await page.getByRole("button", { name: "Ações do card Saldo das contas" }).click();
     await page.getByRole("menuitem", { name: "Remover" }).click();
     await expect(page.getByRole("alertdialog", { name: "Remover o card Saldo das contas?" })).toContainText(
-      "1 conta usa este card e vai parar de mostrar o valor: Metade.",
+      "1 card usa este na fórmula e vai parar de mostrar o valor: Metade.",
     );
     await expectClean(page);
   });

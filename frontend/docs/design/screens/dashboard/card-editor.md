@@ -25,9 +25,9 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 | 21/60 · Os títulos dos cards entram na   |   | | Estoque · Soja           ⋯ | |
 | exportação dos dados da companhia.       |   | | 3.000,00 sc                | |
 |                                          |   | | Safra atual: Soja 2026/27  | |
-| Conta                                    |   | +----------------------------+ |
+| Fórmula                                  |   | +----------------------------+ |
 | [ =[Estoque · Soja · safra atual]      ] |   | Atualizado agora               |
-| [ + Número ]  [ Filtros ]                |   +--------------------------------+
+| [ + Número ]  [ Detalhes do número ]     |   +--------------------------------+
 |                                          |
 | Aparência                                |
 |   Tamanho  (o) Pequeno ( ) Médio ( ) Largo
@@ -39,18 +39,18 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 Regions:
 
 1. **`PageHeader`**: breadcrumb "Dashboard" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Dashboard" goes to `/painel`.
-2. **Form** (`FieldGroup`): "Título", then, only in a new card, "O que mostrar" (Número · Gráfico); then the chart's fields ("A chart", below) or "Conta" (`formula-bar.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
+2. **Form** (`FieldGroup`): "Título", then, only in a new card, "O que mostrar" (Número · Gráfico); then the chart's fields ("A chart", below) or "Fórmula" (`formula-bar.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
 3. **Preview** (`Card` headed "Prévia", sticky at `top-20` from 1024 px): the card of `card.md`, evaluated live; below it the line "Atualizado agora" or the state.
 4. **`FormActions`**: "Cancelar" (`outline`) and "Salvar card" (`default`), sticky on phones; summary text (left): empty, or "Há alterações não salvas" once dirty.
 
-Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain card, full width, right after the formula so the member sees the result of what they just built), "Aparência", then the sticky `FormActions`. Every control 44 px.
+Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plain card, full width, right after the formula so the member sees the result of what they just built), "Aparência", then the sticky `FormActions`. Every control 44 px.
 
 ## Fields
 
 | Field | Component | Mask / format | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Título | `Input` with a counter "21/60" | text, trimmed, no line break | yes | the **suggested title** (below) | empty: "Dê um título ao card." · over 60: "O título pode ter até 60 caracteres." | `cards[i].title` |
-| Conta | `FormulaBar` | see `formula-bar.md` | yes | "=" | the bar's messages | `cards[i].formula` |
+| Fórmula | `FormulaBar` | see `formula-bar.md` | yes | "=" | the bar's messages | `cards[i].formula` |
 | Tamanho | `RadioGroup` of three, each a bordered label | — | yes | "Pequeno" | — | `cards[i].width` (1, 2, 3) |
 | Formato | `Select` | — | yes | "Automático (pela unidade)" | — | `cards[i].format` (`auto`, `number`, `integer`, `percent`) |
 | O que mostrar | `RadioGroup` of two | — | yes | "Número"; "Gráfico" for who can read no number | — | `cards[i].kind`; a saved card keeps its kind |
@@ -60,7 +60,7 @@ Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain c
 - **Título.** The help line under the field (`FieldDescription`): "Os títulos dos cards entram na exportação dos dados da companhia." (approve; ADR 0030 D4/D8: the titles are in the export and in the change records). Title control characters and line breaks are refused by the field (not typed).
 - **Suggested title (AC-4).** Until the member types in the field, the title follows the card: one measure, "{Medida}" plus the product and the harvest's words when there are some: "Estoque · Soja · Soja 2026/27" (fixed harvest) or "Estoque · Soja" (current harvest; the card's body says which); a formula: the member must write it ("Caixa projetado"), so the field starts empty and the message "Dê um título ao card." appears on "Salvar". A suggestion longer than 60 characters is cut at 60 with "…". Once the member edits the field, the suggestion stops following. The link-style button "Usar o título sugerido" (`Button` `link` `sm`) appears beside the counter only when the field was edited and differs from the suggestion.
 - **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve). A card that already has a place on the grid (`home.md`) does not show this field: its size is the one of its place, and a save keeps it.
-- **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
+- **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em fórmulas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
 
 ## A chart
 
