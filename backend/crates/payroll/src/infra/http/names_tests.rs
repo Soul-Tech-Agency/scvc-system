@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::qa_http_tests::{Env, T0, full, record_october, req, send};
+use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
@@ -36,6 +37,7 @@ fn router_with(
             finance: env.directories.clone(),
             storage: env.storage.clone(),
         },
+        Arc::new(NoStagedUploads),
         Arc::new(FixedClock(T0.parse::<DateTime<Utc>>().unwrap())),
     )))
 }

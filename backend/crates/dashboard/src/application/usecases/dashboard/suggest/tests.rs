@@ -31,6 +31,16 @@ impl Suggesting {
         kind: CompanyKind,
         version: i32,
     ) -> Result<SuggestDashboardResponse, UseCaseError> {
+        self.send(actor, kind, version, false).await
+    }
+
+    async fn send(
+        &self,
+        actor: &Actor,
+        kind: CompanyKind,
+        version: i32,
+        replace: bool,
+    ) -> Result<SuggestDashboardResponse, UseCaseError> {
         SuggestDashboardUseCase::new(
             self.repository.clone(),
             Arc::new(self.world.sources.clone()),
@@ -39,6 +49,7 @@ impl Suggesting {
             actor,
             SuggestDashboardRequest {
                 version,
+                replace,
                 company_kind: kind,
             },
         )

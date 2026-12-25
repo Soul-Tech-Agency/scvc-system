@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
 import { api, dataOf } from "@/lib/api/client";
-import { uploadWithProgress } from "@/lib/api/upload";
+import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
@@ -77,10 +77,12 @@ export async function uploadStatement({
   month,
   file,
 }: AccountMonth & { file: File }): Promise<StatementUploadResult> {
-  return uploadWithProgress<StatementUploadResult>(
-    `/accounts/${encodeURIComponent(accountId)}/statements/${encodeURIComponent(month)}`,
-    file,
-    { fileName: STATEMENT_FILE_NAME },
+  return singleUpload(
+    uploadWithProgress<StatementUploadResult>(
+      `/accounts/${encodeURIComponent(accountId)}/statements/${encodeURIComponent(month)}`,
+      file,
+      { fileName: STATEMENT_FILE_NAME },
+    ),
   );
 }
 

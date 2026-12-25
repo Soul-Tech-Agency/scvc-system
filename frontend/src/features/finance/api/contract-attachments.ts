@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { uploadWithProgress, type UploadOptions } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
 import type { ContractAttachment } from "./contract-attachments-contract";
@@ -31,10 +31,14 @@ export async function fetchAttachmentFile(
 
 export async function sendContractAttachment(
   contractId: string,
-  file: Blob,
-  options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string } = {},
+  file: File,
+  options: Pick<UploadOptions, "onProgress" | "onUpload" | "signal" | "companyId"> = {},
 ): Promise<ContractAttachment> {
-  const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(`/contracts/${contractId}/attachments`, file, options);
+  const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(`/contracts/${contractId}/attachments`, file, {
+    ...options,
+    fileName: file.name,
+    staged: { purpose: "finance_contract_attachment", target: { contract_id: contractId } },
+  });
   return body.data;
 }
 

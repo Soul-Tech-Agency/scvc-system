@@ -76,11 +76,11 @@ impl staff::MembershipDirectory for PartyMembershipDirectory {
             .is_some())
     }
 
-    async fn phones(
+    async fn members(
         &self,
         company_id: Uuid,
         user_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+    ) -> Result<HashMap<Uuid, staff::DirectoryMember>, UseCaseError> {
         if user_ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -88,7 +88,16 @@ impl staff::MembershipDirectory for PartyMembershipDirectory {
             .await?
             .into_iter()
             .filter(|member| user_ids.contains(&member.user_id))
-            .map(|member| (member.user_id, member.phone.as_str().to_string()))
+            .map(|member| {
+                (
+                    member.user_id,
+                    staff::DirectoryMember {
+                        phone: member.phone.as_str().to_string(),
+                        owner: member.owner,
+                        since: member.joined_on,
+                    },
+                )
+            })
             .collect())
     }
 
@@ -149,6 +158,27 @@ mod tests {
 
     use super::*;
     use crate::adapters::testing::{add_member, company_of, sign_up};
+
+    fn directory_member(phone: &str, owner: bool, since: &str) -> staff::DirectoryMember {
+        staff::DirectoryMember {
+            phone: phone.to_string(),
+            owner,
+            since: since.parse().unwrap(),
+        }
+    }
+
+    async fn joined_at(pool: &PgPool, company_id: Uuid, user_id: Uuid, moment: &str) {
+        sqlx::query(
+            "UPDATE party.members SET created_at = $3::timestamptz
+             WHERE company_id = $1 AND user_id = $2",
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .bind(moment)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
 
     #[sqlx::test]
     async fn allows_the_owner_and_a_member_with_the_permission_only(pool: PgPool) {
@@ -253,9 +283,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn staff_gets_membership_and_phones_of_the_company_it_receives_and_names_only(
-        pool: PgPool,
-    ) {
+    async fn staff_gets_the_members_of_the_company_it_receives_and_names_only(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
         let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
@@ -263,6 +291,8 @@ mod tests {
         let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
         let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
         add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        joined_at(&pool, company_id, ana, "2026-03-02T02:59:59Z").await;
+        joined_at(&pool, company_id, bruno, "2026-03-02T03:00:00Z").await;
         let directory = PartyMembershipDirectory::new(pool);
 
         assert!(
@@ -280,19 +310,22 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let phones =
-            staff::MembershipDirectory::phones(&directory, company_id, &[ana, bruno, carla])
+        let members =
+            staff::MembershipDirectory::members(&directory, company_id, &[ana, bruno, carla])
                 .await
                 .unwrap();
         assert_eq!(
-            phones,
+            members,
             HashMap::from([
-                (ana, "+5514999999999".to_string()),
-                (bruno, "+5514988888888".to_string()),
+                (ana, directory_member("+5514999999999", true, "2026-03-01")),
+                (
+                    bruno,
+                    directory_member("+5514988888888", false, "2026-03-02")
+                ),
             ])
         );
         assert!(
-            staff::MembershipDirectory::phones(&directory, other_company, &[ana, bruno])
+            staff::MembershipDirectory::members(&directory, other_company, &[ana, bruno])
                 .await
                 .unwrap()
                 .is_empty()
@@ -303,6 +336,49 @@ mod tests {
         assert_eq!(
             names,
             HashMap::from([(bruno, "Pessoa".to_string()), (carla, "Pessoa".to_string())])
+        );
+    }
+
+    #[sqlx::test]
+    async fn staff_gets_the_current_membership_of_a_member_added_back(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        joined_at(&pool, company_id, bruno, "2026-03-02T12:00:00Z").await;
+        sqlx::query("UPDATE party.members SET deleted_at = now() WHERE user_id = $1")
+            .bind(bruno)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyMembershipDirectory::new(pool.clone());
+
+        assert!(
+            staff::MembershipDirectory::members(&directory, company_id, &[bruno])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        sqlx::query(
+            "UPDATE party.members SET created_at = '2026-10-01T02:30:00Z'
+             WHERE user_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(bruno)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            staff::MembershipDirectory::members(&directory, company_id, &[bruno])
+                .await
+                .unwrap(),
+            HashMap::from([(
+                bruno,
+                directory_member("+5514988888888", false, "2026-09-30")
+            )])
         );
     }
 

@@ -161,6 +161,7 @@ function EditForm({
   update,
   removed,
   title,
+  companyId,
   settlement,
   onSaved,
   onGone,
@@ -170,6 +171,7 @@ function EditForm({
   update: ReturnType<typeof useUpdateSettlement>;
   removed: boolean;
   title: TitleDetail;
+  companyId: string | undefined;
   settlement: EditableSettlement;
   onSaved: () => void;
   onGone: () => void;
@@ -223,7 +225,7 @@ function EditForm({
 
   const stillSaved = async (): Promise<boolean> => {
     try {
-      const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 });
+      const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id, companyId), staleTime: 0 });
       return fresh.settlements.some((each) => each.id === settlement.id);
     } catch {
       return false;
@@ -234,7 +236,7 @@ function EditForm({
     setConflict(false);
     let fresh: TitleDetail;
     try {
-      fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 });
+      fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id, companyId), staleTime: 0 });
     } catch {
       onGone();
       return;
@@ -442,6 +444,7 @@ function OffsetRefusal({ message, onClose }: { message: string; onClose: () => v
 
 export type SettlementEditDialogProps = {
   title: TitleDetail;
+  companyId?: string;
   settlement: EditableSettlement | null;
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
@@ -450,6 +453,7 @@ export type SettlementEditDialogProps = {
 
 export function SettlementEditDialog({
   title,
+  companyId,
   settlement,
   onOpenChange,
   onSaved,
@@ -516,6 +520,7 @@ export function SettlementEditDialog({
                 update={update}
                 removed={removed}
                 title={title}
+                companyId={companyId}
                 settlement={shown}
                 onSaved={() => {
                   onSaved?.();

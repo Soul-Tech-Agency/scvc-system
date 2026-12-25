@@ -14,6 +14,7 @@ use crate::application::repositories::traits::login_code_repository::{
     Attempt, LoginCodeRepository,
 };
 use crate::application::repositories::traits::session_repository::SessionRepository;
+use crate::application::usecases::answer_floor::{ANSWER_FLOOR, wait_out};
 use crate::application::usecases::login_code;
 use crate::application::usecases::random_secret;
 use crate::enterprise::entities::login_code::invalid_code;
@@ -23,7 +24,6 @@ use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 use crate::enterprise::value_objects::secret::Secret;
 
 const SESSION_PURPOSES: [LoginCodePurpose; 2] = [LoginCodePurpose::SignUp, LoginCodePurpose::Login];
-const REFUSAL_FLOOR: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refusal {
@@ -63,7 +63,7 @@ impl RegisterSessionUseCase {
             session_repository,
             user_directory,
             code_secret,
-            refusal_floor: REFUSAL_FLOOR,
+            refusal_floor: ANSWER_FLOOR,
         }
     }
 
@@ -97,14 +97,7 @@ impl RegisterSessionUseCase {
     }
 
     async fn wait_out_refusal(&self, started: Instant) {
-        let elapsed = started.elapsed();
-        if elapsed > self.refusal_floor {
-            tracing::warn!(
-                floor = ?self.refusal_floor,
-                "login refusal took longer than its floor"
-            );
-        }
-        tokio::time::sleep_until(started + refusal_wait(elapsed, self.refusal_floor)).await;
+        wait_out(started, self.refusal_floor, "login refusal").await;
     }
 
     async fn open(
@@ -191,19 +184,11 @@ impl RegisterSessionUseCase {
     }
 }
 
-fn refusal_wait(elapsed: Duration, floor: Duration) -> Duration {
-    if floor.is_zero() {
-        return elapsed;
-    }
-    let floors = elapsed.as_nanos().div_ceil(floor.as_nanos()).max(1);
-    floor.saturating_mul(u32::try_from(floors).unwrap_or(u32::MAX))
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::TimeDelta;
+    use shared_kernel::DomainError;
     use shared_kernel::value_objects::Channel;
-    use shared_kernel::{DomainError, RepositoryError};
     use uuid::Uuid;
 
     use super::*;
@@ -211,7 +196,9 @@ mod tests {
     use crate::application::ports::user_directory::DirectoryUser;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
-    use crate::application::usecases::fixtures::{ana, anonymous, code_secret, directory_user};
+    use crate::application::usecases::fixtures::{
+        SlowDirectory, ana, anonymous, code_secret, directory_user,
+    };
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
     use crate::enterprise::value_objects::login_code::code::Code;
 
@@ -1236,28 +1223,6 @@ mod tests {
 
         assert!(!finished_halfway);
         assert_invalid_code(result);
-    }
-
-    struct SlowDirectory {
-        users: FakeUserDirectory,
-        delay: Duration,
-        fails: bool,
-    }
-
-    #[async_trait::async_trait]
-    impl UserDirectory for SlowDirectory {
-        async fn find_by_contact(
-            &self,
-            contact: &Contact,
-        ) -> Result<Option<DirectoryUser>, UseCaseError> {
-            tokio::time::sleep(self.delay).await;
-            if self.fails {
-                return Err(UseCaseError::Repository(RepositoryError::Unexpected(
-                    "connection lost".into(),
-                )));
-            }
-            self.users.find_by_contact(contact).await
-        }
     }
 
     async fn refused_after(delay: Duration, fails: bool) -> (UseCaseError, Duration) {

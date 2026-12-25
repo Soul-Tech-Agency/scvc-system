@@ -22,6 +22,8 @@ const DUPLICATE_CHECK_LIMIT: usize = 60;
 const DUPLICATE_CHECK_WINDOW: Duration = Duration::from_secs(60);
 const PREVIEW_LIMIT: usize = 120;
 const PREVIEW_WINDOW: Duration = Duration::from_secs(10 * 60);
+const UPLOAD_OPEN_LIMIT: usize = 120;
+const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 enum Path {
     Exact(&'static str),
@@ -100,6 +102,13 @@ impl UserRateLimit {
                     path: Path::Exact("/manual-tickets/duplicate-check"),
                     limiter: RateLimiter::shared(DUPLICATE_CHECK_LIMIT, DUPLICATE_CHECK_WINDOW),
                     retry_after: DUPLICATE_CHECK_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/uploads"),
+                    limiter: RateLimiter::shared(UPLOAD_OPEN_LIMIT, UPLOAD_OPEN_WINDOW),
+                    retry_after: UPLOAD_OPEN_WINDOW.as_secs(),
                     refunds_no_render: false,
                 },
                 RouteLimit {
@@ -193,6 +202,7 @@ mod tests {
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
+            .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
             .route(
                 "/printable-forms/templates/document-preview",
                 post(|| async { "ok" }),
@@ -289,6 +299,31 @@ mod tests {
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(refused.headers()[RETRY_AFTER], "60");
         assert_eq!(other, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_user_asks_for_an_upload_a_hundred_and_twenty_times_refusals_included() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let statuses = statuses(&router, Method::POST, "/uploads", user, 120).await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, "/uploads", user))
+            .await
+            .unwrap();
+
+        assert!(
+            statuses
+                .iter()
+                .all(|status| *status == StatusCode::FORBIDDEN)
+        );
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        assert_eq!(
+            statuses_of_one(&router, "/uploads").await,
+            StatusCode::FORBIDDEN
+        );
     }
 
     async fn statuses_of_one(router: &Router, path: &str) -> StatusCode {

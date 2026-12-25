@@ -45,7 +45,7 @@ A stored card this build cannot read, by the rules of a save: another `kind`, no
 - It is answered as `{ id, kind: "unsupported", title, width }`; `title` and `width` only when they can be read.
 - A save carries it as `{ id, kind: "unsupported" }` (a `title` and a `width` sent are ignored) and the stored card stays, unchanged, in the position sent.
 - One stored that a save leaves out **goes back** after the card it followed, so a client that does not know it cannot erase it. It counts for the 24 cards: with no room for it the save is refused, and nothing is lost.
-- It leaves only when its id is in the save's `remove_unsupported`, or with the reset.
+- It leaves only when its id is in the save's `remove_unsupported`, with the reset, or with suggestions that replace every card.
 - 400: an `unsupported` card or a `remove_unsupported` id that is not stored, and a readable card with the id of an unsupported one that stays. 409 `conflict`: either of the two for a card this build reads (a tab open across a rollback and a return).
 - Big or exact numbers in a card, of any kind, are always text: a JSON number is not kept digit by digit.
 - What a member sends is read as strictly as ever.

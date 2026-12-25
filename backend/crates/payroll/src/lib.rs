@@ -48,6 +48,7 @@ pub use application::usecases::costs::{
 pub use application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
+pub use application::usecases::document::precheck::RunDocumentPrecheck;
 pub use application::usecases::net_pay::{NetPay, NetPayPurpose, NetPayQuery};
 pub use application::usecases::provision_opening::list::{
     ListProvisionOpeningsRequest, ListProvisionOpeningsUseCase,
@@ -86,7 +87,7 @@ pub use infra::database::revenue_code_repository::PgRevenueCodeRepository;
 pub use infra::database::rubric_repository::PgRubricRepository;
 pub use infra::database::run_repository::PgRunRepository;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, Ports, router};
+pub use infra::http::{ApiDoc, Ports, router, router_with_uploads, run_document_precheck};
 pub use shared_kernel::value_objects::PAYROLL_READ;
 
 pub const PERMISSIONS: &[&str] = &[

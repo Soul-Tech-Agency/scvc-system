@@ -65,6 +65,7 @@ export async function findSameNamePartners(
   const page = await queryClient.fetchQuery({
     ...partnerListQueryOptions({ search: name, per_page: DUPLICATE_PER_PAGE }),
     staleTime: 0,
+    networkMode: "always",
   });
   return sameNamePartners(name, page.data);
 }

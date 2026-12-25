@@ -9887,7 +9887,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file`",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -9949,7 +9949,27 @@
             }
           },
           "404": {
-            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "description": "No such contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9959,7 +9979,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10995,7 +11015,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DashboardVersionInput"
+                "$ref": "#/components/schemas/DashboardSuggestionsInput"
               }
             }
           },
@@ -11003,7 +11023,7 @@
         },
         "responses": {
           "200": {
-            "description": "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies",
+            "description": "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11043,7 +11063,7 @@
             }
           },
           "409": {
-            "description": "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)",
+            "description": "A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11701,7 +11721,7 @@
           }
         ],
         "requestBody": {
-          "description": "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header",
+          "description": "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last, or `upload_id` and `file_name` in its place for a file sent in parts (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -11763,7 +11783,7 @@
             }
           },
           "404": {
-            "description": "A target doesn't exist in the company or was removed (`not_found`)",
+            "description": "A target doesn't exist in the company or was removed, or no such upload of the caller (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11773,7 +11793,7 @@
             }
           },
           "409": {
-            "description": "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict`",
+            "description": "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, `conflict`, or, for `upload_id`, `upload_incomplete` or `upload_in_use`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11782,8 +11802,18 @@
               }
             }
           },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "`invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`",
+            "description": "`invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -12670,7 +12700,7 @@
           }
         ],
         "requestBody": {
-          "description": "`captured_at` and `confirm_unverified_signature` optional, then `file`. An XML re-reads a nota fiscal's fields",
+          "description": "`captured_at` and `confirm_unverified_signature` optional, then `file`, or `upload_id` and `file_name` in its place for a file sent in parts. An XML re-reads a nota fiscal's fields",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -12722,7 +12752,7 @@
             }
           },
           "404": {
-            "description": "No such document the caller may see (`not_found`)",
+            "description": "No such document the caller may see, or no such upload of the caller (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12732,7 +12762,17 @@
             }
           },
           "409": {
-            "description": "Changed at the same time (`conflict`)",
+            "description": "Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12742,7 +12782,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `file`, `signature_not_verified`, or `idempotency_key_reused`",
+            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -33398,7 +33438,27 @@
             }
           },
           "404": {
-            "description": "No such partner contract in the company, or it was removed (`not_found`)",
+            "description": "No such partner contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -33408,7 +33468,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40353,6 +40413,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "Sent with `upload_id`, and the run already has the same bytes: the document already attached, nothing stored again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDocumentBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The accountant's PDF, stored and attached to the run (kept 5 years)",
             "content": {
@@ -40384,7 +40454,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:create` or `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll:create` or `payroll:read`, or `upload_id` outside a user session (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40394,7 +40464,27 @@
             }
           },
           "404": {
-            "description": "No such run in the company (`not_found`)",
+            "description": "No such run in the company, or no such upload of the caller (`not_found`, field `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload isn't finished (`upload_incomplete`) or is being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40414,7 +40504,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF, empty or over 20 MB (`invalid`, field `file`)",
+            "description": "Not a PDF, empty, over 20 MB, or not exactly one of `file` and `upload_id` (`invalid`, field `file`); an upload of another record (`invalid`, field `upload_id`); a `file_name` with nothing left of it (`invalid`, field `file_name`); staged bytes that don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -53828,7 +53918,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name is kept only as `original_name`. As `finance_contract_attachment_send`. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file`",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -53890,7 +53980,27 @@
             }
           },
           "404": {
-            "description": "No such service contract in the company, removed, or a farm (`not_found`)",
+            "description": "No such service contract in the company, removed, or a farm (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload named by `upload_id` ended (`upload_expired`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -53900,7 +54010,7 @@
             }
           },
           "422": {
-            "description": "Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`)",
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or unreadable (`invalid` on `file`), or 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64955,6 +65065,493 @@
         ]
       }
     },
+    "/uploads": {
+      "post": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_upload_open",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadOpenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The live upload of the same file on the same target (a resume), with the parts already stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSessionBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The upload, opened; it expires in 1 hour until its first part, then 24 hours after the opening",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSessionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a user session, or the target route's own refusal (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The purpose's module does not serve the company's kind, or the target route's own refusal (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown purpose, a size above the purpose's largest limit or a malformed digest (`invalid`), or the target route's own refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Another upload of the member is being opened (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_upload_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSessionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a user session (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such upload of this member in this company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_upload_cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Canceled, or already ended"
+          },
+          "400": {
+            "description": "A malformed id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a user session (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such upload of this member in this company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file is being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}/parts/{n}": {
+      "put": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_upload_part_put",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "description": "The part's number, from 1; part 1 goes alone first",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 60,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Part-Sha256",
+            "in": "header",
+            "description": "The part's SHA-256, in lowercase hex",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The part: exactly `part_size` bytes, except the last one",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The part is stored, now or by an earlier request with the same bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPartBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a user session (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such upload of this member in this company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The part was already received with other bytes (`conflict`), or part 1 has not passed yet (`part_order`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload expired, was canceled, failed, or was already used (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another number, size or digest, or no `Content-Length` (`invalid` on `part`), or part 1 shows a type the target does not take or a size above its limit (`invalid` on `file`, and the upload ends)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/users": {
       "post": {
         "tags": [
@@ -68118,9 +68715,6 @@
       },
       "AttachDocumentForm": {
         "type": "object",
-        "required": [
-          "file"
-        ],
         "properties": {
           "document_date": {
             "type": [
@@ -68131,8 +68725,26 @@
             "example": "2026-10-31"
           },
           "file": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "binary"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "relatorio.pdf",
+            "maxLength": 255
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -73478,8 +74090,7 @@
         "description": "The parts before `file` of `POST /documents` and `POST /documents/{id}/replace`.",
         "required": [
           "type",
-          "links",
-          "file"
+          "links"
         ],
         "properties": {
           "captured_at": {
@@ -73509,9 +74120,20 @@
             "description": "Contrato, pedido and outro only (up to 200)"
           },
           "file": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "binary",
-            "description": "The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)"
+            "description": "The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)\nRequired without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
           },
           "link_existing": {
             "type": [
@@ -73534,6 +74156,14 @@
               "boolean",
               "null"
             ]
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
@@ -74321,6 +74951,25 @@
             "$ref": "#/components/schemas/DashboardSuggestionsMeta"
           }
         }
+      },
+      "DashboardSuggestionsInput": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "replace": {
+            "type": "boolean",
+            "description": "Whether the suggestions take the place of every stored card, the `unsupported` ones\nincluded. Without it, a dashboard with cards is refused."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version read; 0 without a stored dashboard.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardSuggestionsMeta": {
         "type": "object",
@@ -75926,6 +76575,9 @@
           "user_id",
           "user_phone",
           "user_is_member",
+          "user_is_owner",
+          "user_member_since",
+          "user_rehired",
           "notes",
           "salary",
           "pay_day",
@@ -76101,12 +76753,35 @@
               "null"
             ]
           },
+          "user_is_owner": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the linked account is an owner of the company now; `null` without `user_id`."
+          },
+          "user_member_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The Brasília day the linked account's current membership began; `null` when it is not\na member. A termination ends the access only when this day is not after `terminated_on`.",
+            "example": "2026-03-02"
+          },
           "user_phone": {
             "type": [
               "string",
               "null"
             ],
             "example": "14999999999"
+          },
+          "user_rehired": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a terminated employee's account is linked to another record of the company, not\nremoved and not ended, that keeps the access.\n`false` without `terminated_on`; `null` without `user_id`."
           },
           "version": {
             "type": "integer",
@@ -92736,9 +93411,6 @@
       },
       "ReplaceDocumentForm": {
         "type": "object",
-        "required": [
-          "file"
-        ],
         "properties": {
           "captured_at": {
             "type": [
@@ -92753,8 +93425,28 @@
             ]
           },
           "file": {
-            "type": "string",
-            "format": "binary"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary",
+            "description": "Required without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
@@ -95797,13 +96489,30 @@
       },
       "SendContractAttachmentForm": {
         "type": "object",
-        "required": [
-          "file"
-        ],
         "properties": {
           "file": {
-            "type": "string",
-            "format": "binary"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary",
+            "description": "Required without `upload_id`; never both"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The original name of the file sent in parts",
+            "maxLength": 255
+          },
+          "upload_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The file sent in parts, in place of `file`; `file_name` goes with it"
           }
         }
       },
@@ -104865,6 +105574,153 @@
           }
         },
         "additionalProperties": false
+      },
+      "UploadOpenInput": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "target",
+          "size_bytes",
+          "sha256"
+        ],
+        "properties": {
+          "purpose": {
+            "$ref": "#/components/schemas/UploadPurpose"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The whole file's SHA-256, in lowercase hex",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "example": 7340032,
+            "maximum": 62914560,
+            "minimum": 1
+          },
+          "target": {
+            "type": "object",
+            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\", id }],\ntype }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, and `{ run_id }` for `payroll_run_document`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadPartBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UploadPartData"
+          }
+        }
+      },
+      "UploadPartData": {
+        "type": "object",
+        "required": [
+          "received",
+          "state",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `complete` or `claimed`",
+            "example": "open"
+          }
+        }
+      },
+      "UploadPurpose": {
+        "type": "string",
+        "description": "What a staged file may become (ADR 0029 D3): each value is one target route, with the media\ntypes and the largest size that route takes.",
+        "enum": [
+          "finance_document",
+          "finance_document_replace",
+          "finance_contract_attachment",
+          "finance_partner_contract_attachment",
+          "finance_service_contract_attachment",
+          "payroll_run_document"
+        ]
+      },
+      "UploadSessionBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UploadSessionData"
+          }
+        }
+      },
+      "UploadSessionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "purpose",
+          "size_bytes",
+          "part_size",
+          "parts_total",
+          "received",
+          "state",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "part_size": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1048576,
+            "minimum": 0
+          },
+          "parts_total": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 60,
+            "minimum": 1
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/UploadPurpose"
+          },
+          "received": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The parts already stored"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `complete`, `claimed`, `settled`, `expired`, `canceled` or `failed`",
+            "example": "open"
+          }
+        }
       },
       "UserBody": {
         "type": "object",

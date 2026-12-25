@@ -33,6 +33,7 @@ import {
   startedText,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
+import { useReadAfterTermination } from "../lib/read-after-termination";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { AccessText, needsAccess } from "./employee-access-text";
@@ -124,6 +125,7 @@ function EmployeesList() {
     page: pagination.page,
     per_page: EMPLOYEES_PAGE_SIZE,
   });
+  const readAfterTermination = useReadAfterTermination(employees.data?.data ?? []);
   const entriesFor = useEmployeeEntries();
   const [target, setTarget] = useState<Employee | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -316,6 +318,7 @@ function EmployeesList() {
         onOpenChange={closeDialog}
         onGone={() => void employees.refetch()}
         onRefresh={() => void employees.refetch()}
+        onTerminated={readAfterTermination}
       />
       <RemoveEmployeeDialog
         target={target}

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { dataOf } from "@/lib/api/client";
-import { uploadWithProgress } from "@/lib/api/upload";
+import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 import type { DownloadedFile } from "@/lib/records/invoices";
 
@@ -37,7 +37,7 @@ export async function validateImport({ file, competence, runType, columns }: Val
     ["run_type", runType],
     ...(columns ? ([["columns", JSON.stringify(columns)]] as [string, string][]) : []),
   ];
-  return uploadWithProgress<ValidatedImportBody>("/payroll/imports", file, { fileName: file.name, parts });
+  return singleUpload(uploadWithProgress<ValidatedImportBody>("/payroll/imports", file, { fileName: file.name, parts }));
 }
 
 export async function commitImport(id: string, body: CommitImportBody): Promise<RunData> {

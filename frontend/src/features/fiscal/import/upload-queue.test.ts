@@ -1,8 +1,11 @@
+import { HttpResponse, http as rawHttp } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@/lib/api/api-error";
+import { ApiError, networkError } from "@/lib/api/api-error";
+import { API_URL } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 
-import type { UploadResult } from "./import-api";
+import { uploadFile, type UploadResult } from "./import-api";
 import { aRow } from "./test-fixtures";
 import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, splitByCapacity } from "./upload-queue";
 
@@ -189,10 +192,19 @@ describe("upload errors", () => {
   });
 
   it("network and 5xx can be retried", async () => {
-    for (const status of [0, 502]) {
-      const { item } = await failWith(new ApiError({ status, code: status === 0 ? "network_error" : "internal", message: "x", field: null }));
-      expect(item).toMatchObject({ status: "failed", retryable: true, message: QUEUE_TEXTS.failed });
-    }
+    const failed = await failWith(new ApiError({ status: 502, code: "internal", message: "x", field: null }));
+    expect(failed.item).toMatchObject({ status: "failed", retryable: true, message: QUEUE_TEXTS.failed });
+    const cut = await failWith(networkError("x"));
+    expect(cut.item).toMatchObject({ status: "failed", retryable: true, message: "x" });
+  });
+
+  it("says the upload was cut when the connection drops", async () => {
+    server.use(rawHttp.post(`${API_URL}/invoice-imports/b1/files`, () => HttpResponse.error()));
+    await expect(uploadFile("b1", file("a.xml"), "key")).rejects.toMatchObject({
+      status: 0,
+      code: "network",
+      message: "O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.",
+    });
   });
 
   it.each([

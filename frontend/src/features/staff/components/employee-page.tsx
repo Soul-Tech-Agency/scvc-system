@@ -33,7 +33,6 @@ import {
   useEmployee,
   useMembers,
   usePartnerOf,
-  useRemoveMember,
   useUpdateEmployee,
   type Employee,
   type Member,
@@ -55,6 +54,8 @@ import {
   startedText,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { useReadAfterTermination } from "../lib/read-after-termination";
+import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
@@ -71,8 +72,7 @@ type Open =
   | { kind: "terminate" }
   | { kind: "undo" }
   | { kind: "remove" }
-  | { kind: "unlink" }
-  | { kind: "remove-access" };
+  | { kind: "unlink" };
 
 function usePermissions() {
   const isOwner = useIsOwner();
@@ -81,7 +81,6 @@ function usePermissions() {
   const canDelete = useCan("employee:delete");
   const canCreateMember = useCan("member:create");
   const canReadMembers = useCan("member:read");
-  const canDeleteMembers = useCan("member:delete");
   const canUpdatePunches = useCan("time_punch:update");
   const canLinkAccount = isOwner || (canUpdate && canUpdatePunches);
   return {
@@ -91,7 +90,6 @@ function usePermissions() {
     canGiveAccess: canLinkAccount && (isOwner || canCreateMember),
     canLinkAccount,
     canReadMembers,
-    canRemoveAccess: isOwner || (canReadMembers && canDeleteMembers),
     canReadTime: useCan("time_punch:read"),
     canReadPayments: useCan("employee_payment:read"),
     canSeeHistory: useCan("change_record:read"),
@@ -170,7 +168,6 @@ function AccessSection({
       </div>
     );
   }
-  const terminatedWithAccess = employee.status === "terminated";
   return (
     <div className="flex flex-col items-start gap-2">
       <p className="inline-flex items-center gap-2">
@@ -180,7 +177,9 @@ function AccessSection({
         </span>
       </p>
       <p className="text-sm text-muted-foreground">Ele abre o sistema no celular e vê só o que é dele.</p>
-      {terminatedWithAccess ? <p className="text-sm">Ele foi desligado e ainda tem acesso à companhia.</p> : null}
+      {stillHasAccess(employee) ? (
+        <p className="text-sm">{stillHasAccessText(employee)}</p>
+      ) : null}
       <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {member ? <TextLink href={`${MEMBERS_PATH}/${member.id}`}>Ver as permissões</TextLink> : null}
         {permissions.canGiveAccess ? (
@@ -196,11 +195,6 @@ function AccessSection({
         {permissions.canLinkAccount ? (
           <Button type="button" variant="outline" className={button} onClick={() => open({ kind: "unlink" })}>
             Desfazer o vínculo
-          </Button>
-        ) : null}
-        {terminatedWithAccess && permissions.canRemoveAccess && member && member.role !== "owner" ? (
-          <Button type="button" variant="outline" className={button} onClick={() => open({ kind: "remove-access" })}>
-            Remover o acesso
           </Button>
         ) : null}
       </div>
@@ -263,15 +257,14 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
   const partner = usePartnerOf(employee.partner_id, { enabled: permissions.canReadPartner && employee.partner_name !== null });
   const members = useMembers({ enabled: permissions.canReadMembers && employee.user_id !== null });
   const update = useUpdateEmployee(employee.id);
-  const removeMember = useRemoveMember();
   const [dialog, setDialog] = useState<Open | null>(null);
+  const readAfterTermination = useReadAfterTermination([employee]);
   const member = members.data?.find((item) => item.user_id === employee.user_id) ?? null;
   const name = nameOf(employee);
   const purged = employee.partner_name === null;
   const dayLaborer = isDayLaborer(employee);
   const { canSee: canSeeSalary, canSet: canSetSalary } = useSalaryAccess();
-  const canChange =
-    permissions.canUpdate || permissions.canDelete || permissions.canGiveAccess || permissions.canRemoveAccess;
+  const canChange = permissions.canUpdate || permissions.canDelete || permissions.canGiveAccess;
   const closeDialog = (isOpen: boolean) => {
     if (!isOpen) setDialog(null);
   };
@@ -420,6 +413,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         onOpenChange={closeDialog}
         onGone={onRefetch}
         onRefresh={onRefetch}
+        onTerminated={readAfterTermination}
       />
       <RemoveEmployeeDialog
         target={employee}
@@ -433,7 +427,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         open={dialog?.kind === "undo"}
         onOpenChange={closeDialog}
         title={`Desfazer o desligamento de ${name}?`}
-        description="Ele volta a aparecer como Ativo. O acesso que foi removido não volta sozinho: dê o acesso de novo, se precisar."
+        description={undoText(employee)}
         cancelLabel="Voltar"
         confirmLabel="Desfazer o desligamento"
         variant="default"
@@ -456,21 +450,6 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         onCloseAutoFocus={(event) => {
           if (employee.user_id !== null) return;
           event.preventDefault();
-          focusSection("acesso");
-        }}
-      />
-      <ConfirmDialog
-        open={dialog?.kind === "remove-access"}
-        onOpenChange={closeDialog}
-        title={`Remover o acesso de ${name} à companhia?`}
-        description="Ele deixa de abrir o sistema. A conta dele continua existindo."
-        confirmLabel="Remover o acesso"
-        pendingLabel="Removendo…"
-        codes={["last_owner", "forbidden"]}
-        onConfirm={async () => {
-          if (!member) return;
-          await removeMember.mutateAsync(member.id);
-          notify.success("Acesso removido.");
           focusSection("acesso");
         }}
       />

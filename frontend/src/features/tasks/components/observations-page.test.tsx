@@ -22,6 +22,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 type ObservationData = components["schemas"]["ObservationData"];
 
 function renderPage(ui: ReactElement, { membership, searchParams = "" }: { membership?: ActiveCompany["membership"]; searchParams?: string } = {}) {
@@ -72,11 +74,33 @@ describe("ObservationsPage", () => {
     expect(await screen.findByRole("link", { name: "Observação de 17/10/2026, Média, Moega" })).toBeInTheDocument();
     const query = lastQuery(served);
     expect(query.get("per_page")).toBe("20");
-    expect(query.get("from")).not.toBeNull();
-    expect(query.get("to")).not.toBeNull();
+    expect(query.get("from")).toMatch(CALENDAR_DATE);
+    expect(query.get("to")).toMatch(CALENDAR_DATE);
     expect(screen.getAllByText("Moega · telhado").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "nº 13" })[0]).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
     expect(screen.getByText("1 observação")).toBeInTheDocument();
+  });
+
+  it.each(["hoje", "ontem", "7d", "30d", "mes", "mes-passado"])("sends plain dates for the period %s", async (preset) => {
+    const served = serveObservations([finding]);
+    renderPage(<ObservationsPage />, { searchParams: `?periodo=${preset}` });
+    await screen.findAllByText("Moega · telhado");
+    expect(lastQuery(served).get("from")).toMatch(CALENDAR_DATE);
+    expect(lastQuery(served).get("to")).toMatch(CALENDAR_DATE);
+  });
+
+  it("sends the chosen dates for Personalizado and none for Todo o período", async () => {
+    const served = serveObservations([finding]);
+    const custom = renderPage(<ObservationsPage />, { searchParams: "?periodo=personalizado&de=2026-10-01&ate=2026-10-17" });
+    await screen.findAllByText("Moega · telhado");
+    expect(lastQuery(served).get("from")).toBe("2026-10-01");
+    expect(lastQuery(served).get("to")).toBe("2026-10-17");
+    custom.unmount();
+
+    renderPage(<ObservationsPage />, { searchParams: "?periodo=todos" });
+    await screen.findAllByText("Moega · telhado");
+    expect(lastQuery(served).has("from")).toBe(false);
+    expect(lastQuery(served).has("to")).toBe(false);
   });
 
   it("turns the URL filters into API parameters", async () => {

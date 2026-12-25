@@ -46,7 +46,8 @@ use crate::infra::database::dashboard_repository::PgDashboardRepository;
 use crate::infra::layout_json::{self, CardJson, LayoutError, SentCardJson};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
-    DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
+    DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardSuggestionsInput,
+    DashboardValuesBody, DashboardVersionInput,
 };
 
 const LAYOUT_BODY_LIMIT: usize = 36 * 1024;
@@ -266,13 +267,13 @@ async fn reset(
     operation_id = "dashboard_suggest",
     tag = "dashboard",
     security(("session" = [])),
-    request_body = DashboardVersionInput,
+    request_body = DashboardSuggestionsInput,
     responses(
-        (status = 200, description = "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies", body = DashboardSuggestionsBody),
+        (status = 200, description = "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version`", body = DashboardSuggestionsBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)", body = ErrorBody),
+        (status = 409, description = "A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`)", body = ErrorBody),
         (status = 500, description = "Unexpected error, or a source that could not be read (`internal`); nothing is stored", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
     )
@@ -281,7 +282,7 @@ async fn suggest(
     State(usecases): DashboardState,
     actor: Actor,
     company_kind: ActiveKind,
-    ApiJson(body): ApiJson<DashboardVersionInput>,
+    ApiJson(body): ApiJson<DashboardSuggestionsInput>,
 ) -> Result<Json<DashboardSuggestionsBody>, UseCaseError> {
     let response = usecases
         .suggest
@@ -289,6 +290,7 @@ async fn suggest(
             &actor,
             SuggestDashboardRequest {
                 version: body.version,
+                replace: body.replace,
                 company_kind: active_company_kind(company_kind)?,
             },
         )

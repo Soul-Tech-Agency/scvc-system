@@ -1431,6 +1431,119 @@ async fn the_audit_and_the_export_carry_a_later_versions_fields(pool: PgPool) {
     assert_eq!(exported[0].layout, json!({ "cards": [added, stored] }));
 }
 
+impl Api {
+    async fn suggest(&self, body: Value) -> (StatusCode, Value) {
+        self.owner(Method::POST, "/dashboard/suggestions", Some(body))
+            .await
+    }
+
+    async fn version(&self) -> Value {
+        self.owner(Method::GET, "/dashboard", None).await.1["data"]["version"].clone()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn suggestions_replace_every_card_in_one_version_step(pool: PgPool) {
+    let api = api(&pool).await;
+    let cards = [placed(&known(), 0), chart(), known()];
+    api.store(&cards).await;
+
+    let (status, body) = api.suggest(json!({ "version": 1, "replace": true })).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["version"], 2);
+    assert_eq!(body["meta"], json!({ "truncated": false }));
+    assert_eq!(ids(&body).len(), 11);
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(read["data"], body["data"]);
+    assert!(cards.iter().all(|card| !ids(&read).contains(&card["id"])));
+
+    let written = actions(&pool).await;
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0].action, "dashboard.dashboard.suggest");
+    for field in ["/cards/0/title", "/cards/0/model", "/cards/1"] {
+        assert!(written[0].personal_fields.contains(&field.to_string()));
+    }
+    let action = serde_json::to_value(&written[0]).unwrap();
+    assert_eq!(action["before"]["cards"], json!(cards));
+    assert_eq!(action["after"]["cards"], api.stored().await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replacement_that_cannot_be_made_keeps_every_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let cards = [placed(&known(), 0), chart()];
+    api.store(&cards).await;
+
+    let (status, body) = api.suggest(json!({ "version": 0, "replace": true })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error(&body, "code"), "conflict");
+    for body in [
+        json!({ "version": 1 }),
+        json!({ "version": 1, "replace": false }),
+    ] {
+        let (status, body) = api.suggest(body).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(error(&body, "code"), "dashboard_not_empty");
+    }
+
+    let nobody = api.world.member(&[]);
+    let body = json!({ "version": 1, "replace": true });
+    let uri = "/dashboard/suggestions";
+    let kind = CompanyKind::GrainMerchant;
+    let (status, answer) = api
+        .send(nobody, kind, Method::POST, uri, Some(body.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(answer["data"], read["data"]);
+
+    api.world.sources.change(|figures| {
+        figures.failing.insert("stock");
+    });
+    let (status, _) = api.suggest(body).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+
+    assert_eq!(api.version().await, 1);
+    assert_eq!(api.stored().await, json!(cards));
+    assert!(actions(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replacement_reaches_only_the_members_dashboard_in_the_company(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    api.store(&[known()]).await;
+    let theirs = known();
+    let others = [
+        Actor::user(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            true,
+            BTreeSet::new(),
+        ),
+        Actor::user(None, world.user_id, Uuid::now_v7(), true, BTreeSet::new()),
+    ];
+    let kind = CompanyKind::GrainMerchant;
+    for other in &others {
+        let body = json!({ "version": 0, "cards": [theirs] });
+        let (status, _) = api
+            .send(other.clone(), kind, Method::PUT, "/dashboard", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let (status, body) = api.suggest(json!({ "version": 1, "replace": true })).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.version().await, 2);
+    for other in others {
+        let (_, read) = api.send(other, kind, Method::GET, "/dashboard", None).await;
+        assert_eq!(read, json!({ "data": { "version": 1, "cards": [theirs] } }));
+    }
+}
+
 fn full_layout(world: &World) -> Vec<Value> {
     let leaf = world.stock(world.diesel, json!({}));
     let size = |cards: &[Value]| json!({ "version": 1, "cards": cards }).to_string().len();
