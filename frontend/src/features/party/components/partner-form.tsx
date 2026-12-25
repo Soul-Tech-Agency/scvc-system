@@ -55,6 +55,7 @@ import {
   type PartnerType,
 } from "@/lib/records/partners";
 import { stateLabel } from "@/lib/states";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
@@ -392,7 +393,7 @@ function PartnerForm({
   formId: string;
   anotherRef: RefObject<boolean>;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const register = useRegisterPartner();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PARTNER_PATH);
@@ -472,7 +473,6 @@ function PartnerForm({
     const { partner: created, alreadySaved } = saved;
     if (alreadySaved || !created.incomplete) outcome.saved(alreadySaved, "Parceiro cadastrado.");
     else if (!outcome.signedOut()) notifySaved("Parceiro cadastrado.", created);
-    if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (!keepGoing || (activeCompanyId && activeCompanyId !== companyId)) {
       router.push(leavePath);

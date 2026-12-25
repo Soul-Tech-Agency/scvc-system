@@ -37,6 +37,7 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -216,7 +217,7 @@ function EmployeeCreate() {
   const queryClient = useQueryClient();
   const canReadPartner = useCan("partner:read");
   const savePartner = useSavePartner();
-  const { renew: renewKey } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
   const outcome = useRegisterOutcome();
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
@@ -257,7 +258,7 @@ function EmployeeCreate() {
   const searchable = canReadPartner && checkDocument(normalized) === "valid";
   const search = useQuery({
     queryKey: partnerSearchKey(normalized),
-    queryFn: ({ signal }) => findPartnerByDocument(normalized, signal),
+    queryFn: ({ signal }) => findPartnerByDocument(normalized, companyId, signal),
     enabled: searchable,
     staleTime: 30_000,
   });
@@ -510,7 +511,7 @@ function EmployeeCreate() {
     const existing = canReadPartner
       ? await queryClient.fetchQuery({
           queryKey: partnerSearchKey(values.document),
-          queryFn: ({ signal }) => findPartnerByDocument(values.document, signal),
+          queryFn: ({ signal }) => findPartnerByDocument(values.document, companyId, signal),
           staleTime: 30_000,
           networkMode: "always",
         })
@@ -556,7 +557,9 @@ function EmployeeCreate() {
           : {}),
       });
       notify.success("Funcionário cadastrado.");
-      router.push(employeeHref(employee.id));
+      const activeCompanyId = getActiveCompanyId();
+      const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+      router.push(companyChanged ? EMPLOYEES_PATH : employeeHref(employee.id));
     } catch (error) {
       if (!isApiError(error)) throw error;
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
@@ -681,7 +684,7 @@ function SalarySection({
 function EmployeeEditForm({ employee }: { employee: Employee }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
-  const update = useUpdateEmployee(employee.id);
+  const update = useUpdateEmployee(employee.id, useActiveCompany()?.company.id);
   const { canSee, canSet } = useSalaryAccess();
   const [problem, setProblem] = useState<Problem | null>(null);
   const [pending, setPending] = useState<Problem | null>(null);

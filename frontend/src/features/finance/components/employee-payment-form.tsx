@@ -587,6 +587,7 @@ function EmployeePaymentForm() {
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
+  const canReadPayments = useCan("employee_payment:read");
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -733,7 +734,7 @@ function EmployeePaymentForm() {
       render: ({ goToStep }) => (
         <>
           <EarlierRecordActions
-            href={OPERATION_PATHS.employeePayments}
+            href={canReadPayments ? OPERATION_PATHS.employeePayments : undefined}
             label="Ver pagamentos a funcionários"
             onRegisterAsNew={() => {
               renewKey();

@@ -43,19 +43,28 @@ const page = (
 );
 const CLERK = restrictedTo("employee:create", "partner:create");
 
-function serve() {
+function serve(found?: ReturnType<typeof aPartner>) {
   const employees: Record<string, unknown>[] = [];
+  const companies: string[] = [];
+  const seen = (request: Request) =>
+    companies.push(`${request.method} ${new URL(request.url).pathname} ${request.headers.get("X-Company-Id")}`);
   const world = serveRegister("/partners", { data: saved });
   server.use(
-    http.get("/partners", ({ response }) =>
-      response(200).json(pageOf(world.saved.size > 0 ? [aPartnerListItem(saved)] : [])),
-    ),
+    http.get("/partners", ({ request, response }) => {
+      seen(request);
+      return response(200).json(pageOf(found ? [aPartnerListItem(found)] : world.saved.size > 0 ? [aPartnerListItem(saved)] : []));
+    }),
+    http.patch("/partners/{id}", ({ request, response }) => {
+      seen(request);
+      return response(200).json({ data: saved });
+    }),
     http.post("/employees", async ({ request, response }) => {
+      seen(request);
       employees.push(await jsonOf(request));
       return response(201).json({ data: anEmployee({ id: "new-employee" }) });
     }),
   );
-  return { world, employees };
+  return { world, employees, companies };
 }
 
 async function fill(document = "52998224725") {
@@ -116,6 +125,35 @@ describe("the person of a new employee, sent again", () => {
 
     rerender(<NuqsTestingAdapter hasMemory>{inCompany("c2")}</NuqsTestingAdapter>);
     expect(await screen.findByLabelText("CPF ou CNPJ")).toHaveValue("");
+  });
+
+  it("registers the person and the employee in the company of the form, and goes to the list", async () => {
+    const { world, employees, companies } = serve();
+    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    await screen.findByLabelText("CPF ou CNPJ");
+    act(() => setActiveCompanyId("c2"));
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(world.sent.map(({ company }) => company)).toEqual(["c1"]);
+    expect(employees).toHaveLength(1);
+    expect(new Set(companies)).toEqual(new Set(["GET /partners c1", "POST /employees c1"]));
+  });
+
+  it("marks the person found as an employee in the company of the form", async () => {
+    const { employees, companies } = serve(aPartner({ ...saved, types: ["customer"] }));
+    open(page, restrictedTo("employee:create", "partner:update", "partner:read"));
+    await userEvent.type(await screen.findByLabelText("CPF ou CNPJ"), "52998224725");
+    await screen.findByText(/^Já existe um cadastro com este CPF/);
+    await press("Continuar");
+    await userEvent.type(await screen.findByLabelText("Função"), "Operador");
+    act(() => setActiveCompanyId("c2"));
+    await press(SUBMIT);
+    await waitFor(() => expect(employees).toHaveLength(1));
+    expect(new Set(companies)).toEqual(
+      new Set(["GET /partners c1", "PATCH /partners/new-partner c1", "POST /employees c1"]),
+    );
   });
 
   it("takes the person found by the document, and leaves no pending key", async () => {

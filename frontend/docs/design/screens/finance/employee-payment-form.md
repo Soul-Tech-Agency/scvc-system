@@ -132,7 +132,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab, and the button "Registrar outro"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab (only with `employee_payment:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toast above |

@@ -100,14 +100,18 @@ function useStaffMutation<TVariables, TResult>(mutationFn: (variables: TVariable
 }
 
 export function useRegisterEmployee() {
+  const companyId = useActiveCompany()?.company.id;
   return useStaffMutation(
-    async (body: RegisterEmployeeBody) => dataOf(await api.POST("/employees", { body })).data,
+    async (body: RegisterEmployeeBody) =>
+      dataOf(await api.POST("/employees", { body, headers: companyHeaders(companyId) })).data,
   );
 }
 
-export function useUpdateEmployee(id: string) {
+export function useUpdateEmployee(id: string, companyId?: string) {
   return useStaffMutation(async (body: UpdateEmployeeBody) => {
-    const answer = dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body }));
+    const answer = dataOf(
+      await api.PATCH("/employees/{id}", { params: { path: { id } }, body, headers: companyHeaders(companyId) }),
+    );
     return { employee: answer.data, change: salaryChangeOf(answer.data) };
   });
 }
@@ -144,8 +148,18 @@ export function usePartnerOf(partnerId: string, { enabled = true } = {}) {
   return useQuery({ ...partnerQueryOptions(partnerId), enabled });
 }
 
-export async function findPartnerByDocument(document: string, signal?: AbortSignal): Promise<Partner | null> {
-  const page = dataOf(await api.GET("/partners", { params: { query: { search: document, per_page: 5 } }, signal }));
+export async function findPartnerByDocument(
+  document: string,
+  companyId: string | undefined,
+  signal?: AbortSignal,
+): Promise<Partner | null> {
+  const page = dataOf(
+    await api.GET("/partners", {
+      params: { query: { search: document, per_page: 5 } },
+      headers: companyHeaders(companyId),
+      signal,
+    }),
+  );
   return page.data.find((partner) => partner.document?.toUpperCase() === document) ?? null;
 }
 
@@ -172,6 +186,7 @@ export function useSavePartner() {
         await api.PATCH("/partners/{id}", {
           params: { path: { id: input.existing.id } },
           body: { types: [...input.existing.types, "employee"] },
+          headers: companyHeaders(companyId),
         }),
       ).data;
     },

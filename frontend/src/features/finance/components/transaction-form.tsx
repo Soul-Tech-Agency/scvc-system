@@ -202,6 +202,7 @@ function TransactionForm() {
   const canReadAccounts = useCan("account:read");
   const canReadCategories = useCan("category:read");
   const canCreateAccounts = useCan("account:create");
+  const canReadTransactions = useCan("transaction:read");
   const showsPlanting = useShowsPlanting();
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const register = useRegisterTransaction();
@@ -440,7 +441,7 @@ function TransactionForm() {
       </p>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-4">
         <EarlierRecordActions
-          href={LIST_PATH}
+          href={canReadTransactions ? LIST_PATH : undefined}
           label={TRANSACTION_FORM_TEXTS.seeList}
           onRegisterAsNew={() => {
             renewKey();

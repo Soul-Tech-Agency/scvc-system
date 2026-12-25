@@ -381,6 +381,7 @@ function PurchaseForm({
   const canReadBoardPrices = useCan("board_price:read");
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
+  const canReadPurchases = useCan("purchase:read");
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -707,7 +708,7 @@ function PurchaseForm({
       </p>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} errorSummary className="gap-6">
         <EarlierRecordActions
-          href={COMMERCIAL_PATHS.purchases}
+          href={canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined}
           label="Ver compras de grão"
           onRegisterAsNew={() => {
             renewKey();
