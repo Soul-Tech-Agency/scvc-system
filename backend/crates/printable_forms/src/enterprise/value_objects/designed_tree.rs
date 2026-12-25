@@ -230,6 +230,7 @@ impl DesignedTree {
 mod tests {
     use super::*;
     use crate::enterprise::services::fixtures::designed;
+    use crate::enterprise::value_objects::document_definition::HeadingLevel;
 
     const BUDGET: usize = 60_000;
 
