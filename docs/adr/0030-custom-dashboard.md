@@ -700,7 +700,8 @@ Offered only when **every** figure has a past value and there is at least one fi
 | Figure | Past value | Available |
 |---|---|---|
 | `finance.account_balance` | month's end; also asks for `transaction:read` | G10, with S2a's `account_months` |
-| `inventory.stock` (own and third parties'), `finance.board_price` | month's end | **only with S2b**, which writes their statements |
+| `inventory.stock` of the company, `finance.board_price` | month's end, with S2b's statements | after S2b, with the permission of each number. A stock with one line per harvest has several values, and no history |
+| `inventory.stock` of third parties | none: the sócios left out are today's, and the list has no dates, so making a partner a sócio would change every past month | never. **Amended 2026-12-25:** it was planned with S2b. Chart 18 keeps showing it by month, with the note `todays_shareholders`, which a number has no room for |
 | the totals to receive and to pay, overdue, contracts, position, average prices, capacity, the counts | none: only today's is known | never |
 
 - The catalog's `reads` (D13.9) says this to the screen. It comes with **G10**, not S2c, and leaves out `month_end` when the member lacks the extra permission.
