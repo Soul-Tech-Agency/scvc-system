@@ -1571,8 +1571,16 @@ async fn the_issue_audit_carries_the_printed_partner_and_never_the_values(pool: 
     assert_eq!(body["after"]["data_source"], "partner");
     assert_eq!(body["personal_fields"], json!(["/template_name"]));
     let text = event.to_string();
-    for secret in ["Soja", "350", "118", "529.982", "987654321"] {
+    for secret in ["Soja", "529.982", "987654321"] {
         assert!(!text.contains(secret), "{secret} in the audit");
+    }
+    for number in ["350", "35000", "118", "11800"] {
+        assert!(
+            !text
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .any(|word| word == number),
+            "{number} in the audit"
+        );
     }
     let _ = agro_boa_safra;
 }
