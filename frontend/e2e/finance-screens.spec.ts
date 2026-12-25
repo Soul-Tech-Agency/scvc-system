@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
 import {
   accountPageOf,
   ACCOUNT_ID,
@@ -176,6 +177,16 @@ test.describe("Contas e caixa", () => {
       expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  test("offers only debit cards in the production build", async ({ page }) => {
+    test.skip(CREDIT_CARDS_OFFERED, "Credit cards are offered.");
+    await openAs(page, "/financeiro/contas/cartoes/novo");
+    await expect(page.getByRole("heading", { level: 1, name: "Novo cartão" })).toBeVisible();
+    await expect(page.getByText("Cartão de débito", { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.goto("/financeiro/contas/nova");
+    await expect(page.getByRole("radio", { name: "Cartão", exact: true })).toBeVisible();
+  });
 
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;

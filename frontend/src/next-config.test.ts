@@ -169,6 +169,30 @@ describe("security headers in next.config", () => {
   });
 });
 
+describe("credit cards in next.config", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function offeredWith(value: string | undefined) {
+    vi.resetModules();
+    vi.stubEnv("E2E_CREDIT_CARDS", value);
+    const { default: config } = await import("../next.config");
+    const { CREDIT_CARDS_OFFERED } = await import("@/features/finance/lib/credit-cards");
+    return { env: config.env, offered: CREDIT_CARDS_OFFERED };
+  }
+
+  it("keeps them off in a build without the browser tests' variable, or with any other value", async () => {
+    for (const value of [undefined, "", "true", "1"]) {
+      expect(await offeredWith(value)).toEqual({ env: undefined, offered: false });
+    }
+  });
+
+  it("offers them only in the build of the browser tests", async () => {
+    expect(await offeredWith("on")).toEqual({ env: { E2E_CREDIT_CARDS: "on" }, offered: true });
+  });
+});
+
 describe("addresses of the removed screens in next.config", () => {
   async function redirectsOf() {
     vi.resetModules();

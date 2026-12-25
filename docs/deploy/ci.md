@@ -9,7 +9,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
 | `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
-| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit` |
+| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit`, `credit-cards` |
 | `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -72,7 +72,7 @@ Vitest in CI:
 - **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
 - **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
 
-The credit card specs (`finance-credit-cards.spec.ts`, and the credit card test of `real-backend-cards.spec.ts`) skip themselves while `CREDIT_CARDS_OFFERED` is false. `pnpm exec playwright test --config playwright.credit-cards.config.ts` builds the app with it on (`E2E_CREDIT_CARDS=on`, read by `next.config.ts`; never set in a deploy) and runs them at 360 px and on a computer. No workflow runs that config yet.
+The credit card specs (`finance-credit-cards.spec.ts`, and the credit card test of `real-backend-cards.spec.ts`) skip themselves while `CREDIT_CARDS_OFFERED` is false. `pnpm exec playwright test --config playwright.credit-cards.config.ts` builds the app with it on (`E2E_CREDIT_CARDS=on`, read by `next.config.ts`; never set in a deploy) and runs them at 360 px and on a computer. The job `credit-cards` of `e2e-nightly.yml` runs it, without the shared build cache. `finance-screens.spec.ts` checks, in the normal production build, that they are off.
 
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
 
