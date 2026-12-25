@@ -86,7 +86,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | Registrar conta a pagar, Registrar conta a receber (submit; Enter) | on 201: toast "Conta a pagar registrada." ("Conta a receber registrada."), goes to the conta's page | `POST /titles` with `kind` (`payable` or `receivable`, from the route), `partner_id`, `description`, `category_id`, `installments` (a list of `{ due_on: yyyy-MM-dd, amount: cents }`) (`finance_title_register`) |
 | Registrar e cadastrar outra (new only) | registers, shows the toast, clears the description, the total, and the parcelas, keeps the category, and puts the focus on "Descrição" | `POST /titles` |
 | Salvar (edit) | sends only what changed (the parcelas as a whole when any changed); toast "Alterações salvas."; back to the conta | `PATCH /titles/{id}` with the conta's `version` (optional in the API; the screen sends it) and only `description`, `category_id`, or `installments`; any other field is a 400 `bad_request` (`finance_title_update`) |
-| Cancelar | back to the list (new) or to the conta (edit); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to the list (new) or to the conta (edit); with unsaved changes, asks "Descartar as alterações?"; a new one without `title:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 

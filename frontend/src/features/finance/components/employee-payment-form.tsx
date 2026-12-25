@@ -761,7 +761,7 @@ function EmployeePaymentForm() {
         submitLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.submit}
         pendingLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(OPERATION_PATHS.employeePayments)}
+        onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         submitDisabled={blockers.length > 0}
         restartOnSave={repeatAnother ? { announcement: () => announcement.current } : undefined}
@@ -777,6 +777,7 @@ function EmployeePaymentForm() {
 
 export function EmployeePaymentFormPage() {
   const canCreate = useCan("employee_payment:create");
+  const canReadPayments = useCan("employee_payment:read");
   const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   return (
@@ -785,7 +786,9 @@ export function EmployeePaymentFormPage() {
         title={EMPLOYEE_PAYMENT_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Pagamentos a funcionários", href: OPERATION_PATHS.employeePayments }]}
+            trail={[
+              { label: "Pagamentos a funcionários", href: canReadPayments ? OPERATION_PATHS.employeePayments : undefined },
+            ]}
             current={EMPLOYEE_PAYMENT_FORM_TEXTS.breadcrumb}
           />
         }

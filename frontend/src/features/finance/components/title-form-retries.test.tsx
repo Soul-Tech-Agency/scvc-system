@@ -13,6 +13,7 @@ import { aCompany, aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { expectTrailWithoutLink } from "@/test/register-retries";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { titleKeys } from "../api/keys";
@@ -307,6 +308,14 @@ describe("TitleCreatePage: sending again", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
     expect(router.push).toHaveBeenCalledTimes(1);
     expect(success).toHaveBeenCalledWith("Conta a pagar registrada.");
+  });
+
+  it("takes who can't read the list to the start page from Cancelar", async () => {
+    serveTitles();
+    open("payable", restrictedTo("title:create", "partner:read", "category:read"));
+    await press("Cancelar");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expectTrailWithoutLink("Contas a pagar");
   });
 
   it("keeps 'cadastrar outra' when registering as new", async () => {

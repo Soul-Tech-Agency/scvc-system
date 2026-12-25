@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor } from "@testing-library/react";
+import { configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { useState } from "react";
@@ -107,6 +107,7 @@ const purchase: RegisterCase = {
   done: "Compra registrada.",
   link: { name: "Ver compras de grão (abre em outra aba)", href: "/comercial/compras" },
   withoutList: ["purchase:create", "partner:read", "product:read", "harvest:read", "board_price:read", "stock_balance:read"],
+  trail: "Compras de grão",
   detail: `/comercial/compras/${PURCHASE_ID}`,
   cached: purchaseKeys.detail(PURCHASE_ID),
   list: "/comercial/compras",
@@ -148,6 +149,7 @@ const inputPurchase: RegisterCase = {
   done: "Compra de insumos registrada.",
   link: { name: "Ver compras de insumos (abre em outra aba)", href: "/financeiro/compras-de-insumos" },
   withoutList: ["input_purchase:create", "partner:read", "product:read", "category:read", "account:read"],
+  trail: "Compras de insumos",
   detail: `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`,
   cached: inputPurchaseKeys.detail(INPUT_PURCHASE_ID),
   list: "/financeiro/compras-de-insumos",
@@ -177,6 +179,7 @@ const freight: RegisterCase = {
   done: "Frete registrado.",
   link: { name: "Ver fretes (abre em outra aba)", href: "/financeiro/fretes" },
   withoutList: ["freight:create", "partner:read", "ticket:read"],
+  trail: "Fretes",
   detail: "/financeiro/fretes",
   list: "/financeiro/fretes",
   another: null,
@@ -202,6 +205,7 @@ const employeePayment: RegisterCase = {
   done: "Pagamento registrado.",
   link: { name: "Ver pagamentos a funcionários (abre em outra aba)", href: "/financeiro/pagamentos-a-funcionarios" },
   withoutList: ["employee_payment:create", "partner:read", "category:read", "account:read", "employee:read"],
+  trail: "Pagamentos a funcionários",
   detail: `/financeiro/pagamentos-a-funcionarios/${EMPLOYEE_PAYMENT_ID}`,
   repeated: "/financeiro/pagamentos-a-funcionarios",
   cached: employeePaymentKeys.detail(EMPLOYEE_PAYMENT_ID),
@@ -258,28 +262,6 @@ afterEach(() => vi.restoreAllMocks());
 
 describeRegisterRetries(CASES);
 describeConfirmedRetries(purchase);
-
-describe.each([purchase, inputPurchase, freight, employeePayment].map((form) => [form.path, form] as const))(
-  "%s for who can't read the list",
-  (_path, form) => {
-    it.each([
-      ["after a success", false],
-      ["after a success when another tab changed the company", true],
-    ])("goes to the start page %s", async (_, changed) => {
-      form.serve();
-      const world = serveRegister(form.path, form.data);
-      const success = vi.spyOn(notify, "success");
-      open(form.page, restrictedTo(...(form.withoutList ?? [])));
-      await form.fill();
-      if (changed) act(() => setActiveCompanyId("c2"));
-      await press(form.submit);
-      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
-      expect(router.push).toHaveBeenCalledTimes(1);
-      expect(success).toHaveBeenCalledWith(form.done);
-      expect(world.saved.size).toBe(1);
-    });
-  },
-);
 
 describe("values read again after a lost answer", () => {
   it("keeps the suggested harvest of the purchase when the balances change", async () => {

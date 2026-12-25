@@ -82,7 +82,7 @@ The transfer, desktop:
 |---|---|---|
 | Registrar entrada, Registrar saída, Transferir (submit; Enter) | the button is named for the kind. On 201: toast "Entrada registrada." ("Saída registrada.", "Transferência registrada."), back to `/financeiro/lancamentos` with the account and the month of the lançamento | `POST /transactions` with `account_id`, `direction` (`in` or `out`), `amount`, `occurred_on` (`yyyy-MM-dd`), `description`, `category_id` (`finance_transaction_register`); a transfer is `POST /accounts/{origin id}/transfer` with `to_account_id`, `amount`, `occurred_on`, `description` (`finance_account_transfer`; 201 with the two sides, `outgoing` and `incoming`) |
 | Registrar e adicionar outro | registers, shows the toast, keeps the kind, the account, and the date, clears the value, the description, and the category, and puts the focus on "Valor" | same call |
-| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `transaction:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 

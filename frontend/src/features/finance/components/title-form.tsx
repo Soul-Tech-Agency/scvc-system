@@ -38,6 +38,7 @@ import {
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
@@ -192,7 +193,7 @@ function payeeRule(kind: TitleKind, current: TitleDetail | null): PayeeRule {
 }
 
 function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const formId = useId();
   const kindTexts = TITLE_KIND_TEXTS[kind];
@@ -364,7 +365,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     }
   };
 
-  const cancelPath = current ? titleHref(current.id, kind) : titleListPath(kind);
+  const cancelPath = current ? titleHref(current.id, kind) : leavePath;
   const expectedTotal = fixedTotal ?? typedTotal;
 
   return (
@@ -668,6 +669,7 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
 
 export function TitleCreatePage({ kind }: { kind: TitleKind }) {
   const canCreate = useCan("title:create");
+  const canReadTitles = useCan("title:read");
   const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   const texts = KIND_FORM_TEXTS[kind];
@@ -676,7 +678,10 @@ export function TitleCreatePage({ kind }: { kind: TitleKind }) {
       <PageHeader
         title={texts.newTitle}
         breadcrumb={
-          <PageBreadcrumb trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: titleListPath(kind) }]} current={texts.newTitle} />
+          <PageBreadcrumb
+            trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: canReadTitles ? titleListPath(kind) : undefined }]}
+            current={texts.newTitle}
+          />
         }
       />
       <TitleFormBody key={companyId} mode={{ kind: "create" }} kind={kind} />

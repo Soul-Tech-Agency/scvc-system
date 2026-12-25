@@ -467,6 +467,7 @@ function MovementForm() {
   const confirmed = useRef<string | null>(null);
   const cleared = useRef("");
   const canReadMovements = useCan("movement:read");
+  const leavePath = canReadMovements ? LIST_PATH : "/";
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadPartners = useCan("partner:read");
@@ -818,7 +819,7 @@ function MovementForm() {
     const activeCompanyId = getActiveCompanyId();
     const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
     if (companyChanged || (!context.another && !repeatAnother)) {
-      router.push(LIST_PATH);
+      router.push(leavePath);
       return;
     }
     cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : done} Formulário limpo.`;
@@ -1374,7 +1375,7 @@ function MovementForm() {
         title={TITLE}
         breadcrumb={
           <div className="max-sm:hidden">
-            <PageBreadcrumb trail={TRAIL} current={TITLE} />
+            <PageBreadcrumb trail={canReadMovements ? TRAIL : [{ label: TRAIL[0].label }]} current={TITLE} />
           </div>
         }
       />
@@ -1390,7 +1391,7 @@ function MovementForm() {
         submitLabel={kindText ? kindText.submit : TITLE}
         pendingLabel={PENDING_LABEL}
         onSubmit={onSubmit}
-        onCancel={() => router.push(LIST_PATH)}
+        onCancel={() => router.push(leavePath)}
         apiErrors={apiErrors(transferType)}
         another={
           blockers.length > 0

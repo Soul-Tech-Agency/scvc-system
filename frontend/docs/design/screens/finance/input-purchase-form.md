@@ -102,7 +102,7 @@ The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expens
 |---|---|---|
 | Registrar compra de insumos (submit; Enter) | on 201: toast "Compra de insumos registrada.", goes to the purchase's page, where the page waits for the entries in the stock (6.13) | `POST /input-purchases` (`finance_input_purchase_register`) |
 | Registrar e adicionar outra | registers, shows the toast, keeps the date and the category, clears the supplier, the nota, the items, and the payment; focus on "Fornecedor" | `POST /input-purchases` |
-| Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `input_purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM-dd`), `category_id`, `items` (`product_id`, `quantity` in the smallest unit, `cost` in cents), and either `installments` (`[{ due_on, amount }]`, adding up to the items' total) or `paid_from` (`account_id`, `settled_on`). The answer (201) is the purchase with its conta.
 

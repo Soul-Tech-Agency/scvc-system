@@ -183,7 +183,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Registrar e repetir em outro talhão | registers, shows the toast "Aplicação registrada.", resets as said above and reopens on step 1 | `POST /field-applications` |
 | Usar {n} (link under a quantity) | puts the suggestion back in "Quantidade usada" | none |
 | Mudar área (step 2) | goes back to step 1 with "Mais detalhes" open and focus on "Área aplicada" | none |
-| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20) | none |
+| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20); a new one without `field_application:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **The request.** `planting_id`, `started_on`, `ended_on` (only when filled), `applied_area_m2` (always sent, in square meters), `area_per_pump_m2` (only when filled), `operation` (only when chosen), `notes` (only when filled), and `items`: one per product with `product_id`, `dose_per_area` (integer, product's smallest unit per area unit), `dose_area_unit`, and `quantity` (integer, product's smallest unit). The answer (201) is the application as `Requested`, with its names (`field_name`, `property_name`, `harvest_name`, `stock_status`, `pumps`, and each item's `product_name`, `product_unit`, `dose_per_pump`).
 
@@ -217,7 +217,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Restored draft | the notice of 6.20 |
 | No permission | `ForbiddenState` |
 | Not available (grain merchant) | `NotAvailableState` |
-| Success | the toast above and the page of the application |
+| Success | the toast above and the page of the application; a member without `field_application:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

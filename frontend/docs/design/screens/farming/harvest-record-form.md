@@ -90,7 +90,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Registrar e adicionar outra carga | registers, shows the toast, keeps step 1, clears step 2, and reopens on step 2 | `POST /harvest-records` |
 | Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the list | `PATCH /harvest-records/{id}` (`farming_harvest_record_update`); `planting_id` cannot change (400 `bad_request`) |
 | Remover colheita (edit, `field_harvest:delete`) | the confirmation of `harvest-records.md`; toast "Colheita removida." and back to the list | `DELETE /harvest-records/{id}` (`farming_harvest_record_remove`) |
-| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20 / 6.3) | none |
+| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20 / 6.3); a new one without `field_harvest:read` who didn't come from a plantio goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **Errors and where they go** (the `apiErrors` map of 6.20):
 
@@ -121,7 +121,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Restored draft | the notice of 6.20 |
 | No permission | `ForbiddenState` |
 | Not available (grain merchant) | `NotAvailableState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `field_harvest:read` who didn't come from a plantio goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

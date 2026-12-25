@@ -597,7 +597,7 @@ function InputPurchaseForm() {
         title={INPUT_PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Compras de insumos", href: OPERATION_PATHS.inputPurchases }]}
+            trail={[{ label: "Compras de insumos", href: canReadPurchases ? OPERATION_PATHS.inputPurchases : undefined }]}
             current={INPUT_PURCHASE_FORM_TEXTS.breadcrumb}
           />
         }
@@ -722,7 +722,7 @@ function InputPurchaseForm() {
         <FormActions
           submitLabel={INPUT_PURCHASE_FORM_TEXTS.submit}
           pendingLabel="Registrando…"
-          onCancel={() => router.push(OPERATION_PATHS.inputPurchases)}
+          onCancel={() => router.push(leavePath)}
           submitDisabled={blockers.length > 0}
           secondaryAction={
             <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>

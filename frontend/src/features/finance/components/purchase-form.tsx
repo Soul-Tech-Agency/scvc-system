@@ -676,7 +676,7 @@ function PurchaseForm({
     }
   };
 
-  const cancelHref = locked ? contractPath(locked.id) : COMMERCIAL_PATHS.purchases;
+  const cancelHref = locked ? contractPath(locked.id) : leavePath;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -685,7 +685,7 @@ function PurchaseForm({
         title={PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
             current={PURCHASE_FORM_TEXTS.title}
           />
         }
@@ -1026,6 +1026,7 @@ function PurchaseForm({
 function PurchaseCreate() {
   const companyId = useActiveCompany()?.company.id;
   const [url, setUrl] = useQueryStates(prefillParsers);
+  const canReadPurchases = useCan("purchase:read");
   const canReadContracts = useCan("contract:read");
   const contractId = url.contrato;
   const contract = useQuery({
@@ -1049,7 +1050,7 @@ function PurchaseCreate() {
           title={PURCHASE_FORM_TEXTS.title}
           breadcrumb={
             <PageBreadcrumb
-              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
               current={PURCHASE_FORM_TEXTS.title}
             />
           }

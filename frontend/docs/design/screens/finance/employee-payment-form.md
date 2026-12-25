@@ -117,7 +117,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Continuar (step 1) | checks the step | none |
 | Registrar pagamento (step 2 submit; Enter) | on 201: toast "Pagamento registrado.", goes to the payment's page | `POST /employee-payments` `{ employee_id, kind, reference_month, amount, days? (only for daily_wage), category_id, notes?, due_on }` or `{ …, paid_from: { account_id, settled_on } }` (`finance_employee_payment_register`) → 201 with the payment and its conta (`title_id`, `title_status`, `open_amount`) |
 | Registrar e adicionar outro | the same call, toast "Pagamento registrado.", keeps what the `another` rule says | `POST /employee-payments` |
-| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20) | none |
+| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20); a new one without `employee_payment:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
