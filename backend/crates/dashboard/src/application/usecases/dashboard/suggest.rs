@@ -58,7 +58,7 @@ impl SuggestDashboardUseCase {
             read_version(&self.dashboard_repository, actor, user_id, request.version).await?;
         if stored
             .as_ref()
-            .is_some_and(|stored| !stored.layout().cards().is_empty())
+            .is_some_and(|stored| !stored.layout().is_empty())
         {
             return Err(UseCaseError::Conflict {
                 code: "dashboard_not_empty",

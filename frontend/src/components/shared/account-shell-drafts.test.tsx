@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
 import { DRAFT_PREFIX, DRAFT_TTL_MS, draftKey } from "@/lib/drafts";
+import { rememberedFiltersKey } from "@/lib/remembered-filters";
 import { aCompany, aUser, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -138,6 +139,23 @@ describe("the drafts of the tab and the shell", () => {
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/entrar"));
     expect(draftKeysInTab()).toEqual([]);
+  });
+
+  it("clears the remembered filters of the browser on Sair", async () => {
+    api();
+    server.use(signOutAnswer());
+    setActiveCompanyId("c1");
+    const key = rememberedFiltersKey({ userId: USER.id, companyId: "c2", screen: "/estoque/saldos" });
+    window.localStorage.setItem(key, JSON.stringify({ categoria: "grain" }));
+    visit("/companhia");
+    await screen.findByRole("heading", { name: "Página" });
+    expect(window.localStorage.getItem(key)).not.toBeNull();
+
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: USER.name.split(" ")[0] }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/entrar"));
+    expect(window.localStorage.getItem(key)).toBeNull();
   });
 
   it("leaves no draft for the new company when the company is switched from a page that has the form open", async () => {

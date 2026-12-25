@@ -1586,6 +1586,7 @@ mod tests {
                 writes: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 rejected: crate::limits::Rejected::default(),
                 directory: crate::limits::Directory::default(),
+                work: crate::shutdown::Work::default(),
             }),
         }
     }

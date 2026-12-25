@@ -7,7 +7,6 @@ import type { Served } from "./helpers";
 
 type EmployeePaymentData = components["schemas"]["EmployeePaymentData"];
 type EmployeeMonthData = components["schemas"]["EmployeeMonthData"];
-type HarvestPositionData = components["schemas"]["HarvestPositionData"];
 type ProductPositionData = components["schemas"]["ProductPositionData"];
 
 export const EMPLOYEE_ID = "01960000-0000-7000-8000-0000000005a1";
@@ -98,18 +97,6 @@ export function aProductPosition(overrides: Partial<ProductPositionData> = {}): 
   };
 }
 
-export function aHarvestPosition(overrides: Partial<HarvestPositionData> = {}): HarvestPositionData {
-  return {
-    harvest_id: POSITION_HARVEST_ID,
-    harvest_name: "Soja 2025/26",
-    closing: null,
-    products: [aProductPosition()],
-    partner_contracts: null,
-    totals: { bought: 240_000_000, sold: 180_000_000, owing_total: null, silo_total: null },
-    ...overrides,
-  };
-}
-
 function served(): Served {
   return { queries: [], bodies: [] };
 }
@@ -157,18 +144,6 @@ export function serveEmployeePaymentSummary(rows: (query: URLSearchParams) => Em
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
       return response(200).json({ data: rows(query) });
-    }),
-  );
-  return record;
-}
-
-export function serveHarvestPosition(read: (harvestId: string) => HarvestPositionData): Served {
-  const record = served();
-  server.use(
-    http.get("/finance/reports/harvest-position", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      record.queries.push(query);
-      return response(200).json({ data: read(query.get("harvest_id") ?? "") });
     }),
   );
   return record;

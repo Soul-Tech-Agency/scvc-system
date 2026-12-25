@@ -5,7 +5,6 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   commissionKeys,
   contractKeys,
   fixationKeys,
@@ -68,7 +67,6 @@ function refreshFixations(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 

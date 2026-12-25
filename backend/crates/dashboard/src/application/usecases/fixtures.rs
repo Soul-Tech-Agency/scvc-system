@@ -85,7 +85,9 @@ pub fn op(name: &str, args: &[Value]) -> Value {
 }
 
 pub fn layout(cards: &[Value]) -> Layout {
-    stored_layout(json!({ "cards": cards })).unwrap()
+    let layout = stored_layout(json!({ "cards": cards })).unwrap();
+    assert_eq!(layout.cards().len(), cards.len());
+    layout
 }
 
 impl World {

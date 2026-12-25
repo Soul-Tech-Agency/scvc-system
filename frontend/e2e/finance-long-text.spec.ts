@@ -114,15 +114,6 @@ function handlers({ word, long }: Dataset): Handlers {
     "GET /freights/*": () => ({ status: 200, body: { data: freight } }),
     "GET /tickets": () => ({ status: 200, body: pageOf([aTicket()], 20) }),
     "GET /tickets/*": () => ({ status: 200, body: { data: aTicket() } }),
-    "GET /finance/reports/categories": () => ({
-      status: 200,
-      body: {
-        data: [
-          { category_id: "e1", category_name: long, kind: "expense", system_key: null, due: 184_000, done: 0 },
-          { category_id: "e2", category_name: word, kind: "expense", system_key: null, due: 0, done: 5_000 },
-        ],
-      },
-    }),
   };
 }
 
@@ -170,7 +161,6 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/financeiro/lancamentos", "Lançamentos"],
   ["/financeiro/lancamentos/novo?tipo=transferencia", "Novo lançamento"],
   ["/financeiro/categorias", "Categorias"],
-  ["/financeiro/resumo-por-categoria", "Resumo por categoria"],
   ["/financeiro/contas-a-pagar", "Contas a pagar"],
   [`/financeiro/contas-a-pagar/${TITLE_ID}`, ""],
   [`/financeiro/contas-a-pagar/${TITLE_ID}/editar`, ""],

@@ -16,8 +16,11 @@ import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
+import { CHIP_NAME_LOADING, CHIP_NAME_UNKNOWN } from "@/lib/chip-name";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePartnerChipName } from "@/lib/record-chip-names";
 import { PARTNER_TYPES } from "@/lib/records/partners";
 
 import {
@@ -41,6 +44,7 @@ import {
   CodesNav,
   InlineLinkButton,
   LINK_FILTER_VALUES,
+  LINK_OPTIONS,
   LinkFilterSelect,
   type LinkFilter,
   NameOnScale,
@@ -103,6 +107,11 @@ function ParticipantsList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(participantFilters);
   const scales = useScaleOptions();
+  const linkedName = usePartnerChipName(filters.parceiro);
+  const scaleName = filters.balanca
+    ? (scales.options.find((option) => option.value === filters.balanca)?.label ??
+      (scales.pending ? CHIP_NAME_LOADING : CHIP_NAME_UNKNOWN))
+    : null;
   const [action, setAction] = useState<Action | null>(null);
   const [open, setOpen] = useState(false);
   const [leftList, setLeftList] = useState(false);
@@ -302,6 +311,30 @@ function ParticipantsList() {
               </FilterField>
             </>
           )}
+          chips={phoneChips([
+            {
+              key: "vinculado",
+              label: "Vínculo",
+              value:
+                filters.vinculado === "false"
+                  ? null
+                  : (LINK_OPTIONS.find((option) => option.value === filters.vinculado)?.label ?? null),
+              onRemove: () => setFilters({ vinculado: null }),
+            },
+            {
+              key: "papel",
+              label: "Papel",
+              value: filters.papel ? PARTNER_TYPE_LABELS[filters.papel] : null,
+              onRemove: () => setFilters({ papel: null }),
+            },
+            {
+              key: "balanca",
+              label: "Balança",
+              value: scaleName,
+              onRemove: () => setFilters({ balanca: null }),
+            },
+            { key: "parceiro", label: "Parceiro", value: linkedName, onRemove: () => setFilters({ parceiro: null }) },
+          ])}
           filterCount={scales.show ? 4 : 3}
           activeCount={activeKeys.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}

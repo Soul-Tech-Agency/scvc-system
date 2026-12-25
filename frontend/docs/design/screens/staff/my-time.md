@@ -119,6 +119,7 @@ What the sheet's response must carry for this page (names are the proposal; conf
 | Closed month | the line under the totals: badge **Mês fechado** (`secondary`, `Lock`) and "Folha assinada em 03/11/2026." |
 | Detail loading | 3 skeleton rows in the sheet |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+| Before the admission (`not_admitted_yet`) | the same `Empty` as `employee-home.md`, with the start date |
 | Not an employee (404 / 422 `not_an_employee`) | the same `Empty` as `employee-home.md` |
 | 401 | the global handling (section 9) |
 | No permission | not applicable |

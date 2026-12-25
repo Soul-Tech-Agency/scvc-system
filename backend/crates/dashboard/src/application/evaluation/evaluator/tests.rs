@@ -23,7 +23,7 @@ async fn values_as(
 ) -> Vec<CardValue> {
     let session = world.sources.open(shared_kernel::now()).await.unwrap();
     let mut reader = SourceReader::new(session, actor.company_id(), today(), Instant::now());
-    evaluate(&mut reader, actor, kind, layout(cards).cards()).await
+    evaluate(&mut reader, actor, kind, &layout(cards).cards()).await
 }
 
 async fn state(world: &World, card: Value) -> CardState {

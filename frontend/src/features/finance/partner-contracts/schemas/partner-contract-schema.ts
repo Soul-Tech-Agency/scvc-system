@@ -28,6 +28,7 @@ export const PARTNER_CONTRACT_MESSAGES = {
 export type PartnerContractFormInput = {
   number: string;
   numberTouched: boolean;
+  numberSuggestion: string;
   seller: string | null;
   buyer: string | null;
   product: string | null;
@@ -42,6 +43,7 @@ export type PartnerContractFormInput = {
 
 export type PartnerContractFormValues = {
   number: string | null;
+  numberSuggestion: string;
   seller_id: string;
   buyer_id: string;
   product_id: string;
@@ -58,6 +60,7 @@ export function partnerContractSchema({ numberRequired = false }: { numberRequir
     .object({
       number: z.string(),
       numberTouched: z.boolean(),
+      numberSuggestion: z.string(),
       seller: z.string().nullable(),
       buyer: z.string().nullable(),
       product: z.string().nullable(),
@@ -112,6 +115,7 @@ export function partnerContractSchema({ numberRequired = false }: { numberRequir
       const notes = values.notes.trim();
       return {
         number: number === "" ? null : number,
+        numberSuggestion: values.numberSuggestion,
         seller_id: values.seller,
         buyer_id: values.buyer,
         product_id: values.product,

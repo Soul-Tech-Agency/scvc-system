@@ -1,8 +1,9 @@
 pub mod get_file;
 pub mod parent;
-pub mod preview;
 pub mod remove;
 pub mod send;
+#[cfg(test)]
+pub(crate) mod test_photo;
 #[cfg(test)]
 mod usecase_tests;
 

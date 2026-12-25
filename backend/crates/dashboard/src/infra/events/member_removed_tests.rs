@@ -181,3 +181,45 @@ async fn a_dashboard_changed_after_the_read_is_a_conflict_that_leaves_the_event_
     subscriber(&pool).handle(&event).await.unwrap();
     assert!(kept(&pool).await.is_empty());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_card_this_version_cannot_read_is_audited_as_stored_and_personal_whole(pool: PgPool) {
+    migrate(&pool).await;
+    let (company_id, user_id, now) = (Uuid::now_v7(), Uuid::now_v7(), Utc::now());
+    let subscriber = subscriber(&pool);
+    let known = json!({
+        "id": Uuid::now_v7(), "kind": "number", "title": "Caixa da Maria", "width": 1,
+        "format": "auto", "formula": { "const": "1" },
+    });
+    let chart = json!({
+        "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas", "width": 2,
+        "series": [{ "label": "Lavoura da Maria", "formula": { "const": "1" } }],
+    });
+    let with_another_field = json!({ "cards": [known], "tabs": [{ "name": "Maria" }] });
+    for (layout, personal) in [
+        (
+            json!({ "cards": [known, chart] }),
+            &["/cards/0/title", "/cards/1"][..],
+        ),
+        (with_another_field, &["/cards", "/tabs"][..]),
+    ] {
+        let id = save(&pool, company_id, user_id, now - TimeDelta::hours(1)).await;
+        sqlx::query("UPDATE dashboard.dashboards SET layout = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&layout)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        subscriber
+            .handle(&removed(company_id, user_id, now))
+            .await
+            .unwrap();
+
+        assert!(kept(&pool).await.is_empty());
+        let audited = actions(&pool).await.pop().unwrap();
+        assert_eq!(audited.entity_id, id);
+        assert_eq!(audited.before, Some(layout));
+        assert_eq!(audited.personal_fields, personal);
+    }
+}

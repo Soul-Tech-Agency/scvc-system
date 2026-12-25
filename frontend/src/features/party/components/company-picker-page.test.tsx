@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,13 +69,29 @@ describe("CompanyPickerPage", () => {
     companies([]);
     renderWithProviders(<CompanyPickerPage returnPath={null} />);
 
-    expect(await screen.findByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sua conta está pronta" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Crie a sua ou peça a um dono para adicionar o seu e-mail ou celular a uma que já existe.",
+        "Se você vai bater o ponto, avise seu gestor que já se cadastrou. Quando ele liberar, a companhia abre aqui sozinha. Se a companhia é sua, crie agora.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Criar companhia" })).toHaveAttribute("href", "/companhias/nova");
+  });
+
+  it("opens the company by itself when the access arrives", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true });
+    try {
+      companies([]);
+      renderWithProviders(<CompanyPickerPage returnPath={null} />);
+      await screen.findByRole("heading", { name: "Sua conta está pronta" });
+      companies([merchant]);
+      await act(() => vi.advanceTimersByTimeAsync(16_000));
+
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+      expect(getActiveCompanyId()).toBe("c1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the error with the API's message and retries", async () => {

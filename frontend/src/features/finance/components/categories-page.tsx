@@ -40,7 +40,7 @@ export const CATEGORIES_TEXTS = {
   title: "Categorias",
   caption: "Lista de categorias",
   description:
-    "Para que serve cada conta e cada lançamento. O resumo por categoria mostra quanto foi para cada uma.",
+    "Para que serve cada conta e cada lançamento.",
   filteredDescription: "Nenhuma categoria corresponde ao tipo escolhido.",
   emptyTitle: "Nenhuma categoria cadastrada",
   usedBySystem: "Usada pelo sistema.",

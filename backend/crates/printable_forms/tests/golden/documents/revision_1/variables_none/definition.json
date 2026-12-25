@@ -1,0 +1,226 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "none",
+  "partner_role": null,
+  "free_fields": [],
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.document: "
+        },
+        {
+          "type": "variable",
+          "key": "company.document"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.legal_name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.legal_name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.trade_name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.trade_name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.state_registration: "
+        },
+        {
+          "type": "variable",
+          "key": "company.state_registration"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.address: "
+        },
+        {
+          "type": "variable",
+          "key": "company.address"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.city: "
+        },
+        {
+          "type": "variable",
+          "key": "company.city"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.state: "
+        },
+        {
+          "type": "variable",
+          "key": "company.state"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.zip: "
+        },
+        {
+          "type": "variable",
+          "key": "company.zip"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "date.today: "
+        },
+        {
+          "type": "variable",
+          "key": "date.today"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "date.today_words: "
+        },
+        {
+          "type": "variable",
+          "key": "date.today_words"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "document.number: "
+        },
+        {
+          "type": "variable",
+          "key": "document.number"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "signatures": null
+}

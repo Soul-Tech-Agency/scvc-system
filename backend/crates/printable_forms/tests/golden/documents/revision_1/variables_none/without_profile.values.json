@@ -1,0 +1,67 @@
+{
+  "free_fields": {},
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {
+    "company.address": {
+      "group": "Empresa",
+      "label": "Endereço completo",
+      "text": null
+    },
+    "company.city": {
+      "group": "Empresa",
+      "label": "Cidade",
+      "text": null
+    },
+    "company.document": {
+      "group": "Empresa",
+      "label": "CPF/CNPJ",
+      "text": "11.222.333/0001-81"
+    },
+    "company.legal_name": {
+      "group": "Empresa",
+      "label": "Razão social",
+      "text": "Cerealista Rio Verde"
+    },
+    "company.name": {
+      "group": "Empresa",
+      "label": "Nome",
+      "text": "Cerealista Rio Verde"
+    },
+    "company.state": {
+      "group": "Empresa",
+      "label": "UF",
+      "text": null
+    },
+    "company.state_registration": {
+      "group": "Empresa",
+      "label": "Inscrição estadual",
+      "text": null
+    },
+    "company.trade_name": {
+      "group": "Empresa",
+      "label": "Nome fantasia",
+      "text": null
+    },
+    "company.zip": {
+      "group": "Empresa",
+      "label": "CEP",
+      "text": null
+    },
+    "date.today": {
+      "group": "Data",
+      "label": "Hoje",
+      "text": "21/12/2026"
+    },
+    "date.today_words": {
+      "group": "Data",
+      "label": "Hoje por extenso",
+      "text": "21 de dezembro de 2026"
+    },
+    "document.number": {
+      "group": "Documento",
+      "label": "Número do documento",
+      "text": "Nº 0001"
+    }
+  }
+}

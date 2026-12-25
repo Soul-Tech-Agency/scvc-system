@@ -9,7 +9,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-import type { Card } from "../api/types";
+import type { LayoutCard } from "../api/types";
+import { cardName, cardTitle } from "../lib/known-card";
 import { ORGANIZE } from "../lib/texts";
 import { useLeaveWarning } from "../lib/use-leave-warning";
 import { useNextFocus } from "../lib/use-next-focus";
@@ -25,13 +26,13 @@ export function OrganizePanel({
   onSave,
   onLeave,
 }: {
-  cards: readonly Card[];
+  cards: readonly LayoutCard[];
   saving: boolean;
   error: string | null;
-  onSave: (cards: Card[]) => void;
+  onSave: (cards: LayoutCard[]) => void;
   onLeave: () => void;
 }) {
-  const [order, setOrder] = useState<readonly Card[]>(cards);
+  const [order, setOrder] = useState<readonly LayoutCard[]>(cards);
   const [moved, setMoved] = useState("");
   const [confirming, setConfirming] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -46,7 +47,7 @@ export function OrganizePanel({
     const [card] = next.splice(index, 1);
     next.splice(target, 0, card);
     setOrder(next);
-    setMoved(ORGANIZE.moved(card.title, target, next.length));
+    setMoved(ORGANIZE.moved(cardTitle(card), target, next.length));
     const atTheEnd = target === 0 || target === next.length - 1;
     const pressed = atTheEnd && (target === 0) === (direction === "up") ? OTHER[direction] : direction;
     focusNext(() => list.current?.querySelector<HTMLElement>(`[data-move="${card.id}:${pressed}"]`));
@@ -70,7 +71,7 @@ export function OrganizePanel({
     return () => section?.removeEventListener("keydown", listen);
   }, []);
 
-  const moveButton = (card: Card, index: number, direction: Direction) => {
+  const moveButton = (card: LayoutCard, index: number, direction: Direction) => {
     const isUp = direction === "up";
     const Icon = isUp ? ChevronUp : ChevronDown;
     return (
@@ -81,7 +82,7 @@ export function OrganizePanel({
             variant="ghost"
             size="icon"
             className="max-md:size-11"
-            aria-label={isUp ? ORGANIZE.upName(card.title) : ORGANIZE.downName(card.title)}
+            aria-label={isUp ? ORGANIZE.upName(cardName(card, order)) : ORGANIZE.downName(cardName(card, order))}
             data-move={`${card.id}:${direction}`}
             disabled={saving || (isUp ? index === 0 : index === order.length - 1)}
             onClick={() => move(index, direction)}
@@ -137,8 +138,8 @@ export function OrganizePanel({
                 <p className="text-sm text-muted-foreground tabular-nums">
                   {ORGANIZE.position(index, order.length)}
                 </p>
-                <p className="truncate text-sm font-medium" title={card.title}>
-                  {card.title}
+                <p className="truncate text-sm font-medium" title={cardTitle(card, order)}>
+                  {cardTitle(card, order)}
                 </p>
               </div>
               <div className="flex shrink-0">

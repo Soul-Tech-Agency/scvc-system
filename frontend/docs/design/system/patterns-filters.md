@@ -173,6 +173,19 @@ The member may choose a default safra next to the company (`app-shell.md` 3.3). 
 - A list opened from a record link (contrato, ticket, movimento, origem) ignores the default. Links that mean "everything of this product" (Ver saldos, Ver movimentos of a product or an input balance, the unsigned contracts card) carry `safra=todas`.
 - Screens that need one safra (Posição da safra, Comparativo de safras) start with the default when it is in the list; with "Todas" they keep their own choice (the newest, or the one in progress). Farming lists (Aplicações, Colheitas) start with the default, else the safra in progress. The home card "Contratos: compra e venda" shows only the default safra.
 
+## Remembered filters
+
+A list opens with the filters the person used last, on that device (user, 2026-12-24; item 3 of `docs/product/features/improvement-round-2026-12-24.md`). `FreshPage` does it for every page, so no screen restores or saves by itself. A new list only declares its params in `lib/remembered-screens.ts`; a test fails when a list with filters is missing there.
+
+- **Per user, company, and screen,** in `localStorage` (`filtros:{user id}:{company id}:{path}`). Only ids, options, dates, and the page size are saved; each value must match its kind, so a name, a document, or a typed text is never written. "Sair" clears the saved filters of everyone in the browser.
+- **Remembered:** filters, period, and page size. A relative period is saved as the choice ("Últimos 7 dias"), and "Personalizado" keeps its dates.
+- **Not remembered:** the search, the page, a number, a document, the route of the audit, "Solicitado por" of the purchase requests (its value is a person's name), a link's scope ("Só deste contrato"), and the month or day picked on a consultation screen.
+- **The address wins.** A link with any param of its own (only `aba` and `publicado` do not count) opens as it says and leaves what was saved alone until the person changes a filter; then the filters on the screen are saved. Back and forward show the address in the history, never the saved filters.
+- **"Limpar filtros"** also forgets them, except the page size: the next visit starts with the screen's default, the Safra padrão included. Choosing "Todas" in Safra by hand is remembered.
+- **A saved value that is no longer valid leaves silently:** the permission to read its record was lost, the API answers 404 for it, or the full list no longer has it. The other filters stay.
+- **The note "Filtros da sua última visita."** (`RESTORED_FILTERS_TEXT`, approved by the user on 2026-12-24) shows only when the list opened with restored filters. From 768 px it sits on the applied line, after "Limpar filtros"; on a phone it has its own line below the chips. It goes away when a filter changes or is cleared. It is plain text, not a live region. Screens without a `FilterBar` (Comparação da safra, Provisões, Para revisar) remember without the note, because their choices are always on screen with their value.
+- **Phones:** every active filter that lives in the sheet has a chip on the applied line (`phoneChips`, `lib/filter-chip-sources.ts`), because the sheet's button shows only a count.
+
 ## The component
 
 Evolve `components/shared/filter-bar.tsx` (the `FilterBar` of 6.2, which also owns the sheet, the draft, and `useInsideFilterSheet`). Backwards compatible: a screen that passes no `renderMore` and no `chips` keeps working as today until it is migrated.

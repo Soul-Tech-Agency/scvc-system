@@ -3,7 +3,7 @@ use chrono::Days;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::application::layout_state::cards_state;
+use crate::application::layout_state::layout_state;
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::repositories::fakes::dashboard_repository::FakeDashboardRepository;
 use crate::application::usecases::fixtures::{
@@ -100,7 +100,7 @@ async fn the_stored_formulas_carry_their_parameters() {
         .unwrap()
         .unwrap();
 
-    let state = cards_state(stored.layout().cards());
+    let state = layout_state(stored.layout());
     let formulas: Vec<Value> = state["cards"]
         .as_array()
         .unwrap()
@@ -248,7 +248,7 @@ async fn it_stops_before_a_layout_needs_more_than_48_calls() {
             .map(|product| (product.id, product.clone()))
             .collect()
     });
-    assert!(most_source_calls(cards, &products) <= MAX_SOURCE_CALLS);
+    assert!(most_source_calls(&cards, &products) <= MAX_SOURCE_CALLS);
     assert!(world.sources.calls().len() <= MAX_SOURCE_CALLS);
 }
 
@@ -321,7 +321,7 @@ async fn a_dashboard_with_cards_or_a_stale_version_is_a_conflict() {
     let suggesting = Suggesting::new();
     let world = &suggesting.world;
     let layout = layout(&[card(serde_json::json!({ "const": "1" }))]);
-    let before = cards_state(layout.cards());
+    let before = layout_state(&layout);
     suggesting
         .repository
         .store(Dashboard::new(world.company_id, world.user_id, layout));
@@ -338,7 +338,7 @@ async fn a_dashboard_with_cards_or_a_stale_version_is_a_conflict() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cards_state(kept.layout().cards()), before);
+    assert_eq!(layout_state(kept.layout()), before);
 }
 
 #[tokio::test]

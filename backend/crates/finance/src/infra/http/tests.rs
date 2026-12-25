@@ -5066,7 +5066,7 @@ async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_sale_contract_starts_with_the_product_standard_and_changes_its_own_copy(pool: PgPool) {
+async fn a_sale_contract_never_copies_the_product_standard_and_takes_its_own_items(pool: PgPool) {
     let api = api(&pool).await;
     let standard_uri = format!("/quality-standards/{}", api.soybean);
     let standard = api
@@ -5109,8 +5109,9 @@ async fn a_sale_contract_starts_with_the_product_standard_and_changes_its_own_co
         json!({ "kind": "yes_no", "value": null, "unit": null, "allowed": false, "text": null })
     );
     assert_eq!(
-        contract["quality_items"], standard["data"]["items"],
-        "a new sale contract copies the standard"
+        contract["quality_items"],
+        json!([]),
+        "a new sale contract has only the items typed for it"
     );
     assert_eq!(
         changed["data"]["quality_items"],
@@ -6442,7 +6443,7 @@ mod contract_attachments {
     async fn a_photo_is_inline_with_its_preview(pool: PgPool) {
         let api = api(&pool).await;
         let contract_id = contract(&api).await;
-        let png = crate::application::usecases::contract_attachment::preview::tests::photo(
+        let png = crate::application::usecases::contract_attachment::test_photo::photo(
             64,
             48,
             image::ImageFormat::Png,

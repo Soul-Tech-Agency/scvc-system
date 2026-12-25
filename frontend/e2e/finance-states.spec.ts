@@ -7,7 +7,6 @@ import {
   INCOME_ID,
   aCashBox,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   someSettings,
@@ -64,10 +63,6 @@ function finance(extra: Handlers = {}): Handlers {
       const kind = new URL(request.url()).searchParams.get("kind");
       return { status: 200, body: pageOf(kind ? categories.filter((each) => each.kind === kind) : categories) };
     },
-    "GET /finance/reports/categories": () => ({
-      status: 200,
-      body: { data: [aReportLine({ done: 0, due: 0 })] },
-    }),
     "GET /finance/settings": () => ({ status: 200, body: { data: someSettings() } }),
     "GET /withdrawals": () => ({ status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } }),
     ...extra,
@@ -620,43 +615,6 @@ test.describe("Categorias: dialogs and states", () => {
 
     await page.goto("/financeiro/categorias?tipo=expense");
     await expect(page.getByText("Energia").first()).toBeVisible();
-  });
-});
-
-test.describe("Resumo por categoria: states", () => {
-  test("invites to change the period when nothing happened", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/financeiro/resumo-por-categoria");
-
-    await expect(page.getByRole("heading", { name: "Nada neste período" })).toBeVisible();
-    await expect(
-      page.getByText("Nenhuma conta venceu e nada foi pago ou recebido neste período. Escolha outro período."),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Mudar o período" }).click();
-    await expect(page.getByRole("radiogroup", { name: "Período" })).toBeVisible();
-    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
-  });
-
-  test("keeps the quiet categories in the list and hides the difference when nothing was done", { tag: "@visual" }, async ({ page }) => {
-    await open(
-      page,
-      "/financeiro/resumo-por-categoria",
-      finance({
-        "GET /finance/reports/categories": () => ({
-          status: 200,
-          body: {
-            data: [
-              aReportLine({ category_name: "Energia", due: 184_000, done: 0 }),
-              aReportLine({ category_id: "q", category_name: "Combustível", due: 0, done: 0 }),
-            ],
-          },
-        }),
-      }),
-    );
-
-    await expect(page.getByText("Combustível").first()).toBeVisible();
-    await expect(page.getByText("Total das despesas").first()).toBeVisible();
-    await expect(page.getByText("Recebido menos pago no período:")).toHaveCount(0);
-    await expectAccessible(page);
   });
 });
 

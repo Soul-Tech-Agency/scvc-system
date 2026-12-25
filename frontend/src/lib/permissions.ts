@@ -17,6 +17,12 @@ export function hasPermission(
   return (membership.effective_permissions ?? membership.permissions).includes(permission);
 }
 
+export function hasAnyPermission(membership: Membership | null | undefined): boolean {
+  if (!membership) return false;
+  if (membership.role === "owner") return true;
+  return (membership.effective_permissions ?? membership.permissions).length > 0;
+}
+
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
@@ -147,7 +153,7 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   printable_form:
     "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
   finance_report:
-    "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
+    "Inclui o fechamento de safra e os cards que usam os relatórios. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
 
 export type ExtraPermission = {
@@ -386,12 +392,22 @@ export function servesKind(
   return !Object.hasOwn(resourceKinds, resource) || resourceKinds[resource].includes(kind);
 }
 
+export const HIDDEN_RESOURCES: ReadonlySet<string> = new Set([
+  "drying_cost",
+  "dryer",
+  "drying_shift",
+  "quality_standard",
+]);
+
 export function permissionsForKind(
   catalog: readonly string[],
   kind: CompanyKind,
+  held: readonly string[] = [],
 ): string[] {
   return catalog.filter((code) => {
     const separator = code.lastIndexOf(":");
-    return separator <= 0 || servesKind(code.slice(0, separator), kind);
+    if (separator <= 0) return true;
+    const resource = code.slice(0, separator);
+    return (!HIDDEN_RESOURCES.has(resource) || held.includes(code)) && servesKind(resource, kind);
   });
 }

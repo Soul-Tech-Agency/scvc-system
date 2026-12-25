@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,8 +11,9 @@ import { settleCompanyChoice } from "@/lib/company-required";
 import { notify } from "@/lib/notify";
 import { QueryProvider } from "@/lib/query-provider";
 import { aCompany, aUser, errorBody, pageOf } from "@/test/factories";
-import { http } from "@/test/msw/http";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { otherTabChooses, otherTabSignsInAs, otherTabSignsOut } from "@/test/other-tab";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
 import { AccountShell } from "./account-shell";
@@ -162,6 +164,86 @@ describe("AccountShell with the session and company handling of the app", () => 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(getActiveCompanyId()).toBe("c2");
     expect(seen).toEqual(["c1", "c2"]);
+  });
+
+  describe("with another tab open", () => {
+    function serveSession() {
+      const session = { user: aUser(), ended: false };
+      const partnersReads: (string | null)[] = [];
+      const created: (string | null)[] = [];
+      const unauthenticated = errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.");
+      server.use(
+        http.get("/me", ({ response }) =>
+          session.ended ? response(401).json(unauthenticated) : response(200).json({ data: session.user }),
+        ),
+        http.get("/companies", ({ response }) =>
+          session.ended ? response(401).json(unauthenticated) : response(200).json(pageOf([merchant, farm])),
+        ),
+        http.get("/company", ({ request, response }) =>
+          response(200).json({ data: request.headers.get("X-Company-Id") === "c2" ? farm : merchant }),
+        ),
+        http.get("/partners", ({ request, response }) => {
+          partnersReads.push(request.headers.get("X-Company-Id"));
+          return response(200).json(pageOf([]));
+        }),
+        http.untyped.post(`${API_URL}/partners`, ({ request }) => {
+          created.push(request.headers.get("X-Company-Id"));
+          return HttpResponse.json({ data: null }, { status: 201 });
+        }),
+      );
+      return { session, partnersReads, created };
+    }
+
+    async function open() {
+      visit("/companhia");
+      await screen.findByRole("heading", { name: "Parceiros de 0" }, { timeout: 5_000 });
+    }
+
+    const header = () => within(screen.getByRole("banner"));
+
+    it("keeps showing its company and creates the new record in it", async () => {
+      setActiveCompanyId("c1");
+      const { created } = serveSession();
+      await open();
+
+      act(() => otherTabChooses("c2"));
+      await api.POST("/partners", { body: { name: "Pedro" } as never });
+
+      expect(header().getByRole("button", { name: /Cerealista Boa Safra/ })).toBeInTheDocument();
+      expect(created).toEqual(["c1"]);
+    });
+
+    it("goes to /entrar with nothing of the session when the other tab signs out", async () => {
+      setActiveCompanyId("c1");
+      const { session } = serveSession();
+      await open();
+
+      session.ended = true;
+      act(() => otherTabSignsOut());
+
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/entrar/)));
+      expect(screen.queryByRole("heading", { name: "Parceiros de 0" })).not.toBeInTheDocument();
+      expect(getActiveCompanyId()).toBeNull();
+    });
+
+    it("drops the first user's company and data when another user signs in there", async () => {
+      setActiveCompanyId("c1");
+      const { session, partnersReads } = serveSession();
+      await open();
+      expect(partnersReads).toEqual(["c1"]);
+
+      session.user = aUser({ id: "01960000-0000-7000-8000-0000000000b2", name: "Mariana Souza" });
+      act(() => {
+        otherTabChooses("c2");
+        otherTabSignsInAs(session.user.id);
+      });
+
+      expect(screen.queryByRole("heading", { name: "Parceiros de 0" })).not.toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Parceiros de 0" })).toBeInTheDocument();
+      expect(header().getByRole("button", { name: "Mariana" })).toBeInTheDocument();
+      expect(header().getByRole("button", { name: /Fazenda Santa Luzia/ })).toBeInTheDocument();
+      expect(partnersReads).toEqual(["c1", "c2"]);
+    });
   });
 
   it.each([404, 401])("counts a %i on Sair in the user menu as done and goes to /entrar", async (status) => {

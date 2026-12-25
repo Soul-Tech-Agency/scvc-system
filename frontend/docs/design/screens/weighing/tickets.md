@@ -22,7 +22,7 @@ Desktop:
 
 ```
 +------------------------------------------------------------------------------------------------------+
-| Tickets                                                  [ (gauge) Ver capacidade de recebimento ]   |
+| Tickets                                                                                              |
 | 87 tickets                                                                                           |
 | Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto    |
 | e o produtor estão vinculados ao cadastro do sistema.                                                |
@@ -72,13 +72,7 @@ The list shows, beside the situation, the marks "Excluído na balança" (with it
 
 ## Components
 
-`PageHeader` (no primary button: a ticket is never created here; its one action is the outline link "Ver capacidade de recebimento", below), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
-
-## The link to the receiving capacity
-
-The person at the scale decides whether to take a truck, and the answer is on the receiving-capacity panel of finance (`screens/finance/receiving-capacity.md`). So the header of this list carries one `outline` link-button, `Gauge` icon and the words "Ver capacidade de recebimento", at the right of the title (under the description, full width at 44 px, on phones). It goes to `/comercial/capacidade-de-recebimento` and shows only to an owner or a holder of `receiving_capacity:read` (the list is a cerealista's, so the panel's kind rule is already met). It is a link, not a button that calls anything: this list makes no call to finance, shows no figure of the panel, and keeps working when the panel does not answer. It is not the page's primary action (the page has none), so it is `outline`, and it is the first control after the title in the tab order.
-
-The link does not carry the panel's state: showing "SEM CAIXA" on this list would need a call to the panel on every visit to the busiest screen of the scale, and is not designed (see the open points).
+`PageHeader` (no link to other areas), `FilterBar` (`SearchInput` for the code, plate, or name, `PeriodFilter` with "Todo o período" enabled, `Select`, `ProductCombobox`, `PartnerCombobox`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (warning, the attention strip), `DataTable` with `mobileRow` and the pager, `Badge` (direction, situation, marks; 6.9), `Quantity` (`base="kg"`, 7.2), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Dialog` (the relaunch, the avulsa, the link, see Row actions), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 
@@ -189,7 +183,6 @@ After a row action succeeds, the list and the two counts are fetched again.
 - The strip is a polite status with a heading; its buttons are real buttons with text that says where they go; the count line is a sentence, not a badge.
 - The result count under the title is announced politely after a filter changes ("21 tickets encontrados"). The period popover, the comboboxes, and the chips behave as in `movements.md`; the chip has a button named "Remover o filtro: só este participante", and focus goes to the page heading after it is removed.
 - Disabled menu items keep their reason as visible text inside the item.
-- The link "Ver capacidade de recebimento" is a real link with the icon `aria-hidden`; its name is its words; on phones it is 44 px high with space around it.
 
 ## Acceptance criteria covered
 
@@ -220,4 +213,3 @@ No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by
 - Nothing on this screen is assumed any more: the list, the filters (`search`, `from`, `to`, `partner_type`), and the fields (`scale_name`, `product.name`, `participants[].name`, `corrected`, `third_party`) are the module's own (Q24 and Q25 are in 14.1). The module is in `backend/openapi.json`.
 - A total of the weight of the filtered tickets is not in the API (Q26) and is not designed.
 - Whether a plate typed in the search may stay in the address is Q72.
-- The link to the receiving capacity was decided by the user's team (the entry of the menu stays in the group Comercial, and this link is the shortcut for the person at the scale). Showing the panel's alarm on the link itself (for example a red dot) would need `receiving_capacity:read` and a call per visit; if the scale operators ask for it, it is a later change with its own spec.

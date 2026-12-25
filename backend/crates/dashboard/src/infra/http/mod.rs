@@ -35,7 +35,7 @@ use crate::application::usecases::dashboard::suggest::{
     SuggestDashboardRequest, SuggestDashboardUseCase,
 };
 use crate::application::usecases::dashboard::update::{
-    UpdateDashboardRequest, UpdateDashboardUseCase,
+    UpdateDashboardError, UpdateDashboardRequest, UpdateDashboardUseCase,
 };
 use crate::application::usecases::dashboard::values::{
     GetDashboardValuesRequest, GetDashboardValuesUseCase,
@@ -43,10 +43,10 @@ use crate::application::usecases::dashboard::values::{
 use crate::enterprise::value_objects::card_field::PREVIEW;
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
-use crate::infra::layout_json::{self, CardJson, LayoutError};
+use crate::infra::layout_json::{self, CardJson, LayoutError, SentCardJson};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
-    DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
+    DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
 };
 
 const LAYOUT_BODY_LIMIT: usize = 32 * 1024;
@@ -114,6 +114,15 @@ impl From<LayoutError> for Refusal {
     }
 }
 
+impl From<UpdateDashboardError> for Refusal {
+    fn from(error: UpdateDashboardError) -> Self {
+        match error {
+            UpdateDashboardError::Mismatch => Self::Malformed,
+            UpdateDashboardError::UseCase(error) => Self::UseCase(error),
+        }
+    }
+}
+
 impl From<UseCaseError> for Refusal {
     fn from(error: UseCaseError) -> Self {
         Self::UseCase(error)
@@ -139,8 +148,11 @@ pub struct DashboardInput {
     /// The version read; 0 for the first save.
     #[schema(minimum = 0)]
     version: i32,
-    #[schema(value_type = Vec<DashboardCardInput>, max_items = 24)]
-    cards: Vec<CardJson>,
+    #[schema(value_type = Vec<DashboardLayoutCardInput>, max_items = 24)]
+    cards: Vec<SentCardJson>,
+    /// The stored `unsupported` cards to remove. One neither here nor in `cards` is kept.
+    #[serde(default)]
+    remove_unsupported: Vec<Uuid>,
 }
 
 /// Exactly one of the two.
@@ -162,7 +174,7 @@ pub struct DashboardPreviewInput {
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The member's own layout and version in the active company; `version` 0 and no cards without a stored one", body = DashboardBody),
+        (status = 200, description = "The member's own layout and version in the active company; `version` 0 and no cards without a stored one. A stored card this version cannot read is `unsupported`", body = DashboardBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -185,11 +197,11 @@ async fn read(
     security(("session" = [])),
     request_body = DashboardInput,
     responses(
-        (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted", body = DashboardBody),
-        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`", body = DashboardBody),
+        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
+        (status = 409, description = "A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`)", body = ErrorBody),
         (status = 422, description = "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
@@ -201,7 +213,7 @@ async fn update(
     ApiJson(body): ApiJson<DashboardInput>,
 ) -> Result<Json<DashboardBody>, Refusal> {
     actor.caller().require_user()?;
-    let layout = layout_json::layout(body.cards)?;
+    let layout = layout_json::sent_layout(body.cards, body.remove_unsupported)?;
     let response = usecases
         .update
         .handle(
@@ -325,7 +337,7 @@ async fn catalog(
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
+        (status = 200, description = "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -362,7 +374,7 @@ async fn values(
         (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A `card_id` not in the member's layout (`not_found`)", body = ErrorBody),
+        (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
         (status = 422, description = "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),

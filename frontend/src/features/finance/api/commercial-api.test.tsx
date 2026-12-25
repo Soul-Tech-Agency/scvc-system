@@ -37,7 +37,6 @@ import {
 import { useContractFixations, useRegisterFixation, useRemoveFixation } from "./fixations";
 import {
   boardPriceKeys,
-  categoryReportKeys,
   contractKeys,
   contractLinkKeys,
   fixationKeys,
@@ -153,7 +152,7 @@ describe("commercial mutations", () => {
     });
     await result.current.post.mutateAsync({ product_id: SOY_ID, price_per_sack: 12_000, effective_at: "2026-03-10T08:00:00-03:00" });
     expect(invalidatedKeys(spy)).toEqual(
-      expect.arrayContaining([boardPriceKeys.all, saleKeys.all, titleKeys.all, categoryReportKeys.all]),
+      expect.arrayContaining([boardPriceKeys.all, saleKeys.all, titleKeys.all]),
     );
     spy.mockClear();
     await result.current.remove.mutateAsync("bp");
@@ -227,7 +226,7 @@ describe("commercial mutations", () => {
       fixed_on: "2026-03-10",
     });
     expect(invalidatedKeys(spy)).toEqual(
-      expect.arrayContaining([fixationKeys.all, contractKeys.all, saleKeys.all, titleKeys.all, categoryReportKeys.all]),
+      expect.arrayContaining([fixationKeys.all, contractKeys.all, saleKeys.all, titleKeys.all]),
     );
     spy.mockClear();
     await result.current.remove.mutateAsync("f1");

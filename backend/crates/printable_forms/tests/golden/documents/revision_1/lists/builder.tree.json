@@ -1,0 +1,368 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Lista left",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Com ",
+            0
+          ],
+          [
+            "[Empresa › Nome]",
+            9
+          ],
+          0,
+          [
+            "outra linha",
+            0
+          ]
+        ]
+      ],
+      "style": "numbered",
+      "type": "list"
+    },
+    {
+      "align": "left",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Último",
+            4
+          ]
+        ]
+      ],
+      "style": "bulleted",
+      "type": "list"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Lista center",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "center",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Com ",
+            0
+          ],
+          [
+            "[Empresa › Nome]",
+            9
+          ],
+          0,
+          [
+            "outra linha",
+            0
+          ]
+        ]
+      ],
+      "style": "numbered",
+      "type": "list"
+    },
+    {
+      "align": "center",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Último",
+            4
+          ]
+        ]
+      ],
+      "style": "bulleted",
+      "type": "list"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Lista right",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "right",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Com ",
+            0
+          ],
+          [
+            "[Empresa › Nome]",
+            9
+          ],
+          0,
+          [
+            "outra linha",
+            0
+          ]
+        ]
+      ],
+      "style": "numbered",
+      "type": "list"
+    },
+    {
+      "align": "right",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Último",
+            4
+          ]
+        ]
+      ],
+      "style": "bulleted",
+      "type": "list"
+    },
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Lista justify",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "justify",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Com ",
+            0
+          ],
+          [
+            "[Empresa › Nome]",
+            9
+          ],
+          0,
+          [
+            "outra linha",
+            0
+          ]
+        ]
+      ],
+      "style": "numbered",
+      "type": "list"
+    },
+    {
+      "align": "justify",
+      "items": [
+        [
+          [
+            "Item um",
+            0
+          ]
+        ],
+        [],
+        [
+          [
+            "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+            0
+          ]
+        ],
+        [
+          [
+            "Último",
+            4
+          ]
+        ]
+      ],
+      "style": "bulleted",
+      "type": "list"
+    },
+    {
+      "align": "left",
+      "items": [
+        [
+          [
+            "Item curto 1",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 2",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 3",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 4",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 5",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 6",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 7",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 8",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 9",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 10",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 11",
+            0
+          ]
+        ],
+        [
+          [
+            "Item curto 12",
+            0
+          ]
+        ]
+      ],
+      "style": "numbered",
+      "type": "list"
+    }
+  ],
+  "signatures": null
+}

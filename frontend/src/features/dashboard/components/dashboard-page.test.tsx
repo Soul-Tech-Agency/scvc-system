@@ -7,14 +7,17 @@ import { seriousAxeViolations } from "@/test/axe";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany } from "@/test/render";
 
+import type { LayoutCard } from "../api/types";
 import { requestCardFocus } from "../lib/focus-card";
 import {
   aCard,
   aCatalog,
+  anUnsupportedCard,
   cardId,
   IDS,
   PAYABLE,
   RECEIVABLE,
+  UNKNOWN_VALUES,
 } from "../test/dashboard-factories";
 import { CONFLICT_TEXT, fakeDashboard } from "../test/dashboard-server";
 import { DashboardPage } from "./dashboard-page";
@@ -448,5 +451,133 @@ describe("the empty panel", () => {
     expect(button("Adicionar card")).toBeDisabled();
     await user.click(button("Tentar de novo"));
     expect(await screen.findByRole("link", { name: "Adicionar card" })).toHaveAttribute("href", "/painel/novo");
+  });
+});
+
+describe("a card of a newer version", () => {
+  const TEXT = "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.";
+  const MIXED = () => [aCard(1, { title: "Saldo" }), anUnsupportedCard(2), aCard(3, { title: "A pagar" })];
+
+  it("says so in its place, with the other cards working", async () => {
+    fakeDashboard(MIXED());
+    const user = open();
+
+    expect(await findCard("Vendas por mês")).toHaveTextContent(TEXT);
+    expect(await within(card("Saldo")).findByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(within(card("A pagar")).getByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(screen.getByText("3 de 24 cards")).toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+    await user.click(button("Ações do card Vendas por mês"));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Remover"]);
+  });
+
+  it.each<[string, object]>([
+    ["of an unknown kind", { kind: "chart", series: [{ label: "Soja" }] }],
+    ["without a formula", { formula: undefined }],
+    ["with an unknown form", { formula: { op: "add" } }],
+    ["with an unknown field", { note: "x" }],
+  ])("draws a card %s as one it does not know, and sends it back as received", async (_, change) => {
+    const received = { ...aCard(2, { title: "Novo" }), ...change } as LayoutCard;
+    const fake = fakeDashboard([aCard(1, { title: "Saldo" }), received]);
+    const user = open();
+
+    expect(await findCard("Novo")).toHaveTextContent(TEXT);
+    expect(await within(card("Saldo")).findByText("R$ 182.340,55")).toBeInTheDocument();
+    await choose(user, "Ações do card Saldo", "Remover");
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(titles()).toEqual(["Novo"]));
+    expect(fake.callsTo("save")[0].body).toEqual({ version: 3, cards: [JSON.parse(JSON.stringify(received))] });
+  });
+
+  it("moves among the others and goes back as it came", async () => {
+    const [first, unsupported, last] = MIXED();
+    const fake = fakeDashboard([first, unsupported, last]);
+    const user = open();
+    await choose(user, "Mais ações do painel", "Organizar cards");
+
+    await user.click(button("Subir o card Vendas por mês"));
+    await user.click(button("Salvar ordem"));
+
+    expect(await screen.findByText("Ordem salva.")).toBeInTheDocument();
+    expect(fake.callsTo("save")[0].body).toEqual({ version: 3, cards: [unsupported, first, last] });
+    expect(titles()).toEqual(["Vendas por mês", "Saldo", "A pagar"]);
+  });
+
+  it("leaves the panel only when the member removes it", async () => {
+    const [first, unsupported, last] = MIXED();
+    const fake = fakeDashboard([first, unsupported, last]);
+    const user = open();
+
+    await choose(user, "Ações do card Vendas por mês", "Remover");
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Vendas por mês?" });
+    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(titles()).toEqual(["Saldo", "A pagar"]));
+    expect(fake.callsTo("save")[0].body).toEqual({
+      version: 3,
+      cards: [first, last],
+      remove_unsupported: [unsupported.id],
+    });
+    expect(button("Ações do card A pagar")).toHaveFocus();
+  });
+
+  it.each(UNKNOWN_VALUES)("keeps the panel when a card answers with %s", async (_, change) => {
+    fakeDashboard(THREE(), { [cardId(2)]: change });
+    const user = open();
+
+    expect(await within(await findCard("A receber")).findByText(TEXT)).toBeInTheDocument();
+    expect(card("A receber")).not.toHaveTextContent(/R\$|Não foi possível/);
+    expect(within(card("Saldo")).getByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(within(card("A pagar")).getByText("R$ 182.340,55")).toBeInTheDocument();
+    await user.click(button("Ações do card A receber"));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Editar", "Remover"]);
+  });
+
+  it("asks to reload when the server reads again the card that it sends as unsupported", async () => {
+    const [first, unsupported] = MIXED();
+    const fake = fakeDashboard([first, unsupported]);
+    const user = open();
+    await choose(user, "Mais ações do painel", "Organizar cards");
+    await user.click(button("Subir o card Vendas por mês"));
+    fake.dashboard = { version: 3, cards: [first, aCard(2, { title: "Vendas por mês" })] };
+    await user.click(button("Salvar ordem"));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    expect(dialog).toHaveTextContent(CONFLICT_TEXT);
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    expect(await within(await findCard("Vendas por mês")).findByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(titles()).toEqual(["Saldo", "Vendas por mês"]);
+  });
+
+  it("does not say that it removed a card that the server put back", async () => {
+    const chart = { id: cardId(2), kind: "chart", title: "Vendas por mês", width: 2 } as unknown as LayoutCard;
+    const [first, unsupported] = MIXED();
+    const fake = fakeDashboard([first, chart]);
+    const user = open();
+    await findCard("Vendas por mês");
+    fake.dashboard = { version: 3, cards: [first, unsupported] };
+    await choose(user, "Ações do card Vendas por mês", "Remover");
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    expect(dialog).toHaveTextContent(CONFLICT_TEXT);
+    expect(screen.queryByText("Card removido.")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(titles()).toEqual(["Saldo", "Vendas por mês"]);
+  });
+
+  it("names the cards without a title, with the position when there are two", async () => {
+    const untitled = (position: number): LayoutCard => ({ id: cardId(position), kind: "unsupported" });
+    fakeDashboard([untitled(1), aCard(2, { title: "Saldo" }), untitled(3)]);
+    const user = open();
+    await findCard("Card sem título (posição 1)");
+
+    await choose(user, "Ações do card sem título (posição 3)", "Remover");
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card sem título (posição 3)?" });
+    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    expect(await findCard("Card sem título")).toBeInTheDocument();
+    expect(button("Ações do card sem título")).toBeInTheDocument();
   });
 });

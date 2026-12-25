@@ -12,6 +12,7 @@ import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { DefaultHarvestMenu } from "@/components/shared/default-harvest-menu";
 import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
+import { OpenClaudeButton } from "@/components/shared/open-claude-button";
 import {
   CompanyGoneDialog,
   PurgeBanner,
@@ -44,6 +45,7 @@ import {
   clearActiveCompanyId,
   getActiveCompanyId as getStoredCompanyId,
   setActiveCompanyId,
+  shareSessionUser,
   useActiveCompanyId,
 } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
@@ -54,6 +56,7 @@ import {
 import { purgeExpiredDrafts } from "@/lib/drafts";
 import { isUnauthenticated } from "@/lib/query-client";
 import { isActiveHref } from "@/lib/navigation";
+import { hasAnyPermission } from "@/lib/permissions";
 import {
   ALWAYS_BARE_PATHS,
   ASSISTANT_ATTACH_PATH,
@@ -152,7 +155,14 @@ function ActiveFrame({
             <DefaultHarvestMenu />
           </div>
         }
-        userMenu={userMenu}
+        userMenu={
+          <>
+            {hasAnyPermission(value.membership) ? (
+              <OpenClaudeButton key={company.id} company={company} isOwner={isOwner} />
+            ) : null}
+            {userMenu}
+          </>
+        }
         banner={
           <>
             <PurgeBanner company={company} canCancel={isOwner} />
@@ -205,6 +215,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const choiceRequested = useCompanyChoiceRequested();
   const showExports = useHasActiveExports();
 
+  const userId = me.data?.id;
   const list = companies.data;
   const active = list && storedId ? (list.find((company) => company.id === storedId) ?? null) : null;
   const staleStoredId = Boolean(list && storedId && !active);
@@ -218,6 +229,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     purgeExpiredDrafts();
   }, []);
+
+  useEffect(() => {
+    if (userId) shareSessionUser(userId);
+  }, [userId]);
 
   useEffect(() => {
     if (staleStoredId && !goneId) clearActiveCompanyId();

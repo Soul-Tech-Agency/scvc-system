@@ -19,7 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { paginationParsers, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { useHarvestChipName, usePartnerChipName } from "@/lib/record-chip-names";
 
 import {
   grainDebtKeys,
@@ -198,6 +200,8 @@ function OpenDebts({
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
   };
   const debts = useGrainDebts(params);
+  const ownerName = usePartnerChipName(filters.dono);
+  const harvestName = useHarvestChipName(filters.safra);
   const menuFor = useMenuEntries();
   const list = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -315,6 +319,10 @@ function OpenDebts({
             </FilterField>
           </>
         )}
+        chips={phoneChips([
+          { key: "dono", label: "Dono", value: ownerName, onRemove: () => setFilters({ dono: null }) },
+          { key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: null }) },
+        ])}
         filterCount={3}
         activeCount={activeKeys.length}
         isFiltered={isFiltered}

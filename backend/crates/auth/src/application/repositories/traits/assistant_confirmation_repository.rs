@@ -4,7 +4,9 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
-use crate::enterprise::entities::assistant_confirmation::{AssistantConfirmation, ItemState};
+use crate::enterprise::entities::assistant_confirmation::{
+    AssistantConfirmation, ConfirmationOwner, ItemState,
+};
 use crate::enterprise::value_objects::secret::SecretHash;
 
 #[async_trait]
@@ -15,6 +17,12 @@ pub trait AssistantConfirmationRepository: Send + Sync {
         &self,
         token_hash: &SecretHash,
     ) -> Result<Option<AssistantConfirmation>, RepositoryError>;
+
+    async fn is_held_by(
+        &self,
+        token_hash: &SecretHash,
+        owner: ConfirmationOwner,
+    ) -> Result<bool, RepositoryError>;
 
     async fn start_item(
         &self,

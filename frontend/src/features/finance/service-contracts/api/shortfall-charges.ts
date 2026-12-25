@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClie
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
 
-import { categoryReportKeys, titleKeys } from "../../api/keys";
+import { titleKeys } from "../../api/keys";
 import { serviceContractKeys, shortfallChargeKeys } from "./keys";
 import type {
   ApproveShortfallChargeBody,
@@ -59,7 +59,6 @@ export function useApproveShortfallCharge(charge: Pick<ShortfallCharge, "id" | "
       Promise.all([
         refreshShortfallCharges(queryClient, charge.service_contract_id),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
       ]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });

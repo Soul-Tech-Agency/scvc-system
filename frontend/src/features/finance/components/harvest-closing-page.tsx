@@ -32,23 +32,22 @@ import {
 } from "../api/harvest-closings";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
-  HARVEST_POSITION_PATH,
+  HARVESTS_PATH,
   harvestClosingPath,
-  harvestPositionPath,
+  harvestPath,
   movementPath,
   newHarvestClosingPath,
   ticketPath,
 } from "../lib/paths";
 import { CarriedSurplus, TotalResult } from "./harvest-closing-form-page";
-import { HarvestProductFigures } from "./harvest-position-page";
+import { HarvestProductFigures } from "./harvest-product-figures";
 import { ReopenHarvestClosingDialog } from "./reopen-harvest-closing-dialog";
 import { RowActions } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 
 export const HARVEST_CLOSING_TEXTS = {
   crumb: "Fechamento",
-  position: "Posição da safra",
-  today: "Ver a posição de hoje",
+  harvests: "Safras",
   partial: "Parcial",
   partialTitle: "Havia compras ou vendas sem preço quando a safra foi fechada.",
   reopened: "Reaberto",
@@ -80,8 +79,8 @@ export const HARVEST_CLOSING_TEXTS = {
     "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
   history: "Fechamentos desta safra",
   notFoundTitle: "Fechamento não encontrado",
-  notFoundText: "Confira o endereço ou volte para a posição da safra.",
-  backToPosition: "Voltar para a posição",
+  notFoundText: "Confira o endereço ou volte para as safras.",
+  backToHarvests: "Voltar para safras",
   offline: "Não foi possível atualizar. Confira a internet e tente de novo.",
   refresh: "Atualizar",
   reopenedStatus: "Fechamento reaberto. Você pode fechar a safra de novo.",
@@ -362,6 +361,7 @@ function ClosingView({ id }: { id: string }) {
   const wait = useWaitWindow();
   const isOwner = useIsOwner();
   const canClose = useCan("harvest_closing:create");
+  const canReadHarvests = useCan("harvest:read");
   const company = useActiveCompany();
   const isMerchant = company?.company.kind === "grain_merchant";
   const query = useHarvestClosing(id, wait.refetchWhile(isWaiting));
@@ -400,7 +400,7 @@ function ClosingView({ id }: { id: string }) {
           headingLevel={1}
           action={
             <Button asChild variant="outline">
-              <Link href={HARVEST_POSITION_PATH}>{HARVEST_CLOSING_TEXTS.backToPosition}</Link>
+              <Link href={HARVESTS_PATH}>{HARVEST_CLOSING_TEXTS.backToHarvests}</Link>
             </Button>
           }
         />
@@ -459,10 +459,15 @@ function ClosingView({ id }: { id: string }) {
       <PageHeader
         title={title}
         breadcrumb={
-          <PageBreadcrumb
-            trail={[{ label: HARVEST_CLOSING_TEXTS.position, href: harvestPositionPath(data.harvest_id) }]}
-            current={HARVEST_CLOSING_TEXTS.crumb}
-          />
+          canReadHarvests ? (
+            <PageBreadcrumb
+              trail={[
+                { label: HARVEST_CLOSING_TEXTS.harvests, href: HARVESTS_PATH },
+                ...(data.harvest_name ? [{ label: data.harvest_name, href: harvestPath(data.harvest_id) }] : []),
+              ]}
+              current={HARVEST_CLOSING_TEXTS.crumb}
+            />
+          ) : undefined
         }
         badges={
           data.partial || reopened ? (
@@ -481,24 +486,19 @@ function ClosingView({ id }: { id: string }) {
         }
         description={`Fechada em ${formatDate(data.closed_at)} por ${nameOrExMember(data.closed_by_name)}.`}
         actions={
-          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-            <Button asChild variant="outline" className="max-sm:h-11">
-              <Link href={harvestPositionPath(data.harvest_id)}>{HARVEST_CLOSING_TEXTS.today}</Link>
-            </Button>
-            {isOwner && !reopened ? (
-              <RowActions
-                label={HARVEST_CLOSING_TEXTS.more}
-                actions={[
-                  {
-                    kind: "select",
-                    label: HARVEST_CLOSING_TEXTS.reopen,
-                    onSelect: () => setReopening(true),
-                    disabledHint: waiting ? HARVEST_CLOSING_TEXTS.waitStock : null,
-                  },
-                ]}
-              />
-            ) : null}
-          </div>
+          isOwner && !reopened ? (
+            <RowActions
+              label={HARVEST_CLOSING_TEXTS.more}
+              actions={[
+                {
+                  kind: "select",
+                  label: HARVEST_CLOSING_TEXTS.reopen,
+                  onSelect: () => setReopening(true),
+                  disabledHint: waiting ? HARVEST_CLOSING_TEXTS.waitStock : null,
+                },
+              ]}
+            />
+          ) : undefined
         }
         primaryAction={action ?? undefined}
       />

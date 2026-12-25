@@ -17,9 +17,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { isGrain, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
+import { isGrain, productCategory, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
+import { useProductChipName } from "@/lib/record-chip-names";
 import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
 import { productUnitSymbol } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -211,6 +213,7 @@ function BalancesList() {
   const balances = useStockBalances(params);
   const actionsFor = useBalanceActions();
   const ownerName = useOwnerName(filters.dono);
+  const productName = useProductChipName(filters.produto);
   const filterArea = useRef<HTMLDivElement>(null);
 
   if (isForbidden(balances.error)) return <ForbiddenState />;
@@ -391,6 +394,15 @@ function BalancesList() {
           )}
           moreActiveCount={[filters.dono, filters.tipo, filters.zerados && !onlyNegative].filter(Boolean).length}
           chips={[
+            ...phoneChips([
+              { key: "produto", label: "Produto", value: productName, onRemove: () => setFilters({ produto: null }) },
+              {
+                key: "categoria",
+                label: "Categoria",
+                value: filters.categoria ? (productCategory(filters.categoria)?.label ?? filters.categoria) : null,
+                onRemove: () => setFilters({ categoria: null, tipo: null }),
+              },
+            ]),
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...(harvest.harvestId && harvestName
               ? [

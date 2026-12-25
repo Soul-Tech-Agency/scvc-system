@@ -67,6 +67,14 @@ describe("HarvestClosingFormPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
+  it("says there is nothing to close in a harvest without products", async () => {
+    servePreview(() => aPreview({ products: [] }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByRole("heading", { name: "Nada nesta safra ainda" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fechar safra" })).not.toBeInTheDocument();
+  });
+
   it("recomputes the sobra when a load is left out and closes with it (AC-6)", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");
@@ -166,9 +174,9 @@ describe("HarvestClosingFormPage", () => {
     let dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
     expect(await within(dialog).findByText("Outra pessoa fechou a safra agora.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Ver a posição" })).toHaveAttribute(
+    expect(within(dialog).getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`,
+      `/estoque/safras/${POSITION_HARVEST_ID}`,
     );
     expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
 
@@ -266,7 +274,7 @@ describe("HarvestClosingFormPage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("refuses without the permission and goes to the position without a harvest", async () => {
+  it("refuses without the permission and goes to the harvests without a harvest", async () => {
     const { unmount } = renderPage(<HarvestClosingFormPage />, {
       searchParams: SEARCH,
       membership: restrictedTo("finance_report:read"),
@@ -275,7 +283,7 @@ describe("HarvestClosingFormPage", () => {
     unmount();
 
     renderPage(<HarvestClosingFormPage />);
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/comercial/posicao-da-safra"));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/estoque/safras"));
   });
 
   it("shows a removed harvest as not found", async () => {

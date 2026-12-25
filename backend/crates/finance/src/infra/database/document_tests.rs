@@ -21,7 +21,7 @@ use crate::application::repositories::traits::document_repository::DocumentRepos
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::contract_attachment::preview::tests::photo;
+use crate::application::usecases::contract_attachment::test_photo::photo;
 use crate::application::usecases::document::create::{
     CreateDocumentUseCase, CreateForm, CreateOutcome,
 };
@@ -2331,7 +2331,7 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
 async fn a_jpeg_that_still_carries_exif_answers_photo_has_metadata(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
-    let mut photo = crate::application::usecases::contract_attachment::preview::tests::photo(
+    let mut photo = crate::application::usecases::contract_attachment::test_photo::photo(
         20,
         20,
         image::ImageFormat::Jpeg,

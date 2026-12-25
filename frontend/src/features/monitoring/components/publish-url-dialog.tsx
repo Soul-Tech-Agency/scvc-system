@@ -3,6 +3,7 @@
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { CopyButton } from "@/components/shared/copy-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,7 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import type { PublishUrls } from "../api/cameras";
 import { splitPublishUrl } from "../lib/publish-url";
-import { CopyButton } from "./copy-button";
 import { CHECKLIST_TEXTS, LgpdReminders, SetupSteps } from "./setup-checklist";
 
 export const PUBLISH_TEXTS = {

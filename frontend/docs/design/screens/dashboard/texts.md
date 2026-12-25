@@ -68,6 +68,9 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | `failed` button · pending | Tentar de novo · Tentando… | system |
 | `division_by_zero` | — and "Divisão por zero." | spec (AC-12) |
 | `too_large` | Valor grande demais para mostrar. | adr |
+| A card this version does not know | Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo. | approved by the user, 2026-12-24 |
+| The same card without a title · two or more of them | Card sem título · Card sem título (posição 2) | approve |
+| The names of a card without a title | Ações do card sem título · Remover o card sem título? · Subir o card sem título · Descer o card sem título | approve |
 | Value too large for the browser | Valor muito grande | system (7.12) |
 | Units warning | Atenção: este card combina unidades diferentes (R$ e sc). | spec (AC-11) |
 | Current harvest (one) | Safra atual: Soja 2026/27 | spec (AC-8) |

@@ -29,7 +29,6 @@ import { QuantityInput } from "@/components/shared/quantity-input";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
@@ -106,6 +105,7 @@ import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-qualit
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractPrice, sacks } from "./contract-parts";
 import { QualityItemsList } from "./quality-items-list";
+import { SuggestedNumberInput } from "./suggested-number-input";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const CONTRACT_FORM_TEXTS = {
@@ -553,11 +553,12 @@ function NumberField({
       optional={!current || current.number === null}
       description={help}
       render={({ field, controlProps }) => (
-        <Input
+        <SuggestedNumberInput
           {...controlProps}
           ref={field.ref}
           name={field.name}
           value={field.value}
+          suggested={current === null && !touched}
           onChange={(event) => {
             if (!form.getValues("numberTouched")) form.setValue("numberTouched", true, { shouldDirty: true });
             field.onChange(event.target.value);
@@ -1101,7 +1102,7 @@ function useContractSteps({
     <>
       <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
       {dateLocked ? <BrokerDateError form={form} /> : null}
-      {kind === "sale" ? <ContractQualityFields form={form} editing={editing} onAnnounce={onAnnounce} /> : null}
+      {kind === "sale" ? <ContractQualityFields form={form} /> : null}
     </>
   );
 

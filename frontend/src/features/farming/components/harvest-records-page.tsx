@@ -20,17 +20,25 @@ import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { formatCalendarDate } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { usePartnerChipName } from "@/lib/record-chip-names";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useHarvestRecords, type HarvestRecord } from "../api/harvest-records";
 import type { HarvestRecordListParams } from "../api/keys";
 import { harvestRecordCountText } from "../lib/labels";
 import { harvestRecordPath, historyPath, newHarvestRecordInHarvestPath, plantingPath } from "../lib/paths";
-import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
+import {
+  ALL_HARVESTS,
+  PropertyFilter,
+  useDefaultHarvest,
+  useFieldChipName,
+  usePropertyChipName,
+} from "./farm-filters";
 import { FieldCombobox } from "@/components/shared/field-combobox";
 import {
   HARVEST_RECORD_TEXTS,
@@ -146,6 +154,9 @@ function HarvestRecordsList() {
   };
   const records = useHarvestRecords(params, defaultHarvest.ready);
   const actionsFor = useHarvestRecordActions(setRemoving);
+  const fieldName = useFieldChipName(filters.talhao);
+  const propertyName = usePropertyChipName(filters.propriedade);
+  const destinationName = usePartnerChipName(filters.destino);
 
   if (isApiError(records.error) && records.error.status === 403) return <ForbiddenState />;
 
@@ -335,6 +346,22 @@ function HarvestRecordsList() {
           values={values}
           onChange={apply}
           renderFilters={otherControls}
+          chips={phoneChips([
+            {
+              key: "periodo",
+              label: "Período",
+              value: periodChanged ? periodChipValue(period.value) : null,
+              onRemove: () => period.setValue({ preset: "todos", from: null, to: null }),
+            },
+            { key: "talhao", label: "Talhão", value: fieldName, onRemove: () => setFilters({ talhao: null }) },
+            {
+              key: "propriedade",
+              label: "Propriedade",
+              value: propertyName,
+              onRemove: () => setFilters({ propriedade: null }),
+            },
+            { key: "destino", label: "Destino", value: destinationName, onRemove: () => setFilters({ destino: null }) },
+          ])}
           filterCount={4}
           activeCount={activeKeys.filter((key) => key !== "busca" && key !== "safra").length + (periodChanged ? 1 : 0)}
           isFiltered={isFiltered}

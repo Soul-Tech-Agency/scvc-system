@@ -168,3 +168,24 @@ describe("security headers in next.config", () => {
     }
   });
 });
+
+describe("addresses of the removed screens in next.config", () => {
+  async function redirectsOf() {
+    vi.resetModules();
+    const { default: config } = await import("../next.config");
+    return (await config.redirects?.()) ?? [];
+  }
+
+  it("sends each one to a living screen, without being kept by the browser for good", async () => {
+    const redirects = await redirectsOf();
+
+    expect(redirects.map(({ source, destination }) => [source, destination])).toEqual([
+      ["/secagem/:path*", "/"],
+      ["/comercial/capacidade-de-recebimento", "/painel"],
+      ["/comercial/padroes-de-classificacao/:path*", "/comercial/contratos"],
+      ["/financeiro/resumo-por-categoria", "/financeiro/categorias"],
+      ["/financeiro/relatorio-de-gastos/:path*", "/financeiro/lancamentos"],
+    ]);
+    expect(redirects.every((redirect) => "permanent" in redirect && redirect.permanent === false)).toBe(true);
+  });
+});

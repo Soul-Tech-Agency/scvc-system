@@ -204,7 +204,7 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("47.000,00"));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("textbox", { name: "Valor recebido" }));
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveFocus());
     await userEvent.keyboard("4500000");
     expect(within(dialog).getByRole("textbox", { name: "Valor recebido" })).toHaveValue("45.000,00");
   });
@@ -404,6 +404,17 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
       await save(dialog);
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       expect(served.bodies).toEqual([{ interest: 20_000, discount: 10_000, version: 4 }]);
+    });
+
+    it("AC-19: Atualizar leaves the focus in Data da baixa", async () => {
+      serveSettlementUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
+      const dialog = await openRemoved();
+      const date = within(dialog).getByRole("textbox", { name: "Data da baixa" });
+      await retype(date, "03/10/2026");
+      await save(dialog);
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+      await waitFor(() => expect(date).toHaveValue("25/09/2026"));
+      await waitFor(() => expect(date).toHaveFocus());
     });
 
     it("without account:read saves without sending the account, and the API's removed_account 422 shows at the top", async () => {

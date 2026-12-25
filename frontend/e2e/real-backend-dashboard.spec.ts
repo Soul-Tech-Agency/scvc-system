@@ -100,7 +100,7 @@ async function open(page: Page, path: string): Promise<void> {
 }
 
 async function titles(session: Session): Promise<string[]> {
-  return (await stored(session)).cards.map((one) => one.title);
+  return (await stored(session)).cards.map((one) => one.title ?? "");
 }
 
 test.describe("#80 the custom dashboard against the real API", () => {
@@ -201,7 +201,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await titles(session)).toEqual(["Título digitado", "De outra aba"]);
   });
 
-  test("follows the company chosen in another tab, and never mixes the two dashboards", async ({ page, context }) => {
+  test("keeps its company when another tab chooses another one, and never mixes the two dashboards", async ({ page, context }) => {
     test.setTimeout(90_000);
     const first = await ownerWithAccount(page);
     const companyId = await created({ request: first.request }, "/companies", {
@@ -226,14 +226,12 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await other.goto("/entrar");
     await other.evaluate((id) => window.localStorage.setItem("active_company_id", id), companyId);
 
-    await expect(page.getByRole("button", { name: "Ações do card Um da segunda" })).toBeVisible();
-    await expect(page.getByText("Um da primeira")).toHaveCount(0);
-    await organize();
-    await page.getByRole("button", { name: "Descer o card Um da segunda" }).click();
     await page.getByRole("button", { name: "Salvar ordem" }).click();
     await expect(page.getByText("Ordem salva.").first()).toBeVisible();
-    expect(await titles(second)).toEqual(["Dois da segunda", "Um da segunda"]);
-    expect(await titles(first)).toEqual(["Um da primeira", "Dois da primeira"]);
+    await expect(page.getByRole("button", { name: "Ações do card Um da primeira" })).toBeVisible();
+    await expect(page.getByText("Um da segunda")).toHaveCount(0);
+    expect(await titles(first)).toEqual(["Dois da primeira", "Um da primeira"]);
+    expect(await titles(second)).toEqual(["Um da segunda", "Dois da segunda"]);
   });
 
   test("hides the numbers a member may not read", async ({ page, browser }) => {

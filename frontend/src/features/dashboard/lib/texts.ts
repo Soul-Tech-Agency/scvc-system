@@ -3,6 +3,11 @@ import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from 
 export const RETRY = "Tentar de novo";
 export const ADD_CARD = "Adicionar card";
 export const BACK_TO_PANEL = "Voltar ao painel";
+export const UNTITLED = {
+  name: "sem título",
+  at: (position: number) => `sem título (posição ${position})`,
+  title: (name: string) => `Card ${name}`,
+};
 export const FULL_PANEL = `O painel tem o máximo de ${MAX_CARDS} cards. Remova um para adicionar outro.`;
 export const BUSY = "O painel está ocupado. Tente de novo em instantes.";
 export const CATALOG_FAILED = "Não foi possível carregar os dados do painel.";
@@ -93,6 +98,7 @@ export const ORGANIZE = {
 
 export const CONFLICT = {
   title: "O painel foi alterado em outra tela",
+  message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual.",
   orderNotSaved: "A nova ordem não foi salva.",
   reload: "Recarregar painel",
   reloading: "Recarregando…",
@@ -100,6 +106,7 @@ export const CONFLICT = {
 
 export const CARD = {
   loading: "Calculando…",
+  unsupported: "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.",
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",

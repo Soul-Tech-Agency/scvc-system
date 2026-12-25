@@ -38,7 +38,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await typeCode(page, await codeFor(user.data.id, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Criar companhia" })).toBeVisible();

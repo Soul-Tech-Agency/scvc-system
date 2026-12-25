@@ -18,9 +18,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { useProductChipName } from "@/lib/record-chip-names";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
 
 import { useMovements } from "../api/movements";
@@ -127,6 +129,7 @@ function MovementsList() {
   };
   const movements = useMovements(params);
   const ownerName = useOwnerName(filters.dono);
+  const productName = useProductChipName(filters.produto);
   const harvestName = useHarvestName(harvestId);
   const usedHarvestName = useHarvestName(filters.usada_na_safra);
 
@@ -305,6 +308,21 @@ function MovementsList() {
             ...(fromRecord && filters.origem
               ? [{ key: "origem", label: `Origem: ${ORIGIN_LABELS[filters.origem]}`, onRemove: removeOrigin }]
               : []),
+            ...phoneChips([
+              {
+                key: "periodo",
+                label: "Período",
+                value: periodChanged ? periodChipValue(period.value) : null,
+                onRemove: () => period.setValue({ preset: DEFAULT_PERIOD, from: null, to: null }),
+              },
+              {
+                key: "tipo",
+                label: "Tipo",
+                value: filters.tipo ? MOVEMENT_KIND_LABELS[filters.tipo] : null,
+                onRemove: () => setFilters({ tipo: null }),
+              },
+              { key: "produto", label: "Produto", value: productName, onRemove: () => setFilters({ produto: null }) },
+            ]),
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...(harvestId && harvestName
               ? [{ key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: harvestFilter.clearedParam }) }]

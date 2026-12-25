@@ -586,3 +586,22 @@ fn page_texts_answers_a_compile_error() {
         Err(TypesetError::Compile { .. })
     ));
 }
+
+#[test]
+fn the_prelude_and_the_order_of_the_faces_are_frozen() {
+    assert_eq!(
+        super::world::prelude(),
+        "#set text(font: \"DejaVu Sans\", lang: \"pt\", region: \"BR\", hyphenate: false)\n"
+    );
+    let files: [&[u8]; 4] = [
+        include_bytes!("fonts/DejaVuSans.ttf"),
+        include_bytes!("fonts/DejaVuSans-Bold.ttf"),
+        include_bytes!("fonts/DejaVuSans-Oblique.ttf"),
+        include_bytes!("fonts/DejaVuSans-BoldOblique.ttf"),
+    ];
+    let faces = &super::fonts::FONTS.faces;
+    assert_eq!(faces.len(), files.len());
+    for (index, (face, file)) in faces.iter().zip(files).enumerate() {
+        assert!(face.data().as_slice() == file, "face {index}");
+    }
+}
