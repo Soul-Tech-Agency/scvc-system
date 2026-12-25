@@ -2827,6 +2827,25 @@ mod tests {
             self.0.register(movements, inbox, records).await
         }
 
+        async fn register_attempt(
+            &self,
+            movement: &Movement,
+            attempt: &shared_kernel::idempotency::Attempt,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0.register_attempt(movement, attempt, records).await
+        }
+
+        async fn find_attempt(
+            &self,
+            attempt: &shared_kernel::idempotency::Attempt,
+        ) -> Result<Option<shared_kernel::idempotency::Stored>, shared_kernel::RepositoryError>
+        {
+            self.0.find_attempt(attempt).await
+        }
+
         async fn register_batch(
             &self,
             movements: &[Movement],
