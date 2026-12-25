@@ -219,7 +219,7 @@ mod tests {
         )
         .unwrap();
         crate::infra::database::time_punch_repository::PgTimePunchRepository::new(pool.clone())
-            .register(&punch, None, Some(&[][..]), &action(punch.id()))
+            .register(&punch, None, Some(&[][..]), None, &action(punch.id()))
             .await
             .unwrap();
         let repository = PgTimeSheetClosingRepository::new(pool.clone());
@@ -301,7 +301,7 @@ mod tests {
 
         let result =
             crate::infra::database::time_punch_repository::PgTimePunchRepository::new(pool.clone())
-                .register(&punch, None, Some(&[][..]), &action(punch.id()))
+                .register(&punch, None, Some(&[][..]), None, &action(punch.id()))
                 .await;
 
         assert!(result.is_ok());

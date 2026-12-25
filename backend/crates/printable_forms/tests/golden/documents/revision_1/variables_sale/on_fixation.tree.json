@@ -1,0 +1,420 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.name: Cerealista Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.document: 11.222.333/0001-81.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.legal_name: Cerealista Rio Verde Comércio de Grãos Ltda..",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.trade_name: Rio Verde Grãos.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state_registration: 123456789.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.address: Avenida das Sementes, 1500, Galpão 3, Jardim Primavera, Rio Verde/GO, CEP 75901-000.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.city: Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state: GO.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.zip: 75901-000.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.name: João da Silva.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.document: 529.982.247-25.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state_registration: 987654321.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.address: Avenida das Sementes, 1500, Jardim Primavera, Rio Verde/GO, CEP 75901-000.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.city: Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state: GO.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.zip: 75901-000.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.phone: (64) 99999-1234.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.number: 004/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.date: 05/12/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.product: Soja em grãos.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.harvest: 2026/27.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_sacks: 1.020,58 sc.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_kg: 61.234,567 kg.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.pricing: A fixar.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack: a fixar.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack_words: a fixar.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total: a fixar.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total_words: a fixar.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_modality: Por fixação.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_condition: Por fixação, 15 dias após cada fixação.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_term_days: 15.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_due_on: .",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_from: 01/02/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_until: 31/03/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_period: de 01/02/2027 a 31/03/2027.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.notes: Primeira observação.",
+          0
+        ],
+        0,
+        [
+          "Segunda observação..",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker: Corretora Boa Safra.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker_commission: R$ 1,50 por saca.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today: 21/12/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today_words: 21 de dezembro de 2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "document.number: Nº 0001.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

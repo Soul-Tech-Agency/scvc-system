@@ -4839,29 +4839,10 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_sale_contract_keeps_its_copy_when_the_standard_changes(pool: PgPool) {
+    async fn a_sale_contract_has_only_its_own_items_whatever_the_standard_says(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let register = RegisterContractUseCase::new(pg.repositories.clone(), pg.ports());
         set_standard(&pg, pg.kit.soybean.id, soybean_standard()).await;
-        let before = register
-            .handle(&pg.owner(), sale(&pg, None))
-            .await
-            .unwrap()
-            .data
-            .contract;
-
-        set_standard(
-            &pg,
-            pg.kit.soybean.id,
-            vec![maximum("Umidade", "13", "percent")],
-        )
-        .await;
-        let after = register
-            .handle(&pg.owner(), sale(&pg, None))
-            .await
-            .unwrap()
-            .data
-            .contract;
         let typed = register
             .handle(
                 &pg.owner(),
@@ -4874,16 +4855,25 @@ mod quality_standards {
             .unwrap()
             .data
             .contract;
+        let without = register
+            .handle(&pg.owner(), sale(&pg, None))
+            .await
+            .unwrap()
+            .data
+            .contract;
 
-        assert_eq!(contract_items(&pg, before.id()).await.items().len(), 5);
-        assert_eq!(
-            summary(&contract_items(&pg, after.id()).await),
-            ["1 Umidade Some(\"13\") Some(\"percent\") None None"]
-        );
+        set_standard(
+            &pg,
+            pg.kit.soybean.id,
+            vec![maximum("Umidade", "13", "percent")],
+        )
+        .await;
+
         assert_eq!(
             summary(&contract_items(&pg, typed.id()).await),
             ["1 Tipo de produto None None None Some(\"Declarado Intacta\")"]
         );
+        assert!(contract_items(&pg, without.id()).await.items().is_empty());
     }
 
     #[sqlx::test(migrations = false)]

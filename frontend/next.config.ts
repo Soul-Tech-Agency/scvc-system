@@ -75,6 +75,14 @@ const securityHeaders = [
     : []),
 ];
 
+const REMOVED_SCREENS = [
+  { source: "/secagem/:path*", destination: "/" },
+  { source: "/comercial/capacidade-de-recebimento", destination: "/painel" },
+  { source: "/comercial/padroes-de-classificacao/:path*", destination: "/comercial/contratos" },
+  { source: "/financeiro/resumo-por-categoria", destination: "/financeiro/categorias" },
+  { source: "/financeiro/relatorio-de-gastos/:path*", destination: "/financeiro/lancamentos" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -87,6 +95,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async redirects() {
+    return REMOVED_SCREENS.map((screen) => ({ ...screen, permanent: false }));
   },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];

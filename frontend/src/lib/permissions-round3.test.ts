@@ -27,7 +27,7 @@ describe("the resources of the third round in the permission matrix", () => {
     expect(RESOURCE_MODULES[resource]).toBe(module);
   });
 
-  it("hides the drying rows from a farm and keeps the procurement and staff rows", () => {
+  it("hides the drying rows and keeps the procurement and staff rows", () => {
     const catalog = [
       "drying_cost:read",
       "dryer:read",
@@ -38,7 +38,11 @@ describe("the resources of the third round in the permission matrix", () => {
     ];
 
     expect(permissionsForKind(catalog, "farm")).toEqual(["purchase_request:read", "employee:read"]);
-    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual([
+      "purchase_request:read",
+      "employee:read",
+      "discount_alias:update",
+    ]);
   });
 
   it("writes the lines with the action words of the matrix", () => {

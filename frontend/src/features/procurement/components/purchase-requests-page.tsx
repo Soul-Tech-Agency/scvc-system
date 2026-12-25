@@ -25,9 +25,11 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { useProductChipName } from "@/lib/record-chip-names";
 
 import { procurementKeys, type PurchaseRequestListParams } from "../api/keys";
 import {
@@ -255,6 +257,7 @@ function RequestsList() {
     ...(filters.produto ? { product_id: filters.produto } : {}),
   };
   const requests = usePurchaseRequests(params);
+  const productName = useProductChipName(filters.produto);
   const awaiting = usePurchaseRequestCount({ status: "awaiting_approval" }, canApprove);
   const approved = usePurchaseRequestCount({ status: "approved" }, canBuy);
   const rejected = usePurchaseRequestCount({ status: "rejected" }, canBuy);
@@ -475,6 +478,30 @@ function RequestsList() {
               )}
             </>
           )}
+          chips={phoneChips([
+            {
+              key: "situacao",
+              label: "Situação",
+              value:
+                situation === DEFAULT_SITUATION
+                  ? null
+                  : (situationOptions.find((option) => option.value === situation)?.label ?? null),
+              onRemove: () => setFilters({ situacao: null }),
+            },
+            {
+              key: "periodo",
+              label: "Período",
+              value: period.value.preset === "todos" ? null : periodChipValue(period.value),
+              onRemove: () => period.setValue({ preset: "todos", from: null, to: null }),
+            },
+            {
+              key: "solicitante",
+              label: "Solicitado por",
+              value: filters.solicitante || null,
+              onRemove: () => setFilters({ solicitante: null }),
+            },
+            { key: "produto", label: "Produto", value: productName, onRemove: () => setFilters({ produto: null }) },
+          ])}
           filterCount={4}
           activeCount={
             [filters.solicitante, filters.produto].filter(Boolean).length +

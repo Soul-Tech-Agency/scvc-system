@@ -104,6 +104,17 @@ impl<K: Eq + Hash> RateLimiter<K> {
         true
     }
 
+    /// Whether `allow` would take one more hit now, without counting it.
+    pub fn has_room(&self, key: &K, now: Instant) -> bool {
+        let hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        hits.by_key.get(key).is_none_or(|times| {
+            let recent = times
+                .iter()
+                .filter(|hit| now.saturating_duration_since(**hit) < self.window);
+            recent.count() < self.limit
+        })
+    }
+
     pub fn refund(&self, key: &K, at: Instant) {
         let mut hits = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(times) = hits.by_key.get_mut(key)

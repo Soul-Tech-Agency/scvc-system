@@ -27,6 +27,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 | `export` | `ExportEntry` and the CSV writer of the company data export (chrono-tz, rust_decimal); see `crates/shared_kernel/docs/data-export.md` | the modules with an `export_company` query, `data_export`, and `app` |
 | `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, the staged uploads (`StagedUploads`, `UploadPrecheck`), and the `InMemoryFileStorage` and `InMemoryStagedUploads` fakes; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
+| `photo` | `photo::decode` and `photo::preview`, with the limits of a photo and the one decoding queue of the process (image, tokio); see Sending in `crates/shared_kernel/docs/file-storage.md` | `finance`, `tasks` |
 | `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
 | `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
 | `typeset` | the embedded Typst renderer `typeset` (ADR 0035 D1, D8, D10); see `crates/shared_kernel/docs/typeset.md` | `printable_forms` |
@@ -50,6 +51,7 @@ src/
 ├── export/             # feature export: entry.rs (ExportEntry), csv.rs (CsvWriter, CsvField)
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs, period_lock.rs
 ├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
+├── photo.rs            # feature photo: decode, preview
 ├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
 ├── typeset/            # feature typeset: mod.rs (Typesetter, Job), world.rs, fonts.rs and fonts/ (DejaVu Sans, NOTICE)
 ├── text.rs             # normalize_for_search

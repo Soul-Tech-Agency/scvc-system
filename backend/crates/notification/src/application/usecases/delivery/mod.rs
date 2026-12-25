@@ -274,6 +274,7 @@ mod tests {
         Content::MemberAdded {
             company_name: "Cerealista Boa Safra".to_string(),
             login_with: LoginWith::EmailOrPhone,
+            app_url: None,
         }
     }
 

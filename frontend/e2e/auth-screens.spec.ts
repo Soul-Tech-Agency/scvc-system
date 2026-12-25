@@ -79,8 +79,8 @@ test.describe("Confirmar o código", () => {
 
     await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("012345");
 
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Minhas tarefas" })).toBeVisible();
+    await expect(page).toHaveURL(/\/inicio$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Início" })).toBeVisible();
   });
 
   test("clears the slots and explains a wrong code", { tag: "@visual" }, async ({ page }) => {

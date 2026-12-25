@@ -1,0 +1,19 @@
+{
+  "free_fields": {
+    "f_cheioche": {
+      "label": "y",
+      "text": "Fazenda Boa Vista do Rio Verde Pequeno",
+      "type": "short_text",
+      "value": "Fazenda Boa Vista do Rio Verde Pequeno"
+    },
+    "f_vaziovaz": {
+      "label": "x",
+      "text": null,
+      "type": "short_text",
+      "value": null
+    }
+  },
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {}
+}

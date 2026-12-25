@@ -31,7 +31,7 @@ export const MANUAL_REVERSE_TEXTS = {
   negativeTitle: "O saldo do produtor vai ficar negativo",
   negativeQuestion: "Estornar assim? Depois, faça uma transferência para ele.",
   companyStockLacks: "O estoque já não tem a quantidade que este ajuste adicionou.",
-  closingLink: "Ver a posição da safra",
+  closingLink: "Ver a safra",
   ownerReopens: "Só o dono da companhia pode reabrir o fechamento.",
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
 } as const;

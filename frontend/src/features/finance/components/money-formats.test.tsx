@@ -11,7 +11,6 @@ import {
   aCashBox,
   aCategory,
   aFreight,
-  aReportLine,
   aSettlement,
   aTitle,
   aTransaction,
@@ -29,14 +28,12 @@ import {
   serveFreights,
   serveInputPurchase,
   serveMovements,
-  serveReport,
   serveSettings,
   serveTitle,
   serveTitles,
   serveTransactions,
 } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
-import { CategoryReportPage } from "./category-report-page";
 import { FreightsPage } from "./freights-page";
 import { InputPurchasePage } from "./input-purchase-page";
 import { FinanceSettingsPage } from "./settings-page";
@@ -107,17 +104,6 @@ describe("a value too large to show", () => {
     expect(within(parcelas).getAllByText(TOO_LARGE).length).toBeGreaterThan(0);
     const baixas = screen.getByRole("table", { name: "Baixas da conta" });
     expect(within(baixas).getAllByText(TOO_LARGE).length).toBeGreaterThan(0);
-  });
-
-  it("writes Valor muito grande in the report", async () => {
-    serveReport([
-      aReportLine({ due: HUGE, done: HUGE }),
-      aReportLine({ category_id: "i", category_name: "Venda de grão", kind: "income", due: 0, done: 5_000 }),
-    ]);
-    renderPage(<CategoryReportPage />);
-
-    expect((await screen.findAllByText(TOO_LARGE)).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/R\$\s9\.007/)).not.toBeInTheDocument();
   });
 
   it("writes Valor muito grande for the value of a freight and of a purchase of supplies", async () => {

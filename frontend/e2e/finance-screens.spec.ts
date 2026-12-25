@@ -5,7 +5,6 @@ import {
   CASH_ID,
   aCashBox,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   someSettings,
@@ -55,11 +54,6 @@ const transactions = [
     category_name: "Outras receitas",
   }),
 ];
-const report = [
-  aReportLine({ category_id: "g", category_name: "Compra de grão", due: 4_392_000, done: 2_196_000 }),
-  aReportLine({ category_id: "e", category_name: "Energia", due: 184_000, done: 0 }),
-  aReportLine({ category_id: "s", category_name: "Venda de grão", kind: "income", due: 12_000_000, done: 7_800_000 }),
-];
 
 function finance(extra: Handlers = {}): Handlers {
   return {
@@ -74,7 +68,6 @@ function finance(extra: Handlers = {}): Handlers {
       const kind = new URL(request.url()).searchParams.get("kind");
       return { status: 200, body: pageOf(kind ? categories.filter((each) => each.kind === kind) : categories) };
     },
-    "GET /finance/reports/categories": () => ({ status: 200, body: { data: report } }),
     "GET /finance/settings": () => ({
       status: 200,
       body: { data: someSettings({ drying_cleaning_fee_per_sack: null }) },
@@ -222,17 +215,6 @@ test.describe("Categorias", () => {
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Nova categoria" })).toBeFocused();
-  });
-});
-
-test.describe("Resumo por categoria", () => {
-  test("shows the despesas and receitas of the month", { tag: "@visual" }, async ({ page }) => {
-    await openAs(page, "/financeiro/resumo-por-categoria");
-
-    await expect(page).toHaveTitle("Resumo por categoria · SCVC Sistemas");
-    await expect(page.getByRole("heading", { level: 2, name: "Despesas" })).toBeVisible();
-    await expect(page.getByText("Recebido menos pago no período: R$ 56.040,00")).toBeVisible();
-    await expectAccessible(page);
   });
 });
 

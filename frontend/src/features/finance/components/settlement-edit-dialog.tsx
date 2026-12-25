@@ -246,7 +246,7 @@ function EditForm({
       onGone();
       return;
     }
-    form.reset(defaultsOf(saved));
+    form.reset(defaultsOf(saved), { keepFieldsRef: true });
     setAccountName(saved.account_name);
     setExtrasOpen(saved.interest > 0 || saved.discount > 0);
     form.setFocus(removed ? "date" : "amount");

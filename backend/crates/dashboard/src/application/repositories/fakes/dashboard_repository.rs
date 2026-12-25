@@ -7,7 +7,7 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
 
-use crate::application::layout_state::cards_state;
+use crate::application::layout_state::{layout_state, personal_fields};
 use crate::application::repositories::traits::dashboard_repository::{
     DashboardRepository, EndedDashboard, PurgeScope,
 };
@@ -106,7 +106,8 @@ impl DashboardRepository for FakeDashboardRepository {
                 company_id,
                 user_id,
                 version: row.version(),
-                layout: cards_state(row.layout().cards()),
+                layout: layout_state(row.layout()),
+                personal_fields: personal_fields(row.layout()),
             }))
     }
 

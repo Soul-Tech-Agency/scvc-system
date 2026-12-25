@@ -2,7 +2,7 @@ import { configure, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { aCategory, aFreight, aReportLine, aTitle, aTransaction, anAccount, anInputPurchase } from "../test/factories";
+import { aCategory, aFreight, aTitle, aTransaction, anAccount, anInputPurchase } from "../test/factories";
 import {
   lastQuery,
   renderPage,
@@ -10,13 +10,11 @@ import {
   serveCategories,
   serveFreights,
   serveInputPurchases,
-  serveReport,
   serveTitles,
   serveTransactions,
 } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { CategoriesPage } from "./categories-page";
-import { CategoryReportPage } from "./category-report-page";
 import { FreightsPage } from "./freights-page";
 import { InputPurchasesPage } from "./input-purchases-page";
 import { TitlesPage } from "./titles-page";
@@ -73,12 +71,6 @@ const PAGES: Page[] = [
     heading: "Compras de insumos",
     element: () => <InputPurchasesPage />,
     serve: () => serveInputPurchases(() => [anInputPurchase()]),
-  },
-  {
-    name: "Resumo por categoria",
-    heading: "Resumo por categoria",
-    element: () => <CategoryReportPage />,
-    serve: () => serveReport([aReportLine({ due: 1_000 })]),
   },
   {
     name: "Categorias",

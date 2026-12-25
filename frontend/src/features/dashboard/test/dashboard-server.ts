@@ -5,7 +5,8 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { paths } from "@/lib/api/schema";
-import type { Card, CardValue, Catalog, Dashboard } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, LayoutCard, LayoutInput } from "../api/types";
+import { MAX_CARDS } from "../lib/limits";
 import { aCatalog, aValue } from "./dashboard-factories";
 
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
@@ -31,8 +32,35 @@ export type FakeDashboard = {
   callsTo: (route: Route) => Call[];
 };
 
+const MALFORMED: Failure = { status: 400, code: "bad_request", message: "Requisição inválida." };
+const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEXT };
+const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
+
+function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: LayoutCard[] } | Failure {
+  const kept = new Map(stored.filter((card) => card.kind === "unsupported").map((card) => [card.id, card]));
+  const refusal = (id: string) => (stored.some((card) => card.id === id && !kept.has(id)) ? OUTDATED : MALFORMED);
+  for (const id of body.remove_unsupported ?? []) {
+    if (!kept.has(id)) return refusal(id);
+  }
+  for (const id of body.remove_unsupported ?? []) kept.delete(id);
+  const cards: LayoutCard[] = [];
+  for (const card of body.cards) {
+    const own = kept.get(card.id);
+    if (card.kind === "unsupported" ? !own : own) return card.kind === "unsupported" ? refusal(card.id) : MALFORMED;
+    cards.push(own ?? card);
+    kept.delete(card.id);
+  }
+  let next = 0;
+  for (const card of stored) {
+    const index = cards.findIndex((item) => item.id === card.id);
+    if (index >= 0) next = index + 1;
+    else if (kept.has(card.id)) cards.splice(next++, 0, card);
+  }
+  return cards.length > MAX_CARDS ? FULL : { cards };
+}
+
 export function fakeDashboard(
-  cards: Card[] = [],
+  cards: LayoutCard[] = [],
   values: Record<string, Partial<CardValue>> = {},
 ): FakeDashboard {
   const failures = new Map<Route, Failure>();
@@ -76,7 +104,7 @@ export function fakeDashboard(
 
   const isStale = (version: number) => version !== fake.dashboard.version;
   const conflict = () => refuse({ status: 409, code: "conflict", message: CONFLICT_TEXT });
-  const store = (next: Card[]) => {
+  const store = (next: LayoutCard[]) => {
     fake.dashboard = { version: fake.dashboard.version + 1, cards: next };
   };
 
@@ -114,7 +142,9 @@ export function fakeDashboard(
       const refused = await enter("save", body);
       if (refused) return refused;
       if (isStale(body.version)) return conflict();
-      store(body.cards);
+      const merged = merge(fake.dashboard.cards, body);
+      if ("status" in merged) return refuse(merged);
+      store(merged.cards);
       return response(200).json({ data: fake.dashboard });
     }),
     http.delete("/dashboard", async ({ request, response }) => {

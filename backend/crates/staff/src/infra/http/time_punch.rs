@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -254,17 +254,31 @@ pub struct OwnTimePunchListQuery {
     per_page: Option<u32>,
 }
 
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterOwnPunchBody {
+    /// `meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    last_punch_id: Option<Option<Uuid>>,
+}
+
 #[utoipa::path(
     post,
     path = "/time-punches",
     operation_id = "staff_time_punch_register_own",
     tag = "staff",
     security(("session" = [])),
+    request_body = Option<RegisterOwnPunchBody>,
     responses(
         (status = 201, description = "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed", body = RegisteredPunchBody),
-        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "No active company (`company_required`) or a malformed body (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 409, description = "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again", body = ErrorBody),
+        (status = 409, description = "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again. Or his latest punch isn't `last_punch_id` any more (`punches_changed`): nothing is recorded, read the sheet again", body = ErrorBody),
         (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -272,10 +286,14 @@ pub struct OwnTimePunchListQuery {
 pub async fn register_own(
     State(usecases): StaffState,
     actor: Actor,
+    body: Option<ApiJson<Option<RegisterOwnPunchBody>>>,
 ) -> Result<(StatusCode, Json<RegisteredPunchBody>), UseCaseError> {
+    let last_punch_id = body
+        .and_then(|ApiJson(body)| body)
+        .and_then(|body| body.last_punch_id);
     let response = usecases
         .register_own_punch
-        .handle(&actor, RegisterOwnPunchRequest)
+        .handle(&actor, RegisterOwnPunchRequest { last_punch_id })
         .await?;
     Ok((
         StatusCode::CREATED,

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "person",
+    "company": "full",
+    "record": "partner_person",
+    "free_values": {}
+  },
+  {
+    "name": "company",
+    "company": "full",
+    "record": "partner_company",
+    "free_values": {}
+  },
+  {
+    "name": "blank_registers",
+    "company": "without_profile",
+    "record": "partner_blank",
+    "free_values": {}
+  }
+]

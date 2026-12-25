@@ -24,7 +24,6 @@ import {
   sacks,
 } from "../test/factories";
 import {
-  categoryReportKeys,
   contractKeys,
   fixationKeys,
   purchaseKeys,
@@ -122,7 +121,6 @@ describe("operation mutations", () => {
         purchaseKeys.all,
         titleKeys.all,
         contractKeys.all,
-        categoryReportKeys.all,
         movementKeys.all,
         stockBalanceKeys.all,
       ]),

@@ -10,7 +10,6 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   financeAccountKeys,
   transactionKeys,
   type TransactionListParams,
@@ -19,7 +18,6 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { plantingKeys } from "@/lib/records/plantings";
 
 import type { UpdateTransactionBody, VersionedTransaction } from "./correction-contract";
-import { expenseReportKeys } from "./expense-report";
 
 export type Transaction = components["schemas"]["TransactionData"];
 export type TransactionPage = components["schemas"]["TransactionListBody"];
@@ -67,7 +65,6 @@ export function useUpdateTransaction(id: string) {
       queryClient.setQueryData(transactionKeys.detail(id), saved);
       return Promise.all([
         refreshAfterMoney(queryClient),
-        queryClient.invalidateQueries({ queryKey: expenseReportKeys.all }),
         queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
       ]);
     },
@@ -97,7 +94,6 @@ function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 

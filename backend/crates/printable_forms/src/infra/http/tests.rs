@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
+use chrono::DateTime;
 use serde_json::{Value, json};
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
@@ -14,11 +15,17 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::dto::TemplateData;
 use super::router;
-use crate::application::definition::json::document_definition_json;
+use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::usecases::template::TemplateDetails;
+use crate::enterprise::entities::template::{
+    Template, TemplateName, TemplateState, TemplateVersion,
+};
 use crate::enterprise::services::fixtures::{ac_71, ac_72};
 use crate::enterprise::value_objects::document_definition::DataSource;
+use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 const MANAGE: &str = "printable_form_template:manage";
 const ISSUE: &str = "printable_form:issue";
@@ -1459,4 +1466,47 @@ async fn a_purchase_contract_on_a_farm_is_404_on_draft_save_publish_and_preview(
     let mut sale = document_definition_json(&ac_71(DataSource::SaleContract));
     sale["partner_role"] = json!("buyer");
     assert_eq!(farm.save(id, sale, 1).await.status, StatusCode::OK);
+}
+
+#[test]
+fn the_answer_holds_a_stored_definition_as_it_was() {
+    let documents = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/documents");
+    let mut paths: Vec<_> = std::fs::read_dir(documents.join("revision_1"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("definition.json"))
+        .collect();
+    assert!(!paths.is_empty());
+    paths.push(documents.join("ac_71_definition.json"));
+    for path in paths {
+        let source: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let definition = parse_document_definition(&source).unwrap();
+        let at = DateTime::UNIX_EPOCH;
+        let by = Uuid::from_u128(5);
+        let draft = TemplateVersion::draft(2, definition.clone(), by, at);
+        let published = TemplateVersion {
+            number: 1,
+            layout_revision: Some(1),
+            ..draft.clone()
+        };
+        let answer = serde_json::to_value(TemplateData::new(&TemplateDetails {
+            state: TemplateState {
+                template: Template::new(
+                    Uuid::from_u128(6),
+                    TemplateKind::Document,
+                    TemplateName::new("Contrato").unwrap(),
+                    None,
+                    by,
+                    at,
+                ),
+                published: Some(published),
+                draft: Some(draft),
+                issued_count: 0,
+            },
+            show_draft: true,
+            show_issued_count: true,
+        }))
+        .unwrap();
+        assert_eq!(answer["published"]["definition"], source);
+        assert_eq!(answer["draft"]["definition"], source);
+    }
 }

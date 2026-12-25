@@ -7,17 +7,11 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
-import { CONTRACT_ID, SOY_ID, aCommission, aContract, aQualityStandard } from "../test/factories";
-import { lastQuery, serveCommissions, serveNextNumbers, serveQualityStandards } from "../test/helpers";
+import { CONTRACT_ID, SOY_ID, aCommission, aContract } from "../test/factories";
+import { lastQuery, serveCommissions, serveNextNumbers } from "../test/helpers";
 import { useCommissions } from "./commissions";
 import { useNextContractNumber, useRegisterContract, useUpdateContract } from "./contracts";
-import { commissionKeys, contractNumberKeys, qualityStandardKeys, titleKeys } from "./keys";
-import {
-  useProductStandard,
-  useQualityStandard,
-  useQualityStandards,
-  useUpdateQualityStandard,
-} from "./quality-standards";
+import { commissionKeys, contractNumberKeys, titleKeys } from "./keys";
 
 function wrapperWith(client = createTestQueryClient()) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -85,43 +79,5 @@ describe("commissions", () => {
     expect(query.get("contract_id")).toBe("c");
     expect(query.get("status")).toBe("earned");
     expect(query.get("from")).toBe("2026-03-01");
-  });
-});
-
-describe("quality standards", () => {
-  it("reads the list, one standard, and a product without one as none", async () => {
-    serveQualityStandards([aQualityStandard({ product_id: SOY_ID })]);
-    const { result } = renderHook(
-      () => ({
-        list: useQualityStandards(),
-        one: useQualityStandard(SOY_ID),
-        product: useProductStandard(SOY_ID),
-        missing: useProductStandard("other"),
-        none: useProductStandard(null),
-      }),
-      { wrapper: wrapperWith() },
-    );
-    await waitFor(() => expect(result.current.list.data?.data).toHaveLength(1));
-    await waitFor(() => expect(result.current.one.data?.product_name).toBe("Soja"));
-    await waitFor(() => expect(result.current.product.data?.items).toHaveLength(2));
-    await waitFor(() => expect(result.current.missing.isSuccess).toBe(true));
-    expect(result.current.missing.data).toBeNull();
-    expect(result.current.none.fetchStatus).toBe("idle");
-  });
-
-  it("saves the whole list and refreshes the standards", async () => {
-    const bodies: unknown[] = [];
-    server.use(
-      http.patch("/quality-standards/{product_id}", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return response(200).json({ data: aQualityStandard({ items: [] }) });
-      }),
-    );
-    const client = createTestQueryClient();
-    const spy = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useUpdateQualityStandard(), { wrapper: wrapperWith(client) });
-    await act(() => result.current.mutateAsync({ productId: SOY_ID, items: [] }));
-    expect(bodies).toEqual([{ items: [] }]);
-    expect(invalidatedKeys(spy)).toContainEqual(qualityStandardKeys.all);
   });
 });

@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog, Dashboard, Formula } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, Formula, LayoutCard } from "../api/types";
 
 export const IDS = {
   account: "01960000-0000-7000-8000-000000000101",
@@ -32,6 +32,10 @@ export function aCard(position: number, change: Partial<Card> = {}): Card {
   };
 }
 
+export function anUnsupportedCard(position: number): LayoutCard {
+  return { id: cardId(position), kind: "unsupported", title: "Vendas por mês", width: 2 };
+}
+
 export function aValue(change: Partial<CardValue> = {}): CardValue {
   return {
     id: cardId(1),
@@ -49,6 +53,22 @@ export function aValue(change: Partial<CardValue> = {}): CardValue {
 export function aDashboard(cards: Card[], version = 3): Dashboard {
   return { version, cards };
 }
+
+export const UNKNOWN_VALUES: readonly [string, object][] = [
+  ["an unknown state", { state: "partial" }],
+  ["an unknown reason", { state: "unavailable", value: null, unit: null, reason: { code: "no_payroll" } }],
+  ["an unknown unit", { unit: "bushel" }],
+  ["an unknown warning", { warnings: [{ code: "estimated", units: ["brl"] }] }],
+  ["a warning with an unknown unit", { warnings: [{ code: "mixed_units", units: ["brl", "bushel"] }] }],
+  ["a warning without units", { warnings: [{ code: "mixed_units" }] }],
+  ["no warnings", { warnings: undefined }],
+  ["no harvests", { harvests: undefined }],
+  ["a line without its harvest", { value: null, unit: null, lines: [{ value: "1.00", unit: "sc" }] }],
+  ["a value that is not a text", { value: 1200 }],
+  ["a value that is not a number", { value: "1e3" }],
+  ["another shape", { value: undefined, points: [{ month: "2026-12", value: "1.00" }] }],
+  ["nothing in an ok answer", { value: null, unit: null }],
+];
 
 export function aCatalog(change: Partial<Catalog> = {}): Catalog {
   return {

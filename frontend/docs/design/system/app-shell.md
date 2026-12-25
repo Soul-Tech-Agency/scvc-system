@@ -79,7 +79,7 @@ The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does th
 | `kinds` | company kinds that see it (`farm`, `grain_merchant`), copied from the module's `COMPANY_KINDS`. A row may be narrower than its group: the row's own `kinds` is the one that counts, and the narrower wins (4) |
 | `requires` | the permission that makes it visible (`partner:read`), or none when every member sees it; a list means any one of them is enough; the word `owner` means only an owner sees it (the fiscal profile); the word `employee` means only a member whose account is linked to a current employee of the company (the shell reads `GET /employees/me` once after the first paint, `staleTime` 5 minutes, and on a 404 or an error does not draw the entry, as 3.7 does for the removed companies) |
 | `catalog` (optional) | a permission code that must be listed by `GET /permissions` for the row to exist at all, for an owner too: the gate of a module behind a feature flag, whose permissions the API leaves out of the catalog while the flag is off (`Câmeras`, `catalog: 'camera:read'`, `FEATURE_CAMERAS`). The shell reads the catalog once per session (`staleTime` 1 hour; the matrix of 6.10 shares the same query); while it loads, and on an error, the row is not drawn |
-| `alsoActiveFor` (optional) | extra route prefixes for which the item is the active one, for pages that belong to it and have another prefix ("Posição da safra" is also active on `/comercial/fechamentos-de-safra`) |
+| `alsoActiveFor` (optional) | extra route prefixes for which the item is the active one, for pages that belong to it and have another prefix ("Safras" is also active on `/comercial/fechamentos-de-safra`) |
 
 An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner; with `requires: employee`, only a linked employee; a row with `catalog` also needs its code in `GET /permissions`. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
 
@@ -90,11 +90,12 @@ An item shows only when the active company's `kind` is in the row's `kinds` **an
 1. `SidebarTrigger` (icon button, `aria-label` "Abrir ou fechar o menu").
 2. `CompanySwitcher`, then the "Safra padrão" button (below).
 3. Space.
-4. `UserMenu`.
+4. "Abrir o Claude" (below), when it applies.
+5. `UserMenu`.
 
 **CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
 
-Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
+Choosing another company: make it the company of this tab (the other open tabs keep theirs, and a new tab opens on the one of the tab last used; `frontend/CLAUDE.md`, "Active company"), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
 
 **Safra padrão** (user request 2026-11-04). A `ghost` button right after the switcher, with a `CalendarRange` icon; when a safra is chosen, its name follows the icon from 768 px (truncated at `max-w-32`, full name in `title`). Its accessible name is "Safra padrão", or "Safra padrão: {safra}" when one is chosen. It opens a `DropdownMenu` titled "Safra padrão" with the line "A safra que as telas mostram ao abrir. Em cada tela você ainda pode escolher outra." and a radio group: "Todas as safras", then the company's safras (`GET /harvests`, newest first, name and period). Choosing applies at once, closes the menu, and announces "Safra padrão: {safra}" politely. Shown only to members with `harvest:read`.
 
@@ -115,6 +116,22 @@ The choice is kept in `localStorage` per user and company (`safra_padrao:{user i
 
 The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
 
+**Abrir o Claude** (user decision and texts approved, 2026-12-24). `OpenClaudeButton`, a `ghost` button with a `Bot` icon, right before the user menu; the label shows from 1024 px while the header is at least 42rem wide (so not at 1024 px with the text at 200%, where it would make the page scroll sideways), and otherwise only the icon does (44 px on phones), with the label as `title` and accessible name. App layout only, since it depends on the active company. It is not a sidebar row: on the phone the menu is closed, and the shortcut must be one tap away on every screen. No Claude logo.
+
+| Case | What it is |
+|---|---|
+| Assistant enabled, the member has a connection with access to the active company | a link to `https://claude.ai` in another tab (`noopener noreferrer`), with nothing else in the address |
+| Assistant enabled, no such connection | a button that opens the dialog "Conecte o Claude antes": "O seu Claude ainda não tem acesso à companhia {companhia}. Você conecta uma vez só; depois, este botão abre o Claude direto.", three steps, `Ver assistentes conectados` (`outline`, `/assistentes`) and `Abrir o Claude` (`default`, the same link) |
+| Assistant disabled, owner | a button that opens the dialog "O assistente está desativado": "Para usar o Claude com os dados da companhia {companhia}, ative o assistente de IA em Dados da companhia. Só o dono pode ativar." and `Ativar em Dados da companhia` (`/companhia`) |
+| Assistant disabled, any other member | nothing |
+| A member without any permission, the assistant enabled or not | nothing (time-clock-invite AC-8) |
+
+The steps: (1) "No Claude, abra a página Conectores e adicione um conector personalizado."; (2) "Use o nome {APP_NAME} e cole este endereço:" with `ConnectorAddress` under it, or, when the API gives no address, "Use o nome {APP_NAME} e cole o endereço do conector. Se você não tem o endereço, peça a quem cuida do sistema."; (3) "Toque em Conectar, entre com a sua conta do {APP_NAME} e escolha a companhia {companhia}.". The dialog does not link to `/conectar-assistente`: that page only answers a request that Claude started, and opened by itself it says "Este pedido não vale mais".
+
+`ConnectorAddress`: the address (`connector_url` of `GET /assistant-connections`) in a `font-mono` line and, under it, the `CopyButton` "Copiar endereço" (accessible name "Copiar endereço do conector").
+
+The connection comes from `GET /assistant-connections?view=own`, asked only when the assistant is enabled. While it loads, and on an error, the shortcut is the direct link. When the member comes back connected, the list is read again, the dialog closes, and focus goes to the link.
+
 **UserMenu** (`DropdownMenu`). The trigger is a ghost button with an `Avatar` (the name's initials, `bg-secondary`) and, from 768 px, the first name and a `ChevronDown`. The content:
 
 | Item | Does |
@@ -124,7 +141,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Minhas sessões | `/perfil/sessoes` |
 | Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
 | Falar com o suporte | opens the support dialog (`LifeBuoy`; `screens/admin/support-contact.md`); shown only when the platform has a contact set (`GET /support-contact`), in the App and the Bare layouts. A `Separator` follows it |
-| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
+| Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache, `active_company_id`, and the remembered filters of everyone in the browser (`patterns-filters.md`, "Remembered filters"), goes to `/entrar`; the other open tabs drop their company, drafts, and cache too. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
 
 There is no theme item: the colors follow the system (see 2.1).
 

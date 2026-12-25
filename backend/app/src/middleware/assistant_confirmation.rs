@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use axum::Json;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use serde_json::Value;
 use shared_kernel::http::error_response;
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
@@ -123,6 +123,10 @@ async fn refused(
         .iter()
         .any(|id| employees.iter().any(|partner| partner.id == *id)))
 }
+
+/// The mark of an answer that only repeats a finished item's stored one: nothing ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replayed;
 
 #[derive(Clone)]
 pub struct ConfirmationGate {
@@ -326,6 +330,9 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),
     }
+    if let Err(refusal) = assistant_gate::check_member(&actor, &call.operation) {
+        return refusal.into_response();
+    }
     let pool = &gate.pool;
     let header = parts
         .headers
@@ -349,7 +356,7 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         Err(error) => return error.into_response(),
         Ok(auth::ConfirmedItem::Replay { status, response }) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
-            return (status, Json(response)).into_response();
+            return (status, Extension(Replayed), Json(response)).into_response();
         }
         Ok(auth::ConfirmedItem::AwaitingApproval { message, url }) => {
             return (
@@ -361,6 +368,13 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
                 } })),
             )
                 .into_response();
+        }
+        Ok(auth::ConfirmedItem::Unknown) => {
+            return error_response(
+                StatusCode::NOT_FOUND,
+                "confirmation_unknown",
+                "Registro não encontrado.",
+            );
         }
         Ok(auth::ConfirmedItem::Run(run)) => run,
     };

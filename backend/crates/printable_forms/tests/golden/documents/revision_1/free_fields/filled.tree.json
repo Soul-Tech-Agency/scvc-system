@@ -1,0 +1,149 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto curto: Fazenda Boa Vista / ",
+          0
+        ],
+        [
+          "Fazenda Boa Vista",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Texto longo: Primeira linha",
+          0
+        ],
+        0,
+        [
+          "Segunda linha",
+          0
+        ],
+        0,
+        0,
+        [
+          "Quarta linha",
+          0
+        ],
+        0,
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes.  / ",
+          0
+        ],
+        [
+          "Primeira linha",
+          3
+        ],
+        0,
+        [
+          "Segunda linha",
+          3
+        ],
+        0,
+        0,
+        [
+          "Quarta linha",
+          3
+        ],
+        0,
+        [
+          "O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. O VENDEDOR entrega os grãos limpos e secos no armazém da COMPRADORA, com nota fiscal, e a classificação segue o padrão acordado entre as partes. ",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 0 casas: 1.000 / ",
+          0
+        ],
+        [
+          "1.000",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 1 casas: 1.234.567,5 / ",
+          0
+        ],
+        [
+          "1.234.567,5",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 2 casas: 0,25 / ",
+          0
+        ],
+        [
+          "0,25",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Número com 3 casas: 100.000.000.000 / ",
+          0
+        ],
+        [
+          "100.000.000.000",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Valor: R$ 1.234.567,89 / ",
+          0
+        ],
+        [
+          "R$ 1.234.567,89",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "Data: 01/02/2027 / ",
+          0
+        ],
+        [
+          "01/02/2027",
+          3
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

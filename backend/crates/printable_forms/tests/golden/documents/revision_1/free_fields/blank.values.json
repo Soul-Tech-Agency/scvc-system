@@ -1,0 +1,55 @@
+{
+  "free_fields": {
+    "f_curtocur": {
+      "label": "Texto curto",
+      "text": null,
+      "type": "short_text",
+      "value": null
+    },
+    "f_dataaaaa": {
+      "label": "Data",
+      "text": null,
+      "type": "date",
+      "value": null
+    },
+    "f_longolon": {
+      "label": "Texto longo",
+      "text": null,
+      "type": "long_text",
+      "value": null
+    },
+    "f_numeroax": {
+      "label": "Número com 0 casas",
+      "text": null,
+      "type": "number",
+      "value": null
+    },
+    "f_numerobx": {
+      "label": "Número com 1 casas",
+      "text": null,
+      "type": "number",
+      "value": null
+    },
+    "f_numerocx": {
+      "label": "Número com 2 casas",
+      "text": null,
+      "type": "number",
+      "value": null
+    },
+    "f_numerodx": {
+      "label": "Número com 3 casas",
+      "text": null,
+      "type": "number",
+      "value": null
+    },
+    "f_valorval": {
+      "label": "Valor",
+      "text": null,
+      "type": "money",
+      "value": null
+    }
+  },
+  "record": null,
+  "today": "2026-12-21",
+  "variables": {}
+}

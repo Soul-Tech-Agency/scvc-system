@@ -734,10 +734,14 @@ pub fn outcome(items: &[Value], results: &[Value]) -> Option<Vec<String>> {
     let mut done = 0;
     let mut refused = Vec::new();
     let mut unknown = Vec::new();
+    let mut to_check = false;
     for (item, result) in items.iter().zip(results) {
         match result["status"].as_str() {
             Some("done") => done += 1,
-            Some("unconfirmed") => unknown.push(corrected_of(item)),
+            Some("unconfirmed") => {
+                unknown.push(corrected_of(item));
+                to_check |= !crate::writes::asks_to_resend(result);
+            }
             _ => refused.push(format!(
                 "{}: {}",
                 corrected_of(item),
@@ -756,7 +760,9 @@ pub fn outcome(items: &[Value], results: &[Value]) -> Option<Vec<String>> {
     if !unknown.is_empty() {
         lines.push(format!("Sem confirmação: {}", unknown.len()));
         lines.extend(unknown);
-        lines.push(UNCONFIRMED_THESE.to_owned());
+        if to_check {
+            lines.push(UNCONFIRMED_THESE.to_owned());
+        }
     }
     Some(lines)
 }
@@ -861,6 +867,22 @@ mod tests {
                 "parcela 3 de RK (Venda soja RK)",
                 "Não consegui confirmar estas; vou conferir.",
             ]
+        );
+        let resend = json!({ "status": "unconfirmed", "message": crate::writes::RESTARTING });
+        assert_eq!(
+            outcome(&items[..2], &[json!({ "status": "done" }), resend.clone()]).unwrap(),
+            vec![
+                "Corrigidas: 1",
+                "Sem confirmação: 1",
+                "parcela 2 de RK (Venda soja RK)",
+            ]
+        );
+        assert_eq!(
+            outcome(&items[1..], &[results[2].clone(), resend])
+                .unwrap()
+                .last()
+                .unwrap(),
+            "Não consegui confirmar estas; vou conferir."
         );
         let register = [json!({ "method": "POST", "path": "/settlements" })];
         assert!(outcome(&register, &[json!({ "status": "done" })]).is_none());

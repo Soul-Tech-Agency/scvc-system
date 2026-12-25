@@ -49,8 +49,8 @@ pub fn most_source_calls<'a>(
     needs.len()
 }
 
-pub fn check_source_calls(
-    cards: &[Card],
+pub fn check_source_calls<'a>(
+    cards: impl IntoIterator<Item = &'a Card>,
     products: &HashMap<Uuid, Product>,
 ) -> Result<(), DomainError> {
     if most_source_calls(cards, products) > MAX_SOURCE_CALLS {

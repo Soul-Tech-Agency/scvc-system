@@ -2473,7 +2473,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies",
+            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies. `connector_url`, in both views, is the public address a member gives Claude to add the connector, or null when there is none",
             "content": {
               "application/json": {
                 "schema": {
@@ -9330,7 +9330,7 @@
           }
         ],
         "requestBody": {
-          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract without `quality_items` starts with a copy of its product's classification standard (none when the product has none); with them, it takes those (an empty list for none), in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal",
+          "description": "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract takes the `quality_items` typed for it, and has none without them; they come in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal",
           "content": {
             "application/json": {
               "schema": {
@@ -10558,7 +10558,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The member's own layout and version in the active company; `version` 0 and no cards without a stored one",
+            "description": "The member's own layout and version in the active company; `version` 0 and no cards without a stored one. A stored card this version cannot read is `unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10639,7 +10639,7 @@
         },
         "responses": {
           "200": {
-            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted",
+            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10649,7 +10649,7 @@
             }
           },
           "400": {
-            "description": "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10679,7 +10679,7 @@
             }
           },
           "409": {
-            "description": "A stale `version` (`conflict`)",
+            "description": "A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10953,7 +10953,7 @@
             }
           },
           "404": {
-            "description": "A `card_id` not in the member's layout (`not_found`)",
+            "description": "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11113,7 +11113,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
+            "description": "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -15982,6 +15982,16 @@
               }
             }
           },
+          "422": {
+            "description": "The account is linked to an employee whose admission is still to come (`not_admitted_yet`); the message carries his own admission date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -16142,11 +16152,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed",
+            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed; `meta.last_punch_id` is his latest punch not disregarded, whatever its day, or `null`",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimeSheetBody"
+                  "$ref": "#/components/schemas/OwnTimeSheetBody"
                 }
               }
             }
@@ -50364,7 +50374,7 @@
         },
         "responses": {
           "200": {
-            "description": "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts registered from then on start with a copy of it; the ones already registered keep theirs",
+            "description": "The product's standard as saved: `items` replace the old ones, and an empty list removes it (`items` empty). Sale contracts never copy it: each one has only the items typed for it",
             "content": {
               "application/json": {
                 "schema": {
@@ -62893,6 +62903,22 @@
             "$ref": "#/components/parameters/XCompanyId"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RegisterOwnPunchBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed",
@@ -62905,7 +62931,7 @@
             }
           },
           "400": {
-            "description": "No active company (`company_required`)",
+            "description": "No active company (`company_required`) or a malformed body (`bad_request`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -62925,7 +62951,7 @@
             }
           },
           "409": {
-            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again",
+            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again. Or his latest punch isn't `last_punch_id` any more (`punches_changed`): nothing is recorded, read the sheet again",
             "content": {
               "application/json": {
                 "schema": {
@@ -72771,6 +72797,13 @@
           "meta"
         ],
         "properties": {
+          "connector_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://mcp.example.com/mcp"
+          },
           "data": {
             "type": "array",
             "items": {
@@ -74540,7 +74573,7 @@
           "cards": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DashboardCardData"
+              "$ref": "#/components/schemas/DashboardLayoutCardData"
             }
           },
           "version": {
@@ -74651,9 +74684,17 @@
           "cards": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DashboardCardInput"
+              "$ref": "#/components/schemas/DashboardLayoutCardInput"
             },
             "maxItems": 24
+          },
+          "remove_unsupported": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The stored `unsupported` cards to remove. One neither here nor in `cards` is kept."
           },
           "version": {
             "type": "integer",
@@ -74663,6 +74704,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "DashboardLayoutCardData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardCardData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardUnsupportedCardData"
+          }
+        ]
+      },
+      "DashboardLayoutCardInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardCardInput"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardUnsupportedCardInput"
+          }
+        ]
       },
       "DashboardLineData": {
         "type": "object",
@@ -74948,6 +75009,63 @@
           "brl_per_kg",
           "brl_per_t",
           "none"
+        ]
+      },
+      "DashboardUnsupportedCardData": {
+        "type": "object",
+        "description": "A stored card this version cannot read: kept as it is and never evaluated.",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "title": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 1
+          }
+        }
+      },
+      "DashboardUnsupportedCardInput": {
+        "type": "object",
+        "description": "A stored card this version cannot read. `title` and `width` are ignored.",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "title": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardUnsupportedKindData": {
+        "type": "string",
+        "enum": [
+          "unsupported"
         ]
       },
       "DashboardValuesBody": {
@@ -84199,6 +84317,42 @@
           }
         }
       },
+      "OwnSheetMeta": {
+        "type": "object",
+        "required": [
+          "server_time",
+          "last_punch_id"
+        ],
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The employee's latest punch not disregarded, whatever its day; sent back as `last_punch_id` when he punches"
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OwnTimeSheetBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/OwnSheetMeta"
+          }
+        }
+      },
       "OwnerBalanceData": {
         "type": "object",
         "required": [
@@ -91531,6 +91685,20 @@
             "example": "Goteira sobre os sacos de adubo"
           }
         }
+      },
+      "RegisterOwnPunchBody": {
+        "type": "object",
+        "properties": {
+          "last_punch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked"
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterPartnerBody": {
         "type": "object",
