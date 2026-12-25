@@ -40,7 +40,7 @@ use crate::application::usecases::dashboard::update::{
 use crate::application::usecases::dashboard::values::{
     GetDashboardValuesRequest, GetDashboardValuesUseCase,
 };
-use crate::enterprise::value_objects::card_field::PREVIEW;
+use crate::enterprise::value_objects::card_field::{MAX_CARDS, PREVIEW, PREVIEW_USES, USES};
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
 use crate::infra::layout_json::{self, CardJson, LayoutError, SentCardJson};
@@ -156,7 +156,7 @@ pub struct DashboardInput {
     remove_unsupported: Vec<Uuid>,
 }
 
-/// Exactly one of the two.
+/// Exactly one of `card` and `card_id`.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DashboardPreviewInput {
@@ -166,6 +166,11 @@ pub struct DashboardPreviewInput {
     /// A stored card of the member's layout.
     #[schema(nullable = false)]
     card_id: Option<Uuid>,
+    /// The unsaved cards the formula of `card` uses, directly or not. They win over the stored
+    /// ones. Only with `card`.
+    #[serde(default)]
+    #[schema(value_type = Vec<DashboardCardInput>, max_items = 23)]
+    uses: Vec<CardJson>,
 }
 
 #[utoipa::path(
@@ -377,7 +382,7 @@ async fn values(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, `uses` with a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
     )
@@ -389,10 +394,22 @@ async fn preview(
     ApiJson(body): ApiJson<DashboardPreviewInput>,
 ) -> Result<Json<DashboardCardValueBody>, Refusal> {
     actor.caller().require_user()?;
+    if body.uses.len() >= MAX_CARDS || (body.card_id.is_some() && !body.uses.is_empty()) {
+        return Err(UseCaseError::from(invalid(
+            USES,
+            "Informe no máximo 23 cards usados, só com um card novo.",
+        ))
+        .into());
+    }
     let card = match (body.card, body.card_id) {
-        (Some(card), None) => {
-            layout_json::card(card, PREVIEW).map(|card| PreviewedCard::Unsaved(Box::new(card)))?
-        }
+        (Some(card), None) => PreviewedCard::Unsaved {
+            card: Box::new(layout_json::card(card, PREVIEW)?),
+            uses: body
+                .uses
+                .into_iter()
+                .map(|card| layout_json::card(card, PREVIEW_USES))
+                .collect::<Result<_, _>>()?,
+        },
         (None, Some(id)) => PreviewedCard::Stored(id),
         _ => {
             return Err(UseCaseError::from(invalid(

@@ -11,6 +11,7 @@ This file is the module's index: the rules every task here needs are below, and 
 ## Rules every task needs
 
 - A dashboard belongs to one member in one company. No route takes a user id; every query filters `company_id` and `user_id`. Integration keys get 403.
+- A formula that uses another card is resolved (`References`) before anything checks or reads its leaves.
 - Every leaf of a card is checked with its metric's permission **before any source call**. One unreadable leaf makes the card `no_permission`, with no value and no partial value.
 - An id that is unknown, removed or of another company gives `unavailable`, never 0 and never a 422 that tells the two apart.
 - Values are exact `Ratio<i128>`, with checked operations only, and are rounded once, at the answer. No float and no `rust_decimal`.
@@ -35,6 +36,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | Card | `Card` |
 | Card de uma versão mais nova | `UnsupportedCard` |
 | Conta (do card) | `Formula` |
+| Card usado em outra conta | `Formula::Card`, `References` |
 | Número do catálogo | `Metric` |
 | Safra atual | `HarvestChoice::Current` |
 | Tipo de safra ("Sem tipo") | `SeasonChoice` (`Untyped`, `none` in JSON) |

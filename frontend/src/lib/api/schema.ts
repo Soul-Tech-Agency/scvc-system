@@ -8826,6 +8826,14 @@ export interface components {
             /** Format: int32 */
             width: number;
         };
+        DashboardCardFormulaData: {
+            /**
+             * Format: uuid
+             * @description Another number card of the same dashboard, by its id: its exact value, before rounding and
+             *     before its `format`, with its filters, its unit and its state.
+             */
+            card: string;
+        };
         /**
          * @description `grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,
          *     `width` is derived from it and the one sent is ignored. A preview ignores the three.
@@ -8903,10 +8911,10 @@ export interface components {
         /** @enum {string} */
         DashboardFormatData: "auto" | "number" | "percent" | "integer";
         /**
-         * @description A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant
-         *     included, and a depth of at most 24, counting the leaf.
+         * @description A leaf (`metric`, `const` or `card`), an operation or a function; at most 12 leaves, every
+         *     constant and those of the cards used included, and a depth of at most 24, counting the leaf.
          */
-        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"] | components["schemas"]["DashboardFunctionFormulaData"];
+        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"] | components["schemas"]["DashboardFunctionFormulaData"] | components["schemas"]["DashboardCardFormulaData"];
         /** @description A formula, or the comparison that is the first argument of `if`, and only there. */
         DashboardFunctionArgData: components["schemas"]["DashboardFormulaData"] | components["schemas"]["DashboardComparisonData"];
         /** @enum {string} */
@@ -9024,7 +9032,7 @@ export interface components {
         DashboardOperatorData: "add" | "sub" | "mul" | "div";
         /** @enum {string} */
         DashboardParamData: "account_id" | "due_until" | "product_id" | "harvest" | "season" | "owner" | "unit";
-        /** @description Exactly one of the two. */
+        /** @description Exactly one of `card` and `card_id`. */
         DashboardPreviewInput: {
             /** @description An unsaved card. */
             card?: components["schemas"]["DashboardCardInput"];
@@ -9033,6 +9041,11 @@ export interface components {
              * @description A stored card of the member's layout.
              */
             card_id?: string;
+            /**
+             * @description The unsaved cards the formula of `card` uses, directly or not. They win over the stored
+             *     ones. Only with `card`.
+             */
+            uses?: components["schemas"]["DashboardCardInput"][];
         };
         DashboardProductOptionData: {
             /**
@@ -9051,7 +9064,7 @@ export interface components {
         /** @enum {string} */
         DashboardQuantityUnitData: "kg" | "sc" | "t";
         /** @enum {string} */
-        DashboardReasonCodeData: "not_found" | "no_board_price" | "no_priced_purchase" | "no_priced_sale" | "not_served" | "source_failed" | "deadline";
+        DashboardReasonCodeData: "not_found" | "no_board_price" | "no_priced_purchase" | "no_priced_sale" | "not_served" | "card_removed" | "card_not_usable" | "source_failed" | "deadline";
         DashboardReasonData: {
             code: components["schemas"]["DashboardReasonCodeData"];
             /**
@@ -27706,7 +27719,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`) */
+            /** @description Both or neither of `card` and `card_id`, `uses` with a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use super::references::Board;
 use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CARDS, CardField, MAX_CARDS};
 use crate::enterprise::value_objects::card_format::CardFormat;
@@ -62,6 +63,18 @@ impl Card {
             formula,
             presentation: Map::new(),
         }
+    }
+
+    pub fn with_formula(&self, formula: Formula) -> Self {
+        Self {
+            formula,
+            ..self.clone()
+        }
+    }
+
+    /// Whether its formula uses another card.
+    pub fn uses_cards(&self) -> bool {
+        !self.formula.cards().is_empty()
     }
 
     pub fn with_presentation(self, presentation: Map<String, Value>) -> Self {
@@ -237,6 +250,13 @@ impl Layout {
 
     pub fn slots(&self) -> &[Slot] {
         &self.0
+    }
+
+    pub fn board(&self) -> Board {
+        self.0
+            .iter()
+            .map(|slot| (slot.id(), slot.clone()))
+            .collect()
     }
 
     /// The cards as they are answered: two never have places that overlap.

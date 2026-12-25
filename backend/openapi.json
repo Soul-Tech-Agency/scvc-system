@@ -10963,7 +10963,7 @@
             }
           },
           "422": {
-            "description": "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)",
+            "description": "Both or neither of `card` and `card_id`, `uses` with a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74333,6 +74333,20 @@
           }
         }
       },
+      "DashboardCardFormulaData": {
+        "type": "object",
+        "required": [
+          "card"
+        ],
+        "properties": {
+          "card": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Another number card of the same dashboard, by its id: its exact value, before rounding and\nbefore its `format`, with its filters, its unit and its state."
+          }
+        },
+        "additionalProperties": false
+      },
       "DashboardCardInput": {
         "type": "object",
         "description": "`grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,\n`width` is derived from it and the one sent is ignored. A preview ignores the three.",
@@ -74636,9 +74650,12 @@
           },
           {
             "$ref": "#/components/schemas/DashboardFunctionFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardCardFormulaData"
           }
         ],
-        "description": "A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant\nincluded, and a depth of at most 24, counting the leaf."
+        "description": "A leaf (`metric`, `const` or `card`), an operation or a function; at most 12 leaves, every\nconstant and those of the cards used included, and a depth of at most 24, counting the leaf."
       },
       "DashboardFunctionArgData": {
         "oneOf": [
@@ -74986,7 +75003,7 @@
       },
       "DashboardPreviewInput": {
         "type": "object",
-        "description": "Exactly one of the two.",
+        "description": "Exactly one of `card` and `card_id`.",
         "properties": {
           "card": {
             "$ref": "#/components/schemas/DashboardCardInput",
@@ -74996,6 +75013,14 @@
             "type": "string",
             "format": "uuid",
             "description": "A stored card of the member's layout."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardInput"
+            },
+            "description": "The unsaved cards the formula of `card` uses, directly or not. They win over the stored\nones. Only with `card`.",
+            "maxItems": 23
           }
         },
         "additionalProperties": false
@@ -75051,6 +75076,8 @@
           "no_priced_purchase",
           "no_priced_sale",
           "not_served",
+          "card_removed",
+          "card_not_usable",
           "source_failed",
           "deadline"
         ]
