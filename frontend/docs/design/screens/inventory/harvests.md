@@ -58,7 +58,7 @@ No default filter. A change goes back to page 1.
 | Fim | date | right, `tabular-nums` | `ends_on` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
-"Em andamento" is only a reading of the dates; the system has no state of closing a harvest.
+"Em andamento" is only a reading of the dates. A closed harvest shows it in its row actions and on its page.
 
 ## Row actions
 
@@ -66,6 +66,8 @@ No default filter. A change goes back to page 1.
 |---|---|---|
 | Editar (or "Ver" without `harvest:update`) | always | goes to `/estoque/safras/{id}` |
 | Ver custos | always (it needs `harvest:read`, which the list already needs) | goes to `/estoque/safras/{id}/custos` |
+| Fechar safra | grain merchant, owner or `harvest_closing:create` with `finance_report:read` (the form reads the preview), and the closings were read and none is in force | goes to `/comercial/fechamentos-de-safra/novo?safra={id}` (`screens/finance/harvest-closing-form.md`) |
+| Ver o fechamento | grain merchant, owner or `finance_report:read`, and the harvest has a closing in force (`GET /harvest-closings?status=closed`, every page) | goes to `/comercial/fechamentos-de-safra/{closing_id}` (`screens/finance/harvest-closing.md`) |
 | Ver talhões da safra | the active company is a farm, and owner or `field_cost:read` | goes to `/lavoura/comparacao?safra={id}` (what each talhão cost and produced in the safra; `screens/farming/harvest-comparison.md`) |
 | Ver saldos | owner or `stock_balance:read` | goes to `/estoque/saldos?safra={id}` |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?safra={id}` |
@@ -118,3 +120,7 @@ Purging a harvest (owner only, only for one no movement ever used) has no screen
 - Sorting is not offered: the API's order is fixed.
 - The list has no filter by type: the API's list filters are `crop` and a date (`backend/crates/inventory/docs/products-and-harvests.md`, Harvest usecases). With few safras per crop a filter would not pay for itself; if it is wanted, it is a new `season` parameter in the API first.
 - `season` is in the API once the type is built (`inventory`'s task); until the generated types have it, the column reads "—" for every row.
+
+## Who reads the reports and not the harvests (grain merchant)
+
+A member with `finance_report:read` and without `harvest:read` opens the same address and menu entry and sees only the closings (`GET /harvest-closings`, newest first, paginated): Safra (link to the closing), "Fechada em" and Situação ("Em vigor" or "Reaberto", with "Parcial"). Empty: "Nenhuma safra fechada", "Os fechamentos de safra da companhia aparecem aqui.". No filter and no action.

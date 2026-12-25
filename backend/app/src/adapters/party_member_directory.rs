@@ -257,7 +257,9 @@ mod tests {
         assert_eq!(other[&ana], Person::default());
         let printed = format!("{people:?}");
         assert!(!printed.contains("example.com"));
-        assert!(!printed.contains("5514"));
+        for phone in ["5514999999999", "5514977777777"] {
+            assert!(!printed.contains(phone), "{phone}");
+        }
     }
 
     #[sqlx::test]
@@ -293,6 +295,8 @@ mod tests {
         );
         let printed = format!("{names:?}");
         assert!(!printed.contains("example.com"));
-        assert!(!printed.contains("5514"));
+        for phone in ["5514999999999", "5514977777777", "5514966666666"] {
+            assert!(!printed.contains(phone), "{phone}");
+        }
     }
 }

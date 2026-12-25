@@ -31,6 +31,7 @@ import type { CardDraft } from "../lib/card-draft";
 import { mixedUnitsText } from "../lib/figure";
 import { requestCardFocus } from "../lib/focus-card";
 import { cardFormSchema, formToCard, type CardForm } from "../lib/form-values";
+import { isKnownValue } from "../lib/known-value";
 import { MAX_CARDS, MAX_TITLE } from "../lib/limits";
 import { DASHBOARD_PATH } from "../lib/paths";
 import type { Row } from "../lib/rows";
@@ -307,7 +308,7 @@ export function CardEditorForm({
                   errors={errors}
                   submitted={submitCount > 0}
                   apiError={rowsApiError ?? null}
-                  mixedUnits={value && card && !isUpdating ? mixedUnitsText(value, card, catalog) : null}
+                  mixedUnits={value && isKnownValue(value) && card && !isUpdating ? mixedUnitsText(value, card, catalog) : null}
                   catalog={catalog}
                   readable={readable}
                   onChange={(next) => changeRows(next, field.onChange)}

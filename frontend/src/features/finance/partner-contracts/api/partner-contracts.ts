@@ -158,12 +158,9 @@ export function useRemovePartnerContract() {
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: (_data, _error, { id }) =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: partnerContractKeys.all,
-          predicate: (query) => query.queryKey[2] !== "detail" || query.queryKey[3] !== id,
-        }),
-        queryClient.invalidateQueries({ queryKey: ["finance", "harvest-position"] }),
-      ]),
+      queryClient.invalidateQueries({
+        queryKey: partnerContractKeys.all,
+        predicate: (query) => query.queryKey[2] !== "detail" || query.queryKey[3] !== id,
+      }),
   });
 }

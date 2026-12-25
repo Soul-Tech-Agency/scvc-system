@@ -33,6 +33,7 @@ pub enum ConfirmedItem {
     Run(ItemRun),
     Replay { status: u16, response: Value },
     AwaitingApproval { message: String, url: String },
+    Unknown,
 }
 
 pub const AWAITING_APPROVAL: &str = "confirmation_awaiting_approval";
@@ -90,6 +91,10 @@ fn refused_at(refusal: Refusal, url: &str) -> UseCaseError {
             "confirmation_changed",
             "O lote mudou depois da prévia. Gere uma nova prévia.",
         ),
+        Refusal::ChangedPartlySaved => conflict(
+            "confirmation_changed",
+            "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta.",
+        ),
         Refusal::Expired => conflict(
             "confirmation_expired",
             "A confirmação expirou. Gere uma nova prévia.",
@@ -117,6 +122,17 @@ impl ClaimConfirmedItemUseCase {
         }
     }
 
+    pub async fn holds(&self, actor: &Actor, header: &str) -> Result<bool, UseCaseError> {
+        let owner = owner_of(actor)?;
+        let Some(header) = parse(header) else {
+            return Ok(false);
+        };
+        Ok(self
+            .confirmation_repository
+            .is_held_by(&SecretHash::of(header.token), owner)
+            .await?)
+    }
+
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -128,11 +144,15 @@ impl ClaimConfirmedItemUseCase {
             .as_deref()
             .and_then(parse)
             .ok_or(UseCaseError::Forbidden("assistant"))?;
-        let confirmation = self
+        let Some(confirmation) = self
             .confirmation_repository
             .find_by_token(&SecretHash::of(header.token))
             .await?
-            .ok_or_else(|| refused(Refusal::NotFound))?;
+        else {
+            return Ok(ClaimConfirmedItemResponse {
+                data: ConfirmedItem::Unknown,
+            });
+        };
         let hash = request
             .body
             .map(|body| item_sha256(&request.method.to_ascii_uppercase(), &request.path, &body))
@@ -145,6 +165,11 @@ impl ClaimConfirmedItemUseCase {
         };
         let url = approval_url(&request.app_url, confirmation.id);
         let data = match confirmation.claim(owner, &claim, now) {
+            Err(Refusal::NotFound) => {
+                return Ok(ClaimConfirmedItemResponse {
+                    data: ConfirmedItem::Unknown,
+                });
+            }
             Err(Refusal::AwaitingApproval) => {
                 return Ok(ClaimConfirmedItemResponse {
                     data: ConfirmedItem::AwaitingApproval {
@@ -185,7 +210,7 @@ mod tests {
         IssueConfirmationRequest, IssueConfirmationUseCase, IssuedConfirmation,
     };
     use crate::application::usecases::fixtures::restricted;
-    use crate::enterprise::entities::assistant_confirmation::{ItemInput, ItemState};
+    use crate::enterprise::entities::assistant_confirmation::{ItemInput, ItemState, LIFETIME};
 
     struct Setup {
         repository: Arc<FakeAssistantConfirmationRepository>,
@@ -265,7 +290,6 @@ mod tests {
     fn code(error: UseCaseError) -> &'static str {
         match error {
             UseCaseError::Conflict { code, .. } => code,
-            UseCaseError::NotFound(_) => "not_found",
             UseCaseError::Forbidden(_) => "forbidden",
             other => panic!("{other:?}"),
         }
@@ -293,6 +317,29 @@ mod tests {
         ));
         let repeat = setup.claim(&setup.actor, setup.header(1), "Bia").await;
         assert_eq!(code(repeat.err().unwrap()), "confirmation_running");
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_item_stays_unconfirmed_after_the_token_expires() {
+        let setup = setup().await;
+        setup
+            .claim(&setup.actor, setup.header(0), "Ana")
+            .await
+            .unwrap();
+        {
+            let mut confirmations = setup.repository.confirmations.lock().unwrap();
+            let past = Utc::now() - LIFETIME;
+            confirmations[0].expires_at = past;
+            confirmations[0].items[0].state = ItemState::Running { started_at: past };
+        }
+
+        let interrupted = setup.claim(&setup.actor, setup.header(0), "Ana").await;
+        let pending = setup.claim(&setup.actor, setup.header(1), "Bia").await;
+        let changed = setup.claim(&setup.actor, setup.header(0), "Carla").await;
+
+        assert_eq!(code(interrupted.err().unwrap()), "confirmation_unconfirmed");
+        assert_eq!(code(pending.err().unwrap()), "confirmation_expired");
+        assert_eq!(code(changed.err().unwrap()), "confirmation_changed");
     }
 
     #[tokio::test]
@@ -330,25 +377,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn another_member_or_connection_gets_not_found() {
+    async fn only_the_caller_s_own_confirmation_is_held_expired_or_not() {
+        let setup = setup().await;
+        let usecase = ClaimConfirmedItemUseCase::new(setup.repository.clone());
+        let header = setup.header(0).unwrap();
+        let connection_id = setup.actor.caller().assistant_connection_id().unwrap();
+        let company_id = setup.actor.company_id();
+
+        assert!(usecase.holds(&setup.actor, &header).await.unwrap());
+        setup.repository.confirmations.lock().unwrap()[0].expires_at = Utc::now() - LIFETIME;
+        assert!(usecase.holds(&setup.actor, &header).await.unwrap());
+
+        let another_member = restricted(company_id, &[]).with_assistant_connection(connection_id);
+        let another_connection = setup
+            .actor
+            .clone()
+            .with_assistant_connection(Uuid::now_v7());
+        for actor in [another_member, another_connection] {
+            assert!(!usecase.holds(&actor, &header).await.unwrap());
+        }
+        let invented = format!("scc_invented; item=0; batch={}", setup.issued.batch_sha256);
+        for header in [invented.as_str(), "", "scc_invented"] {
+            assert!(!usecase.holds(&setup.actor, header).await.unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn another_member_company_or_connection_or_an_unknown_token_is_unknown() {
         let setup = setup().await;
         let stranger = restricted(setup.actor.company_id(), &[])
             .with_assistant_connection(setup.actor.caller().assistant_connection_id().unwrap());
         let other_connection =
             restricted(setup.actor.company_id(), &[]).with_assistant_connection(Uuid::now_v7());
+        let other_company = restricted(Uuid::now_v7(), &[])
+            .with_assistant_connection(setup.actor.caller().assistant_connection_id().unwrap());
+        let finished = ItemState::Done {
+            status: 201,
+            response: json!({ "data": { "id": 1 } }),
+        };
 
-        for actor in [stranger, other_connection] {
-            let error = setup
-                .claim(&actor, setup.header(0), "Ana")
-                .await
-                .err()
-                .unwrap();
-            assert_eq!(code(error), "not_found");
+        for state in [ItemState::Pending, finished] {
+            {
+                let mut confirmations = setup.repository.confirmations.lock().unwrap();
+                if state != ItemState::Pending {
+                    confirmations[0].expires_at = Utc::now() - LIFETIME;
+                }
+                confirmations[0].items[0].state = state;
+            }
+            for actor in [&stranger, &other_connection, &other_company] {
+                let claimed = setup.claim(actor, setup.header(0), "Ana").await.unwrap();
+                assert_eq!(claimed, ConfirmedItem::Unknown);
+            }
         }
+        let unknown = Some(format!(
+            "scc_x; item=0; batch={}",
+            setup.issued.batch_sha256
+        ));
+        let claimed = setup.claim(&setup.actor, unknown, "Ana").await.unwrap();
+        assert_eq!(claimed, ConfirmedItem::Unknown);
     }
 
     #[tokio::test]
-    async fn a_finished_item_replays_its_answer_and_a_fully_run_token_is_used() {
+    async fn a_finished_item_replays_its_answer_before_and_after_every_item_finished() {
         let setup = setup().await;
         let id = setup.confirmation_id();
         {
@@ -375,12 +465,13 @@ mod tests {
             status: 422,
             response: Value::Null,
         };
-        let error = setup
+        let again = setup
             .claim(&setup.actor, setup.header(0), "Ana")
             .await
-            .err()
             .unwrap();
-        assert_eq!(code(error), "confirmation_used");
+        assert_eq!(again, replay);
+        let changed = setup.claim(&setup.actor, setup.header(0), "Carla").await;
+        assert_eq!(code(changed.err().unwrap()), "confirmation_used");
         assert_eq!(setup.repository.state(id, 1).as_str(), "failed");
     }
 }

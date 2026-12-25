@@ -7,6 +7,7 @@ use shared_kernel::storage::FileStorage;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::application::repositories::traits::card_repository::CardLabel;
 use crate::application::usecases::brokerage::{RateInput, RateValueInput};
 use crate::application::usecases::{Labels, Ports, Repositories};
 use crate::enterprise::entities::title::Title;
@@ -29,6 +30,26 @@ where
     T: Deserialize<'de>,
 {
     T::deserialize(deserializer).map(Some)
+}
+
+/// The card of a payment or a statement line (ADR 0053 D3); its last digits come only from `/cards`
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PaymentCardData {
+    pub id: Uuid,
+    #[schema(example = "Cartão Exemplo")]
+    pub name: String,
+    #[schema(example = "debit")]
+    pub kind: String,
+}
+
+impl From<&CardLabel> for PaymentCardData {
+    fn from(label: &CardLabel) -> Self {
+        Self {
+            id: label.id,
+            name: label.name.clone(),
+            kind: label.kind.as_str().to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

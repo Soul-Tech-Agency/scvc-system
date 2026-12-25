@@ -78,9 +78,9 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
 
     const alert = dialog.getByRole("alert");
     await expect(alert).toContainText("A safra Soja 2026/27 está fechada.");
-    await expect(alert.getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+    await expect(alert.getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      /\/comercial\/posicao-da-safra\?safra=h1$/,
+      /\/estoque\/safras\/h1$/,
     );
     await expect(reason).toHaveValue("Lançada na safra errada");
     await expect(alert).toBeInViewport({ ratio: 1 });

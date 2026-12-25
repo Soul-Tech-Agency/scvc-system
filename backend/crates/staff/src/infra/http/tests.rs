@@ -195,7 +195,7 @@ impl Api {
         })
         .unwrap();
         PgTimePunchRepository::new(self.pool.clone())
-            .register(&punch, None, None, &action(punch.id()))
+            .register(&punch, None, None, None, &action(punch.id()))
             .await
             .unwrap();
         punch.id()
@@ -485,6 +485,260 @@ async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     assert_eq!(other, StatusCode::NOT_FOUND);
     assert_eq!(listing, StatusCode::FORBIDDEN);
     assert_eq!(key, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn before_his_admission_the_employee_learns_the_date_and_cannot_punch(pool: PgPool) {
+    let api = api(&pool).await;
+    let admitted_on = Utc::now().date_naive() + Duration::days(12);
+    sqlx::query("UPDATE staff.employees SET admitted_on = $1 WHERE id = $2")
+        .bind(admitted_on)
+        .bind(api.world.jose.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(own["error"]["code"], "not_admitted_yet");
+    assert_eq!(
+        own["error"]["message"],
+        format!("Seu ponto começa em {}.", admitted_on.format("%d/%m/%Y"))
+    );
+    assert_eq!(api.tap(None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    sqlx::query("UPDATE staff.employees SET deleted_at = now() WHERE id = $1")
+        .bind(api.world.jose.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (removed, _) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me",
+            None,
+        )
+        .await;
+    assert_eq!(removed, StatusCode::NOT_FOUND);
+}
+
+impl Api {
+    async fn last_punch(&self) -> Value {
+        let month = Month::of(days_ago(0)).label();
+        let (status, sheet) = self
+            .call(
+                As::User(self.world.jose_user),
+                Method::GET,
+                &format!("/employees/me/time-sheets/{month}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{sheet}");
+        assert!(
+            sheet["meta"]
+                .as_object()
+                .unwrap()
+                .contains_key("last_punch_id")
+        );
+        sheet["meta"]["last_punch_id"].clone()
+    }
+
+    async fn tap(&self, body: Option<Value>) -> (StatusCode, Value) {
+        self.call(
+            As::User(self.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            body,
+        )
+        .await
+    }
+
+    async fn tap_after(&self, last_punch_id: &Value) -> (StatusCode, Value) {
+        self.tap(Some(json!({ "last_punch_id": last_punch_id })))
+            .await
+    }
+
+    async fn disregard(&self, punch: Uuid) {
+        let (status, body) = self
+            .owner(
+                Method::POST,
+                &format!("/time-punches/{punch}/disregard"),
+                Some(json!({ "reason": "Duplicada" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    async fn punches_saved(&self) -> usize {
+        actions(&self.pool, "staff.time_punch.register").await.len()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_sent_from_the_last_reading_is_saved_and_a_repeated_one_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let none = api.last_punch().await;
+    assert_eq!(none, Value::Null);
+
+    let (first, saved) = api.tap_after(&none).await;
+    let (repeated, refused) = api.tap_after(&none).await;
+
+    assert_eq!(first, StatusCode::CREATED, "{saved}");
+    assert_eq!(repeated, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "punches_changed");
+    assert_eq!(api.punches_saved().await, 1);
+    let last = api.last_punch().await;
+    assert_eq!(last, saved["data"]["id"]);
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_without_the_last_one_is_not_checked_and_a_malformed_body_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+
+    for body in [None, Some(json!({})), Some(Value::Null)] {
+        assert_eq!(api.tap(body).await.0, StatusCode::CREATED);
+    }
+    assert_eq!(
+        api.tap(Some(json!({ "last_punch": null }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        api.tap(Some(json!({ "last_punch_id": "x" }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(api.punches_saved().await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_first_punch_of_the_month_answers_to_the_last_of_an_earlier_one(pool: PgPool) {
+    let api = api(&pool).await;
+    let old = api
+        .store_punch(api.world.jose.id(), Utc::now() - Duration::days(40))
+        .await;
+
+    let last = api.last_punch().await;
+
+    assert_eq!(last, json!(old));
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_saida_after_midnight_answers_to_the_entrada_of_the_day_before(pool: PgPool) {
+    let api = api(&pool).await;
+    let entrada = api
+        .store_punch(api.world.jose.id(), Utc::now() - Duration::hours(23))
+        .await;
+
+    let last = api.last_punch().await;
+    let (status, saida) = api.tap_after(&last).await;
+
+    assert_eq!(last, json!(entrada));
+    assert_eq!(status, StatusCode::CREATED, "{saida}");
+    assert_eq!(saida["data"]["role"], "saida");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_disregarded_punch_is_never_the_last_one(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let kept = api.store_punch(jose, Utc::now() - Duration::hours(2)).await;
+    let disregarded = api.store_punch(jose, Utc::now() - Duration::hours(1)).await;
+    api.disregard(disregarded).await;
+
+    let last = api.last_punch().await;
+
+    assert_eq!(last, json!(kept));
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_managers_adjustment_after_the_reading_refuses_the_tap_until_the_next_reading(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), Utc::now() - Duration::hours(2))
+        .await;
+    let last = api.last_punch().await;
+    api.disregard(punch).await;
+
+    let (status, refused) = api.tap_after(&last).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "punches_changed");
+    assert_eq!(
+        refused["error"]["message"],
+        "Seus pontos mudaram. Confira a lista antes de registrar de novo."
+    );
+    assert_eq!(api.punches_saved().await, 0);
+    let last = api.last_punch().await;
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_managers_later_punch_after_the_reading_refuses_the_tap(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, Utc::now() - Duration::hours(2)).await;
+    let last = api.last_punch().await;
+    let (added, body) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{jose}/time-punches"),
+            Some(json!({
+                "punched_at": Utc::now() - Duration::hours(1),
+                "reason": "Esqueceu de bater",
+            })),
+        )
+        .await;
+    assert_eq!(added, StatusCode::CREATED, "{body}");
+
+    let (status, refused) = api.tap_after(&last).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "punches_changed");
+    assert_eq!(api.punches_saved().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_employees_punch_after_the_reading_never_refuses_the_tap(pool: PgPool) {
+    let api = api(&pool).await;
+    api.store_punch(api.world.jose.id(), Utc::now() - Duration::hours(2))
+        .await;
+    let last = api.last_punch().await;
+    let (other, body) = api
+        .call(
+            As::User(api.world.antonio_user),
+            Method::POST,
+            "/time-punches",
+            None,
+        )
+        .await;
+    assert_eq!(other, StatusCode::CREATED, "{body}");
+
+    assert_eq!(api.tap_after(&last).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_taps_at_once_from_the_same_reading_only_one_is_saved(pool: PgPool) {
+    let api = api(&pool).await;
+    let last = api.last_punch().await;
+
+    let (first, second) = tokio::join!(api.tap_after(&last), api.tap_after(&last));
+
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::CREATED, StatusCode::CONFLICT]);
+    assert_eq!(api.punches_saved().await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1119,18 +1373,18 @@ async fn the_employee_sees_the_adjustment_mark_and_who_made_it_in_his_own_list(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_punch_ignores_any_time_the_phone_sends(pool: PgPool) {
+async fn a_punch_refuses_any_time_the_phone_sends_and_takes_the_servers(pool: PgPool) {
     let api = api(&pool).await;
     let before = Utc::now() - Duration::seconds(1);
 
-    let (status, punch) = api
-        .call(
-            As::User(api.world.jose_user),
-            Method::POST,
-            "/time-punches",
-            Some(json!({ "punched_at": "2020-01-01T07:30:00-03:00", "role": "saida" })),
-        )
-        .await;
+    for sent in [
+        json!({ "punched_at": "2020-01-01T07:30:00-03:00" }),
+        json!({ "last_punch_id": null, "role": "saida" }),
+    ] {
+        assert_eq!(api.tap(Some(sent)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(api.punches_saved().await, 0);
+    let (status, punch) = api.tap(None).await;
 
     assert_eq!(status, StatusCode::CREATED, "{punch}");
     let punched_at: chrono::DateTime<Utc> = punch["data"]["punched_at"]

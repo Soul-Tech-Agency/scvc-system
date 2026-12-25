@@ -25,6 +25,10 @@ function listen(): void {
   window.addEventListener("pointercancel", release, true);
 }
 
+export function isPointerPressed(): boolean {
+  return pressed;
+}
+
 export function watchPointer(): void {
   listen();
 }

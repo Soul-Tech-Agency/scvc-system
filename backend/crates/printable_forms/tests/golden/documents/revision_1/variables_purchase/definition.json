@@ -1,0 +1,766 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "purchase_contract",
+  "partner_role": "seller",
+  "free_fields": [],
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.document: "
+        },
+        {
+          "type": "variable",
+          "key": "company.document"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.legal_name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.legal_name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.trade_name: "
+        },
+        {
+          "type": "variable",
+          "key": "company.trade_name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.state_registration: "
+        },
+        {
+          "type": "variable",
+          "key": "company.state_registration"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.address: "
+        },
+        {
+          "type": "variable",
+          "key": "company.address"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.city: "
+        },
+        {
+          "type": "variable",
+          "key": "company.city"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.state: "
+        },
+        {
+          "type": "variable",
+          "key": "company.state"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "company.zip: "
+        },
+        {
+          "type": "variable",
+          "key": "company.zip"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.name: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.name"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.document: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.document"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.state_registration: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.state_registration"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.address: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.address"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.city: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.city"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.state: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.state"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.zip: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.zip"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "partner.phone: "
+        },
+        {
+          "type": "variable",
+          "key": "partner.phone"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.number: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.number"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.date: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.date"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.product: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.product"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.harvest: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.harvest"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.quantity_sacks: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.quantity_sacks"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.quantity_kg: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.quantity_kg"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.pricing: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.pricing"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.price_per_sack: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.price_per_sack"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.price_per_sack_words: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.price_per_sack_words"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.total: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.total"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.total_words: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.total_words"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.premium_per_sack: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.premium_per_sack"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.payment_modality: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.payment_modality"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.payment_condition: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.payment_condition"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.payment_term_days: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.payment_term_days"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.payment_due_on: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.payment_due_on"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.delivery_from: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.delivery_from"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.delivery_until: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.delivery_until"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.delivery_period: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.delivery_period"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.notes: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.notes"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.broker: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.broker"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "contract.broker_commission: "
+        },
+        {
+          "type": "variable",
+          "key": "contract.broker_commission"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "date.today: "
+        },
+        {
+          "type": "variable",
+          "key": "date.today"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "date.today_words: "
+        },
+        {
+          "type": "variable",
+          "key": "date.today_words"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "document.number: "
+        },
+        {
+          "type": "variable",
+          "key": "document.number"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "signatures": null
+}

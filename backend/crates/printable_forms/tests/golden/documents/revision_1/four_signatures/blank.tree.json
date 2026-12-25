@@ -1,0 +1,76 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Contrato.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": [
+    {
+      "caption": [
+        [
+          "João da Silva",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "VENDEDOR",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "Cerealista Rio Verde",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "COMPRADORA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          "CPF: ",
+          0
+        ],
+        [
+          null,
+          0
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    },
+    {
+      "caption": [
+        [
+          null,
+          0
+        ]
+      ],
+      "label": [
+        [
+          "TESTEMUNHA",
+          0
+        ]
+      ]
+    }
+  ]
+}

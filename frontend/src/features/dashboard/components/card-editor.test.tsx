@@ -13,11 +13,13 @@ import { takeCardFocus } from "../lib/focus-card";
 import {
   aCard,
   aCatalog,
+  anUnsupportedCard,
   BALANCE,
   cardId,
   IDS,
   PAYABLE,
   RECEIVABLE,
+  UNKNOWN_VALUES,
 } from "../test/dashboard-factories";
 import { CONFLICT_TEXT, fakeDashboard, HEAVY_TEXT } from "../test/dashboard-server";
 import { CardEditor } from "./card-editor";
@@ -162,7 +164,7 @@ describe("a new card", () => {
     const { user } = open();
     await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
     await user.click(button("Salvar card"));
-    expect(await screen.findByText(/O painel tem o máximo de 24 cards/)).toBeInTheDocument();
+    expect(await screen.findByText(/O dashboard tem o máximo de 24 cards/)).toBeInTheDocument();
     expect(fake.callsTo("save")).toHaveLength(0);
   });
 });
@@ -403,7 +405,50 @@ describe("editing a card", () => {
     fakeDashboard(cards());
     open(cardId(9));
     expect(await screen.findByText("Card não encontrado")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar ao painel" })).toHaveAttribute("href", "/painel");
+    expect(screen.getByRole("link", { name: "Voltar ao dashboard" })).toHaveAttribute("href", "/painel");
+  });
+
+  it("does not open a card of a newer version", async () => {
+    fakeDashboard([...cards(), anUnsupportedCard(9)]);
+    open(cardId(9));
+    expect(await screen.findByText("Vendas por mês")).toBeInTheDocument();
+    expect(screen.getByText(/Esta versão do sistema não mostra este card/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar ao dashboard" })).toHaveAttribute("href", "/painel");
+  });
+
+  it("saves beside a card of a newer version without changing it", async () => {
+    const unsupported = anUnsupportedCard(9);
+    const fake = fakeDashboard([unsupported, ...cards()]);
+    const { user } = open(cardId(1));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(savedCards(fake)).toEqual([unsupported, { ...cards()[0], title: "Caixa novo" }, cards()[1]]);
+  });
+
+  it("never saves over a card that a newer version changed elsewhere", async () => {
+    const fake = fakeDashboard(cards());
+    const { user } = open(cardId(1));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
+    fake.dashboard = { version: 9, cards: [anUnsupportedCard(1), cards()[1]] };
+    await user.click(button("Salvar card"));
+    await user.click(await screen.findByRole("button", { name: "Recarregar dashboard" }));
+    expect(await screen.findByText(/Esta versão do sistema não mostra este card/)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Vendas por mês" })).toHaveFocus());
+    expect(fake.callsTo("save")).toHaveLength(1);
+  });
+
+  it.each(UNKNOWN_VALUES)("keeps the form when the preview answers with %s", async (_, change) => {
+    fakeDashboard(cards()).preview = () => change;
+    open(cardId(1));
+    const text = /Esta versão do sistema não mostra este card/;
+    const shown = await within(await screen.findByRole("region", { name: "Prévia do card" })).findAllByText(text);
+    expect(shown).toHaveLength(2);
+    expect(title()).toHaveValue("Caixa");
+    expect(button("Salvar card")).toBeEnabled();
   });
 
   it("keeps a measure the member lost, and points at a product that is gone", async () => {
@@ -451,9 +496,9 @@ describe("editing a card", () => {
     const elsewhere = [aCard(5), ...cards()];
     fake.dashboard = { version: 9, cards: elsewhere };
     await user.click(button("Salvar card"));
-    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    const dialog = await screen.findByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
     expect(dialog).toHaveTextContent(CONFLICT_TEXT);
-    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar dashboard" }));
     const notice = await screen.findByText(/O que você digitou foi mantido/);
     await waitFor(() => expect(notice.closest("[role='status']")).toHaveFocus());
     expect(title()).toHaveValue("Caixa novo");
@@ -472,10 +517,10 @@ describe("editing a card", () => {
     fake.dashboard = { version: 9, cards: cards() };
     await user.click(button("Salvar card"));
     fake.fail("layout", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
-    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
-    expect(await screen.findByText("Não foi possível carregar o seu painel.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Recarregar dashboard" }));
+    expect(await screen.findByText("Não foi possível carregar o seu dashboard.")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Caixa novo")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    await user.click(await screen.findByRole("button", { name: "Recarregar dashboard" }));
     expect(await screen.findByText(/O que você digitou foi mantido/)).toBeInTheDocument();
     await user.click(button("Salvar card"));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
@@ -487,7 +532,7 @@ describe("editing a card", () => {
     await user.type(await screen.findByRole("textbox", { name: "Título" }), " novo");
     fake.dashboard = { version: 9, cards: [cards()[1]] };
     await user.click(button("Salvar card"));
-    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    await user.click(await screen.findByRole("button", { name: "Recarregar dashboard" }));
     expect(await screen.findByText(/Este card foi removido em outra tela/)).toBeInTheDocument();
     await user.click(button("Salvar card"));
     await waitFor(() => expect(fake.callsTo("save")).toHaveLength(2));
@@ -523,7 +568,7 @@ describe("what the API refuses", () => {
   it("sends the member back to the panel when it is too heavy", async () => {
     await saveWith({ status: 422, code: "invalid", message: HEAVY_TEXT, field: "cards" });
     expect(await screen.findByText(HEAVY_TEXT)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar ao painel" })).toHaveAttribute("href", "/painel");
+    expect(screen.getByRole("link", { name: "Voltar ao dashboard" })).toHaveAttribute("href", "/painel");
   });
 
   it("keeps the form when the server fails", async () => {
@@ -552,7 +597,7 @@ describe("what the API refuses", () => {
     fake.fail("preview", { status: 503, code: "busy", message: "Ocupado." });
     const { user } = open(cardId(1));
     expect(
-      await screen.findByText("O painel está ocupado. Tente de novo em instantes.", {}, { timeout: 5_000 }),
+      await screen.findByText("O dashboard está ocupado. Tente de novo em instantes.", {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
     await user.type(title(), " novo");
     await user.click(button("Salvar card"));
@@ -564,7 +609,7 @@ describe("before the form", () => {
   it("offers a retry when the catalog fails", async () => {
     fakeDashboard().fail("catalog", { status: 500, code: "internal", message: "Erro.", times: 1 });
     const { user } = open();
-    expect(await screen.findByText("Não foi possível carregar os dados do painel.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível carregar os dados do dashboard.")).toBeInTheDocument();
     await user.click(button("Tentar de novo"));
     expect(await screen.findByRole("combobox", { name: "Número" })).toBeInTheDocument();
   });
@@ -572,8 +617,8 @@ describe("before the form", () => {
   it("sends back a member who may read nothing", async () => {
     fakeDashboard().catalog = aCatalog({ metrics: [] });
     open();
-    expect(await screen.findByText("Você ainda não pode ver dados no painel")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar ao painel" })).toBeInTheDocument();
+    expect(await screen.findByText("Você ainda não pode ver dados no dashboard.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar ao dashboard" })).toBeInTheDocument();
   });
 
   it("opens the measures in a sheet on a phone", async () => {

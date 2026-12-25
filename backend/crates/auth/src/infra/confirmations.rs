@@ -22,6 +22,18 @@ fn json(body: &[u8]) -> Option<Value> {
     serde_json::from_slice(body).ok()
 }
 
+/// Whether the header names a confirmation that exists and is the caller's, expired or not.
+pub async fn holds_confirmation(
+    pool: &PgPool,
+    actor: &Actor,
+    header: &str,
+) -> Result<bool, UseCaseError> {
+    let repository = Arc::new(PgAssistantConfirmationRepository::new(pool.clone()));
+    ClaimConfirmedItemUseCase::new(repository)
+        .holds(actor, header)
+        .await
+}
+
 pub async fn claim_confirmed_item(
     pool: &PgPool,
     app_url: &str,

@@ -20,15 +20,32 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(homeHref("farm", restricted("member:read"))).toBe("/membros");
   });
 
-  it("lands a member who reads nothing on Minhas tarefas, and an employee on Início", () => {
-    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+  it("lands a member without permissions on Início, an employee or not", () => {
+    expect(homeHref("farm", restricted())).toBe("/inicio");
     expect(homeHref("farm", restricted(), undefined, { isEmployee: true })).toBe("/inicio");
   });
 
-  it("draws Meu trabalho right after Geral for a linked employee", () => {
-    const sections = visibleNavigation("farm", restricted("partner:read"), undefined, { isEmployee: true });
+  it("does not land on Safras a cerealista member who only sees the closings there", () => {
+    expect(homeHref("grain_merchant", restricted("finance_report:read", "purchase:read"))).toBe("/comercial/compras");
+    expect(homeHref("grain_merchant", restricted("finance_report:read"))).toBe("/tarefas/minhas");
+    expect(homeHref("grain_merchant", restricted("finance_report:read", "harvest:read", "purchase:read"))).toBe(
+      "/estoque/safras",
+    );
+  });
 
-    expect(sections.map((section) => section.label)).toEqual(["Geral", "Meu trabalho", "Tarefas", "Cadastros", "Companhia"]);
+  it("draws Meu trabalho right after Geral for a linked employee", () => {
+    const sections = visibleNavigation("farm", restricted("partner:read", "stock_balance:read"), undefined, {
+      isEmployee: true,
+    });
+
+    expect(sections.map((section) => section.label)).toEqual([
+      "Geral",
+      "Meu trabalho",
+      "Estoque",
+      "Tarefas",
+      "Cadastros",
+      "Companhia",
+    ]);
   });
 
   it("shows Compras to a member who reads only the purchase requests", () => {
@@ -39,7 +56,7 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(commercial?.items.map((item) => item.label)).toEqual(["Compras"]);
   });
 
-  it("shows Comissões and Padrões de classificação only with their own read permission", () => {
+  it("shows Comissões only with its own read permission", () => {
     const labels = (...permissions: string[]) =>
       visibleNavigation("farm", restricted(...permissions))
         .flatMap((section) => section.items)
@@ -47,7 +64,5 @@ describe("the home rule on the real menu (Q144)", () => {
 
     expect(labels("commission:read")).toContain("Comissões");
     expect(labels("contract:read")).not.toContain("Comissões");
-    expect(labels("quality_standard:read")).toContain("Padrões de classificação");
-    expect(labels("contract:read")).not.toContain("Padrões de classificação");
   });
 });

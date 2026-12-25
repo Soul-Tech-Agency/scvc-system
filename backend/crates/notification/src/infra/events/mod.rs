@@ -95,6 +95,7 @@ pub fn subscribers(
             directory.clone(),
             gateway.clone(),
             app_name.clone(),
+            app_url.clone(),
         ))),
         Arc::new(CompanyPurgeScheduledSubscriber::new(
             SendCompanyPurgeScheduledUseCase::new(
@@ -417,6 +418,30 @@ mod persistence_tests {
                 user_id,
             },
         )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_systems_address_reaches_the_member_added(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, ana) = (Uuid::now_v7(), ana());
+        let gateway = Arc::new(FakeMessageGateway::default());
+        let subscriber = subscriber(
+            &pool,
+            FakeRecipientDirectory::default().with_members(company_id, vec![owner(&ana)]),
+            gateway.clone(),
+            "notification.MemberAdded",
+        );
+
+        subscriber
+            .handle(&member_added(company_id, ana.user_id))
+            .await
+            .unwrap();
+
+        let sent = gateway.sent();
+        assert!(!sent.is_empty());
+        for message in sent {
+            assert!(message.body.contains("https://app.example.com"));
+        }
     }
 
     #[sqlx::test(migrations = false)]

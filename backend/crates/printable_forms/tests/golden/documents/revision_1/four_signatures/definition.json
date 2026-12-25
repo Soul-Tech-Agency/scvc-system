@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "kind": "document",
+  "data_source": "partner",
+  "partner_role": "partner",
+  "free_fields": [
+    {
+      "id": "f_testemun",
+      "label": "CPF da testemunha",
+      "type": "short_text",
+      "max_chars": 60,
+      "required": false
+    }
+  ],
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "justify",
+      "content": [
+        {
+          "type": "text",
+          "text": "Contrato."
+        }
+      ]
+    }
+  ],
+  "signatures": {
+    "lines": [
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "VENDEDOR"
+          }
+        ],
+        "caption": [
+          {
+            "type": "variable",
+            "key": "partner.name"
+          }
+        ]
+      },
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "COMPRADORA"
+          }
+        ],
+        "caption": [
+          {
+            "type": "variable",
+            "key": "company.legal_name"
+          }
+        ]
+      },
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "TESTEMUNHA"
+          }
+        ],
+        "caption": [
+          {
+            "type": "text",
+            "text": "CPF: "
+          },
+          {
+            "type": "free_field",
+            "id": "f_testemun"
+          }
+        ]
+      },
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "TESTEMUNHA"
+          }
+        ],
+        "caption": [
+          {
+            "type": "variable",
+            "key": "partner.phone"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+
+import { Card as CardBox, CardAction, CardContent, CardHeader } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+
+import { cardTitleId } from "../lib/focus-card";
+
+export function CardFrame({
+  id,
+  title,
+  menu,
+  busy = false,
+  dimmed = false,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  menu?: ReactNode;
+  busy?: boolean;
+  dimmed?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const titleId = cardTitleId(id);
+  return (
+    <section aria-labelledby={titleId} aria-busy={busy || undefined} className={cn("min-w-0", className)}>
+      <CardBox size="sm" className="h-full border shadow-none ring-0">
+        <CardHeader>
+          <h3
+            id={titleId}
+            tabIndex={-1}
+            title={title}
+            className="line-clamp-2 rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {title}
+          </h3>
+          {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
+        </CardHeader>
+        <CardContent className={cn(dimmed && "opacity-60")}>{children}</CardContent>
+      </CardBox>
+    </section>
+  );
+}

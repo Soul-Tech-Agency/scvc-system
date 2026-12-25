@@ -1,0 +1,309 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.name: Cerealista Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.document: 11.222.333/0001-81.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.legal_name: Cerealista Rio Verde.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.trade_name: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state_registration: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.address: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.city: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.zip: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.name: João da Silva.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.document: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state_registration: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.address: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.city: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.zip: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.phone: ",
+          0
+        ],
+        [
+          null,
+          0
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today: 21/12/2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today_words: 21 de dezembro de 2026.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "document.number: Nº 0001.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

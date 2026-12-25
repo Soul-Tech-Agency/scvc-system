@@ -67,9 +67,9 @@ test.describe("Lavoura screens", () => {
     });
   }
 
-  test("starts a farm owner at the Resumo, with Lavoura right after Geral in the menu", async ({ page }) => {
+  test("starts a farm owner at the Dashboard, with Lavoura right after Geral in the menu", async ({ page }) => {
     await enter(page, "/");
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     const menu = await openMenu(page);
     const group = menu.locator("ul[aria-labelledby]").nth(1);
     await expect(menu.getByText("Lavoura", { exact: true })).toBeVisible();

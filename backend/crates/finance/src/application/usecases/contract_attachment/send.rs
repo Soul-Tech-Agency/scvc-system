@@ -13,7 +13,6 @@ use super::parent::{
     AttachmentParent, ParentAttachmentAdded, SendAttachmentRequest, SendAttachmentUseCase,
     ensure_room,
 };
-use super::preview::preview;
 use super::{Meter, attachment_state, system_name};
 use crate::application::repositories::traits::contract_attachment_repository::{
     AttachmentAdded, ContractAttachmentRepository,
@@ -24,6 +23,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachment, ContractAttachmentUpload, POLICY,
 };
+use shared_kernel::photo::preview;
 
 const SNIFF_BYTES: usize = 64;
 const RECORD: &str = "contract attachment";

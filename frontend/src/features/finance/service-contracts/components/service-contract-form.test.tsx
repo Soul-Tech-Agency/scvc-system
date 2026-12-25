@@ -12,7 +12,7 @@ import { restrictedTo } from "@/test/render";
 import { renderPage, serveHarvests, servePartners, serveProducts } from "../../test/helpers";
 import { CONTRACT_ID, HARVEST_ID, PARTNER_ID, PRODUCT_ID, aLink, aServiceContract } from "../test/factories";
 import { apiError, serveLinks, serveNextNumber, serveServiceContract } from "../test/serve";
-import { ServiceContractEditPage, ServiceContractNewPage } from "./service-contract-form";
+import { ServiceContractEditPage, ServiceContractNewPage, registerBody } from "./service-contract-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -230,5 +230,27 @@ describe("ServiceContractEditPage", () => {
     serveLinks([]);
     renderPage(<ServiceContractEditPage id={CONTRACT_ID} />);
     expect(await screen.findByText("Registro não encontrado")).toBeInTheDocument();
+  });
+});
+
+describe("the number sent to register", () => {
+  const values = {
+    number: "005/2026",
+    numberTouched: true,
+    numberSuggestion: "005/2026",
+    partner_id: PARTNER_ID,
+    product_id: PRODUCT_ID,
+    harvest_id: HARVEST_ID,
+    lines: [],
+    billing_basis: "net_before_discounts",
+    delivery_from: TODAY,
+    delivery_until: TODAY,
+    payment_modality: "on_delivery",
+  } as unknown as Parameters<typeof registerBody>[0];
+
+  it("is left to the server when the typed one is the suggested one, and sent when it differs", () => {
+    expect(registerBody(values)).not.toHaveProperty("number");
+    expect(registerBody({ ...values, number: "CT-7781" })).toMatchObject({ number: "CT-7781" });
+    expect(registerBody({ ...values, number: "CT-7781", numberTouched: false })).not.toHaveProperty("number");
   });
 });

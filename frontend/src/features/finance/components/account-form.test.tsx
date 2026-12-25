@@ -201,7 +201,7 @@ describe("AccountCreatePage", () => {
     server.use(
       http.post("/accounts", ({ response }) =>
         response(409).json(
-          errorBody("account_name_in_use", "Já existe uma conta com este nome nesta companhia."),
+          errorBody("account_name_in_use", "Já existe uma conta ou um cartão com este nome nesta companhia."),
         ),
       ),
     );
@@ -211,7 +211,7 @@ describe("AccountCreatePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
     const name = screen.getByRole("textbox", { name: "Nome" });
     await waitFor(() =>
-      expect(name).toHaveAccessibleDescription("Já existe uma conta com este nome nesta companhia."),
+      expect(name).toHaveAccessibleDescription("Já existe uma conta ou um cartão com este nome nesta companhia."),
     );
     await waitFor(() => expect(name).toHaveFocus());
     expect(router.push).not.toHaveBeenCalled();

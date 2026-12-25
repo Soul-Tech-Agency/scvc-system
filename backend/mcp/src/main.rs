@@ -10,6 +10,7 @@ mod import_confirm;
 mod limits;
 mod operations;
 mod privacy;
+mod shutdown;
 mod stock;
 mod tools;
 mod writes;
@@ -28,6 +29,7 @@ use crate::api::Api;
 use crate::catalog::Catalog;
 use crate::config::Config;
 use crate::limits::{CALLS_PER_MINUTE, Directory, Limiter, Rejected};
+use crate::shutdown::{Stop, Work};
 use crate::tools::State;
 
 #[tokio::main]
@@ -58,6 +60,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
         directory: Directory::default(),
+        work: Work::default(),
     })
 }
 
@@ -71,20 +74,17 @@ fn catalog(config: &Config) -> Result<Catalog, Box<dyn std::error::Error + Send 
 }
 
 async fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let signal = shutdown::signal()?;
     let config = Config::from_env()?;
     let state = state(&config)?;
     let listener = TcpListener::bind(config.bind_address).await?;
-    let shutdown = CancellationToken::new();
-    let router = http::router(config, state, shutdown.clone());
+    let work = state.work.clone();
+    let streams = CancellationToken::new();
+    let router = http::router(config, state, streams.clone());
     tracing::info!(address = %listener.local_addr()?, "listening");
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        tokio::signal::ctrl_c().await.ok();
-        shutdown.cancel();
-    })
-    .await?;
+    let stop = shutdown::serve(listener, router, streams, work, shutdown::DEADLINE, signal).await?;
+    if stop == Stop::Finished {
+        tracing::info!("stopped gracefully");
+    }
     Ok(())
 }

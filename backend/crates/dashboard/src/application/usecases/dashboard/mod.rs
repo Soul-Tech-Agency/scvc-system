@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::application::evaluation::card_value::Failure;
 use crate::application::evaluation::reader::SourceReader;
-use crate::application::layout_state::cards_state;
+use crate::application::layout_state::{layout_state, personal_fields};
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
 use crate::enterprise::entities::card::Layout;
@@ -57,7 +57,7 @@ fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
 fn stale() -> UseCaseError {
     UseCaseError::Conflict {
         code: "conflict",
-        message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual."
+        message: "O dashboard foi alterado em outra tela. Recarregue para ver a versão atual."
             .to_string(),
     }
 }
@@ -107,14 +107,19 @@ async fn write(
         Some(stored) => stored.replaced(layout),
         None => Dashboard::new(actor.company_id(), user_id, layout),
     };
-    let before = stored.map_or(&[][..], |stored| stored.layout().cards());
-    let after = dashboard.layout().cards();
+    let empty = Layout::default();
+    let before = stored.map_or(&empty, Dashboard::layout);
+    let after = dashboard.layout();
+    let mut personal = personal_fields(before);
+    for field in personal_fields(after) {
+        if !personal.contains(&field) {
+            personal.push(field);
+        }
+    }
     let action = ActionPerformed::new(actor, action, "dashboard", dashboard.id())
-        .before(cards_state(before))
-        .after(cards_state(after))
-        .personal_fields(
-            (0..before.len().max(after.len())).map(|index| format!("/cards/{index}/title")),
-        )
+        .before(layout_state(before))
+        .after(layout_state(after))
+        .personal_fields(personal)
         .subject_ids([dashboard.id(), user_id]);
     let written = match stored {
         Some(stored) => {

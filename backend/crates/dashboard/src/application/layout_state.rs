@@ -1,21 +1,57 @@
 use serde_json::{Map, Value, json};
 
-use crate::enterprise::entities::card::{Card, NUMBER};
+use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot};
 use crate::enterprise::value_objects::formula::{Formula, HarvestChoice, MetricLeaf};
 
-pub fn cards_state(cards: &[Card]) -> Value {
-    json!({ "cards": cards.iter().map(card_state).collect::<Vec<_>>() })
+pub fn layout_state(layout: &Layout) -> Value {
+    let cards: Vec<Value> = layout
+        .slots()
+        .iter()
+        .map(|slot| match slot {
+            Slot::Readable(card) => card_state(card),
+            Slot::Unsupported(card) => card.stored().clone(),
+        })
+        .collect();
+    json!({ "cards": cards })
+}
+
+/// The JSON pointers of the personal data in `layout_state`: each title, each field kept for a
+/// later version, whose content nothing here checks, and the whole of a card this build cannot
+/// read.
+pub fn personal_fields(layout: &Layout) -> Vec<String> {
+    layout
+        .slots()
+        .iter()
+        .enumerate()
+        .flat_map(|(index, slot)| match slot {
+            Slot::Readable(card) => std::iter::once("title")
+                .chain(card.later_fields().keys().map(String::as_str))
+                .map(|name| format!("/cards/{index}/{name}"))
+                .collect(),
+            Slot::Unsupported(_) => vec![format!("/cards/{index}")],
+        })
+        .collect()
+}
+
+/// The JSON pointers of everything in a stored layout that cannot be read at all.
+pub fn every_field(state: &Value) -> Vec<String> {
+    state
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(|key| format!("/{}", key.replace('~', "~0").replace('/', "~1")))
+        .collect()
 }
 
 fn card_state(card: &Card) -> Value {
-    json!({
-        "id": card.id(),
-        "kind": NUMBER,
-        "title": card.title(),
-        "width": card.width(),
-        "format": card.format().as_str(),
-        "formula": formula_state(card.formula()),
-    })
+    let mut state = card.later_fields().clone();
+    state.insert("id".to_string(), json!(card.id()));
+    state.insert("kind".to_string(), json!(NUMBER));
+    state.insert("title".to_string(), json!(card.title()));
+    state.insert("width".to_string(), json!(card.width()));
+    state.insert("format".to_string(), json!(card.format().as_str()));
+    state.insert("formula".to_string(), formula_state(card.formula()));
+    Value::Object(state)
 }
 
 pub fn formula_state(formula: &Formula) -> Value {

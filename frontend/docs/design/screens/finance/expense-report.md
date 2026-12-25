@@ -1,5 +1,7 @@
 # Relatório de gastos
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/financeiro/lancamentos`. The data, the API read and the assistants' operation stay. Kept as history.
+
 **Route:** `/financeiro/relatorio-de-gastos` · **Layout:** App · **Users:** the owner, or the member the owner chooses, who presents to the company's sócios in a meeting (the sócios are the audience, not necessarily users) · **Permission to open:** owner or `finance_report:read` (Q-7); the "Pessoal" line needs `payroll_summary:read` or `payroll:read` (Q-3); the suppliers need `title:read` (Q-7) · **Company kinds:** farm and grain merchant, one report per company (Q-8)
 
 Rules: `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ 00655aeb, slice 1 (AC-1 to AC-19), backlog #76. Finance rules: `backend/crates/finance/docs/categories-and-report.md`, `titles-and-settlements.md`; personnel: ADR 0017 (`build/arch-payroll`). The print layout (slice 2) is `expense-report-print.md`. Patterns: `design-system.md` 2.2 (display figure), 6.2, 6.6, 6.7, 7.1, 7.3, 7.4, 7.5, 8, 9, 10. The model is `category-report.md` ("Resumo por categoria"): the same table style, the same numbers, a summary and a comparison on top.

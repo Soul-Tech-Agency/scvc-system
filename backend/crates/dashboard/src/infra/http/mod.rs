@@ -35,7 +35,7 @@ use crate::application::usecases::dashboard::suggest::{
     SuggestDashboardRequest, SuggestDashboardUseCase,
 };
 use crate::application::usecases::dashboard::update::{
-    UpdateDashboardRequest, UpdateDashboardUseCase,
+    UpdateDashboardError, UpdateDashboardRequest, UpdateDashboardUseCase,
 };
 use crate::application::usecases::dashboard::values::{
     GetDashboardValuesRequest, GetDashboardValuesUseCase,
@@ -43,13 +43,14 @@ use crate::application::usecases::dashboard::values::{
 use crate::enterprise::value_objects::card_field::PREVIEW;
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
-use crate::infra::layout_json::{self, CardJson, LayoutError};
+use crate::infra::layout_json::{self, CardJson, LayoutError, SentCardJson};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
-    DashboardSuggestionsBody, DashboardValuesBody, DashboardVersionInput,
+    DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardSuggestionsInput,
+    DashboardValuesBody, DashboardVersionInput,
 };
 
-const LAYOUT_BODY_LIMIT: usize = 32 * 1024;
+const LAYOUT_BODY_LIMIT: usize = 36 * 1024;
 
 struct UseCases {
     get: GetDashboardUseCase,
@@ -114,6 +115,15 @@ impl From<LayoutError> for Refusal {
     }
 }
 
+impl From<UpdateDashboardError> for Refusal {
+    fn from(error: UpdateDashboardError) -> Self {
+        match error {
+            UpdateDashboardError::Mismatch => Self::Malformed,
+            UpdateDashboardError::UseCase(error) => Self::UseCase(error),
+        }
+    }
+}
+
 impl From<UseCaseError> for Refusal {
     fn from(error: UseCaseError) -> Self {
         Self::UseCase(error)
@@ -139,8 +149,11 @@ pub struct DashboardInput {
     /// The version read; 0 for the first save.
     #[schema(minimum = 0)]
     version: i32,
-    #[schema(value_type = Vec<DashboardCardInput>, max_items = 24)]
-    cards: Vec<CardJson>,
+    #[schema(value_type = Vec<DashboardLayoutCardInput>, max_items = 24)]
+    cards: Vec<SentCardJson>,
+    /// The stored `unsupported` cards to remove. One neither here nor in `cards` is kept.
+    #[serde(default)]
+    remove_unsupported: Vec<Uuid>,
 }
 
 /// Exactly one of the two.
@@ -162,7 +175,7 @@ pub struct DashboardPreviewInput {
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The member's own layout and version in the active company; `version` 0 and no cards without a stored one", body = DashboardBody),
+        (status = 200, description = "The member's own layout and version in the active company; `version` 0 and no cards without a stored one. A stored card this version cannot read is `unsupported`", body = DashboardBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -185,11 +198,11 @@ async fn read(
     security(("session" = [])),
     request_body = DashboardInput,
     responses(
-        (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted", body = DashboardBody),
-        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`", body = DashboardBody),
+        (status = 400, description = "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "A stale `version` (`conflict`)", body = ErrorBody),
+        (status = 409, description = "A stale `version`, or a card sent or removed as `unsupported` that this version reads (`conflict`)", body = ErrorBody),
         (status = 422, description = "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
@@ -201,7 +214,7 @@ async fn update(
     ApiJson(body): ApiJson<DashboardInput>,
 ) -> Result<Json<DashboardBody>, Refusal> {
     actor.caller().require_user()?;
-    let layout = layout_json::layout(body.cards)?;
+    let layout = layout_json::sent_layout(body.cards, body.remove_unsupported)?;
     let response = usecases
         .update
         .handle(
@@ -254,13 +267,13 @@ async fn reset(
     operation_id = "dashboard_suggest",
     tag = "dashboard",
     security(("session" = [])),
-    request_body = DashboardVersionInput,
+    request_body = DashboardSuggestionsInput,
     responses(
-        (status = 200, description = "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies", body = DashboardSuggestionsBody),
+        (status = 200, description = "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version`", body = DashboardSuggestionsBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)", body = ErrorBody),
+        (status = 409, description = "A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`)", body = ErrorBody),
         (status = 500, description = "Unexpected error, or a source that could not be read (`internal`); nothing is stored", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
     )
@@ -269,7 +282,7 @@ async fn suggest(
     State(usecases): DashboardState,
     actor: Actor,
     company_kind: ActiveKind,
-    ApiJson(body): ApiJson<DashboardVersionInput>,
+    ApiJson(body): ApiJson<DashboardSuggestionsInput>,
 ) -> Result<Json<DashboardSuggestionsBody>, UseCaseError> {
     let response = usecases
         .suggest
@@ -277,6 +290,7 @@ async fn suggest(
             &actor,
             SuggestDashboardRequest {
                 version: body.version,
+                replace: body.replace,
                 company_kind: active_company_kind(company_kind)?,
             },
         )
@@ -325,7 +339,7 @@ async fn catalog(
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "Every stored card evaluated live. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
+        (status = 200, description = "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -359,10 +373,10 @@ async fn values(
     request_body = DashboardPreviewInput,
     responses(
         (status = 200, description = "The value of one card, unsaved (`card`) or stored (`card_id`); nothing is stored", body = DashboardCardValueBody),
-        (status = 400, description = "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A `card_id` not in the member's layout (`not_found`)", body = ErrorBody),
+        (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
         (status = 422, description = "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
@@ -383,7 +397,7 @@ async fn preview(
         _ => {
             return Err(UseCaseError::from(invalid(
                 "card",
-                "Informe um card novo ou o identificador de um card do painel.",
+                "Informe um card novo ou o identificador de um card do dashboard.",
             ))
             .into());
         }

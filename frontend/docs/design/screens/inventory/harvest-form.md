@@ -71,6 +71,16 @@ Two harvests of the **same crop and the same type** can not overlap in time. Har
 | Remover safra (edit) | the `simple` confirmation of `harvests.md`; success toast "Safra removida." and back to the list | `DELETE /harvests/{id}` (`inventory_harvest_remove`) |
 | Cancelar | back to `/estoque/safras`; with unsaved changes, asks "Descartar as alterações?" | none |
 
+## The closing (edit, grain merchant only)
+
+Read with `GET /harvest-closings?harvest_id={id}&per_page=1`, only by the owner or with `finance_report:read`.
+
+| Situation | What the page shows |
+|---|---|
+| No closing in force | "Fechar safra" (`outline`, in the header) for the owner or `harvest_closing:create` with `finance_report:read`, to `/comercial/fechamentos-de-safra/novo?safra={id}` |
+| A closing in force | `Alert` info "Safra fechada em {dd/MM/yyyy}", the badge "Parcial" when it is partial, "O fechamento guarda os números da safra nesse dia.", and "Ver o fechamento" |
+| Closed and reopened before | "Esta safra já foi fechada e reaberta antes." with "Ver o histórico de fechamentos", and "Fechar safra" as above |
+
 ## States and texts
 
 | State | What the user sees |

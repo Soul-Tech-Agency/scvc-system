@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-"Meu painel": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
+"Dashboard": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
 
 **Not this module's responsibility:** the figures themselves (`finance` and `inventory` own their rules and queries), the "Avisos" of the home page, charts, and any value stored over time.
 
@@ -15,7 +15,8 @@ This file is the module's index: the rules every task here needs are below, and 
 - An id that is unknown, removed or of another company gives `unavailable`, never 0 and never a 422 that tells the two apart.
 - Values are exact `Ratio<i128>`, with checked operations only, and are rounded once, at the answer. No float and no `rust_decimal`.
 - Nothing is cached and no value is stored. Logs never carry a title or a value.
-- Card titles are personal data: every one goes in the audit's `personal_fields`.
+- Card titles are personal data: every one goes in the audit's `personal_fields`, and so does the whole of a card this build cannot read.
+- A stored card this build cannot read never stops the others and is never changed or dropped by a save.
 - Each port method is one SQL statement on the evaluation's connection.
 
 ## Topics
@@ -30,8 +31,9 @@ This file is the module's index: the rules every task here needs are below, and 
 
 | Business term (pt-BR) | Code name |
 |---|---|
-| Meu painel | `Dashboard` |
+| Dashboard | `Dashboard` |
 | Card | `Card` |
+| Card de uma versão mais nova | `UnsupportedCard` |
 | Conta (do card) | `Formula` |
 | Número do catálogo | `Metric` |
 | Safra atual | `HarvestChoice::Current` |

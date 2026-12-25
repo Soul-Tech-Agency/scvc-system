@@ -3,6 +3,8 @@ import type { components } from "@/lib/api/schema";
 type Schemas = components["schemas"];
 
 export type Card = Schemas["DashboardCardData"];
+export type LayoutCard = Schemas["DashboardLayoutCardData"];
+export type LayoutInput = Schemas["DashboardInput"];
 export type CardFormat = Card["format"];
 export type CardWidth = Card["width"];
 export type CardValue = Schemas["DashboardCardValueData"];

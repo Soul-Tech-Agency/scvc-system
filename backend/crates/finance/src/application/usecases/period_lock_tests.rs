@@ -160,6 +160,7 @@ impl Locked {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -456,6 +457,7 @@ async fn correcting_a_settlement_into_a_closed_month_is_refused() {
             .handle(
                 &locked.owner(),
                 UpdateSettlementRequest {
+                    card_id: None,
                     id: settlement.id(),
                     version: None,
                     account_id: None,
@@ -805,6 +807,7 @@ async fn correcting_a_settlement_out_of_a_closed_month_is_refused() {
             .handle(
                 &locked.owner(),
                 UpdateSettlementRequest {
+                    card_id: None,
                     id: settlement.id(),
                     version: None,
                     account_id: None,

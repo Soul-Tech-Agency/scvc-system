@@ -24,6 +24,7 @@ import { formatCalendarDate, formatDate, formatDateTime } from "@/lib/formatters
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import { PDF_TYPE, SIGNED_COPIES_TEXTS, revokeWhenClosed } from "../../components/signed-copies-section";
 import { SignedCopiesSheet, type SignedCopiesSheetTexts } from "../../components/signed-copies-sheet";
 import type { QueueRules } from "../../lib/signed-copies-queue";
 import type { SignedCopiesSource } from "../../lib/signed-copies-source";
@@ -433,12 +434,19 @@ export function PartnerContractNotes({
       setViewing(photos.findIndex((each) => each.id === attachment.id));
       return;
     }
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      notify.error(SIGNED_COPIES_TEXTS.blocked);
+      return;
+    }
+    tab.opener = null;
     try {
       const { blob } = await fetchPartnerAttachmentFile(contract.id, attachment.id);
-      const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const url = URL.createObjectURL(new Blob([blob], { type: PDF_TYPE }));
+      tab.location.href = url;
+      revokeWhenClosed(tab, url);
     } catch (error) {
+      tab.close();
       notify.error(errorMessage(error));
     }
   };

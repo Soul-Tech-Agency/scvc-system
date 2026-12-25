@@ -1,0 +1,30 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Recibo.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": [
+    {
+      "caption": [
+        [
+          "[Parceiro › Nome]",
+          8
+        ]
+      ],
+      "label": [
+        [
+          "VENDEDOR",
+          0
+        ]
+      ]
+    }
+  ]
+}

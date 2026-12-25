@@ -30,7 +30,7 @@ Rejected:
 
 - `finance.cards` holds what both kinds share: brand, last 4 digits, and the bank account that pays the bill or is debited. A debit card has its own `name`; a credit card's name is its account's, so there is one source. The `CHECK` ties them.
 - **Name unique among accounts and cards (AC-1).** Two partial unique indexes can't see each other. Registering or renaming an account or a card takes `pg_advisory_xact_lock(hashtextextended('finance-account-name:' || company_id, 0))`, then checks both tables. 409 `account_name_in_use`.
-- **Never stored (AC-3).** `LastDigits` takes exactly 4 digits. `NameWithoutCardNumber` refuses 13 to 19 digits in a row (spaces and dashes ignored) that pass the check digit. It applies on **every write** of a card's name, a brand, a label's name and an account's name. On a `PATCH` it runs only when the body has the name. It doesn't apply to descriptions, reasons or notes, where a CNPJ may pass the check digit.
+- **Never stored (AC-3).** `LastDigits` takes exactly 4 digits. `NameWithoutCardNumber` refuses 13 to 19 digits that pass the check digit: every sequence of whole neighbouring groups of a run of digits, the 16 digits that start at each group, every window of 16 digits of an unbroken block of 17 to 19, and every window of 13 to 19 of a longer block. Spaces, dashes, dots and underscores join the groups; anything else, a slash included, ends the run; full-width digits count, and U+00AD, U+200B, U+200C, U+200D, U+2060 and U+FEFF are ignored. Accepted limits: a digit written right before a spaced number, a number that doesn't have 16 digits written together with other digits, and other separators or letters inside the number pass; a CNPJ without punctuation, a phone, or a bank, branch and account typed only in digits may be refused. A brand has no digits. It applies on **every write** of a card's name, a brand, a label's name and an account's name. On a `PATCH` it runs only when the body has the name. It doesn't apply to descriptions, reasons or notes, where a CNPJ may pass the check digit.
   - Errors carry `field` and the fixed message, never the value. The bodies have `deny_unknown_fields`: a `number`, `cvv` or `expiry` field gets the fixed 400.
   - The assistant runs the same check before it builds or stores a preview, with the same message.
   - The screen's form keeps no draft in the browser's storage, uses `autoComplete="off"` and no `cc-*` field name.
@@ -225,7 +225,10 @@ The writers that could do it refuse first, with a clear message:
 
 All additive: new tables, two new nullable columns, wider `CHECK`s. The numbers are chosen when each is built. Every widened `CHECK` is added `NOT VALID` and validated by the next migration, in its own transaction. A `CHECK` is replaced only after a `DO` block recognises its present text; a value added by another branch stops the migration instead of being lost.
 
-**M1, with C1.** An older binary ignores both tables, so C1 can be rolled back.
+**M1, with C1. Só para a frente.** An older `api` that is already running ignores both tables, but one that starts after M1 has run does not come up. On start it runs every module's migrations before it opens its port, and `finance` finds in `finance._sqlx_migrations` a version its binary doesn't have. It applies no `finance` migration, logs `stopped error=migration 20261224100000 was previously applied but is missing in the resolved migrations`, exits with an error, and Docker restarts it in a loop. This doesn't depend on any card being registered. The two ways back are those of [easypanel.md](../deploy/easypanel.md), "Voltar para uma versão anterior":
+
+- **Fix forward (preferred):** deploy a new commit with the fix. If the `api` is down because only the code went back, deploying the new version again brings it up. Nothing is lost.
+- **Restore the dump taken before M1, together with the older commit.** Everything recorded after that dump is lost.
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -1255,7 +1258,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `category_repository::report` | purchase counts by its settlement, on its date; payment has no settlement; "realizado" subtracts refunds; what was paid by someone else's card has its own column | **change** in C3 (refunds) and C4 (column) |
 | `category_repository::in_use` | a category used only by a refund is in use: removing it would drop the refund from the report | **change** in C3 |
 | `expense_report_repository`, `usecases/expense_report` | the same; the payment's interest counts as `manual`; the refund lowers the same supplier. Suppliers with a **negative** total stay, so the parts add up to the total: ordered last, drawn with no bar. `paid_by_other` has its own figure and isn't in `offset_paid` | **change** in C3 (refunds, negatives) and C4 (`paid_by_other`) |
-| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "No cartão {nome}" | **change:** label |
+| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "Com {nome}" | **change:** label |
 | `usecases/settlement/{register,update,remove}` | card, installments, refusals of D4 (moving to a card with bills; a receivable) | **change** |
 | `usecases/commercial::settle_paid` (input purchase, employee payment "já pago") | on a credit card it creates the entry | **change** in C4; until then it refuses (D4) |
 | `document_repository`, views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt`, `titles_receipt_mismatch` | a purchase is kind `payment` and asks for a comprovante as today | no change |
@@ -1499,7 +1502,7 @@ Another company's card, bill, payment, entry, label, partner, account or categor
 
 ## Consequences
 
-- C1 is small and can be rolled back. C2 to C5 are built one by one and offered at once. From the first credit card, only forward.
+- C1 is small, but its migration makes it só para a frente: an older `api` doesn't start on the new database (M1). C2 to C5 are built one by one and offered at once. They only go forward too, and from the first credit card on the older code couldn't read the data either.
 - `GET /titles` and `GET /payables` give different totals when there are bills. The screen and the dashboard use the second meaning.
 - "Saldo das contas" rises on the day a card is converted. It is the same money in another place, and the preview shows it first.
 - Three figures about cash exist (accounts, cards, receiving capacity). Their labels carry the difference.

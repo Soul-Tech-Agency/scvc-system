@@ -28,7 +28,6 @@ import { RadioField } from "@/components/shared/radio-field";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
@@ -44,6 +43,7 @@ import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
+import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { usePoliteText } from "../../lib/use-polite-text";
 import {
@@ -212,6 +212,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
     return {
       number: contract.number,
       numberTouched: false,
+      numberSuggestion: "",
       partner: contract.partner_id,
       product: contract.product_id,
       harvest: contract.harvest_id,
@@ -233,6 +234,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
   return {
     number: "",
     numberTouched: false,
+    numberSuggestion: "",
     partner: prefill.partner,
     product: prefill.product,
     harvest: prefill.product ? prefill.harvest : null,
@@ -254,7 +256,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
 
 export function registerBody(values: ServiceContractFormValues): RegisterServiceContractBody {
   return {
-    ...(values.numberTouched && values.number ? { number: values.number } : {}),
+    ...(values.numberTouched && values.number && values.number !== values.numberSuggestion ? { number: values.number } : {}),
     partner_id: values.partner_id,
     product_id: values.product_id,
     harvest_id: values.harvest_id,
@@ -412,6 +414,7 @@ function useServiceSteps({
     if (editing || next === undefined || form.getValues("numberTouched")) return;
     if (form.getValues("number") === next) return;
     form.setValue("number", next);
+    form.setValue("numberSuggestion", next);
   }, [editing, nextNumber.data, form]);
 
   const deliveryUntil = values.deliveryUntil ?? "";
@@ -432,11 +435,12 @@ function useServiceSteps({
       optional={!editing}
       description={<span title={SERVICE_FORM_TEXTS.numberLabelHint}>{numberHelp}</span>}
       render={({ field, controlProps }) => (
-        <Input
+        <SuggestedNumberInput
           {...controlProps}
           ref={field.ref}
           name={field.name}
           value={field.value}
+          suggested={!editing && !numberTouched}
           maxLength={SERVICE_NUMBER_MAX_LENGTH + 10}
           autoComplete="off"
           placeholder={!editing && nextNumber.isPending ? SERVICE_FORM_TEXTS.numberSearching : undefined}

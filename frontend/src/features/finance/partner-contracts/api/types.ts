@@ -137,25 +137,3 @@ export type Linkable = {
   contracts: LinkableContract[];
   reversed?: boolean;
 };
-
-export type HarvestPositionPartnerContract = {
-  id: string;
-  number: string;
-  label?: string;
-  status: PartnerContractStatus;
-  seller_id: string;
-  seller_name: string | null;
-  buyer_id: string;
-  buyer_name: string | null;
-  quantity: number;
-  delivered: number;
-  to_deliver: number;
-  price_per_sack: number;
-};
-
-export type HarvestPositionPartnerProduct = {
-  product_id: string;
-  product_name: string | null;
-  contracts: HarvestPositionPartnerContract[];
-  totals: { quantity: number; delivered: number; to_deliver: number };
-};

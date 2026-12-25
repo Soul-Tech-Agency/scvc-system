@@ -25,9 +25,14 @@ const TRANSFER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000082";
 const CATEGORY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000091";
 const OFFSET_ONE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000074";
 const BIDI: &str = "0190a8a8-7b1c-7c3e-8f00-000000000083";
+const CARD: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
+const OTHER_CARD: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
+const WITH_CARD: &str = "0190a8a8-7b1c-7c3e-8f00-000000000075";
 const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-000000000092";
 const TITLE_LINE: &str = "  Id da conta a pagar/receber: 0190a8a8-7b1c-7c3e-8f00-000000000012";
 const EXCEEDS: &str = "O valor passa do que falta pagar desta parcela.";
+const EXPIRED_DAY: &str = "2026-01-03";
+const EXPIRED: &str = "A confirmação expirou. Gere uma nova prévia.";
 const DUE: &str = "Atenção: a data do pagamento é igual ao vencimento da parcela (10/11/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.";
 
 type Sent = Arc<Mutex<Vec<(String, Value, String)>>>;
@@ -57,6 +62,17 @@ async fn server() -> (super::Server, Shared, Sent) {
                 }),
             )
             .route(
+                "/cards/{id}",
+                get(|Path(id): Path<String>| async move {
+                    let name = match id.as_str() {
+                        CARD => "Cartão da oficina",
+                        OTHER_CARD => "Cartão do posto",
+                        _ => return Err(StatusCode::NOT_FOUND),
+                    };
+                    Ok(Json(json!({ "data": { "id": id, "kind": "debit", "name": name } })))
+                }),
+            )
+            .route(
                 "/plantings/{id}",
                 get(|Path(id): Path<String>| async move {
                     Json(json!({ "data": {
@@ -75,11 +91,16 @@ async fn server() -> (super::Server, Shared, Sent) {
                 get(|Path(id): Path<String>| async move {
                     let (amount, day) = if id == FIRST { (300, "2026-10-20") } else { (200, "2026-10-21") };
                     let kind = if id == OFFSET_ONE { "offset" } else { "payment" };
+                    let card = if id == WITH_CARD {
+                        json!({ "id": CARD, "name": "Cartão da oficina", "kind": "debit" })
+                    } else {
+                        Value::Null
+                    };
                     Json(json!({ "data": {
                         "id": id, "title_id": TITLE, "installment_number": 1, "kind": kind,
                         "account_id": ACCOUNT, "account_name": "Banco A",
                         "amount": amount, "interest": 0, "discount": 0, "net": amount,
-                        "settled_on": day, "deleted_at": null,
+                        "settled_on": day, "deleted_at": null, "card": card,
                     } }))
                 })
                 .patch(
@@ -101,6 +122,13 @@ async fn server() -> (super::Server, Shared, Sent) {
                             }
                             if body["settled_on"] == "2026-01-02" {
                                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            }
+                            if body["settled_on"] == EXPIRED_DAY {
+                                return (
+                                    StatusCode::CONFLICT,
+                                    Json(json!({ "error": { "code": "confirmation_expired", "message": EXPIRED } })),
+                                )
+                                    .into_response();
                             }
                             if body["amount"].as_i64().is_some_and(|amount| amount > 400) {
                                 return (
@@ -329,6 +357,109 @@ async fn a_register_names_the_payment_date_and_warns_on_the_due_date() {
 }
 
 #[tokio::test]
+async fn a_register_names_the_card_it_is_paid_with() {
+    let (server, _, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([{
+            "operation_id": "finance_settlement_register",
+            "body": {
+                "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
+                "amount": 100, "settled_on": "2026-11-09", "card_id": CARD,
+            },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(
+        lines(&answer["items"][0]),
+        vec![
+            "Empresa: Fazenda Boa",
+            "Dá baixa de R$ 1,00 na parcela 1 de Produtor · Data do pagamento: 09/11/2026 · Conta: Sicredi PJ",
+            "Cartão: Cartão da oficina",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_account_sent_as_the_card_is_refused() {
+    let (server, ledger, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([{
+            "operation_id": "finance_settlement_register",
+            "body": {
+                "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
+                "amount": 100, "settled_on": "2026-11-09", "card_id": SICREDI,
+            },
+        }]),
+    )
+    .await;
+    assert!(error, "{answer}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_correction_names_the_card_before_and_after() {
+    let (server, _, _) = server().await;
+    for (id, body, shown, before) in [
+        (
+            FIRST,
+            json!({ "card_id": CARD }),
+            Some("  Cartão: nenhum → Cartão da oficina"),
+            Value::Null,
+        ),
+        (
+            WITH_CARD,
+            json!({ "card_id": OTHER_CARD }),
+            Some("  Cartão: Cartão da oficina → Cartão do posto"),
+            json!(CARD),
+        ),
+        (
+            WITH_CARD,
+            json!({ "card_id": null }),
+            Some("  Cartão: Cartão da oficina → nenhum"),
+            json!(CARD),
+        ),
+        (
+            WITH_CARD,
+            json!({ "account_id": SICREDI }),
+            Some("  Cartão: Cartão da oficina → nenhum"),
+            Value::Null,
+        ),
+        (
+            WITH_CARD,
+            json!({ "card_id": CARD, "amount": 250 }),
+            None,
+            json!(CARD),
+        ),
+        (WITH_CARD, json!({ "amount": 250 }), None, Value::Null),
+        (
+            WITH_CARD,
+            json!({ "account_id": ACCOUNT.to_uppercase(), "card_id": CARD.to_uppercase() }),
+            None,
+            json!(CARD),
+        ),
+        (
+            WITH_CARD,
+            json!({ "account_id": ACCOUNT.to_uppercase(), "amount": 250 }),
+            None,
+            Value::Null,
+        ),
+    ] {
+        let (error, answer) = preview(&server, json!([correct(id, body.clone())])).await;
+        assert!(!error, "{answer}");
+        let item = &answer["items"][0];
+        let card: Vec<String> = lines(item)
+            .into_iter()
+            .filter(|line| line.starts_with("  Cartão:"))
+            .collect();
+        assert_eq!(card, shown.into_iter().collect::<Vec<_>>(), "{body}");
+        assert_eq!(item["before"]["card_id"], before, "{body}");
+    }
+}
+
+#[tokio::test]
 async fn a_manual_transaction_correction_names_the_fields_and_the_accounts() {
     let (server, _, _) = server().await;
     let (error, answer) = preview(
@@ -475,6 +606,13 @@ async fn two_titles() -> (super::Server, Sent) {
                         let sent = Arc::clone(&patches);
                         async move {
                             sent.lock().unwrap().push((id.clone(), body.clone(), String::new()));
+                            if body["settled_on"] == EXPIRED_DAY {
+                                return (
+                                    StatusCode::CONFLICT,
+                                    Json(json!({ "error": { "code": "confirmation_expired", "message": EXPIRED } })),
+                                )
+                                    .into_response();
+                            }
                             if body["amount"].as_i64().is_some_and(|amount| amount > 400) {
                                 return (
                                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -704,6 +842,55 @@ async fn a_title_whose_first_correction_failed_stops_its_other_items() {
         assert_eq!(sent.len(), 1, "the second item is not sent");
         assert_eq!(sent[0].0, FIRST);
     }
+}
+
+#[tokio::test]
+async fn an_expired_correction_expires_the_later_ones_of_its_title_without_a_call() {
+    let (server, sent) = two_titles().await;
+    let (_, answer) = preview(
+        &server,
+        json!([
+            correct(FIRST, json!({ "settled_on": EXPIRED_DAY })),
+            correct(SECOND, json!({ "amount": 150 })),
+            correct(THIRD, json!({ "amount": 120 })),
+        ]),
+    )
+    .await;
+
+    let (error, applied) = call(&server, "apply_confirmed", answer["apply"].clone()).await;
+
+    assert!(!error, "{applied}");
+    assert_eq!(applied["items"][1]["status"], "done", "{applied}");
+    for index in [0, 2] {
+        assert_eq!(
+            applied["items"][index],
+            json!({
+                "index": index, "status": "failed", "code": "confirmation_expired",
+                "message": EXPIRED,
+            })
+        );
+    }
+    assert_eq!(sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn three_expired_corrections_of_one_title_answer_that_the_confirmation_expired() {
+    let (server, _, sent) = server().await;
+    let (_, answer) = preview(
+        &server,
+        json!([
+            correct(FIRST, json!({ "settled_on": EXPIRED_DAY })),
+            correct(SECOND, json!({ "amount": 150 })),
+            correct(THIRD, json!({ "amount": 120 })),
+        ]),
+    )
+    .await;
+
+    let (error, applied) = call(&server, "apply_confirmed", answer["apply"].clone()).await;
+
+    assert!(error, "{applied}");
+    assert_eq!(applied, EXPIRED);
+    assert_eq!(sent.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

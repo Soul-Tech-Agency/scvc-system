@@ -28,6 +28,10 @@ describe("audit fields", () => {
     expect(fieldLabelText(["address", "state"])).toBe("Endereço · UF");
     expect(fieldLabelText(["address", "zip"])).toBe("Endereço · CEP");
     expect(fieldLabelText(["state"])).toBe("state");
+    expect(fieldLabelText(["brand"])).toBe("Bandeira");
+    expect(fieldLabelText(["last_digits"])).toBe("4 últimos dígitos");
+    expect(fieldLabelText(["bank_account_id"])).toBe("Conta do débito");
+    expect(fieldLabelText(["card_id"])).toBe("Cartão");
   });
 
   it("flattens nested objects and lists of objects, and keeps lists of plain values whole", () => {

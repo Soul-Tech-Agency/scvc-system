@@ -4,9 +4,11 @@ use serde_json::{Map, Value};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use crate::enterprise::entities::card::{Card, Layout, NUMBER, too_many_cards};
+use crate::enterprise::entities::card::{Card, LATER_FIELDS, Layout, NUMBER, Slot, too_many_cards};
+use crate::enterprise::entities::sent_layout::{SentCard, SentLayout};
+use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::amount::Constant;
-use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS};
+use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, PREVIEW};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{
@@ -42,25 +44,78 @@ pub struct CardJson {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredLayoutJson {
-    cards: Vec<CardJson>,
+    cards: Vec<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum SentCardJson {
+    Unsupported(UnsupportedCardJson),
+    Card(CardJson),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct UnsupportedCardJson {
+    id: Uuid,
+    kind: UnsupportedKind,
+    title: Option<String>,
+    width: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UnsupportedKind {
+    Unsupported,
 }
 
 pub fn stored_layout(value: Value) -> Result<Layout, LayoutError> {
     let stored: StoredLayoutJson =
         serde_json::from_value(value).map_err(|_| LayoutError::Malformed)?;
-    layout(stored.cards)
+    let slots = stored
+        .cards
+        .into_iter()
+        .map(stored_card)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Layout::restore(slots)?)
 }
 
-pub fn layout(cards: Vec<CardJson>) -> Result<Layout, LayoutError> {
+fn stored_card(value: Value) -> Result<Slot, LayoutError> {
+    let mut known = value.clone();
+    let later_fields = LATER_FIELDS
+        .iter()
+        .filter_map(|name| known.as_object_mut()?.remove_entry(*name))
+        .collect();
+    let read = CardJson::deserialize(known)
+        .ok()
+        .and_then(|json| card(json, PREVIEW).ok());
+    if let Some(card) = read {
+        return Ok(Slot::Readable(card.with_later_fields(later_fields)));
+    }
+    let id = value
+        .get("id")
+        .and_then(|id| Uuid::deserialize(id).ok())
+        .ok_or(LayoutError::Malformed)?;
+    Ok(Slot::Unsupported(UnsupportedCard::new(id, value)))
+}
+
+pub fn sent_layout(
+    cards: Vec<SentCardJson>,
+    removed: Vec<Uuid>,
+) -> Result<SentLayout, LayoutError> {
     if cards.len() > MAX_CARDS {
         return Err(too_many_cards().into());
     }
     let cards = cards
         .into_iter()
         .enumerate()
-        .map(|(index, json)| card(json, CardField::at(index)))
+        .map(|(index, json)| match json {
+            SentCardJson::Unsupported(json) => Ok(SentCard::Unsupported(json.id)),
+            SentCardJson::Card(json) => card(json, CardField::at(index)).map(SentCard::Readable),
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Layout::new(cards)?)
+    Ok(SentLayout::new(cards, removed)?)
 }
 
 pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
@@ -192,7 +247,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::application::layout_state::cards_state;
+    use crate::application::layout_state::layout_state;
 
     fn card_json(formula: Value) -> Value {
         json!({
@@ -201,8 +256,16 @@ mod tests {
         })
     }
 
-    fn read(formula: Value) -> Result<Layout, LayoutError> {
-        stored_layout(json!({ "cards": [card_json(json!({ "const": "1" })), card_json(formula)] }))
+    fn send(cards: Value) -> Result<SentLayout, LayoutError> {
+        let cards = serde_json::from_value(cards).map_err(|_| LayoutError::Malformed)?;
+        sent_layout(cards, Vec::new())
+    }
+
+    fn read(formula: Value) -> Result<SentLayout, LayoutError> {
+        send(json!([
+            card_json(json!({ "const": "1" })),
+            card_json(formula)
+        ]))
     }
 
     fn refused(formula: Value) -> bool {
@@ -235,7 +298,7 @@ mod tests {
 
         let layout = stored_layout(state.clone()).unwrap();
 
-        assert_eq!(cards_state(layout.cards()), state);
+        assert_eq!(layout_state(&layout), state);
     }
 
     #[test]
@@ -292,10 +355,73 @@ mod tests {
         for (name, value) in [("kind", "chart"), ("format", "money")] {
             let mut json = card_json(json!({ "const": "1" }));
             json[name] = json!(value);
+            assert!(matches!(send(json!([json])), Err(LayoutError::Malformed)));
+        }
+    }
+
+    #[test]
+    fn a_stored_card_out_of_the_language_is_kept_as_it_is_among_the_others() {
+        let with = |name: &str, value: Value| {
+            let mut json = card_json(json!({ "const": "1" }));
+            json[name] = value;
+            json
+        };
+        let chart = json!({
+            "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas", "width": 2, "months": 6,
+            "format": "auto", "series": [{ "label": "Soja", "formula": { "const": "1" } }],
+        });
+        for unknown in [
+            chart,
+            with("kind", json!("table")),
+            with("format", json!("money")),
+            with("color", json!("red")),
+            with("width", json!(4)),
+            with("formula", json!({ "metric": "payroll.total" })),
+            with("title", json!("x".repeat(61))),
+            json!({ "id": Uuid::now_v7(), "kind": "number", "title": "Caixa", "width": 1 }),
+            json!({ "id": Uuid::now_v7() }),
+        ] {
+            let known = card_json(json!({ "const": "1" }));
+            let state = json!({ "cards": [known, unknown, card_json(json!({ "metric": "finance.account_balance" }))] });
+
+            let layout = stored_layout(state.clone()).unwrap();
+
+            assert_eq!(layout.cards().len(), 2, "{state}");
+            assert_eq!(layout_state(&layout), state);
+        }
+    }
+
+    #[test]
+    fn a_stored_card_without_an_id_makes_the_layout_malformed() {
+        for card in [json!({ "kind": "chart" }), json!({ "id": "1" }), json!("x")] {
             assert!(matches!(
-                stored_layout(json!({ "cards": [json] })),
+                stored_layout(json!({ "cards": [card] })),
                 Err(LayoutError::Malformed)
             ));
+        }
+    }
+
+    #[test]
+    fn an_unsupported_card_is_sent_with_its_id_and_at_most_its_title_and_width() {
+        let id = Uuid::now_v7();
+        for card in [
+            json!({ "id": id, "kind": "unsupported" }),
+            json!({ "id": id, "kind": "unsupported", "title": "Vendas", "width": 2 }),
+        ] {
+            let sent = send(json!([card])).unwrap();
+            assert_eq!(
+                sent,
+                SentLayout::new(vec![SentCard::Unsupported(id)], vec![]).unwrap()
+            );
+        }
+        let mut full = card_json(json!({ "const": "1" }));
+        full["kind"] = json!("unsupported");
+        for card in [
+            full,
+            json!({ "id": id, "kind": "unsupported", "months": 6 }),
+            json!({ "kind": "unsupported" }),
+        ] {
+            assert!(matches!(send(json!([card])), Err(LayoutError::Malformed)));
         }
     }
 }

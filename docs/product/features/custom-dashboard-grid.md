@@ -102,7 +102,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 - **AC-74** **Buttons and keyboard.** Each element has "Mover" and "Tamanho". "Mover" gives four arrows, one cell each. "Tamanho" gives its sizes in words and one-cell steps. By keyboard: focus the element, Enter or Space takes it, the arrows move it, Shift with the arrows resizes, Enter drops it, Esc puts it back. Every step is announced ("Saldo das contas, coluna 5, linha 1, 4 por 2"). Focus stays on the element. No gesture is the only way (design system 6.21).
 - **AC-75** **The others make room.** Given an element is moved or enlarged over others, then those go down only as much as needed, with whatever they push, and the empty rows close. Moving it back before dropping returns everybody to their place. At the edges it stops: an element never leaves the 12 columns nor gets narrower than its minimum.
 - **AC-76** **Undo.** "Desfazer" returns the last change of the current edit, one at a time, back to the start.
-- **AC-77** **Changed in another tab.** Given the dashboard was saved elsewhere meanwhile, when Carla saves, then nothing is overwritten and she reads "O painel foi alterado em outra tela." with "Recarregar", which says that this edit will be lost, and "Voltar", which leaves it on the screen to be consulted. A network failure keeps the edit on the screen with "Tentar de novo".
+- **AC-77** **Changed in another tab.** Given the dashboard was saved elsewhere meanwhile, when Carla saves, then nothing is overwritten and she reads "O dashboard foi alterado em outra tela." with "Recarregar", which says that this edit will be lost, and "Voltar", which leaves it on the screen to be consulted. A network failure keeps the edit on the screen with "Tentar de novo".
 - **AC-78** Moving or resizing asks the server for no new value unless the new model shows something not read yet.
 
 ### Dragging
@@ -304,7 +304,7 @@ All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are
 | No permission | Você ainda não pode ver dados no dashboard. · Peça a um dono da companhia para liberar o acesso. |
 | No value yet | Ainda não há números para mostrar. Eles aparecem quando a companhia tiver registros. |
 | Starting over | Voltar ao dashboard pronto · Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. |
-| Removing the last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. |
+| Removing the last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita. |
 | Edit mode | Editar · Salvar · Cancelar · Desfazer · Adicionar · Mover · Tamanho · Filtros · Modelo · Ver tudo |
 | Position | {título}, coluna {n}, linha {n}, {largura} por {altura} |
 | Phone | O tamanho se muda no computador. |

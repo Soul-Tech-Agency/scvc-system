@@ -23,7 +23,7 @@ const restrictedB = aCompany({
 });
 
 const activeCompanyId = (page: import("@playwright/test").Page) =>
-  page.evaluate(() => window.localStorage.getItem("active_company_id"));
+  page.evaluate(() => window.sessionStorage.getItem("active_company_id") || null);
 
 test.describe("The session and the active company", () => {
   test("sends a lost session to /entrar and brings the person back to the same page after the code", async ({
@@ -131,7 +131,7 @@ test.describe("The session and the active company", () => {
 
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Boa Vista/ })).toBeVisible();
     await expect(page.locator("header [aria-live=polite]")).toHaveText("Companhia ativa: Fazenda Boa Vista");
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
     await expect.poll(() => activeCompanyId(page)).toBe(restrictedB.id);
   });
 

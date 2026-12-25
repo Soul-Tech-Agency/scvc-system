@@ -1,0 +1,14 @@
+[
+  {
+    "name": "filled",
+    "company": "full",
+    "record": "partner_person",
+    "free_values": {}
+  },
+  {
+    "name": "blank_registers",
+    "company": "full",
+    "record": "partner_blank",
+    "free_values": {}
+  }
+]

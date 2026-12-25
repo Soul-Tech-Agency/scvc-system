@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { aCompany, aSession, aUser, errorBody } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, signedOut } from "./support/mock-api";
 
 const restricted = aCompany({
@@ -79,8 +80,8 @@ test.describe("Confirmar o código", () => {
 
     await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("012345");
 
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Minhas tarefas" })).toBeVisible();
+    await expect(page).toHaveURL(/\/inicio$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Início" })).toBeVisible();
   });
 
   test("clears the slots and explains a wrong code", { tag: "@visual" }, async ({ page }) => {
@@ -144,4 +145,49 @@ test.describe("Criar conta", () => {
     await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
+});
+
+test.describe("The forms while the page loads", () => {
+  const screens = [
+    { path: "/entrar", button: "Receber código", typed: { "E-mail ou celular": "ana@fazenda.com.br" } },
+    {
+      path: "/cadastro",
+      button: "Criar conta",
+      typed: { "Nome completo": "Ana Souza", "CPF ou CNPJ": "529.982.247-25", Celular: "(14) 99999-1111", "E-mail": "ana@fazenda.com.br" },
+    },
+    {
+      path: "/confirmar",
+      button: "Entrar",
+      typed: { "E-mail ou celular": "ana@fazenda.com.br", "Código de 6 dígitos": "12345" },
+    },
+  ];
+
+  for (const { path, button, typed } of screens) {
+    test(`${path} keeps what was typed and stays on the page`, async ({ page }) => {
+      await mockApi(page, signedOut);
+      let ready = () => {};
+      const loaded = new Promise<void>((resolve) => {
+        ready = resolve;
+      });
+      await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+        await loaded;
+        await route.continue();
+      });
+      await page.goto(path, { waitUntil: "commit" });
+      const fields = Object.entries(typed).map(([label, text]) => ({
+        field: page.getByRole("textbox", { name: new RegExp(`^${label}`) }),
+        text,
+      }));
+      for (const { field, text } of fields) await field.fill(text);
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await page.waitForTimeout(300);
+      expect(new URL(page.url()).search).toBe("");
+
+      ready();
+      await waitForHydration(page);
+      await page.waitForTimeout(300);
+      for (const { field, text } of fields) await expect(field).toHaveValue(text);
+      expect(new URL(page.url()).search).toBe("");
+    });
+  }
 });

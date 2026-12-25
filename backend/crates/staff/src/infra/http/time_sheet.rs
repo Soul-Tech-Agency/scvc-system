@@ -149,6 +149,20 @@ pub struct ServerMeta {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct OwnSheetMeta {
+    server_time: DateTime<Utc>,
+    /// The employee's latest punch not disregarded, whatever its day; sent back as `last_punch_id` when he punches
+    #[schema(required = true)]
+    last_punch_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnTimeSheetBody {
+    data: TimeSheetData,
+    meta: OwnSheetMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TimeSheetData {
     employee_id: Uuid,
     #[schema(example = "2026-10")]
@@ -357,7 +371,7 @@ pub async fn get(
     security(("session" = [])),
     params(("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10")),
     responses(
-        (status = 200, description = "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed", body = TimeSheetBody),
+        (status = 200, description = "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed; `meta.last_punch_id` is his latest punch not disregarded, whatever its day, or `null`", body = OwnTimeSheetBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`), or a month not in `yyyy-mm` (`invalid`, with `field` `month`)", body = ErrorBody),
@@ -368,15 +382,16 @@ pub async fn get_own(
     State(usecases): StaffState,
     actor: Actor,
     ApiPath(month): ApiPath<String>,
-) -> Result<Json<TimeSheetBody>, UseCaseError> {
+) -> Result<Json<OwnTimeSheetBody>, UseCaseError> {
     let response = usecases
         .get_own_time_sheet
         .handle(&actor, GetOwnTimeSheetRequest { month })
         .await?;
-    Ok(Json(TimeSheetBody {
+    Ok(Json(OwnTimeSheetBody {
         data: TimeSheetData::new(&response.data),
-        meta: ServerMeta {
+        meta: OwnSheetMeta {
             server_time: response.server_time,
+            last_punch_id: response.last_punch_id,
         },
     }))
 }

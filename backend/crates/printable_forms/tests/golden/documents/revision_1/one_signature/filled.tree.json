@@ -1,0 +1,30 @@
+{
+  "blocks": [
+    {
+      "align": "justify",
+      "runs": [
+        [
+          "Recibo.",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": [
+    {
+      "caption": [
+        [
+          "João da Silva",
+          0
+        ]
+      ],
+      "label": [
+        [
+          "VENDEDOR",
+          0
+        ]
+      ]
+    }
+  ]
+}

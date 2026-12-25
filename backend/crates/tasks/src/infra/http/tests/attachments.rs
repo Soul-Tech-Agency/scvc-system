@@ -3,7 +3,7 @@ use image::ImageFormat;
 use shared_kernel::events::{CompanyPurged, EventEnvelope};
 
 use super::*;
-use crate::application::usecases::attachment::preview::tests::photo;
+use crate::application::usecases::attachment::test_photo::photo;
 
 const BOUNDARY: &str = "x-tasks-boundary";
 

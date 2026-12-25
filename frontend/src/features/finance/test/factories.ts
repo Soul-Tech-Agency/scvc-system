@@ -2,9 +2,9 @@ import type { components } from "@/lib/api/schema";
 
 import type { AccountDetailData, VersionedTransaction } from "../api/correction-contract";
 
+type CardData = components["schemas"]["CardData"];
 type AccountData = components["schemas"]["AccountData"];
 type CategoryData = components["schemas"]["CategoryData"];
-type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
 type SettingsData = components["schemas"]["SettingsData"];
 type TitleDetailData = components["schemas"]["TitleWithPaymentAccountData"];
 type InstallmentData = components["schemas"]["InstallmentData"];
@@ -23,7 +23,6 @@ type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
 type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
 type CommissionData = components["schemas"]["CommissionData"];
-type QualityStandardData = components["schemas"]["QualityStandardData"];
 type QualityItemData = components["schemas"]["QualityItemData"];
 
 export const BROKER_ID = "01960000-0000-7000-8000-0000000000b9";
@@ -52,22 +51,6 @@ export function aQualityItem(overrides: Partial<QualityItemData> = {}): QualityI
     position: 1,
     name: "Umidade",
     limit: { kind: "maximum", value: "14", unit: "percent", allowed: null, text: null },
-    ...overrides,
-  };
-}
-
-export function aQualityStandard(overrides: Partial<QualityStandardData> = {}): QualityStandardData {
-  return {
-    product_id: "01960000-0000-7000-8000-0000000000d1",
-    product_name: "Soja",
-    items: [
-      aQualityItem(),
-      aQualityItem({
-        position: 2,
-        name: "Insetos vivos",
-        limit: { kind: "yes_no", value: null, unit: null, allowed: false, text: null },
-      }),
-    ],
     ...overrides,
   };
 }
@@ -157,6 +140,22 @@ export function aCard(overrides: Partial<AccountData> = {}): AccountData {
   });
 }
 
+export const DEBIT_CARD_ID = "01960000-0000-7000-8000-0000000000c5";
+
+export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
+  return {
+    id: DEBIT_CARD_ID,
+    kind: "debit",
+    name: "Cartão da oficina",
+    brand: "Bandeira Exemplo",
+    last_digits: "0042",
+    bank_account_id: ACCOUNT_ID,
+    bank_account_name: "Sicredi Principal",
+    version: 0,
+    ...overrides,
+  };
+}
+
 export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
   return {
     id: "01960000-0000-7000-8000-0000000000d1",
@@ -173,6 +172,7 @@ export function aTransaction(overrides: Partial<VersionedTransaction> = {}): Ver
     category_name: "Outras despesas",
     counterpart_account_id: null,
     counterpart_account_name: null,
+    card: null,
     title_id: null,
     planting_id: null,
     planting_name: null,
@@ -193,19 +193,6 @@ export function aCategory(overrides: Partial<CategoryData> = {}): CategoryData {
     is_payroll: false,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
-    ...overrides,
-  };
-}
-
-export function aReportLine(overrides: Partial<CategoryReportLineData> = {}): CategoryReportLineData {
-  return {
-    category_id: EXPENSE_ID,
-    category_name: "Energia",
-    kind: "expense",
-    system_key: null,
-    due: 184_000,
-    done: 0,
-    not_charged: 0,
     ...overrides,
   };
 }
@@ -294,6 +281,7 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     installment_number: 1,
     account_id: ACCOUNT_ID,
     account_name: "Sicredi Principal",
+    card: null,
     amount: 1_098_000,
     interest: 0,
     discount: 0,

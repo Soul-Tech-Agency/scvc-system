@@ -63,7 +63,7 @@ test.describe("Keyboard only", () => {
     await page.keyboard.type("012345");
 
     await expect(page).toHaveURL(/\/companhias$/);
-    await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
     await tabTo(page, page.getByRole("link", { name: "Criar companhia" }));
     await page.keyboard.press("Enter");
 
@@ -84,7 +84,7 @@ test.describe("Keyboard only", () => {
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Companhia criada.")).toBeVisible();
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
   });
 
   test("submits the sign-in form with Enter and shows the field error to a keyboard user", { tag: "@visual" }, async ({ page }) => {

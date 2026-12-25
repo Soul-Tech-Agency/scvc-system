@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use reqwest::header::RETRY_AFTER;
 use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Deserialize;
 use serde_json::Value;
@@ -74,6 +75,7 @@ impl From<reqwest::Error> for ApiError {
 pub struct ApiResponse {
     pub status: StatusCode,
     pub request_id: Option<String>,
+    pub retry_after: Option<u64>,
     pub body: Vec<u8>,
 }
 
@@ -232,6 +234,10 @@ impl Api {
             .get("x-request-id")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        let retry_after = response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|value| value.to_str().ok()?.trim().parse().ok());
         tracing::info!(
             connection_id = %identity.connection_id,
             api_request_id = request_id.as_deref().unwrap_or("-"),
@@ -248,6 +254,7 @@ impl Api {
         Ok(ApiResponse {
             status,
             request_id,
+            retry_after,
             body,
         })
     }
