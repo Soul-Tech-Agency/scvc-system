@@ -30,7 +30,7 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 
 ## Order
 
-- **D-4 (a), formulas first:** G3b, G4, G5, G6, the rest of G7, G8, G9, G10. About 15 hours.
+- **D-4 (a), formulas first:** G3b, G4, G5, G6, the rest of G7, G8, G9, G10. About 12 hours.
 - **D-4 (b), charts first:** G3b, G4, G5, G6, G8, G9, G10, the rest of G7. The same hours.
 - One after the other: all of them edit the same files. G6 may move later without holding the others.
 
