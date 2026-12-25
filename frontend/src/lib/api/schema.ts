@@ -8814,20 +8814,36 @@ export interface components {
         DashboardCardData: {
             format: components["schemas"]["DashboardFormatData"];
             formula: components["schemas"]["DashboardFormulaData"];
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardCardKindData"];
+            model?: string;
+            /** Format: int32 */
+            phone?: number;
             /** @example Caixa menos contas a pagar */
             title: string;
             /** Format: int32 */
             width: number;
         };
+        /**
+         * @description `grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,
+         *     `width` is derived from it and the one sent is ignored. A preview ignores the three.
+         */
         DashboardCardInput: {
             format: components["schemas"]["DashboardFormatData"];
             formula: components["schemas"]["DashboardFormulaData"];
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardCardKindData"];
+            /** @description How the card is drawn; the names are the screen's. `null` goes back to automatic. */
+            model?: string | null;
+            /**
+             * Format: int32
+             * @description The order on the phone.
+             */
+            phone?: number;
             title: string;
             /** Format: int32 */
             width: number;
@@ -8885,6 +8901,20 @@ export interface components {
          *     counting the leaf.
          */
         DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"];
+        /**
+         * @description A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
+         *     from 3 to 12 and `h` from 2 to 6.
+         */
+        DashboardGridData: {
+            /** Format: int32 */
+            h: number;
+            /** Format: int32 */
+            w: number;
+            /** Format: int32 */
+            x: number;
+            /** Format: int32 */
+            y: number;
+        };
         DashboardHarvestOptionData: {
             /** @example soybean */
             crop: string;
@@ -9038,18 +9068,27 @@ export interface components {
         DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "none";
         /** @description A stored card this version cannot read: kept as it is and never evaluated. */
         DashboardUnsupportedCardData: {
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardUnsupportedKindData"];
+            /** Format: int32 */
+            phone?: number;
             title?: string;
             /** Format: int32 */
             width?: number;
         };
-        /** @description A stored card this version cannot read. `title` and `width` are ignored. */
+        /**
+         * @description A stored card this version cannot read. `title` and `width` are ignored; `grid` and `phone`
+         *     move it, and stay as they are stored when absent.
+         */
         DashboardUnsupportedCardInput: {
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardUnsupportedKindData"];
+            /** Format: int32 */
+            phone?: number;
             title?: string;
             /** Format: int32 */
             width?: number;
@@ -27380,7 +27419,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported` */
+            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged except for the `grid` and `phone` sent, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27425,7 +27464,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`) */
+            /** @description An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), one that needs more than 48 source calls (`field` `cards`), or a `grid` out of the grid, out of the card's sizes or over another one sent (`field` such as `cards/3/grid`) */
             422: {
                 headers: {
                     [name: string]: unknown;

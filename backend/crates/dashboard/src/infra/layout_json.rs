@@ -1,10 +1,12 @@
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use crate::enterprise::entities::card::{Card, LATER_FIELDS, Layout, NUMBER, Slot, too_many_cards};
+use crate::enterprise::entities::card::{Card, Layout, NUMBER, PRESENTATION, Slot, too_many_cards};
 use crate::enterprise::entities::sent_layout::{SentCard, SentLayout};
 use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::amount::Constant;
@@ -16,6 +18,9 @@ use crate::enterprise::value_objects::formula::{
     invalid, too_deep,
 };
 use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::presentation::{
+    Cells, SentPresentation, is_model, phone_order,
+};
 use crate::enterprise::value_objects::unit::Operator;
 
 #[derive(Debug)]
@@ -39,6 +44,28 @@ pub struct CardJson {
     width: i64,
     format: String,
     formula: Value,
+    #[serde(default, deserialize_with = "present")]
+    grid: Option<GridJson>,
+    #[serde(default, deserialize_with = "present")]
+    model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GridJson {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+/// Tells a `null` from an absent field.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +89,10 @@ pub struct UnsupportedCardJson {
     kind: UnsupportedKind,
     title: Option<String>,
     width: Option<i64>,
+    #[serde(default, deserialize_with = "present")]
+    grid: Option<GridJson>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,7 +114,7 @@ pub fn stored_layout(value: Value) -> Result<Layout, LayoutError> {
 
 fn stored_card(value: Value) -> Result<Slot, LayoutError> {
     let mut known = value.clone();
-    let later_fields = LATER_FIELDS
+    let presentation = PRESENTATION
         .iter()
         .filter_map(|name| known.as_object_mut()?.remove_entry(*name))
         .collect();
@@ -91,7 +122,7 @@ fn stored_card(value: Value) -> Result<Slot, LayoutError> {
         .ok()
         .and_then(|json| card(json, PREVIEW).ok());
     if let Some(card) = read {
-        return Ok(Slot::Readable(card.with_later_fields(later_fields)));
+        return Ok(Slot::Readable(card.with_presentation(presentation)));
     }
     let id = value
         .get("id")
@@ -107,17 +138,55 @@ pub fn sent_layout(
     if cards.len() > MAX_CARDS {
         return Err(too_many_cards().into());
     }
+    let mut presentations = HashMap::new();
     let cards = cards
         .into_iter()
         .enumerate()
-        .map(|(index, json)| match json {
-            SentCardJson::Unsupported(json) => Ok(SentCard::Unsupported(json.id)),
-            SentCardJson::Card(json) => card(json, CardField::at(index)).map(SentCard::Readable),
+        .map(|(index, json)| {
+            let field = CardField::at(index);
+            let (card, sent) = match json {
+                SentCardJson::Unsupported(json) => (
+                    SentCard::Unsupported(json.id),
+                    presentation(json.grid, None, json.phone, field)?,
+                ),
+                SentCardJson::Card(mut json) => {
+                    let (grid, model, phone) =
+                        (json.grid.take(), json.model.take(), json.phone.take());
+                    let card = card(json, field)?;
+                    let sent = presentation(grid, model, phone, field)?;
+                    (SentCard::Readable(card), sent)
+                }
+            };
+            presentations.insert(card.id(), sent);
+            Ok(card)
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(SentLayout::new(cards, removed)?)
+        .collect::<Result<Vec<_>, LayoutError>>()?;
+    Ok(SentLayout::new(cards, removed)?.with_presentations(presentations))
 }
 
+fn presentation(
+    grid: Option<GridJson>,
+    model: Option<Option<String>>,
+    phone: Option<i64>,
+    field: CardField,
+) -> Result<SentPresentation, LayoutError> {
+    if model.iter().flatten().any(|model| !is_model(model)) {
+        return Err(invalid(field.model, "Não foi possível ler o modelo deste card.").into());
+    }
+    let phone = phone
+        .map(|order| {
+            phone_order(order)
+                .ok_or_else(|| invalid(field.phone, "A ordem do card no celular é de 0 a 999."))
+        })
+        .transpose()?;
+    Ok(SentPresentation {
+        grid: grid.map(|GridJson { x, y, w, h }| Cells { x, y, w, h }),
+        model,
+        phone,
+    })
+}
+
+/// The card without its presentation, which changes no value.
 pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
     if json.kind != NUMBER {
         return Err(LayoutError::Malformed);
@@ -409,10 +478,9 @@ mod tests {
             json!({ "id": id, "kind": "unsupported", "title": "Vendas", "width": 2 }),
         ] {
             let sent = send(json!([card])).unwrap();
-            assert_eq!(
-                sent,
-                SentLayout::new(vec![SentCard::Unsupported(id)], vec![]).unwrap()
-            );
+            let expected = SentLayout::new(vec![SentCard::Unsupported(id)], vec![]).unwrap();
+            let nothing = HashMap::from([(id, SentPresentation::default())]);
+            assert_eq!(sent, expected.with_presentations(nothing));
         }
         let mut full = card_json(json!({ "const": "1" }));
         full["kind"] = json!("unsupported");

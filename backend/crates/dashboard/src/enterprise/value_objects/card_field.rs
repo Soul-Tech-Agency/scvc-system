@@ -8,6 +8,9 @@ pub struct CardField {
     pub width: &'static str,
     pub format: &'static str,
     pub formula: &'static str,
+    pub grid: &'static str,
+    pub model: &'static str,
+    pub phone: &'static str,
 }
 
 pub const PREVIEW: CardField = CardField {
@@ -16,6 +19,9 @@ pub const PREVIEW: CardField = CardField {
     width: "card/width",
     format: "card/format",
     formula: "card/formula",
+    grid: "card/grid",
+    model: "card/model",
+    phone: "card/phone",
 };
 
 macro_rules! fields {
@@ -26,6 +32,9 @@ macro_rules! fields {
             width: concat!("cards/", $index, "/width"),
             format: concat!("cards/", $index, "/format"),
             formula: concat!("cards/", $index, "/formula"),
+            grid: concat!("cards/", $index, "/grid"),
+            model: concat!("cards/", $index, "/model"),
+            phone: concat!("cards/", $index, "/phone"),
         }),+]
     };
 }
@@ -40,6 +49,9 @@ const BEYOND: CardField = CardField {
     width: CARDS,
     format: CARDS,
     formula: CARDS,
+    grid: CARDS,
+    model: CARDS,
+    phone: CARDS,
 };
 
 impl CardField {
