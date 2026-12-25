@@ -1608,6 +1608,13 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Three points (user, 2026-12-24, "aprovo os três textos"), the two that change this repository's rules:**
   - **A confirmation whose batch changed after the preview, with some item already saved:** "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta."
   - **A whole category marked as payroll later (#147):** expenses already linked to purchase requests stay linked; only new links are refused.
+- **Debit cards and money charts, texts and screens (user, 2026-12-24, "o que ainda precisa do meu OK, você tem a minha permissão"):** the user allowed the proposed texts and screens to go ahead without going through them one by one, so any of them can still be changed at the user's word.
+  - **Debit cards (#146, C1):** the texts proposed in `agent/debit-cards` and `agent/cards-number-rule`, among them "Remover {nome}?", "Com {nome}" and "Já existe uma conta ou um cartão com este nome nesta companhia."
+  - **Money charts (#80, S2a):** the texts proposed in `agent/charts-s2a-screens` and `agent/charts-s2a-dashboard`. The order stays: the tolerant dashboard is published alone first.
+  - **Not covered:** each redeploy, and converting today's card accounts, which still waits for the preview and the user's "pode aplicar".
+- **Dashboard, new model (user, 2026-12-25, after using release 1).** In the user's words: "eu não quero que continue existindo o resumo, pode remover ele, ali aparece uma tela vazia até o usuário ir preenchendo ele com os cards"; "eu não gostei muito do modelo de adicionar o card, sobre as fórmulas, eu queria algo parecido como o Google Sheets ou Excel e que eu tivesse a liberdade de "pegar" e arrastar o elemento para a tela e decidir o tamanho com a dashboard separada em grids e eu decidisse e cada card tivesse vários modelos de acordo com o tamanho".
+  - This replaces, for #80: the page "Resumo", the start with an empty panel (Q-5 of 2026-11-18), the editor page with its chips, and the widths of 1 to 3 columns.
+  - The screens of the charts (S2a) wait for the new specification. The server's figures and permissions stay.
 
 ## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
 
