@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::period_lock::share_periods;
-use shared_kernel::{RepositoryError, inbox, outbox};
+use shared_kernel::{RepositoryError, idempotency, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -26,7 +26,7 @@ use super::sharing_repository::{
 use super::shortfall_charges;
 use super::title_repository::{TitleRow, assemble};
 use super::withholding_tax_repository::lock_tax;
-use super::{INBOX, conflict, corrupt, write_error};
+use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, RecalculatedTax, SALARY_MONTH_CHANGED,
     SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
@@ -2603,6 +2603,9 @@ impl PgUnitOfWork {
     async fn apply(&self, changes: Changes) -> Result<bool, RepositoryError> {
         changes.check_salary_month_disjoint()?;
         let mut tx = self.pool.begin().await?;
+        if let Some((attempt, record_id)) = &changes.idempotency {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *record_id).await?;
+        }
         lock_periods(&mut tx, &changes).await?;
         if let Some(entry) = &changes.inbox
             && !inbox::record(&mut tx, INBOX, entry).await?

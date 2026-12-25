@@ -65976,6 +65976,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per title, sent again with every retry of the same request. For 7 days, the same key and body answer the title the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -65986,6 +65988,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleBody"];
+                };
+            };
             /** @description The manual title, its installments numbered by due date */
             201: {
                 headers: {
@@ -65995,7 +66006,7 @@ export interface operations {
                     "application/json": components["schemas"]["TitleBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -66040,7 +66051,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

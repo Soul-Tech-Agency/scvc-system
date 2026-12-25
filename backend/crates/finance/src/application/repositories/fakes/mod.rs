@@ -38,6 +38,7 @@ pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
+pub mod write_idempotency_repository;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
@@ -142,6 +143,7 @@ pub struct State {
         ),
     >,
     pub inbox: HashSet<(Uuid, String)>,
+    pub write_idempotency: Vec<(shared_kernel::idempotency::Attempt, Uuid)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     /// Commits with a salary-month guard to refuse before checking it, as if the month changed.

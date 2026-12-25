@@ -1357,4 +1357,6 @@ mod tests;
 #[cfg(test)]
 mod title_from_fiscal_note_tests;
 #[cfg(test)]
+mod title_retry_tests;
+#[cfg(test)]
 mod unsaved_commit_tests;

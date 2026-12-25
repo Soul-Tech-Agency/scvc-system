@@ -113,6 +113,10 @@ impl PurgeCompanyFinanceUseCase {
                 "shareholder_bill_marks".to_string(),
                 json!(counts.shareholder_bill_marks),
             );
+            fields.insert(
+                "write_idempotency".to_string(),
+                json!(counts.write_idempotency),
+            );
         }
         let action = ActionPerformed::new(
             actor,

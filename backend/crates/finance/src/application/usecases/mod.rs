@@ -103,6 +103,7 @@ use crate::application::repositories::traits::transaction_repository::Transactio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
 use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxRepository;
+use crate::application::repositories::traits::write_idempotency_repository::WriteIdempotencyRepository;
 use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
@@ -152,6 +153,7 @@ pub struct Repositories {
     pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
+    pub write_idempotency: Arc<dyn WriteIdempotencyRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

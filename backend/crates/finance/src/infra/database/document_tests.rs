@@ -482,6 +482,7 @@ impl Docs {
     pub fn purger(&self) -> PurgeExpiredDocumentsUseCase {
         PurgeExpiredDocumentsUseCase::new(
             Arc::new(PgDocumentRepository::new(self.pool.clone())),
+            self.repositories.write_idempotency.clone(),
             self.kit.storage.clone(),
         )
     }
