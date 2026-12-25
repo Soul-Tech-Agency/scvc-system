@@ -1283,6 +1283,18 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
             .collect()
     };
 
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &owner.token, &owner.company).await;
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: owner.company.clone(),
+    };
+    let without_titles = ["finance_report:read", "category:read", "partner:read"];
+    ana.allow_only(member.parse().unwrap(), &without_titles)
+        .await;
+    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+
     let suppliers = chart("payable_by_supplier", json!({}));
     let to_pay = owner.chart(&suppliers).await;
     assert_eq!(
@@ -1304,8 +1316,16 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
     let categories = owner.chart(&chart("payable_by_category", json!({}))).await;
     assert_eq!(bars(&categories), [json!([{ "text": "Frete" }, "700.00"])]);
 
+    for card in [
+        &suppliers,
+        &chart("receivable_by_client", json!({})),
+        &chart("payable_by_category", json!({})),
+    ] {
+        assert_hidden(&ana.chart(card).await);
+    }
+
     owner.pay_everything(&bank).await;
-    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+    assert_hidden(&ana.chart(&paid).await);
     assert_eq!(bars(&owner.chart(&paid).await), bars(&to_pay));
     let nothing = owner.chart(&suppliers).await;
     assert_eq!(nothing["chart"]["empty"], true, "{nothing}");
@@ -1313,5 +1333,27 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
 
     for text in [to_pay, clients, categories].map(|answer| answer.to_string().to_lowercase()) {
         assert!(!text.contains("folha") && !text.contains("7777"), "{text}");
+    }
+}
+
+fn assert_hidden(answer: &Value) {
+    assert_eq!(answer["state"], "no_permission", "{answer}");
+    assert_eq!(answer["chart"], Value::Null, "{answer}");
+    let mut answer = answer.clone();
+    answer.as_object_mut().unwrap().remove("id");
+    let text = answer.to_string();
+    for secret in [
+        "Oficina",
+        "Loja",
+        "Cliente",
+        "Pessoa",
+        "Frete",
+        "400.00",
+        "300.00",
+        "200.00",
+        "700.00",
+        "removed_partner",
+    ] {
+        assert!(!text.contains(secret), "{text}");
     }
 }
