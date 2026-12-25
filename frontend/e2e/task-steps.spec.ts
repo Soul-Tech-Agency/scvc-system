@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { JOAO, ME_ID, aStep, aTask } from "@/features/tasks/test/factories";
 import { aUser, pageOf } from "@/test/factories";
 
-import { wcagViolations } from "./support/axe";
+import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
@@ -47,7 +47,7 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
   await page.getByRole("button", { name: "Ações do passo Comprar" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem", { name: "Renomear" })).toBeFocused();
-  expect(await wcagViolations(page)).toEqual([]);
+  expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Comprar");
