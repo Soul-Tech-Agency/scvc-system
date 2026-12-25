@@ -812,11 +812,14 @@ mod tests {
                 "tasks_attachment_preview",
                 "tasks_observation_get",
                 "tasks_task_change_status",
+                "tasks_task_comment_get",
+                "tasks_task_comment_register",
                 "tasks_task_get",
                 "tasks_task_step_list",
                 "tasks_task_step_register",
                 "tasks_task_step_remove",
                 "tasks_task_step_update",
+                "tasks_task_timeline_list",
             ])
         );
         let catalog = catalog();
@@ -830,11 +833,15 @@ mod tests {
             "procurement_quote_update",
             "tasks_observation_get",
             "tasks_task_change_status",
+            "tasks_task_comment_get",
+            "tasks_task_comment_register",
+            "tasks_task_comment_update",
             "tasks_task_get",
             "tasks_task_step_list",
             "tasks_task_step_register",
             "tasks_task_step_remove",
             "tasks_task_step_update",
+            "tasks_task_timeline_list",
         ] {
             assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
         }

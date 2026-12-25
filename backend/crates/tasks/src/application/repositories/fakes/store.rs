@@ -927,6 +927,8 @@ impl CompanyDataRepository for FakeStore {
                     .filter(|step| step.company_id() == company_id)
                     .count(),
             ),
+            comments: 0,
+            task_events: 0,
         })
     }
 

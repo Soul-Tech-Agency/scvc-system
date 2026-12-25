@@ -32,7 +32,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "tarefas",
-        "áreas, setores e os seus cuidadores, tarefas com os seus responsáveis e passos, observações, rotinas e as suas execuções, os destinatários do relatório, e as fotos e os vídeos não removidos, em tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/.",
+        "áreas, setores e os seus cuidadores, tarefas com os seus responsáveis, passos, comentários e mudanças de situação, observações, rotinas e as suas execuções, os destinatários do relatório, e as fotos e os vídeos não removidos, em tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/.",
     ),
     (
         "lavoura",

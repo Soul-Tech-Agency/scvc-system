@@ -9,8 +9,10 @@ use super::export::export_company_page;
 use super::observation_repository::PgObservationRepository;
 use super::queries::{find_task_responsibles, find_task_summaries};
 use super::sector_repository::PgSectorRepository;
+use super::task_comment_repository::PgTaskCommentRepository;
 use super::task_repository::PgTaskRepository;
 use super::task_step_repository::PgTaskStepRepository;
+use super::task_timeline_repository::PAGE;
 use super::testing::{actions, migrate};
 use super::unit_of_work::PgUnitOfWork;
 use crate::application::queries::task::{TaskResponsible, TaskSummary};
@@ -19,6 +21,7 @@ use crate::application::repositories::traits::observation_repository::{
     ObservationFilter, ObservationRepository, RecordKind,
 };
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
+use crate::application::repositories::traits::task_comment_repository::TaskCommentRepository;
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::application::repositories::traits::unit_of_work::{
@@ -29,6 +32,8 @@ use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
+use crate::enterprise::entities::task_comment::TaskComment;
+use crate::enterprise::entities::task_event::TaskEvent;
 use crate::enterprise::entities::task_step::{MAX_STEPS, StepMove, TaskStep};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -1008,6 +1013,8 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
             "tarefas/responsaveis.csv",
             "tarefas/tarefas.csv",
             "tarefas/passos.csv",
+            "tarefas/comentarios.csv",
+            "tarefas/mudancas_de_situacao.csv",
             "tarefas/observacoes.csv",
             "tarefas/fotos_e_videos.csv",
         ]
@@ -2011,6 +2018,204 @@ async fn the_export_writes_the_steps_of_the_company_only(pool: PgPool) {
     );
     assert!(steps.contains(";1;2;Cotar;;;"), "{steps}");
     assert!(!steps.contains("Passo alheio"));
+}
+
+impl Db {
+    async fn comment(&self, task: &Task, text: &str) -> TaskComment {
+        let comment = TaskComment::new(self.company_id, task.id(), text, Uuid::now_v7()).unwrap();
+        PgTaskCommentRepository::new(self.pool.clone())
+            .add(&comment, audit(comment.id()))
+            .await
+            .unwrap();
+        comment
+    }
+
+    async fn events(&self, task: &Task) -> Vec<(Option<String>, String)> {
+        sqlx::query_as(
+            "SELECT from_status, to_status FROM tasks.task_events
+             WHERE task_id = $1 ORDER BY changed_at, id",
+        )
+        .bind(task.id())
+        .fetch_all(&self.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_of_status_that_loses_the_race_leaves_no_event(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let changes = |status: TaskStatus| {
+        let mut changed = task.clone();
+        changed.change_status(status, None, None, today()).unwrap();
+        Changes {
+            task_events: vec![TaskEvent::changed(task.status(), &changed, None)],
+            tasks: vec![changed],
+            ..Changes::default()
+        }
+    };
+
+    let unit_of_work = PgUnitOfWork::new(pool.clone());
+    unit_of_work
+        .commit(changes(TaskStatus::InProgress))
+        .await
+        .unwrap();
+    let late = unit_of_work.commit(changes(TaskStatus::Done)).await;
+
+    assert!(matches!(late, Err(RepositoryError::Conflict(_))));
+    assert_eq!(
+        db.events(&task).await,
+        [
+            (None, "to_do".to_string()),
+            (Some("to_do".to_string()), "in_progress".to_string())
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_comment_changed_since_it_was_read_conflicts(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let mut comment = db.comment(&task, "Terça").await;
+    comment.correct("Quarta").unwrap();
+    let comments = PgTaskCommentRepository::new(pool.clone());
+
+    comments
+        .update(&comment, audit(comment.id()))
+        .await
+        .unwrap();
+    let stale = comments.update(&comment, audit(comment.id())).await;
+
+    assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+    let stored = comments
+        .find(db.company_id, task.id(), comment.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.text(), "Quarta");
+    assert_eq!(stored.version(), 1);
+    assert!(
+        comments
+            .find(db.other().company_id, task.id(), comment.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// ADR 0054 D6: each source gives at most one page, through its index by task.
+#[sqlx::test(migrations = false)]
+async fn a_page_of_the_timeline_reads_only_its_task_through_the_indexes(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    for statement in [
+        "INSERT INTO tasks.tasks
+           (id, company_id, number, title, area_id, requester_id, priority, status, origin,
+            created_at)
+         SELECT gen_random_uuid(), company_id, number + n, title, area_id, requester_id, priority,
+                status, origin, created_at
+         FROM tasks.tasks, generate_series(1, 2000) AS n",
+        "INSERT INTO tasks.task_comments (id, company_id, task_id, text, author_id, created_at)
+         SELECT gen_random_uuid(), company_id, id, 'Comentário ' || n, requester_id,
+                created_at + n * interval '1 minute'
+         FROM tasks.tasks, generate_series(1, 20) AS n",
+        "INSERT INTO tasks.task_events
+           (id, company_id, task_id, from_status, to_status, changed_by, changed_at)
+         SELECT gen_random_uuid(), company_id, id, 'to_do', 'in_progress', requester_id,
+                created_at + n * interval '1 hour'
+         FROM tasks.tasks, generate_series(1, 5) AS n",
+        "INSERT INTO tasks.observations
+           (id, company_id, date, record_of, record_of_id, text, situation, author_id, created_at)
+         SELECT gen_random_uuid(), company_id, '2026-10-17', 'task', id, 'Visto', 'ok',
+                requester_id, created_at + n * interval '1 day'
+         FROM tasks.tasks, generate_series(1, 5) AS n",
+        "ANALYZE tasks.tasks",
+        "ANALYZE tasks.task_comments",
+        "ANALYZE tasks.task_events",
+        "ANALYZE tasks.observations",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    for after in [None, Some(chrono::Utc::now() + chrono::TimeDelta::hours(2))] {
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN (ANALYZE, BUFFERS) {PAGE}"
+        )))
+        .bind(db.company_id)
+        .bind(task.id())
+        .bind(after)
+        .bind(after.map(|_| "status"))
+        .bind(after.map(|_| Uuid::now_v7()))
+        .bind(31_i64)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let plan = plan.join("\n");
+        println!("{plan}");
+        for index in [
+            "task_comments_task_created_at_idx",
+            "task_events_task_changed_at_idx",
+            "observations_record_of_id_idx",
+        ] {
+            assert!(plan.contains(index), "no {index}:\n{plan}");
+        }
+        assert!(!plan.contains("Seq Scan"), "{plan}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_writes_the_comments_and_the_changes_of_status_of_the_company_only(
+    pool: PgPool,
+) {
+    let db = Db::new(&pool).await;
+    let elsewhere = db.other();
+    let area = db.area("Geral").await;
+    let people = [Uuid::now_v7()];
+    let task = db.task(&area, "Varrer", &people, None, Priority::Low).await;
+    db.comment(&task, "=Terça").await;
+    let mut started = task.clone();
+    started
+        .change_status(TaskStatus::InProgress, None, None, today())
+        .unwrap();
+    db.commit(Changes {
+        task_events: vec![TaskEvent::changed(task.status(), &started, Some(people[0]))],
+        tasks: vec![started],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let foreign_area = elsewhere.area("Alheia").await;
+    let foreign = elsewhere
+        .task(&foreign_area, "Alheia", &people, None, Priority::Low)
+        .await;
+    elsewhere.comment(&foreign, "Comentário alheio").await;
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+
+    let comments = text_of(&entries, "tarefas/comentarios.csv");
+    assert!(
+        comments.contains(&format!(";{};1;'=Terça;", task.id())),
+        "{comments}"
+    );
+    assert!(!comments.contains("alheio"));
+    let changes = text_of(&entries, "tarefas/mudancas_de_situacao.csv");
+    assert!(changes.contains(";1;;A fazer;;"), "{changes}");
+    assert!(
+        changes.contains(&format!(";1;A fazer;Em andamento;{};", people[0])),
+        "{changes}"
+    );
+    assert!(!changes.contains(&foreign.id().to_string()));
 }
 
 /// ADR 0021 Erratum 2 (E4): a sector's caretakers round-trip as member and employee references,

@@ -18,6 +18,8 @@ const SECTORS: &str = "tarefas/setores.csv";
 const RESPONSIBLES: &str = "tarefas/responsaveis.csv";
 const TASKS: &str = "tarefas/tarefas.csv";
 const STEPS: &str = "tarefas/passos.csv";
+const COMMENTS: &str = "tarefas/comentarios.csv";
+const STATUS_CHANGES: &str = "tarefas/mudancas_de_situacao.csv";
 const OBSERVATIONS: &str = "tarefas/observacoes.csv";
 const TABLES_PAGE: u32 = 1;
 
@@ -66,6 +68,8 @@ async fn tables(
         responsibles(&mut tx, company_id).await?,
         tasks(&mut tx, company_id).await?,
         steps(&mut tx, company_id).await?,
+        comments(&mut tx, company_id).await?,
+        status_changes(&mut tx, company_id).await?,
         observations(&mut tx, company_id).await?,
     ];
     let rows = attachments::rows(&mut tx, company_id).await?;
@@ -472,4 +476,103 @@ async fn steps(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
         ]);
     }
     csv.finish(STEPS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct CommentRow {
+    id: Uuid,
+    task_id: Uuid,
+    number: i64,
+    text: String,
+    author_id: Uuid,
+    created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+}
+
+async fn comments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<CommentRow> = sqlx::query_as(
+        "SELECT c.id, c.task_id, t.number, c.text, c.author_id, c.created_at, c.edited_at
+         FROM tasks.task_comments c
+         JOIN tasks.tasks t ON t.id = c.task_id
+         WHERE c.company_id = $1
+         ORDER BY t.number, c.created_at, c.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da tarefa",
+        "Número da tarefa",
+        "Comentário",
+        "Id de quem escreveu",
+        "Escrito em",
+        "Editado em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.task_id),
+            CsvField::integer(row.number),
+            CsvField::text(row.text),
+            CsvField::uuid(row.author_id),
+            CsvField::date_time(row.created_at),
+            row.edited_at.map(CsvField::date_time).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(COMMENTS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct StatusChangeRow {
+    id: Uuid,
+    task_id: Uuid,
+    number: i64,
+    from_status: Option<String>,
+    to_status: String,
+    changed_by: Option<Uuid>,
+    changed_at: DateTime<Utc>,
+}
+
+async fn status_changes(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<StatusChangeRow> = sqlx::query_as(
+        "SELECT e.id, e.task_id, t.number, e.from_status, e.to_status, e.changed_by, e.changed_at
+         FROM tasks.task_events e
+         JOIN tasks.tasks t ON t.id = e.task_id
+         WHERE e.company_id = $1
+         ORDER BY t.number, e.changed_at, e.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da tarefa",
+        "Número da tarefa",
+        "Status anterior",
+        "Status novo",
+        "Id de quem mudou",
+        "Mudado em",
+    ]);
+    let label = |status: String| status.parse().map(status_label).map_err(corrupt);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.task_id),
+            CsvField::integer(row.number),
+            CsvField::text(row.from_status.map(label).transpose()?.unwrap_or_default()),
+            CsvField::text(label(row.to_status)?),
+            row.changed_by.map(CsvField::uuid).unwrap_or_default(),
+            CsvField::date_time(row.changed_at),
+        ]);
+    }
+    csv.finish(STATUS_CHANGES).map_err(corrupt)
 }

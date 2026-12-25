@@ -65,6 +65,8 @@ impl PurgeCompanyDataUseCase {
                     "observations": counts.observations,
                     "attachments": counts.attachments,
                     "steps": counts.steps,
+                    "comments": counts.comments,
+                    "task_events": counts.task_events,
                 }));
         let purged = self
             .company_data_repository
@@ -132,6 +134,8 @@ mod tests {
                 observations: 1,
                 attachments: 1,
                 steps: 1,
+                comments: 0,
+                task_events: 0,
             })
         );
         assert!(world.store.steps().is_empty());

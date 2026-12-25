@@ -4,6 +4,7 @@ mod daily_report;
 mod observation;
 mod sector;
 mod task;
+mod task_comment;
 mod task_step;
 #[cfg(test)]
 mod tests;
@@ -59,6 +60,10 @@ use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
 use crate::application::usecases::task::register::RegisterTaskUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
+use crate::application::usecases::task_comment::get::GetTaskCommentUseCase;
+use crate::application::usecases::task_comment::register::RegisterTaskCommentUseCase;
+use crate::application::usecases::task_comment::timeline::GetTaskTimelineUseCase;
+use crate::application::usecases::task_comment::update::UpdateTaskCommentUseCase;
 use crate::application::usecases::task_step::list::ListTaskStepsUseCase;
 use crate::application::usecases::task_step::register::RegisterTaskStepUseCase;
 use crate::application::usecases::task_step::remove::RemoveTaskStepUseCase;
@@ -70,8 +75,11 @@ use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
+use crate::enterprise::value_objects::timeline_kind::TimelineKind;
 use crate::infra::database::area_repository::PgAreaRepository;
 use crate::infra::database::observation_repository::PgObservationRepository;
+use crate::infra::database::task_comment_repository::PgTaskCommentRepository;
+use crate::infra::database::task_timeline_repository::PgTaskTimelineRepository;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 use crate::infra::lookups;
 
@@ -107,6 +115,7 @@ data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, On
 data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
 data_enum!(RecordKindData, RecordKind, { Inspection, Task });
 data_enum!(AttachmentKindData, AttachmentKind, { Photo, Video });
+data_enum!(TimelineKindData, TimelineKind, { Comment, Concluded, Created, Observation, Status });
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RefData {
@@ -300,6 +309,10 @@ struct UseCases {
     get_task: GetTaskUseCase,
     update_task: UpdateTaskUseCase,
     change_task_status: ChangeTaskStatusUseCase,
+    get_task_timeline: GetTaskTimelineUseCase,
+    get_task_comment: GetTaskCommentUseCase,
+    register_task_comment: RegisterTaskCommentUseCase,
+    update_task_comment: UpdateTaskCommentUseCase,
     list_task_steps: ListTaskStepsUseCase,
     register_task_step: RegisterTaskStepUseCase,
     update_task_step: UpdateTaskStepUseCase,
@@ -326,6 +339,8 @@ pub fn router(
     let areas = Arc::new(PgAreaRepository::new(pool.clone()));
     let observations: Arc<dyn ObservationRepository> =
         Arc::new(PgObservationRepository::new(pool.clone()));
+    let comments = Arc::new(PgTaskCommentRepository::new(pool.clone()));
+    let timeline = Arc::new(PgTaskTimelineRepository::new(pool.clone()));
     let unit_of_work: Arc<dyn UnitOfWork> = Arc::new(PgUnitOfWork::new(pool));
 
     let usecases = UseCases {
@@ -347,6 +362,10 @@ pub fn router(
         get_task: GetTaskUseCase::new(lookups.clone()),
         update_task: UpdateTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         change_task_status: ChangeTaskStatusUseCase::new(lookups.clone(), unit_of_work.clone()),
+        get_task_timeline: GetTaskTimelineUseCase::new(lookups.clone(), timeline),
+        get_task_comment: GetTaskCommentUseCase::new(lookups.clone(), comments.clone()),
+        register_task_comment: RegisterTaskCommentUseCase::new(lookups.clone(), comments.clone()),
+        update_task_comment: UpdateTaskCommentUseCase::new(lookups.clone(), comments),
         list_task_steps: ListTaskStepsUseCase::new(lookups.clone()),
         register_task_step: RegisterTaskStepUseCase::new(lookups.clone()),
         update_task_step: UpdateTaskStepUseCase::new(lookups.clone()),
@@ -395,6 +414,12 @@ pub fn router(
         .route("/tasks/people", get(task::people))
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
+        .route("/tasks/{id}/timeline", get(task_comment::timeline))
+        .route("/tasks/{id}/comments", post(task_comment::register))
+        .route(
+            "/tasks/{id}/comments/{comment_id}",
+            get(task_comment::get).patch(task_comment::update),
+        )
         .route(
             "/tasks/{id}/steps",
             get(task_step::list).post(task_step::register),
@@ -448,6 +473,10 @@ pub fn router(
         task::get,
         task::update,
         task::change_status,
+        task_comment::timeline,
+        task_comment::get,
+        task_comment::register,
+        task_comment::update,
         task_step::list,
         task_step::register,
         task_step::update,
@@ -499,6 +528,17 @@ pub fn router(
         task::AreaFiguresData,
         task::TaskSummaryData,
         task::TaskSummaryBody,
+        task_comment::RegisterTaskCommentBody,
+        task_comment::UpdateTaskCommentBody,
+        TimelineKindData,
+        task_comment::TimelineCommentData,
+        task_comment::TimelineAttachmentData,
+        task_comment::TimelineOpenedTaskData,
+        task_comment::TimelineObservationData,
+        task_comment::TimelineStatusData,
+        task_comment::TimelineEntryData,
+        task_comment::TaskCommentBody,
+        task_comment::TaskTimelineBody,
         task_step::RegisterTaskStepBody,
         task_step::UpdateTaskStepBody,
         task_step::TaskStepData,

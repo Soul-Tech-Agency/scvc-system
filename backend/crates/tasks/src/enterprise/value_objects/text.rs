@@ -105,6 +105,14 @@ pub const STEP_TEXT: TextRules = TextRules {
     too_long: "O passo deve ter no máximo 200 caracteres.",
 };
 
+pub const COMMENT_TEXT: TextRules = TextRules {
+    field: "text",
+    kind: TextKind::Free,
+    missing: "Escreva o comentário.",
+    invalid: "O comentário tem caracteres inválidos.",
+    too_long: "O comentário deve ter no máximo 2.000 caracteres.",
+};
+
 pub const SEARCH: TextRules = TextRules {
     field: "search",
     kind: TextKind::Short,

@@ -60221,6 +60221,355 @@
         ]
       }
     },
+    "/tasks/{id}/comments": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The comment, up to 2,000 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterTaskCommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The comment, as in the task's timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/comments/{comment_id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "description": "The comment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comment, as in the task's timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such comment in the task, or, with `task:read`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "description": "The comment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The corrected text; only its author sends it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskCommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The comment, as in the task's timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Someone else's comment, or a task he can no longer open (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such comment in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The comment was changed at the same time, or isn't what `seen_text` says (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/tasks/{id}/status": {
       "post": {
         "tags": [
@@ -60769,6 +61118,119 @@
           },
           "422": {
             "description": "Invalid text or position (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/timeline": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_timeline_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next_cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 30
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task's comments, observations and changes of status, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskTimelineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, `after` or `limit` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read`, no such task in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -94725,6 +95187,16 @@
           }
         }
       },
+      "RegisterTaskCommentBody": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterTaskStepBody": {
         "type": "object",
         "properties": {
@@ -101657,6 +102129,17 @@
           }
         }
       },
+      "TaskCommentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimelineEntryData"
+          }
+        }
+      },
       "TaskData": {
         "type": "object",
         "required": [
@@ -101969,6 +102452,28 @@
           },
           "total": {
             "$ref": "#/components/schemas/FiguresData"
+          }
+        }
+      },
+      "TaskTimelineBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntryData"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to send in `after` for the entries before these; `null` on the last page."
           }
         }
       },
@@ -103687,6 +104192,229 @@
             "items": {
               "$ref": "#/components/schemas/DayEmployeeData"
             }
+          }
+        }
+      },
+      "TimelineAttachmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AttachmentKindData"
+          }
+        }
+      },
+      "TimelineCommentData": {
+        "type": "object",
+        "required": [
+          "text",
+          "edited_at",
+          "editable"
+        ],
+        "properties": {
+          "editable": {
+            "type": "boolean",
+            "description": "Whether the caller is its author and may correct it."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
+          }
+        }
+      },
+      "TimelineEntryData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "at",
+          "author",
+          "integration",
+          "comment",
+          "observation",
+          "status",
+          "concluded_on"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it entered; the end of the day on `concluded`."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibleData",
+                "description": "Who did it; `null` for an integration, and for what was made before the history existed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineCommentData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concluded_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date of a conclusion made before the history existed."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The comment's, the observation's or the change's id; the task's on `created` and\n`concluded`."
+          },
+          "integration": {
+            "type": "boolean",
+            "description": "Whether an integration key did it."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TimelineKindData",
+            "description": "`comment`, `observation`, `status` and `concluded` come with the field of their name;\n`created` with none."
+          },
+          "observation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineObservationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineStatusData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TimelineKindData": {
+        "type": "string",
+        "enum": [
+          "comment",
+          "concluded",
+          "created",
+          "observation",
+          "status"
+        ]
+      },
+      "TimelineObservationData": {
+        "type": "object",
+        "required": [
+          "date",
+          "sector",
+          "point",
+          "text",
+          "situation",
+          "attachments",
+          "opened_task"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAttachmentData"
+            },
+            "description": "The photos and videos not removed."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "opened_task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineOpenedTaskData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "point": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sector": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ObservationSectorData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situation": {
+            "$ref": "#/components/schemas/ObservationSituationData"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "TimelineOpenedTaskData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TimelineStatusData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/TaskStatusData"
+          },
+          "to": {
+            "$ref": "#/components/schemas/TaskStatusData"
           }
         }
       },
@@ -107455,6 +108183,23 @@
               "string",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTaskCommentBody": {
+        "type": "object",
+        "properties": {
+          "seen_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The text the screen showed; another one now answers `conflict`."
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na quarta"
           }
         },
         "additionalProperties": false

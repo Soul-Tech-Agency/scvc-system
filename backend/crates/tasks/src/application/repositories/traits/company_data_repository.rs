@@ -11,6 +11,8 @@ pub struct CompanyDataCounts {
     pub observations: i64,
     pub attachments: i64,
     pub steps: i64,
+    pub comments: i64,
+    pub task_events: i64,
 }
 
 impl CompanyDataCounts {
@@ -21,6 +23,8 @@ impl CompanyDataCounts {
             && self.observations == 0
             && self.attachments == 0
             && self.steps == 0
+            && self.comments == 0
+            && self.task_events == 0
     }
 }
 

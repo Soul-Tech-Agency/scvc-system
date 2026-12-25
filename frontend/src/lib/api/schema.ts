@@ -5914,6 +5914,38 @@ export interface paths {
         patch: operations["tasks_task_update"];
         trace?: never;
     };
+    "/tasks/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tasks_task_comment_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_comment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["tasks_task_comment_update"];
+        trace?: never;
+    };
     "/tasks/{id}/status": {
         parameters: {
             query?: never;
@@ -5960,6 +5992,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["tasks_task_step_update"];
+        trace?: never;
+    };
+    "/tasks/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_timeline_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tax-profiles": {
@@ -15157,6 +15205,10 @@ export interface components {
             /** @example Trocar lâmpada da moega */
             title?: string;
         };
+        RegisterTaskCommentBody: {
+            /** @example A loja entrega na terça */
+            text?: string;
+        };
         RegisterTaskStepBody: {
             /** @example Pedir cotação em três lojas */
             text?: string;
@@ -17438,6 +17490,9 @@ export interface components {
         TaskBody: {
             data: components["schemas"]["TaskData"];
         };
+        TaskCommentBody: {
+            data: components["schemas"]["TimelineEntryData"];
+        };
         TaskData: {
             area: components["schemas"]["RefData"];
             caller_is_responsible: boolean;
@@ -17520,6 +17575,11 @@ export interface components {
             month: string;
             responsibles: components["schemas"]["ResponsibleFiguresData"][];
             total: components["schemas"]["FiguresData"];
+        };
+        TaskTimelineBody: {
+            data: components["schemas"]["TimelineEntryData"][];
+            /** @description What to send in `after` for the entries before these; `null` on the last page. */
+            next_cursor: string | null;
         };
         TaxProfileBody: {
             data: components["schemas"]["TaxProfileData"];
@@ -18006,6 +18066,71 @@ export interface components {
             date: string;
             days_to_check: components["schemas"]["DayToCheckData"][];
             employees: components["schemas"]["DayEmployeeData"][];
+        };
+        TimelineAttachmentData: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AttachmentKindData"];
+        };
+        TimelineCommentData: {
+            /** @description Whether the caller is its author and may correct it. */
+            editable: boolean;
+            /** Format: date-time */
+            edited_at: string | null;
+            /** @example A loja entrega na terça */
+            text: string;
+        };
+        TimelineEntryData: {
+            /**
+             * Format: date-time
+             * @description When it entered; the end of the day on `concluded`.
+             */
+            at: string;
+            author: components["schemas"]["ResponsibleData"] | null;
+            comment: components["schemas"]["TimelineCommentData"] | null;
+            /**
+             * Format: date
+             * @description The date of a conclusion made before the history existed.
+             */
+            concluded_on: string | null;
+            /**
+             * Format: uuid
+             * @description The comment's, the observation's or the change's id; the task's on `created` and
+             *     `concluded`.
+             */
+            id: string;
+            /** @description Whether an integration key did it. */
+            integration: boolean;
+            /**
+             * @description `comment`, `observation`, `status` and `concluded` come with the field of their name;
+             *     `created` with none.
+             */
+            kind: components["schemas"]["TimelineKindData"];
+            observation: components["schemas"]["TimelineObservationData"] | null;
+            status: components["schemas"]["TimelineStatusData"] | null;
+        };
+        /** @enum {string} */
+        TimelineKindData: "comment" | "concluded" | "created" | "observation" | "status";
+        TimelineObservationData: {
+            /** @description The photos and videos not removed. */
+            attachments: components["schemas"]["TimelineAttachmentData"][];
+            /** Format: date */
+            date: string;
+            opened_task: components["schemas"]["TimelineOpenedTaskData"] | null;
+            point: string | null;
+            sector: components["schemas"]["ObservationSectorData"] | null;
+            situation: components["schemas"]["ObservationSituationData"];
+            text: string;
+        };
+        TimelineOpenedTaskData: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            number: number;
+        };
+        TimelineStatusData: {
+            from: components["schemas"]["TaskStatusData"];
+            to: components["schemas"]["TaskStatusData"];
         };
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
@@ -19180,6 +19305,12 @@ export interface components {
             /** Format: uuid */
             sector_id?: string | null;
             title?: string | null;
+        };
+        UpdateTaskCommentBody: {
+            /** @description The text the screen showed; another one now answers `conflict`. */
+            seen_text?: string | null;
+            /** @example A loja entrega na quarta */
+            text?: string;
         };
         UpdateTaskStepBody: {
             done?: boolean | null;
@@ -64063,6 +64194,263 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    tasks_task_comment_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The comment, up to 2,000 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterTaskCommentBody"];
+            };
+        };
+        responses: {
+            /** @description The comment, as in the task's timeline */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read` or `task:update`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid text (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_comment_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+                /** @description The comment's id */
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comment, as in the task's timeline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such comment in the task, or, with `task:read`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_comment_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+                /** @description The comment's id */
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The corrected text; only its author sends it */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTaskCommentBody"];
+            };
+        };
+        responses: {
+            /** @description The comment, as in the task's timeline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Someone else's comment, or a task he can no longer open (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such comment in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The comment was changed at the same time, or isn't what `seen_text` says (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid text (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     tasks_task_change_status: {
         parameters: {
             query?: never;
@@ -64477,6 +64865,83 @@ export interface operations {
             };
             /** @description Invalid text or position (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_timeline_list: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before. */
+                after?: string;
+                /** @example 30 */
+                limit?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task's comments, observations and changes of status, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTimelineBody"];
+                };
+            };
+            /** @description Malformed request, `after` or `limit` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read`, no such task in the company (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

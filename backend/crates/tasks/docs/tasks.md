@@ -112,6 +112,18 @@ A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to d
 - Steps don't depend on the task's status, and never keep it from being concluded: the screen warns how many are left.
 - Through the assistant, a right that comes from being the responsible or the requester also needs `task:update` in the connection's scope.
 
+## Comments and timeline
+
+A task has comments (`TaskComment`) and one timeline, which joins them with its observations and its changes of status (ADR 0054 D6).
+
+- **A comment** has only a `text` (required, up to 2,000 characters, line breaks kept), its author and its time; no situation is asked. A responsible or `task:update` writes it, on a task with any status. Only a logged-in person: an integration key gets 403.
+- **Only its author corrects it**, while he can still open the task, with no permission needed; it then has `edited_at`. The same text isn't a correction and writes nothing. Nobody removes a comment, not even the owner. `seen_text` (optional) is the text the screen showed: another one now answers 409 `conflict`. The audit keeps both texts.
+- **An event** (`TaskEvent`) is written in the transaction that inserts a task, also the one a finding opens, or changes its status; it is never changed or removed. An integration key's has no `changed_by`, answered as `integration: true`.
+- **Reading the timeline:** whoever gets the task, an integration key with `task:read` too. Newest first, by time, then kind, then id. Not the pages of the rest of the API, because entries arrive on top while someone reads: `limit` (30, at most 100) and `after`, with the `next_cursor` of the page before; another value is 400 `bad_request`.
+- An observation enters at its `created_at`, with its situation, its photos and videos not removed, and only the number of the task it opened: the title and the people of another task aren't in it. The people are answered as responsibles are, so an employee stays hidden from the assistant.
+- **Before the events existed:** the creation shows from `created_at` with no author, because only the requester was kept. A conclusion with no event shows its date only, with no author, while the task is concluded, placed at the end of that day in Brasília. The other old changes aren't shown.
+- Purchases and quotes aren't in it: the task's Cotações has their state.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
@@ -123,12 +135,13 @@ A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to d
 | update | owner or `task:update` | every field but `number`, `status`, `concluded_on`, `cancel_reason`, and `origin` |
 | change_status | see Status changes | |
 | summary | owner or `task:read` | see The month's summary |
+| comment: register, get, update; timeline | see Comments and timeline | a comment is answered as its entry of the timeline |
 | step: list, register, update, remove | see Steps | each one answers every step of the task, in order |
 | remove / purge | — | not exposed: a task is canceled, never deleted |
 
 ## Routes
 
-`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`, `GET` and `POST /tasks/{id}/steps` (201), `PATCH` and `DELETE /tasks/{id}/steps/{step_id}`. Every step route answers the task's whole list, `[{ id, text, position, done, done_by (as a responsible) | null, done_at, created_at }]`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
+`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`, `GET` and `POST /tasks/{id}/steps` (201), `PATCH` and `DELETE /tasks/{id}/steps/{step_id}`, `GET /tasks/{id}/timeline`, `POST /tasks/{id}/comments` (201), `GET` and `PATCH /tasks/{id}/comments/{comment_id}`. An entry of the timeline is `{ kind: comment|observation|status|created|concluded, id, at, author (as a responsible) | null, integration, comment: { text, edited_at, editable } | null, observation: { date, sector, point, text, situation, attachments: [{ id, kind }], opened_task: { id, number } | null } | null, status: { from, to } | null, concluded_on }`. Every step route answers the task's whole list, `[{ id, text, position, done, done_by (as a responsible) | null, done_at, created_at }]`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
 
 ## Errors
 
@@ -137,7 +150,7 @@ A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to d
 | `task_concluded` | 422 | Uma tarefa concluída não pode ser cancelada. Reabra a tarefa antes. | `change_status` from Concluída to Cancelada |
 | `task_step_limit` | 422 | A tarefa pode ter no máximo 50 passos. | the 51st step |
 
-A task or a step changed at the same time (its `version`) answers the kernel's 409 `conflict`.
+A task, a step or a comment changed at the same time (its `version`) answers the kernel's 409 `conflict`.
 
 ## Tables
 
@@ -145,6 +158,8 @@ A task or a step changed at the same time (its `version`) answers the kernel's 4
 |---|---|
 | `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
 | `tasks.task_responsibles` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; unique `(task_id, user_id)` (not partial: it serves every lookup by `task_id`), partial unique `(task_id, partner_id)`, index on `user_id`, partial index on `partner_id` (migration `20261108200000`; its down refuses while an employee row exists: fix forward) |
+| `tasks.task_comments` | the comments of a task; indexes `(task_id, created_at, id)` and on `company_id` |
+| `tasks.task_events` | the creation (`from_status` `NULL`) and the changes of status of a task, only inserted; indexes `(task_id, changed_at, id)` and on `company_id` |
 | `tasks.task_steps` | the steps of a task; index `(task_id, position)` and on `company_id`; `done_by` and `done_at` set together (`CHECK`) |
 | `tasks.task_sequences` | `company_id` (primary key) and its last number |
 

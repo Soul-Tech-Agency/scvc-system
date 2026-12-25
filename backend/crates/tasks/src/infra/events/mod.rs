@@ -26,6 +26,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::repositories::traits::task_comment_repository::TaskCommentRepository;
     use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
     use crate::application::repositories::traits::unit_of_work::{
         Changes, Stored, TaskToNumber, UnitOfWork,
@@ -36,6 +37,7 @@ mod tests {
     use crate::enterprise::entities::observation::{NewObservation, Observation};
     use crate::enterprise::entities::sector::{NewSector, Sector};
     use crate::enterprise::entities::task::{NewTask, UnnumberedTask};
+    use crate::enterprise::entities::task_comment::TaskComment;
     use crate::enterprise::entities::task_step::TaskStep;
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -45,6 +47,7 @@ mod tests {
     use crate::enterprise::value_objects::record_of::RecordOf;
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
     use crate::enterprise::value_objects::text::TASK_TITLE;
+    use crate::infra::database::task_comment_repository::PgTaskCommentRepository;
     use crate::infra::database::task_step_repository::PgTaskStepRepository;
     use crate::infra::database::testing::{actions, migrate};
     use crate::infra::database::unit_of_work::PgUnitOfWork;
@@ -119,6 +122,18 @@ mod tests {
             .await
             .unwrap();
         assert!(added);
+        let comment =
+            TaskComment::new(company_id, task_id, "Entrega na terça", Uuid::now_v7()).unwrap();
+        let action = ActionPerformed::new(
+            &actor,
+            "tasks.task_comment.register",
+            "task_comment",
+            comment.id(),
+        );
+        PgTaskCommentRepository::new(pool.clone())
+            .add(&comment, action)
+            .await
+            .unwrap();
     }
 
     async fn rows(pool: &PgPool, company_id: Uuid) -> i64 {
@@ -127,6 +142,8 @@ mod tests {
                   + (SELECT count(*) FROM tasks.sectors WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.tasks WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.task_steps WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.task_comments WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.task_events WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.observations WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.task_sequences WHERE company_id = $1)",
         )
@@ -157,7 +174,7 @@ mod tests {
         assert_eq!(subscriber.name(), "tasks.CompanyPurged");
         assert_eq!(storage.keys(), [kept_key]);
         assert_eq!(rows(&pool, purged).await, 0);
-        assert_eq!(rows(&pool, kept).await, 6);
+        assert_eq!(rows(&pool, kept).await, 8);
         let caretakers: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM tasks.sector_caretakers)
                   + (SELECT count(*) FROM tasks.task_responsibles)",
@@ -174,6 +191,8 @@ mod tests {
         assert_eq!(purges.len(), 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["observations"], 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["steps"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["comments"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["task_events"], 1);
         assert!(purges[0].personal_fields.is_empty());
     }
 }
