@@ -1281,6 +1281,7 @@ async fn editing_a_not_charged_settlement_is_refused_with_its_own_text() {
         .handle(
             &owner,
             UpdateSettlementRequest {
+                card_id: None,
                 id: settlement_id,
                 version: None,
                 account_id: None,

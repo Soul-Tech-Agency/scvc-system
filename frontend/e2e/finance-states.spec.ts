@@ -285,7 +285,7 @@ test.describe("Conta: the form", () => {
       finance({
         "POST /accounts": () => ({
           status: 409,
-          body: errorBody("account_name_in_use", "Já existe uma conta com este nome nesta companhia."),
+          body: errorBody("account_name_in_use", "Já existe uma conta ou um cartão com este nome nesta companhia."),
         }),
       }),
     );
@@ -295,7 +295,7 @@ test.describe("Conta: the form", () => {
     await page.getByRole("button", { name: "Cadastrar conta" }).click();
 
     const name = page.getByRole("textbox", { name: "Nome" });
-    await expect(name).toHaveAccessibleDescription(/Já existe uma conta com este nome nesta companhia\./);
+    await expect(name).toHaveAccessibleDescription(/Já existe uma conta ou um cartão com este nome nesta companhia\./);
     await expect(name).toBeFocused();
     await expectAccessible(page);
   });

@@ -59,7 +59,7 @@ async function openSettle(page: Page) {
 }
 
 async function pickOffered(page: Page, dialog: ReturnType<Page["getByRole"]>) {
-  await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+  await dialog.getByRole("combobox", { name: "Pagar com" }).click();
   await page.getByRole("option", { name: /Cartão SCVC/ }).click();
 }
 
@@ -77,7 +77,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
       }),
     );
     const dialog = await openSettle(page);
-    const select = dialog.getByRole("combobox", { name: "Pagar com a conta" });
+    const select = dialog.getByRole("combobox", { name: "Pagar com" });
     await expect(select).toContainText("Sicredi Principal");
     await select.click();
     const list = page.getByRole("listbox");
@@ -117,7 +117,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     const dialog = await openSettle(page);
     await pickOffered(page, dialog);
     await expect(dialog.getByText("Conta de outra companhia")).toBeVisible();
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await page.getByRole("option", { name: /Sicredi Principal/ }).click();
     await expect(dialog.getByText("Conta de outra companhia")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Dar baixa" }).click();
@@ -128,7 +128,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
   test("ordinary settlement unchanged: no offers → no group labels, no offered request", async ({ page }) => {
     const calls = await captureCalls(page, baseHandlers([ownerCompany, farmOwned], offered([])));
     const dialog = await openSettle(page);
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await expect(page.getByRole("option", { name: /Sicredi Principal/ })).toBeVisible();
     await expect(page.getByText("Desta companhia")).toHaveCount(0);
     void calls;
@@ -144,7 +144,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     );
     await page.goto(TITLE_PATH);
     const dialog = await openSettle(page);
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await expect(page.getByText("De outras companhias")).toBeVisible();
     void asked; void calls;
   });
@@ -155,7 +155,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     const calls = await mockApi(page, baseHandlers([memberOf(perms)], offered()));
     await page.goto(TITLE_PATH);
     const dialog = await openSettle(page);
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await expect(page.getByRole("option", { name: /Sicredi Principal/ })).toBeVisible();
     await expect(page.getByText("De outras companhias")).toHaveCount(0);
     expect(calls.filter((c) => c.includes("offered-accounts"))).toEqual([]);
@@ -169,7 +169,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
       }),
     );
     const dialog = await openSettle(page);
-    await dialog.getByRole("combobox", { name: "Pagar com a conta" }).click();
+    await dialog.getByRole("combobox", { name: "Pagar com" }).click();
     await expect(page.getByRole("listbox").getByText("Não foi possível carregar as contas de outras companhias.")).toBeVisible();
   });
 
@@ -221,7 +221,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     const trigger = page.getByRole("button", { name: "Dar baixa na parcela 1" });
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: /Dar baixa em/ });
-    const select = dialog.getByRole("combobox", { name: "Pagar com a conta" });
+    const select = dialog.getByRole("combobox", { name: "Pagar com" });
     await select.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("listbox").getByText("De outras companhias")).toBeVisible();

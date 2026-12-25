@@ -18,6 +18,13 @@ pub const NAME: TextRules = TextRules {
     too_long: "O nome deve ter no máximo 200 caracteres.",
 };
 
+pub const CARD_BRAND: TextRules = TextRules {
+    field: "brand",
+    missing: "Informe a bandeira do cartão.",
+    invalid: "A bandeira tem caracteres inválidos.",
+    too_long: "A bandeira deve ter no máximo 200 caracteres.",
+};
+
 pub const DESCRIPTION: TextRules = TextRules {
     field: "description",
     missing: "Informe a descrição.",

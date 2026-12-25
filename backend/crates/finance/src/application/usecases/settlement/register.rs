@@ -5,8 +5,8 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, settlement_json};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use super::{card_race, check_card, label_ids, settlement_json};
+use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
@@ -19,6 +19,7 @@ pub struct RegisterSettlementRequest {
     pub version: Option<i64>,
     pub installment_number: i16,
     pub account_id: Uuid,
+    pub card_id: Option<Uuid>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
@@ -66,6 +67,15 @@ impl RegisterSettlementUseCase {
             .find(actor.company_id(), request.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
+        if let Some(card_id) = request.card_id {
+            check_card(
+                &self.repositories,
+                actor.company_id(),
+                card_id,
+                account.id(),
+            )
+            .await?;
+        }
         let settlement = Settlement::new(SettlementDraft {
             company_id: actor.company_id(),
             title_id: title.id(),
@@ -88,22 +98,36 @@ impl RegisterSettlementUseCase {
             origin: TransactionOrigin::Settlement(settlement.id()),
         })?;
 
+        let mut after = json!({
+            "settlement": settlement_json(&settlement),
+            "transaction_id": transaction.id(),
+        });
+        if let Some(card_id) = request.card_id {
+            after["card_id"] = json!(card_id);
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.settlement.register",
             "settlement",
             settlement.id(),
         )
-        .after(json!({
-            "settlement": settlement_json(&settlement),
-            "transaction_id": transaction.id(),
-        }))
+        .after(after)
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        changes
+            .card_marks
+            .extend(request.card_id.map(|card_id| CardMark {
+                transaction_id: transaction.id(),
+                company_id: actor.company_id(),
+                account_id: account.id(),
+                card_id: Some(card_id),
+            }));
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(card_race)?;
 
         let labels = load_labels(
             &self.repositories,
@@ -131,6 +155,7 @@ mod tests {
 
     fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
         RegisterSettlementRequest {
+            card_id: None,
             title_id,
             version: None,
             installment_number: 1,

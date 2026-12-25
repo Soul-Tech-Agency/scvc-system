@@ -111,6 +111,12 @@ impl CompanyDataRepository for FakeFinance {
                 .count() as i64,
             shareholder_reference_prices: count!(state.shareholder_prices, company_id),
             shareholder_bill_marks: count!(state.shareholder_marks, company_id),
+            cards: count!(state.cards, company_id),
+            transaction_cards: state
+                .card_marks
+                .iter()
+                .filter(|mark| mark.company_id == company_id)
+                .count() as i64,
             ..CompanyFinanceCounts::default()
         })
     }

@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 76] = [
+const PURGE_ORDER: [&str; 78] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -60,6 +60,7 @@ const PURGE_ORDER: [&str; 76] = [
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
+    "DELETE FROM finance.transaction_cards WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
@@ -104,6 +105,7 @@ const PURGE_ORDER: [&str; 76] = [
     "DELETE FROM finance.board_prices WHERE company_id = $1",
     "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
+    "DELETE FROM finance.cards WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
     "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
@@ -256,7 +258,17 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let cards: (i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyFinanceCounts {
+            cards: cards.0,
+            transaction_cards: cards.1,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,
             service_contracts: service.0,

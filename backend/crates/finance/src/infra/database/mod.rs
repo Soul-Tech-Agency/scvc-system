@@ -3,6 +3,7 @@ pub mod allocations;
 pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
+pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
@@ -64,6 +65,7 @@ const FOREIGN_KEY_VIOLATION: &str = "23503";
 pub fn repositories(pool: &PgPool) -> Repositories {
     Repositories {
         accounts: Arc::new(account_repository::PgAccountRepository::new(pool.clone())),
+        cards: Arc::new(card_repository::PgCardRepository::new(pool.clone())),
         transactions: Arc::new(transaction_repository::PgTransactionRepository::new(
             pool.clone(),
         )),
@@ -167,6 +169,8 @@ fn conflict(table: &str) -> RepositoryError {
 mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
+#[cfg(test)]
+mod card_tests;
 #[cfg(test)]
 mod competence_tests;
 #[cfg(test)]

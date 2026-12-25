@@ -113,6 +113,11 @@ impl PurgeCompanyFinanceUseCase {
                 "shareholder_bill_marks".to_string(),
                 json!(counts.shareholder_bill_marks),
             );
+            fields.insert("cards".to_string(), json!(counts.cards));
+            fields.insert(
+                "transaction_cards".to_string(),
+                json!(counts.transaction_cards),
+            );
         }
         let action = ActionPerformed::new(
             actor,

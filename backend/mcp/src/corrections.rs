@@ -22,6 +22,7 @@ pub const ACCOUNT_UPDATE: &str = "finance_account_update";
 const NO_PAYEE: &str = "Sem favorecido";
 const CORRECTS: &str = "Corrige a baixa da ";
 const NO_PLANTING: &str = "nenhum";
+const NO_CARD: &str = "nenhum";
 /// Names the title of a correction in its bound summary, so `apply_confirmed`
 /// can stop the later items of a title whose earlier item was not applied.
 const TITLE_KEY: &str = "Id da conta a pagar/receber: ";
@@ -51,7 +52,7 @@ pub struct Batch {
     opens: HashMap<(Uuid, i64), i64>,
     bound: HashSet<Uuid>,
     settlements: HashSet<Uuid>,
-    names: HashMap<Uuid, String>,
+    names: HashMap<(String, Uuid), String>,
     balances: Vec<(Option<Uuid>, String, i64)>,
     items: usize,
     due: usize,
@@ -186,6 +187,7 @@ fn direction_of(title: &Value) -> i64 {
 fn changed<'a>(body: &'a Value, before: &Value, key: &str) -> Option<&'a Value> {
     body.get(key)
         .filter(|value| !value.is_null() && *value != &before[key])
+        .filter(|value| uuid_of(value).is_none_or(|id| uuid_of(&before[key]) != Some(id)))
 }
 
 impl Assistant {
@@ -213,14 +215,28 @@ impl Assistant {
         batch: &mut Batch,
         id: &Value,
     ) -> Result<String, ToolFailure> {
-        let path = record_path("accounts", id)?;
+        self.batch_name(identity, employees, batch, "accounts", id)
+            .await
+    }
+
+    /// A record's name, read once per batch.
+    async fn batch_name(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        collection: &str,
+        id: &Value,
+    ) -> Result<String, ToolFailure> {
+        let path = record_path(collection, id)?;
         let id = uuid_of(id).ok_or_else(|| ToolFailure::new("Identificador inválido."))?;
-        if let Some(name) = batch.names.get(&id) {
+        let key = (collection.to_owned(), id);
+        if let Some(name) = batch.names.get(&key) {
             return Ok(name.clone());
         }
-        let account = self.record(identity, employees, &path).await?;
-        let name = clean(&account["name"]);
-        batch.names.insert(id, name.clone());
+        let record = self.record(identity, employees, &path).await?;
+        let name = clean(&record["name"]);
+        batch.names.insert(key, name.clone());
         Ok(name)
     }
 
@@ -270,6 +286,14 @@ impl Assistant {
             brl(amount),
             date(&body["settled_on"])
         )];
+        let card = match body.get("card_id").filter(|id| !id.is_null()) {
+            Some(id) => Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            ),
+            None => None,
+        };
+        lines.extend(card.iter().map(|card| format!("Cartão: {card}")));
         lines.extend(salary_line(SETTLEMENT_REGISTER, &title, open, open_after).map(str::to_owned));
         if body["settled_on"] == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));
@@ -296,6 +320,7 @@ impl Assistant {
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account,
+                "card": card,
                 "open_after": open_after,
             }),
             amount: Some(amount),
@@ -353,6 +378,19 @@ impl Assistant {
             Some(id) => self.account_name(identity, employees, batch, id).await?,
             None => saved_account.clone(),
         };
+        let saved_card = saved["card"]["id"]
+            .is_string()
+            .then(|| clean(&saved["card"]["name"]));
+        let card = match body.get("card_id") {
+            Some(Value::Null) => None,
+            Some(id) if key_of(id) == key_of(&saved["card"]["id"]) => saved_card.clone(),
+            Some(id) => Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            ),
+            None if changed(body, saved, "account_id").is_some() => None,
+            None => saved_card.clone(),
+        };
         let partner = partner_of(&title);
         let mut lines = vec![format!(
             "{CORRECTS}parcela {number} de {partner} ({})",
@@ -367,6 +405,14 @@ impl Assistant {
         }
         if changed(body, saved, "account_id").is_some() {
             lines.push(format!("  Conta: {saved_account} → {account}"));
+        }
+        if card != saved_card {
+            let shown = |card: &Option<String>| card.clone().unwrap_or(NO_CARD.to_owned());
+            lines.push(format!(
+                "  Cartão: {} → {}",
+                shown(&saved_card),
+                shown(&card)
+            ));
         }
         for (key, label) in [
             ("amount", "Valor"),
@@ -425,6 +471,7 @@ impl Assistant {
                 "installment_open": open,
                 "settled_on": { "before": saved["settled_on"], "after": settled_on },
                 "account": { "before": saved_account, "after": account },
+                "card": { "before": saved_card, "after": card },
                 "settled": { "before": saved["amount"], "after": amount },
                 "interest": { "before": saved["interest"], "after": interest },
                 "discount": { "before": saved["discount"], "after": discount },

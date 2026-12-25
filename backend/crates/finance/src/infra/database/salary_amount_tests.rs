@@ -183,6 +183,7 @@ impl Pg {
             .handle(
                 &self.owner,
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id,
                     version,
                     installment_number: 1,
