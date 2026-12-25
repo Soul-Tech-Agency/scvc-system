@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { DocumentFont, PlainInline, SignatureLine, Spacing } from "../../api/types";
 import type { ChipCatalog } from "../../lib/catalog";
 import { FOOTER_COMPANY_LABELS, PRESETS, type Design } from "../../lib/design";
-import styles from "./page-surface.module.css";
+import "./page-surface.css";
 import { DOCUMENT_FONTS, useDocumentFont } from "./use-document-font";
 
 export const SURFACE_TEXTS = {
@@ -27,7 +27,7 @@ export const SURFACE_TEXTS = {
 export type SurfaceZoom = "fit" | "100" | "150";
 export type SurfacePart = "header" | "footer";
 
-const ZOOM_CLASS: Record<SurfaceZoom, string> = { fit: styles.fit, "100": styles.full, "150": styles.large };
+const ZOOM_CLASS: Record<SurfaceZoom, string> = { fit: "document-fit", "100": "document-full", "150": "document-large" };
 
 const METRICS: Record<DocumentFont, { cap: number; rise: number }> = {
   dejavu_sans: { cap: 0.76, rise: 0.692 },
@@ -136,16 +136,16 @@ export function PageSurface({
     "--factor": factor,
   } as CSSProperties;
   const part = { disabled: locked, onSelect, onCard, onText };
-  const absent = cn(styles.absent, "flex items-center justify-center gap-1 border border-dashed border-current opacity-80");
+  const absent = cn("document-absent", "flex items-center justify-center gap-1 border border-dashed border-current opacity-80");
   const footerLines = footer
     ? [footer.company.map((item) => `[${FOOTER_COMPANY_LABELS[item]}]`).join(" · "), footer.text ?? ""].filter((line) => line !== "")
     : [];
 
   return (
-    <div className={cn(styles.region, "relative min-w-0 overflow-x-auto")} aria-busy={font.ready ? undefined : "true"}>
+    <div className={cn("document-region", "relative min-w-0 overflow-x-auto")} aria-busy={font.ready ? undefined : "true"}>
       {font.failed ? <ErrorState title={SURFACE_TEXTS.fontFailed} onRetry={font.retry} /> : null}
       {font.ready || font.failed ? null : (
-        <div className={cn(styles.fit, "absolute inset-x-0 top-0 mx-auto flex flex-col gap-3 bg-paper p-8")} data-testid="sheet-loading">
+        <div className={cn("document-fit", "absolute inset-x-0 top-0 mx-auto flex flex-col gap-3 bg-paper p-8")} data-testid="sheet-loading">
           {Array.from({ length: 10 }, (_, index) => (
             <Skeleton key={index} className="h-4" />
           ))}
@@ -154,7 +154,7 @@ export function PageSurface({
       <div
         data-sheet=""
         style={variables}
-        className={cn(styles.sheet, ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && "invisible")}
+        className={cn("document-sheet", ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && "invisible")}
       >
         {header ? (
           <Part
@@ -162,29 +162,29 @@ export function PageSurface({
             part="header"
             selected={selected === "header"}
             label={`${SURFACE_TEXTS.header}: ${header.title.trim() || SURFACE_TEXTS.untitled}`}
-            className={cn(styles.header, styles.filledHeader)}
+            className="document-header document-header-filled"
           >
-            <span className={cn(styles.title, "block")}>{header.title.trim() || SURFACE_TEXTS.untitled}</span>
-            {header.subtitle ? <span className={cn(styles.subtitle, "block")}>{header.subtitle}</span> : null}
+            <span className={cn("document-title", "block")}>{header.title.trim() || SURFACE_TEXTS.untitled}</span>
+            {header.subtitle ? <span className={cn("document-subtitle", "block")}>{header.subtitle}</span> : null}
           </Part>
         ) : locked ? null : (
-          <Part {...part} part="header" selected={selected === "header"} label={SURFACE_TEXTS.addHeader} className={cn(styles.header, absent)}>
+          <Part {...part} part="header" selected={selected === "header"} label={SURFACE_TEXTS.addHeader} className={cn("document-header", absent)}>
             <Plus aria-hidden="true" className="size-4" />
             {SURFACE_TEXTS.addHeader}
           </Part>
         )}
-        <div className={cn(styles.body, style.section === "ruled" && styles.ruled, style.section === "boxed" && styles.boxed, dimmed && styles.dimmed)}>{children}</div>
+        <div className={cn("document-body", style.section === "ruled" && "document-ruled", style.section === "boxed" && "document-boxed", dimmed && "document-dimmed")}>{children}</div>
         {signatures ? (
-          <div role="group" aria-label={SURFACE_TEXTS.signatures} className={cn(styles.signatures, "grid auto-cols-fr grid-flow-col text-center")}>
+          <div role="group" aria-label={SURFACE_TEXTS.signatures} className={cn("document-signatures", "grid auto-cols-fr grid-flow-col text-center")}>
             {signatures.lines.map((line, index) => (
-              <div key={index} className={styles.signature}>
+              <div key={index} className="document-signature">
                 <p className="font-bold">{plainText(line.label, chips)}</p>
-                <p className={styles.caption}>{plainText(line.caption, chips)}</p>
+                <p className="document-caption">{plainText(line.caption, chips)}</p>
               </div>
             ))}
           </div>
         ) : null}
-        <div className={cn(styles.footer, "mt-auto")}>
+        <div className={cn("document-footer", "mt-auto")}>
           {footer ? (
             <Part {...part} part="footer" selected={selected === "footer"} label={`${SURFACE_TEXTS.footer}: ${footerLines.join(". ")}`}>
               {footerLines.map((line, index) => (
