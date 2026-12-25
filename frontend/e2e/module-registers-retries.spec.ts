@@ -3,6 +3,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 import { PARTNER_CONTRACT_ID, aPartnerContract } from "@/features/finance/partner-contracts/test/factories";
 import { aMovement, aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
 
+import { nextNumberReads } from "./finance-brokerage-world";
 import { SHORT, baseHandlers, worldOf } from "./finance-commerce-world";
 import { serviceHandlers, serviceState } from "./finance-service-contracts-world";
 import { HARVEST_RECORD_ID, application, farmOwner, farming } from "./farming-mock";
@@ -157,7 +158,7 @@ const commerce = worldOf(SHORT);
 const service = serviceState();
 const trading = baseHandlers(commerce, {
   ...serviceHandlers(service),
-  "GET /contracts/next-number": () => ({ status: 200, body: { data: { number: "012/2026" } } }),
+  ...nextNumberReads(commerce, "012/2026"),
   "GET /input-purchases": () => ({ status: 200, body: pageOf([]) }),
   "GET /partner-contracts": () => ({ status: 200, body: pageOf([]) }),
   "GET /partner-contracts/next-number": () => ({ status: 200, body: { data: { number: "004/2026" } } }),

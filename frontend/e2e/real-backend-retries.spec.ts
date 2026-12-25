@@ -373,7 +373,7 @@ test("the comprovante of a baixa whose answer was lost goes once, to the baixa s
         mimeType: "application/pdf",
         buffer: Buffer.from(`%PDF-1.4\n${randomUUID()}\n`),
       });
-    await expect(dialog.getByText("pix.pdf")).toBeVisible();
+    await expect(dialog.getByText("pix.pdf", { exact: true })).toBeVisible();
     return submit;
   };
   await open(page, `/financeiro/contas-a-pagar/${titleId}`);
