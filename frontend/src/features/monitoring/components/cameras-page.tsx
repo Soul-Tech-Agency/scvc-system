@@ -55,7 +55,7 @@ function SkeletonTiles() {
   return (
     <ul aria-hidden="true" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       {[0, 1, 2].map((index) => (
-        <li key={index} className={index === 2 ? "flex flex-col gap-3 rounded-lg border p-4 max-sm:hidden" : "flex flex-col gap-3 rounded-lg border p-4"}>
+        <li key={index} className={index === 2 ? "flex flex-col gap-3 surface p-4 max-sm:hidden" : "flex flex-col gap-3 surface p-4"}>
           <Skeleton className="h-5 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-5 w-20" />
@@ -82,7 +82,7 @@ function CamerasGrid() {
 
   const data = cameras.data;
   const stale = data !== undefined && streak >= FAILURES_BEFORE_ERROR;
-  const primary = access.create ? <CreateCameraLink className="max-sm:h-11 max-sm:w-full" /> : null;
+  const primary = access.create ? <CreateCameraLink className="max-sm:w-full" /> : null;
   const refetch = () => void cameras.refetch();
 
   let body;
@@ -97,7 +97,7 @@ function CamerasGrid() {
         headingLevel={2}
         title={CAMERAS_TEXTS.emptyTitle}
         description={access.create ? CAMERAS_TEXTS.emptyCreate : CAMERAS_TEXTS.emptyRead}
-        action={access.create ? <CreateCameraLink className="max-sm:h-11 max-sm:w-full" /> : null}
+        action={access.create ? <CreateCameraLink className="max-sm:w-full" /> : null}
       />
     );
   } else {

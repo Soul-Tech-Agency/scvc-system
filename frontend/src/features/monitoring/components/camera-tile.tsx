@@ -114,7 +114,7 @@ export function CameraTile({
   const notices = tileNotices(camera);
   const menu = <TileMenu camera={camera} access={access} onRotate={onRotate} onRemove={onRemove} />;
   return (
-    <li className="flex flex-col gap-3 rounded-lg border p-4">
+    <li className="flex flex-col gap-3 surface p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-base font-semibold">
@@ -146,7 +146,7 @@ export function CameraTile({
       ) : null}
       <div className="mt-auto flex items-center gap-2">
         {access.watch ? (
-          <Button asChild variant="outline" className="h-11 flex-1 md:h-9">
+          <Button asChild variant="outline" className="flex-1">
             <Link href={cameraHref(camera.id)} aria-label={TILE_TEXTS.watchName(camera.name)}>
               <Play aria-hidden="true" data-icon="inline-start" />
               {TILE_TEXTS.watch}

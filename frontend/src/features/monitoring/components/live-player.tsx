@@ -315,7 +315,6 @@ export function LivePlayer({
                 type="button"
                 variant="secondary"
                 autoFocus={reconnectPressed}
-                className="max-sm:h-11"
                 onClick={() => {
                   setReconnectPressed(true);
                   controller.reconnect();

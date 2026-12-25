@@ -110,7 +110,7 @@ function KeyReveal({ created, onDone }: { created: CreatedKey; onDone: () => voi
           type="button"
           variant="outline"
           data-autofocus=""
-          className="max-sm:h-11 max-sm:w-full sm:self-start"
+          className="max-sm:w-full sm:self-start"
           onClick={() => void copy()}
         >
           {copied ? (
@@ -140,7 +140,7 @@ function KeyReveal({ created, onDone }: { created: CreatedKey; onDone: () => voi
         </label>
       </div>
       <DialogFooter>
-        <Button type="button" disabled={!saved} className="max-sm:h-11 max-sm:w-full" onClick={onDone}>
+        <Button type="button" disabled={!saved} className="max-sm:w-full" onClick={onDone}>
           {DONE_LABEL}
         </Button>
       </DialogFooter>

@@ -212,7 +212,6 @@ function Decide({ approval, id }: { approval: Approval; id: string }) {
               pending={refuse.isPending}
               pendingLabel="Recusando…"
               disabled={busy}
-              className="max-sm:h-11"
               onClick={() => setRefusing(true)}
             >
               Recusar
@@ -222,7 +221,6 @@ function Decide({ approval, id }: { approval: Approval; id: string }) {
               pending={approve.isPending}
               pendingLabel="Aprovando…"
               disabled={busy || !online}
-              className="max-sm:h-11"
               onClick={() => void handleApprove()}
             >
               Aprovar

@@ -368,7 +368,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
             disabled={issueDisabled}
             aria-describedby={issueDisabled ? reasonId : undefined}
             onClick={() => setIssuing(true)}
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
           >
             {OPERATION_INVOICES_TEXTS.issue}
           </Button>
@@ -382,7 +382,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
             <span />
           )}
           {canCreate ? (
-            <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+            <Button asChild variant="outline" className="max-md:w-full">
               <Link href={attachHref(operation, operationId, pathname)}>
                 {OPERATION_INVOICES_TEXTS.attach}
               </Link>
