@@ -116,11 +116,8 @@ test.describe("The page always reaches the sign-in when the session ends", () =>
     await expect(page.getByText(LOST_TEXT)).toBeVisible();
     expect(arrivals).toHaveLength(1);
     expect(late).toEqual([]);
-    expect(
-      await page.evaluate(() =>
-        Object.entries(window.localStorage).some(([key, value]) => key.startsWith("rascunho:") && value.includes("500")),
-      ),
-    ).toBe(true);
+    const drafts = await page.evaluate(() => Object.entries(window.sessionStorage).filter(([key]) => key.startsWith("rascunho:")));
+    expect(JSON.stringify(drafts)).toContain("500");
   });
 
   test("from a list whose page is still going to the address", async ({ page }) => {
