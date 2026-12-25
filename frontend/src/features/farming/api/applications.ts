@@ -1,12 +1,15 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 import { applicationKeys, plantingCostKeys, type ApplicationListParams } from "./keys";
+
+export const REGISTER_APPLICATION_PATH = "/field-applications";
 
 export type Application = components["schemas"]["ApplicationData"];
 export type ApplicationItem = components["schemas"]["ApplicationItemData"];
@@ -22,8 +25,17 @@ export async function fetchApplication(id: string, signal?: AbortSignal): Promis
   return dataOf(await api.GET("/field-applications/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function registerApplication(body: RegisterApplicationBody): Promise<Application> {
-  return dataOf(await api.POST("/field-applications", { body })).data;
+export async function registerApplication(
+  body: RegisterApplicationBody,
+  key: string,
+  companyId?: string,
+): Promise<{ application: Application; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_APPLICATION_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { application: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function resendApplication(id: string): Promise<Application> {
@@ -83,12 +95,18 @@ export function useCancelApplication() {
 
 export function useRegisterApplication() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_APPLICATION_PATH);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: applicationKeys.lists() });
   return useMutation({
-    mutationFn: registerApplication,
-    onSuccess: (application) => {
-      queryClient.setQueryData(applicationKeys.detail(application.id), application);
-      return queryClient.invalidateQueries({ queryKey: applicationKeys.lists() });
+    mutationFn: ({ answerLost, ...body }: RegisterApplicationBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerApplication(body, key, companyId), answerLost)),
+    onSuccess: ({ application, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(applicationKeys.detail(application.id), application);
+      return refresh();
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }

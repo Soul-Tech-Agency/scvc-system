@@ -5,11 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -32,8 +33,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -41,9 +51,11 @@ import { todayInBrasilia } from "@/lib/period";
 import { harvestKeys, harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingKeys, plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useThrottledValue } from "@/lib/use-throttled-value";
 
 import {
+  REGISTER_HARVEST_RECORD_PATH,
   harvestRecordQueryOptions,
   useRegisterHarvestRecord,
   useUpdateHarvestRecord,
@@ -111,6 +123,7 @@ const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
     not_found: "none",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -283,6 +296,11 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
     defaultValues: defaultsOf(today, preset, safra),
   });
   const register = useRegisterHarvestRecord();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [repeatAnother, setRepeatAnother] = useState(false);
+  const cleared = useRef("");
   const [missing, setMissing] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
@@ -316,8 +334,10 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
 
   const onSubmit = async (valid: HarvestRecordFormValues, context: StepSubmitContext) => {
     setMissing(null);
+    let alreadySaved: boolean;
     try {
-      await register.mutateAsync({
+      ({ alreadySaved } = await register.mutateAsync({
+        answerLost: answerLost.current,
         planting_id: valid.planting_id,
         harvested_on: valid.harvested_on,
         net_grams: valid.net_grams,
@@ -325,18 +345,33 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
         ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
         ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
         ...(valid.notes ? { notes: valid.notes } : {}),
-      });
+      }));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
       }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
-    notify.success(HARVEST_FORM_TEXTS.done);
-    if (!context.another) {
+    answerLost.current = false;
+    setRepeatAnother(false);
+    outcome.saved(alreadySaved, HARVEST_FORM_TEXTS.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(FARMING_PATHS.harvestRecords);
+      return;
+    }
+    if (!context.another && !repeatAnother) {
       router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords);
       return;
     }
+    cleared.current = HARVEST_FORM_TEXTS.anotherAnnouncement.replace(
+      HARVEST_FORM_TEXTS.done,
+      alreadySaved ? ALREADY_SAVED_MESSAGE : HARVEST_FORM_TEXTS.done,
+    );
     form.reset({ ...form.getValues(), ticketCode: "", netWeight: null, finalWeight: null, notes: "" });
     window.setTimeout(() => form.setFocus("ticketCode"), 0);
   };
@@ -438,6 +473,14 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
       fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
       render: () => (
         <>
+          <EarlierRecordActions
+            href={FARMING_PATHS.harvestRecords}
+            label="Ver colheitas"
+            onRegisterAsNew={() => {
+              renewKey();
+              answerLost.current = false;
+            }}
+          />
           {contextLine ? <p className="text-sm text-muted-foreground">{contextLine}</p> : null}
           <CargoFields form={form} />
         </>
@@ -477,8 +520,9 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
         another={{
           label: HARVEST_FORM_TEXTS.another,
           pendingLabel: HARVEST_FORM_TEXTS.pending,
-          announcement: HARVEST_FORM_TEXTS.anotherAnnouncement,
+          announcement: () => cleared.current,
         }}
+        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={preset !== null || presetLoading}
         submitDisabled={blockers.length > 0 || presetLoading}
       />
@@ -524,7 +568,8 @@ function CreateLoader() {
 
 export function HarvestRecordCreatePage() {
   const canCreate = useCan("field_harvest:create");
-  return canCreate ? <CreateLoader /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <CreateLoader key={companyId} /> : <ForbiddenState />;
 }
 
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {

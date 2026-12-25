@@ -115,10 +115,23 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Submitting | "Registrando…" or "Salvando…" on the button; the step disabled |
 | Not found (edit) | the not-found state (6.7), "Voltar para colheitas" |
 | Read-only (edit without `field_harvest:update`) | `LabeledValue`s, `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", only "Voltar" (and "Remover colheita" for a member with `field_harvest:delete`) |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver colheitas", in another tab, and the button "Registrar como novo"; what was typed stays |
 | Restored draft | the notice of 6.20 |
 | No permission | `ForbiddenState` |
 | Not available (grain merchant) | `NotAvailableState` |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/harvest-records`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- "Registrar como novo" after "Registrar e adicionar outra carga" clears the form for another, opened on step 1; otherwise it goes to the colheitas, or to the plantio it was opened from.
+- Only registering takes a key; saving a change of a colheita keeps its answers.
+- A repeated one after "Registrar e adicionar outra carga" says "Este registro já tinha sido salvo. Nada foi duplicado. Formulário limpo para a próxima carga."
+- After a lost answer or an earlier record the colheitas, the costs of the plantios and the comparison are read again.
 
 ## Responsive
 
@@ -130,6 +143,7 @@ As described under Layout. 360 px: one column, 44 px fields, the sticky bar; the
 - The line "Descontos… Peso final…" is polite live text. The step change announces "Etapa 2 de 2: A carga" (6.20).
 - After "Registrar e adicionar outra carga" focus lands on "Código do ticket" and a polite status says "Colheita registrada. Formulário limpo para a próxima carga. Etapa 2 de 2."
 - The context line of step 2 is text before the first field, so a screen reader reads it with the step's `h2`.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver colheitas" says that it opens in another tab.
 
 ## Acceptance criteria covered
 
