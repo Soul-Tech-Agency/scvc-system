@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderPage } from "@/features/finance/test/helpers";
@@ -14,6 +15,7 @@ import { ACCOUNT_ID, MONTH, aMonthDetail } from "../test/factories";
 import { closeHttp } from "../test/serve";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
+import { ReopenAccountDialog, ReopenMonthDialog } from "./reopen-dialogs";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -30,7 +32,7 @@ beforeEach(() => {
   act(() => setActiveCompanyId("company-1"));
 });
 
-describe("the company of a closing", () => {
+describe("the company of a closing or a reopening", () => {
   it("closes the account in the company of the dialog after another one becomes active", async () => {
     const companies: (string | null)[] = [];
     server.use(
@@ -81,6 +83,33 @@ describe("the company of a closing", () => {
     act(() => setActiveCompanyId("company-2"));
     await userEvent.click(button);
     await waitFor(() => expect(companies).toEqual(["company-1"]));
+  });
+
+  it("reopens the account and the month in the company of the dialog after another one becomes active", async () => {
+    const companies: (string | null)[] = [];
+    server.use(
+      closeHttp.post("/accounts/{id}/period-closes/{month}/reopen", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: { account_months: [MONTH], company_months: [] } });
+      }),
+      closeHttp.post("/period-closes/months/{month}/reopen", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: aMonthDetail() });
+      }),
+    );
+    const reopening = { ...common, closedAt: null, closedByName: null, preview: null, ownerCount: 1, onReopened: () => undefined };
+    const reopen = async (dialog: ReactElement, button: string) => {
+      act(() => setActiveCompanyId("company-1"));
+      const { unmount } = renderPage(dialog);
+      await userEvent.type(await screen.findByRole("textbox"), "Nota atrasada de julho.");
+      act(() => setActiveCompanyId("company-2"));
+      await userEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(companies.at(-1)).toBe("company-1"));
+      unmount();
+    };
+    await reopen(<ReopenAccountDialog {...reopening} accountId={ACCOUNT_ID} accountName="Conta Exemplo" />, "Reabrir conta");
+    await reopen(<ReopenMonthDialog {...reopening} />, "Reabrir mês");
+    expect(companies).toEqual(["company-1", "company-1"]);
   });
 
   it("keeps the month on the screen when the closed one is of another company", async () => {

@@ -146,11 +146,15 @@ export async function closeAccount(
   ).data;
 }
 
-export async function reopenAccount({ accountId, month, reason }: AccountMonth & { reason: string }): Promise<ReopenedMonths> {
+export async function reopenAccount(
+  { accountId, month, reason }: AccountMonth & { reason: string },
+  companyId?: string,
+): Promise<ReopenedMonths> {
   return dataOf(
     await api.POST("/accounts/{id}/period-closes/{month}/reopen", {
       params: { path: { id: accountId, month } },
       body: { reason },
+      headers: companyHeaders(companyId),
     }),
   ).data;
 }
@@ -164,9 +168,16 @@ export async function closeMonth(month: string, companyId?: string): Promise<Mon
   ).data;
 }
 
-export async function reopenMonth({ month, reason }: { month: string; reason: string }): Promise<MonthDetail | null> {
+export async function reopenMonth(
+  { month, reason }: { month: string; reason: string },
+  companyId?: string,
+): Promise<MonthDetail | null> {
   return dataOf(
-    await api.POST("/period-closes/months/{month}/reopen", { params: { path: { month } }, body: { reason } }),
+    await api.POST("/period-closes/months/{month}/reopen", {
+      params: { path: { month } },
+      body: { reason },
+      headers: companyHeaders(companyId),
+    }),
   ).data;
 }
 
@@ -305,11 +316,11 @@ export function useCloseAccount(companyId?: string) {
   });
 }
 
-export function useReopenAccount() {
+export function useReopenAccount(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
-    mutationFn: reopenAccount,
+    mutationFn: (input: Parameters<typeof reopenAccount>[0]) => reopenAccount(input, companyId),
     onSuccess: () => refreshEverything(queryClient),
   });
 }
@@ -344,8 +355,12 @@ export function useCloseMonthAction(companyId?: string) {
   return useMonthWrite((month: string) => closeMonth(month, companyId), (month) => month, companyId);
 }
 
-export function useReopenMonth() {
-  return useMonthWrite(reopenMonth, ({ month }) => month);
+export function useReopenMonth(companyId?: string) {
+  return useMonthWrite(
+    (input: Parameters<typeof reopenMonth>[0]) => reopenMonth(input, companyId),
+    ({ month }) => month,
+    companyId,
+  );
 }
 
 export function useSaveCloseSettings() {

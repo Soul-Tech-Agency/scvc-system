@@ -59,7 +59,7 @@ Buttons: "Cancelar" and "Fechar conta"; pending "Fechando…". Success toasts: "
 
 The dialog is opened only when the screen's pre-check passes (the button in the page is disabled with its reason otherwise, `reconciliation.md`); the API's `period_not_reconciled` and `period_close_order` still show as an `Alert` in the dialog ("Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") · "O saldo do sistema difere do extrato em {valor}." · "Feche {mm/aaaa} desta conta antes." with the link "Ir para {mm/aaaa}"). For an account without statement the counted balance is typed on the page (not here) and sent with the close: `counted_balance_cents`.
 
-Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_cents? }` (`finance_account_period_close`; AC-11, AC-12). Closing an account and closing a month carry the company that was active when the dialog opened (`X-Company-Id`).
+Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_cents? }` (`finance_account_period_close`; AC-11, AC-12). Closing or reopening an account or a month carries the company that was active when the dialog opened (`X-Company-Id`).
 
 ## 3. ReopenAccountDialog: Reabrir a conta
 
