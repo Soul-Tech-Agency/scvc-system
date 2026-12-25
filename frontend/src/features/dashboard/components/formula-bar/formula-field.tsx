@@ -46,7 +46,7 @@ type FieldProps = {
 };
 
 const FIGURE_CLASS =
-  "mx-px inline rounded-sm border bg-accent px-1.5 text-accent-foreground wrap-anywhere [&.ProseMirror-selectednode]:ring-2 [&.ProseMirror-selectednode]:ring-ring";
+  "mx-px inline-block max-w-full rounded-sm border border-input bg-accent px-1.5 text-accent-foreground wrap-anywhere dark:bg-background [&.ProseMirror-selectednode]:ring-2 [&.ProseMirror-selectednode]:ring-ring";
 const errorKey = new PluginKey<Place>("formula-error");
 
 class FigureView implements NodeView {
@@ -185,7 +185,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
       },
       attributes: () => {
         const attributes: Record<string, string> = {
-          class: "min-h-7 whitespace-pre-wrap break-words outline-none",
+          class: "min-h-7 whitespace-pre-wrap break-words outline-none [&_.ProseMirror-separator]:inline!",
           autocapitalize: "off",
           autocorrect: "off",
           spellcheck: "false",
