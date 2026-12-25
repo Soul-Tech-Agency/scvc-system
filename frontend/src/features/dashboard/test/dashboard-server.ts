@@ -5,10 +5,10 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { components, paths } from "@/lib/api/schema";
-import type { ChartData, ChartValue } from "../api/chart-types";
+import type { ChartValue } from "../api/chart-types";
 import type { Card, CardValue, Catalog, Dashboard, LayoutCard, LayoutInput } from "../api/types";
 import { MAX_CARDS } from "../lib/limits";
-import { aChartValue, aHistory, SAMPLE_BARS, SAMPLE_CHARTS } from "./chart-factories";
+import { aHistory, aSampleValue } from "./chart-factories";
 import { aCatalog, aValue } from "./dashboard-factories";
 
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
@@ -44,8 +44,7 @@ const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no 
 
 function sampleChart(card: ChartInput): ChartValue {
   if (card.kind !== "chart") return aHistory("182340.55", "170000.00", { difference: "12340.55" });
-  const samples: Record<string, ChartData> = { ...SAMPLE_CHARTS, ...SAMPLE_BARS };
-  return aChartValue(samples[card.ready.chart]);
+  return aSampleValue(card.ready.chart);
 }
 
 function storedModel(card: LayoutCard | undefined): string | undefined {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
-import { aChartCard, aChartValue, catalogWithCharts, SAMPLE_BARS, SAMPLE_CHARTS } from "@/features/dashboard/test/chart-factories";
+import { aChartCard, aSampleValue, catalogWithCharts } from "@/features/dashboard/test/chart-factories";
 import {
   aCard,
   aCatalog,
@@ -113,7 +113,7 @@ function chartHandlers(asked: string[]): Handlers {
       return {
         status: 200,
         body: {
-          data: { ...aChartValue({ ...SAMPLE_CHARTS, ...SAMPLE_BARS }[id]), id: card?.id },
+          data: { ...aSampleValue(id), id: card?.id },
           meta: { version: 1, evaluated_at: "2026-12-24T17:30:00Z" },
         },
       };

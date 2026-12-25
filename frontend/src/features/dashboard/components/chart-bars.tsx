@@ -3,9 +3,9 @@
 import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
-import type { BarsChart, ChartCard } from "../api/chart-types";
-import { rangeOf } from "../lib/chart-scale";
-import { barName, chartSentence, periodText, restName } from "../lib/chart-text";
+import type { BarsChart, ChartCard, FigureStyle } from "../api/chart-types";
+import { MONEY, rangeOf } from "../lib/chart-scale";
+import { barName, chartSentence, chosenWords, periodText, restName, withoutPriceText } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import { CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
@@ -24,18 +24,34 @@ function rowsOf(card: ChartCard, { bars, rest }: BarsChart): Row[] {
 }
 
 export function PeriodLine({ card, chart }: Pick<DrawnBars, "card" | "chart">) {
-  const period = periodText(card, chart);
-  return period ? <ChartLine>{period}</ChartLine> : null;
+  const words = [...chosenWords(card, chart.chosen), periodText(card, chart)].filter(Boolean);
+  return words.length > 0 ? <ChartLine>{words.join(" · ")}</ChartLine> : null;
+}
+
+function WithoutPrice({ chart, clamps = false }: Pick<DrawnBars, "chart"> & { clamps?: boolean }) {
+  const text = withoutPriceText(chart);
+  if (!text) return null;
+  return (
+    <p
+      data-card-item=""
+      data-card-clamp={clamps ? "" : undefined}
+      className={cn("text-sm wrap-anywhere text-muted-foreground", clamps && "text-xs lg:line-clamp-1")}
+    >
+      {text}
+    </p>
+  );
 }
 
 function NameAndValue({
   name,
   value,
+  figure,
   clamps = false,
   className = "basis-24",
 }: {
   name: string;
   value: string;
+  figure?: FigureStyle;
   clamps?: boolean;
   className?: string;
 }) {
@@ -48,26 +64,26 @@ function NameAndValue({
         {name}
       </span>
       <span className="ml-auto text-end font-medium tabular-nums">
-        <ChartFigure value={value} />
+        <ChartFigure value={value} figure={figure} />
       </span>
     </>
   );
 }
 
-function Total({ total }: Pick<BarsChart, "total">) {
+function Total({ total, figure }: Pick<BarsChart, "total"> & { figure?: FigureStyle }) {
   if (!total) return null;
   return (
     <p data-card-item="" className="@container flex flex-wrap gap-x-3 border-t pt-1 text-sm font-semibold">
-      <NameAndValue name={CHART.total[total.kind]} value={total.value} className={total.kind === "all" ? "basis-10" : "basis-24"} />
+      <NameAndValue name={CHART.total[total.kind]} value={total.value} figure={figure} className={total.kind === "all" ? "basis-10" : "basis-24"} />
     </p>
   );
 }
 
-export function TopBars({ card, chart }: DrawnBars) {
+export function TopBars({ card, chart, names: { figure } }: DrawnBars) {
   const rows = rowsOf(card, chart);
   const top = rows.filter(({ isRest }) => !isRest).slice(0, TOP);
   const others = rows.slice(top.length);
-  const hidden = chart.bars.length - top.length + (chart.rest?.count ?? 0);
+  const hidden = chart.bars.length - top.length + (chart.rest?.count ?? 0) + chart.left_out;
   return (
     <>
       <div className="relative">
@@ -75,26 +91,28 @@ export function TopBars({ card, chart }: DrawnBars) {
       </div>
       <PeriodLine card={card} chart={chart} />
       <PayrollNotice notes={chart.notes} className="text-xs" />
+      <WithoutPrice chart={chart} clamps />
       <ul className="contents">
         {top.map(({ key, name, value }) => (
           <li key={key} data-card-item="" className="@container flex w-full shrink-0 flex-wrap gap-x-3 py-px text-sm">
-            <NameAndValue name={name} value={value} clamps />
+            <NameAndValue name={name} value={value} figure={figure} clamps />
           </li>
         ))}
-        {others.length > 0 ? (
+        {hidden > 0 ? (
           <li data-card-item="" className="relative w-full shrink-0 text-sm text-muted-foreground">
             {CHART.more(hidden)}
             <ul className="sr-only">
               {others.map(({ key, name, value }) => (
                 <li key={key}>
-                  {name} <ChartFigure value={value} />
+                  {name} <ChartFigure value={value} figure={figure} />
                 </li>
               ))}
+              {chart.left_out > 0 ? <li>{CHART.leftOut(chart.left_out)}</li> : null}
             </ul>
           </li>
         ) : null}
       </ul>
-      <Total total={chart.total} />
+      <Total total={chart.total} figure={figure} />
     </>
   );
 }
@@ -125,10 +143,10 @@ function Bar({ value, high, low, isRest }: { value: number; high: number; low: n
   );
 }
 
-function widestText(values: readonly string[]): number {
+function widestText(values: readonly string[], { unit, format }: FigureStyle = MONEY): number {
   return Math.max(
     ...values.map((value) => {
-      const { text, isTooLarge } = formatFigure(value, "brl", "auto");
+      const { text, isTooLarge } = formatFigure(value, unit, format);
       return isTooLarge ? TOO_LARGE_VALUE_TEXT.length : text.length;
     }),
   );
@@ -136,11 +154,12 @@ function widestText(values: readonly string[]): number {
 
 export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: boolean }) {
   const { ref, width, rem } = useWidth<HTMLDivElement>();
+  const { figure } = names;
   const rows = rowsOf(card, chart);
   const sizes = rows.map(({ value }) => Number(value));
   const { high, low } = rangeOf(sizes);
   const isOneLine = width !== null && width >= IN_ONE_LINE * rem;
-  const columns = `minmax(0,2fr) minmax(0,3fr) ${widestText(rows.map(({ value }) => value)) + 1}ch`;
+  const columns = `minmax(0,2fr) minmax(0,3fr) ${widestText(rows.map(({ value }) => value), figure) + 1}ch`;
   return (
     <>
       <div ref={ref} className="relative">
@@ -155,7 +174,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
             return (
               <li key={key} data-card-item="" className="@container w-full shrink-0 py-0.5 text-sm">
                 <span className="flex flex-wrap gap-x-3">
-                  <NameAndValue name={name} value={value} clamps={fills} />
+                  <NameAndValue name={name} value={value} figure={figure} clamps={fills} />
                 </span>
                 {bar}
               </li>
@@ -176,13 +195,15 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
               </span>
               {bar}
               <span className="text-end font-medium tabular-nums">
-                <ChartFigure value={value} />
+                <ChartFigure value={value} figure={figure} />
               </span>
             </li>
           );
         })}
       </ul>
-      <Total total={chart.total} />
+      {chart.left_out > 0 ? <ChartLine>{CHART.leftOut(chart.left_out)}</ChartLine> : null}
+      <Total total={chart.total} figure={figure} />
+      <WithoutPrice chart={chart} />
       <ChartNotes card={card} chart={chart} names={names} />
     </>
   );

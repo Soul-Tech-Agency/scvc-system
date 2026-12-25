@@ -42,7 +42,7 @@ function open(id: string | null = null, membership?: ReturnType<typeof restricte
 const button = (name: string) => screen.getByRole("button", { name });
 const title = () => screen.getByRole("textbox", { name: "Título" });
 const preview = () => screen.getByRole("region", { name: "Prévia do card" });
-const choose = async (user: ReturnType<typeof userEvent.setup>, field: string, option: string) => {
+const choose = async (user: ReturnType<typeof userEvent.setup>, field: string, option: string | RegExp) => {
   await user.click(await screen.findByRole("combobox", { name: field }));
   await user.click(await screen.findByRole("option", { name: option }));
 };
@@ -127,6 +127,40 @@ describe("a new chart", () => {
     await user.click(screen.getByRole("radio", { name: "Número" }));
     expect(screen.getByRole("textbox", { name: "Fórmula" })).toHaveTextContent("=2+3");
     expect(screen.getByRole("radio", { name: "Pequeno" })).toBeChecked();
+  });
+
+  it("starts a grain chart with the first grain product, and offers its harvests", async () => {
+    const fake = withCharts();
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    expect(screen.queryByRole("combobox", { name: "Produto" })).not.toBeInTheDocument();
+    await choose(user, "Qual gráfico", "Compras e vendas de grão por mês");
+    expect(title()).toHaveValue("Compras e vendas de grão por mês · Milho");
+    await user.click(screen.getByRole("combobox", { name: "Produto" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Milho", "Soja"]);
+    await user.click(screen.getByRole("option", { name: "Soja" }));
+    await choose(user, "Safra", /^Soja 2026\/27/);
+    expect(title()).toHaveValue("Compras e vendas de grão por mês · Soja · Soja 2026/27");
+    await waitFor(() => expect(preview()).toHaveTextContent("sc"));
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(savedCards(fake)).toHaveLength(1));
+    expect((savedCards(fake)?.[0] as ChartCard).ready).toEqual({
+      chart: "grain_trades_by_month",
+      options: { months: 6, product_id: IDS.soy, harvest: IDS.soyHarvest },
+    });
+  });
+
+  it("asks for a product when the company has no grain", async () => {
+    const fake = withCharts();
+    fake.catalog = { ...catalogWithCharts(), products: [] };
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    await choose(user, "Qual gráfico", "Lousa por mês");
+    await user.click(button("Salvar card"));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Produto" })).toHaveAccessibleDescription("Escolha o produto."),
+    );
+    expect(fake.callsTo("save")).toHaveLength(0);
   });
 
   it("opens on the charts for who can read no number", async () => {
@@ -240,6 +274,51 @@ describe("a stored chart", () => {
     await waitFor(() =>
       expect(savedCards(fake)?.[0]).toMatchObject({ ready: { options: { months: 6, account_id: IDS.account } } }),
     );
+  });
+
+  it("asks for another product or harvest when its own is gone", async () => {
+    const options = { months: 6, product_id: IDS.gone, harvest: IDS.soyPast };
+    const fake = withCharts([aChartCard("own_stock_by_month", { title: "Meu", ready: { chart: "own_stock_by_month", options } })]);
+    const { user } = open(cardId(1));
+    const product = await screen.findByRole("combobox", { name: "Produto" });
+    expect(product).toHaveAccessibleDescription("Este produto não existe mais. Escolha outro.");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(product).toHaveAttribute("aria-invalid", "true"));
+    expect(fake.callsTo("save")).toHaveLength(0);
+    await choose(user, "Produto", "Milho");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Todas as safras");
+    await user.click(button("Salvar card"));
+    await waitFor(() =>
+      expect((savedCards(fake)?.[0] as ChartCard).ready.options).toEqual({ months: 6, product_id: IDS.corn }),
+    );
+  });
+
+  it("says when its harvest is gone", async () => {
+    const options = { months: 6, product_id: IDS.soy, harvest: IDS.gone };
+    withCharts([aChartCard("own_stock_by_month", { ready: { chart: "own_stock_by_month", options } })]);
+    open(cardId(1));
+    expect(await screen.findByRole("combobox", { name: "Safra" })).toHaveAccessibleDescription(
+      "Esta safra não existe mais. Escolha outra.",
+    );
+  });
+
+  it("offers no harvest to who can't read them, and keeps the one it has", async () => {
+    const options = { months: 6, product_id: IDS.soy, harvest: IDS.soyPast };
+    const fake = withCharts([
+      aChartCard("own_stock_by_month", { ready: { chart: "own_stock_by_month", options } }),
+      { ...aChartCard("grain_losses_by_month", { title: "Quebras" }), id: cardId(2) },
+    ]);
+    fake.catalog = { ...catalogWithCharts(), harvests: [] };
+    const membership = restrictedTo("stock_balance:read", "product:read");
+    const first = open(cardId(1), membership);
+    expect(await screen.findByRole("combobox", { name: "Safra" })).toHaveTextContent("nome oculto");
+    await choose(first.user, "Período", "Últimos 12 meses");
+    await first.user.click(button("Salvar card"));
+    await waitFor(() => expect((savedCards(fake)?.[0] as ChartCard).ready.options).toEqual({ ...options, months: 12 }));
+    first.unmount();
+    open(cardId(2), membership);
+    expect(await screen.findByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
+    expect(screen.queryByRole("combobox", { name: "Safra" })).not.toBeInTheDocument();
   });
 
   it("offers to try the preview again", async () => {

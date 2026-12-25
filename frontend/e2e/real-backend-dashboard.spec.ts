@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 
 import type { ChartAnswer, ChartId, ReadyChart } from "@/features/dashboard/api/chart-types";
 import type { Catalog, Dashboard, DashboardValues, Formula } from "@/features/dashboard/api/types";
 import { choiceToReady, NEW_CHOICE } from "@/features/dashboard/lib/chart-choice";
-import { CHART_DEFINITIONS } from "@/features/dashboard/lib/chart-model";
+import { isKnownChart } from "@/features/dashboard/lib/chart-model";
 
-import { randomCpf } from "./support/documents";
+import { randomCpf, randomMobile } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
 import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
@@ -65,13 +65,15 @@ async function enter(page: Page, companyId: string): Promise<Session> {
   return { page, request: page.context().request, companyId };
 }
 
-async function ownerWithAccount(page: Page): Promise<Session> {
+type Kind = "grain_merchant" | "farm";
+
+async function ownerWithAccount(page: Page, kind: Kind = "grain_merchant"): Promise<Session> {
   await signIn(page, "painel");
   const request = page.context().request;
   const companyId = await created({ request }, "/companies", {
     name: "Cerealista Painel E2E",
     document: randomCpf(),
-    kind: "grain_merchant",
+    kind,
   });
   const session = await enter(page, companyId);
   await created(session, "/accounts", {
@@ -81,6 +83,47 @@ async function ownerWithAccount(page: Page): Promise<Session> {
     opening_on: "2026-01-01",
   });
   return session;
+}
+
+async function withGrain(session: Session, kind: Kind) {
+  const product = (name: string, subcategory: string) =>
+    created(session, "/products", { name, category: "grain", subcategory, unit: "kilogram" });
+  const productId = await product("Soja QA", "soybean");
+  const cornId = await product("Milho QA", "corn");
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const year = today.slice(0, 4);
+  const harvestId = await created(session, "/harvests", {
+    name: "Safra QA",
+    crop: "soybean",
+    starts_on: `${year}-01-01`,
+    ends_on: `${year}-12-31`,
+  });
+  const move = (kind: "entry" | "loss", product_id: string, sacks: number, harvest_id: string | null) =>
+    created(session, "/movements", {
+      kind,
+      reason: "Teste QA",
+      lines: [{ product_id, harvest_id, quantity: sacks * 60_000 }],
+    });
+  await move("entry", productId, 1_000, harvestId);
+  await move("entry", cornId, 50, null);
+  await move("loss", productId, 10, harvestId);
+  if (kind === "farm") return { productId, harvestId };
+  await created(session, "/board-prices", { product_id: productId, price_per_sack: 12_000 });
+  const producer = await created(session, "/partners", {
+    name: "Produtor QA",
+    phone: `+55${randomMobile()}`,
+    document: randomCpf(),
+    types: ["producer"],
+  });
+  await created(session, "/purchases", {
+    producer_id: producer,
+    product_id: productId,
+    harvest_id: harvestId,
+    quantity: 100 * 60_000,
+    purchased_on: today,
+    confirm_negative_balance: true,
+  });
+  return { productId, harvestId };
 }
 
 async function stored(session: Session): Promise<Dashboard> {
@@ -395,32 +438,65 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await context.close();
   });
 
-  test("draws every kind of chart once", async ({ page }) => {
-    test.setTimeout(180_000);
-    const session = await ownerWithAccount(page);
-    const categoryId = await created(session, "/categories", { kind: "expense", name: "Frete QA" });
-    const catalog = (await call<Catalog>(session, "get", "/dashboard/catalog")).body.data;
-    const ids = Object.keys(CHART_DEFINITIONS) as ChartId[];
-    expect(catalog.charts.map(({ id }) => id).sort()).toEqual([...ids].sort());
-    expect(catalog.categories).toContainEqual({ id: categoryId, name: "Frete QA", kind: "expense" });
-    const cards = ids.map((chart) => chartCard(`Teste ${chart}`, choiceToReady({ ...NEW_CHOICE, chart, categoryId }) as ReadyChart));
-    await store(session, cards);
-    const asked: string[] = [];
-    page.on("request", (request) => {
-      if (request.url() === `${API_URL}/dashboard/charts/preview` && request.method() === "POST") {
-        asked.push((request.postDataJSON() as { card_id: string }).card_id);
+  for (const kind of ["grain_merchant", "farm"] as const) {
+    test(`draws every kind of chart of a ${kind} once`, async ({ page }) => {
+      test.setTimeout(300_000);
+      const session = await ownerWithAccount(page, kind);
+      const categoryId = await created(session, "/categories", { kind: "expense", name: "Frete QA" });
+      const grain = await withGrain(session, kind);
+      const catalog = (await call<Catalog>(session, "get", "/dashboard/catalog")).body.data;
+      const ids = catalog.charts.map(({ id }) => id);
+      expect(ids.filter((id) => !isKnownChart(id))).toEqual([]);
+      expect(ids).toHaveLength(kind === "farm" ? 22 : 29);
+      expect(catalog.categories).toContainEqual({ id: categoryId, name: "Frete QA", kind: "expense" });
+      const all = ids.map((chart) =>
+        chartCard(`Teste ${chart}`, choiceToReady({ ...NEW_CHOICE, chart, categoryId, ...grain }) as ReadyChart),
+      );
+      for (const cards of [all.slice(0, 15), all.slice(15)]) {
+        await store(session, cards);
+        const asked: string[] = [];
+        const count = (request: Request) => {
+          if (request.url() === `${API_URL}/dashboard/charts/preview` && request.method() === "POST") {
+            asked.push((request.postDataJSON() as { card_id: string }).card_id);
+          }
+        };
+        page.on("request", count);
+        await open(page, "/painel");
+        for (const { title } of cards) {
+          const region = page.getByRole("region", { name: title, exact: true });
+          await region.scrollIntoViewIfNeeded();
+          await expect(region.getByText("Carregando gráfico…")).toHaveCount(0, { timeout: 20_000 });
+          await expect(
+            region.getByText(/Não foi possível|não mostra este card|Sem permissão|ocupado|não encontrado|não está disponível/),
+          ).toHaveCount(0);
+        }
+        expect([...asked].sort()).toEqual(cards.map(({ id }) => id).sort());
+        page.off("request", count);
+        const says = (chart: ChartId, text: string) =>
+          expect(page.getByRole("region", { name: `Teste ${chart}`, exact: true }).getByText(text).first()).toBeVisible();
+        if (cards[0] === all[0]) await says("balance_by_account", "Caixa QA");
+        else {
+          await says("stock_by_product", "Soja QA");
+          await says("grain_losses_by_month", "10,00 sc");
+          if (kind === "farm") continue;
+          await says("grain_trades_by_month", "100,00 sc");
+          await says("purchases_by_producer", "Produtor QA");
+          await says("board_price_by_month", "R$ 120,00/sc");
+          await says("stock_at_board_price", "Sem lousa, fora do gráfico: Milho QA.");
+        }
       }
     });
+  }
+
+  test("says that the product of a chart is gone, and keeps the card", async ({ page }) => {
+    const session = await ownerWithAccount(page);
+    const ready = { chart: "own_stock_by_month" as const, options: { months: 6, product_id: randomUUID() } };
+    await store(session, [chartCard("Sem produto", ready)]);
     await open(page, "/painel");
-    for (const { title } of cards) {
-      const region = page.getByRole("region", { name: title, exact: true });
-      await region.scrollIntoViewIfNeeded();
-      await expect(region.getByText("Carregando gráfico…")).toHaveCount(0, { timeout: 20_000 });
-      await expect(region.getByText(/Não foi possível|não mostra este card|Sem permissão|ocupado/)).toHaveCount(0);
-    }
-    expect([...asked].sort()).toEqual(cards.map(({ id }) => id).sort());
-    const balance = page.getByRole("region", { name: "Teste balance_by_account", exact: true });
-    await expect(balance.getByText("Caixa QA").first()).toBeVisible();
+    const region = page.getByRole("region", { name: "Sem produto" });
+    await expect(region.getByText("Produto ou safra não encontrado.")).toBeVisible();
+    await region.getByRole("link", { name: "Editar card" }).click();
+    await expect(page.getByText("Este produto não existe mais. Escolha outro.")).toBeVisible();
   });
 
   test("creates a chart, edits it and removes it", async ({ page }) => {

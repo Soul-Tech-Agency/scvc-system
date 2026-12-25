@@ -7,12 +7,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 import type { ChartCard as Card, ChartData, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
-import { chartModel, currentColumn, isKnownChart, type ChartModel } from "../lib/chart-model";
-import { accountName, chartSentence, chartSubtitle, columnName, missingText, seriesName } from "../lib/chart-text";
+import { chartModel, chartUnit, currentColumn, isKnownChart, type ChartModel } from "../lib/chart-model";
+import {
+  accountName,
+  chartSentence,
+  chartSubtitle,
+  chosenWords,
+  columnName,
+  emptyText,
+  missingText,
+  seriesName,
+  unavailableText,
+} from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import type { Place } from "../lib/grid/geometry";
 import { isKnownChartValue } from "../lib/known-chart";
-import { BUSY, CARD, CHART, EMPTY_CHARTS } from "../lib/texts";
+import { BUSY, CARD, CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 import { CardFrame } from "./card-frame";
 import { FigureLine, FigureNumber } from "./card-value";
@@ -28,8 +38,8 @@ const SMALL_PLOT_HEIGHT = 3;
 
 type DrawnColumns = Drawn<ColumnsChart>;
 
-function Subtitle({ card, names }: Pick<DrawnColumns, "card" | "names">) {
-  const subtitle = chartSubtitle(card, names);
+function Subtitle({ card, chart, names }: DrawnColumns) {
+  const subtitle = chartSubtitle(card, names, chart.chosen);
   return subtitle ? <ChartLine>{subtitle}</ChartLine> : null;
 }
 
@@ -49,7 +59,7 @@ function SmallChart(drawn: DrawnColumns) {
         </li>
       );
     }
-    const figure = formatFigure(point.value, "brl", "auto");
+    const figure = formatFigure(point.value, chartUnit(card.ready.chart), "auto");
     if (isAlone) {
       return (
         <li key={key} className="w-full shrink-0">
@@ -65,12 +75,12 @@ function SmallChart(drawn: DrawnColumns) {
     );
     return <FigureLine key={key} name={label} figure={figure} />;
   });
-  const account = accountName(card.ready, names);
+  const chosen = accountName(card.ready, names) ?? chosenWords(card, chart.chosen, false).join(" · ");
   return (
     <>
-      {account ? (
+      {chosen ? (
         <p data-card-item="" data-card-clamp="" className="text-sm wrap-anywhere text-muted-foreground lg:line-clamp-1">
-          {account}
+          {chosen}
         </p>
       ) : null}
       <ChartLine>
@@ -86,7 +96,7 @@ function SmallChart(drawn: DrawnColumns) {
         data-card-height={SMALL_PLOT_HEIGHT}
         className="relative flex flex-col pt-2 lg:grow lg:basis-12"
       >
-        <ChartPlot chart={chart} current={current} bare className="h-16 lg:h-auto lg:min-h-0 lg:grow" />
+        <ChartPlot chart={chart} figure={names.figure} current={current} bare className="h-16 lg:h-auto lg:min-h-0 lg:grow" />
         <HiddenTable card={card} chart={chart} names={names} />
       </div>
     </>
@@ -133,7 +143,7 @@ function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolea
       {isWide ? (
         <div data-card-item="" data-card-fill="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
           <div className="flex min-w-0 grow flex-col">
-            <ChartPlot chart={drawn.chart} className="min-h-28 grow" />
+            <ChartPlot chart={drawn.chart} figure={drawn.names.figure} className="min-h-28 grow" />
           </div>
           <div className="shrink-0">{table}</div>
         </div>
@@ -145,7 +155,7 @@ function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolea
             data-card-height={fills ? PLOT_HEIGHT : undefined}
             className={cn("flex flex-col py-2", fills && "lg:grow lg:basis-32")}
           >
-            <ChartPlot chart={drawn.chart} className={cn("h-37", fills && "lg:h-auto lg:min-h-0 lg:grow")} />
+            <ChartPlot chart={drawn.chart} figure={drawn.names.figure} className={cn("h-37", fills && "lg:h-auto lg:min-h-0 lg:grow")} />
           </div>
           <div data-card-item="" className="@container">
             {table}
@@ -209,7 +219,7 @@ export function ChartCard({
   place,
   value,
   problem = null,
-  names = {},
+  names: givenNames = {},
   dimmed = false,
   staleSince = null,
   menu,
@@ -218,6 +228,9 @@ export function ChartCard({
   canEdit = false,
 }: ChartCardProps) {
   const isKnown = isKnownChart(card.ready.chart) && (value === undefined || isKnownChartValue(card, value));
+  const names: ChartNames = isKnown
+    ? { ...givenNames, figure: { unit: chartUnit(card.ready.chart), format: "auto" } }
+    : givenNames;
   const model = place && isKnown ? chartModel(place, card.ready, card.model) : null;
   const state = problem ? "failed" : value?.state;
   const chart = !problem && isKnown && state === "ok" ? value?.chart : null;
@@ -231,9 +244,9 @@ export function ChartCard({
     if (chart) {
       return (
         <>
-          <p data-card-item="">{EMPTY_CHARTS[card.ready.chart]}</p>
+          <p data-card-item="">{emptyText(card, chart)}</p>
           {chart.shape === "columns" ? (
-            <Subtitle card={card} names={names} />
+            <Subtitle card={card} chart={chart} names={names} />
           ) : (
             <PeriodLine card={card} chart={chart} />
           )}
@@ -245,7 +258,7 @@ export function ChartCard({
     if (state === "no_permission") {
       return <StateLines icon={Lock} main={CARD.noPermission} help={CARD.noPermissionHelp} />;
     }
-    if (state === "unavailable") return <StateLines icon={Ban} main={CARD.recordGone} />;
+    if (state === "unavailable") return <StateLines icon={Ban} main={unavailableText(card, value?.reason?.code)} />;
     return <StateLines icon={TriangleAlert} main={CARD.failed} />;
   };
 

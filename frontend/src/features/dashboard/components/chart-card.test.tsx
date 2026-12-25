@@ -10,6 +10,7 @@ import type { Place } from "../lib/grid/geometry";
 import {
   aChartCard,
   aChartValue,
+  aSampleValue,
   barsChart,
   columnsChart,
   months,
@@ -27,7 +28,7 @@ const SEE_ALL = "Ver tudo: Meu gráfico";
 
 function show(chart: ColumnsChartId, change: Partial<ChartCardProps> = {}) {
   return render(
-    <ChartCard card={aChartCard(chart)} place={MEDIUM} value={aChartValue(SAMPLE_CHARTS[chart])} {...change} />,
+    <ChartCard card={aChartCard(chart)} place={MEDIUM} value={aSampleValue(chart)} {...change} />,
   );
 }
 
@@ -187,8 +188,8 @@ describe("the states of a chart", () => {
   });
 
   it.each(Object.keys(SAMPLE_CHARTS) as ColumnsChartId[])("writes the empty text of %s instead of a drawing", (id) => {
-    show(id, { value: aChartValue({ ...SAMPLE_CHARTS[id], empty: true }) });
-    expect(screen.getByText(/^Nenhuma |^Nada /)).toBeInTheDocument();
+    show(id, { value: aSampleValue(id, { chart: { ...SAMPLE_CHARTS[id], empty: true } }) });
+    expect(screen.getByText(/^Nenhuma? |^Nada /)).toBeInTheDocument();
     expect(slots("chart-plot")).toHaveLength(0);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -225,7 +226,7 @@ describe("the states of a chart", () => {
 const BARS = place(6, 5);
 
 function showBars(chart: BarsChartId, change: Partial<BarsChart> = {}, props: Partial<ChartCardProps> = {}) {
-  const value = aChartValue({ ...SAMPLE_BARS[chart], ...change });
+  const value = aSampleValue(chart, { chart: { ...SAMPLE_BARS[chart], ...change } });
   return render(<ChartCard card={aChartCard(chart)} place={BARS} value={value} {...props} />);
 }
 
@@ -334,14 +335,63 @@ describe("Maiores", () => {
 
 describe("the empty chart in bars", () => {
   it.each(Object.keys(SAMPLE_BARS) as BarsChartId[])("writes the empty text of %s", (id) => {
-    showBars(id, { bars: [], total: null, rest: null, empty: true });
-    expect(screen.getByText(/^Nenhuma |^Nada /)).toBeInTheDocument();
+    showBars(id, { bars: [], total: null, rest: null, without_price: [], empty: true });
+    expect(screen.getByText(/^Nenhuma? |^Nada /)).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 });
 
+describe("the charts of grain", () => {
+  it("writes sacas in the value, the scale and the table", () => {
+    show("own_stock_by_month", { place: LARGE });
+    expect(screen.getByText("Soja · Safra: Soja 2026/27 · Últimos 6 meses")).toBeInTheDocument();
+    expect(cells(screen.getAllByRole("row")[6])).toEqual(["1.450,50 sc"]);
+    expect(slots("chart-plot")[0]).toHaveTextContent("2,5 mil sc");
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
+  });
+
+  it("writes the price of a saca, and why a month has none", () => {
+    show("grain_average_prices_by_month", { place: LARGE });
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Mês", "Compra", "Venda"]);
+    expect(cells(screen.getAllByRole("row")[5])).toEqual(["—Sem compra com preço", "R$ 123,00/sc"]);
+    expect(cells(screen.getAllByRole("row")[1])).toEqual(["—Sem compra com preço", "—Sem venda com preço"]);
+  });
+
+  it("names the product and the harvest in Resumido", () => {
+    show("own_stock_by_month", { place: SMALL });
+    expect(screen.getByText("Soja · Safra: Soja 2026/27")).toBeInTheDocument();
+    expect(screen.getByText("1.450,50 sc", { selector: "p, p *" })).toBeInTheDocument();
+  });
+
+  it.each([BARS, SMALL])("counts the products left out, without adding them", (size) => {
+    showBars("stock_by_product", {}, { place: size });
+    expect(screen.getByText("Mais 3 produtos fora do gráfico.")).toBeInTheDocument();
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+  });
+
+  it.each([BARS, SMALL])("lists the products without a lousa, with and without bars", (size) => {
+    const { unmount } = showBars("stock_at_board_price", {}, { place: size });
+    expect(screen.getByText("Sem lousa, fora do gráfico: Milho e Sorgo.")).toBeInTheDocument();
+    expect(screen.getByText("Total").parentElement).toHaveTextContent("R$ 171.884,25");
+    unmount();
+    showBars("stock_at_board_price", { bars: [], total: null, empty: true }, { place: size });
+    expect(screen.getByText("Sem lousa, fora do gráfico: Milho e Sorgo.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum grão em estoque.")).not.toBeInTheDocument();
+  });
+
+  it("says that its product or harvest is gone, or that the company has no such chart", () => {
+    const gone = (code: "not_found" | "not_served") =>
+      aChartValue(null, { state: "unavailable", unit: null, reason: { code } as never });
+    const { unmount } = show("own_stock_by_month", { value: gone("not_found") });
+    expect(screen.getByRole("region", { name: "Meu gráfico" })).toHaveTextContent("Produto ou safra não encontrado.");
+    unmount();
+    show("board_price_by_month", { value: gone("not_served") });
+    expect(screen.getByText("Este dado não está disponível agora.")).toBeInTheDocument();
+  });
+});
+
 it("doesn't wait for a chart this version doesn't know", () => {
-  const card = aChartCard("money_in_and_out", { ready: { chart: "stock_by_product" as never, options: {} } });
+  const card = aChartCard("money_in_and_out", { ready: { chart: "withdrawals_by_month" as never, options: {} } });
   render(<ChartCard card={card} place={SMALL} />);
   expect(screen.getByText(/^Esta versão do sistema não mostra este card/)).toBeInTheDocument();
 });

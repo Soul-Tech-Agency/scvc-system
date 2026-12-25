@@ -10,9 +10,9 @@ import { Button } from "@/components/ui/button";
 import type { ChartCard as ChartCardData, ChartValue } from "../api/chart-types";
 import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { chartNames } from "../lib/chart-requests";
-import { chartSentence } from "../lib/chart-text";
+import { chartSentence, emptyText, unavailableText } from "../lib/chart-text";
 import { isKnownChartValue } from "../lib/known-chart";
-import { BUSY, CARD, EDITOR, EMPTY_CHARTS, RETRY } from "../lib/texts";
+import { BUSY, CARD, EDITOR, RETRY } from "../lib/texts";
 import { spokenValue } from "../lib/value-text";
 import { ChartCard } from "./chart-card";
 import { DashboardCard } from "./dashboard-card";
@@ -126,9 +126,9 @@ export function CardPreview({
 function spokenChart(card: ChartCardData, value: ChartValue): string {
   if (!isKnownChartValue(card, value)) return CARD.unsupported;
   if (value.state === "no_permission") return CARD.noPermission;
-  if (value.state === "unavailable") return CARD.recordGone;
+  if (value.state === "unavailable") return unavailableText(card, value.reason?.code);
   if (value.state !== "ok" || !value.chart) return CARD.failed;
-  return value.chart.empty ? EMPTY_CHARTS[card.ready.chart] : chartSentence(card, value.chart);
+  return value.chart.empty ? emptyText(card, value.chart) : chartSentence(card, value.chart);
 }
 
 export function ChartPreview({

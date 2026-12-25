@@ -28,7 +28,15 @@ import {
 } from "../api/dashboard";
 import type { ReadyChart } from "../api/chart-types";
 import type { Catalog, Dashboard, Formula } from "../api/types";
-import { choiceToReady, goneChoices, suggestedChartTitle, type ChartChoice, type ReadableChoices } from "../lib/chart-choice";
+import {
+  choiceToReady,
+  goneChoices,
+  suggestedChartTitle,
+  withFirstProduct,
+  withHarvestOfProduct,
+  type ChartChoice,
+  type ReadableChoices,
+} from "../lib/chart-choice";
 import { chartModel, chartModels } from "../lib/chart-model";
 import type { CardDraft } from "../lib/card-draft";
 import { requestCardFocus } from "../lib/focus-card";
@@ -97,6 +105,8 @@ const CHOICE_FIELDS: Partial<Record<string, `choice.${keyof ChartChoice}`>> = {
   period: "choice.period",
   account_id: "choice.accountId",
   category_id: "choice.categoryId",
+  product_id: "choice.productId",
+  harvest: "choice.harvestId",
 };
 
 function fieldOf(error: unknown) {
@@ -223,6 +233,13 @@ export function CardEditorForm({
 
   const changeChoice = (name: `choice.${keyof ChartChoice}`, value: string | null) => {
     setTooHeavy(null);
+    const next = { ...getValues("choice"), [name.slice("choice.".length)]: value };
+    if (name === "choice.chart") {
+      setValue("choice.productId", withFirstProduct(next, catalog).productId, { shouldDirty: true });
+    }
+    if (name === "choice.productId") {
+      setValue("choice.harvestId", withHarvestOfProduct(next, catalog).harvestId, { shouldDirty: true });
+    }
     setValue(name, value as never, { shouldDirty: true, shouldTouch: true, shouldValidate: submitCount > 0 });
     if (name === "choice.chart") {
       clearErrors("choice");

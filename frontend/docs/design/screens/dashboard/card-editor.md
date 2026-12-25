@@ -67,13 +67,15 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 | Field | Shown for | Options | API field |
 |---|---|---|---|
 | Qual gráfico | every chart | the charts of the catalog; the saved one stays even when the catalog no longer offers it | `ready.chart` |
+| Produto | charts of one product | the company's grain products by name, the first one chosen; required: "Escolha o produto."; one that is gone has to be chosen again | `ready.options.product_id` |
+| Safra | charts that take one, for who can read harvests | "Todas as safras" (default) and the harvests of the product's crop, the latest first; goes back to the default when the product changes; one that is gone has to be chosen again | `ready.options.harvest` |
 | Categoria | "Uma categoria por mês" | the categories of the catalog; required: "Escolha a categoria."; one that is gone has to be chosen again | `ready.options.category_id` |
 | Conta | charts of one account | "Todas as contas" (default) and the accounts | `ready.options.account_id` |
 | Período | charts by month | Últimos 6 meses (default) · Últimos 12 meses | `ready.options.months` |
 | Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
 
-- Only the options that the chart takes are sent. No money chart takes a product or a harvest: those fields come with the stock charts.
-- **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category. The size starts at "Médio". "Formato" is not shown.
+- Only the options that the chart takes are sent. A stored choice whose name the member can't see is "nome oculto" and stays as it is.
+- **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category, "{gráfico} · {produto} · {safra}" in the grain charts. The size starts at "Médio". "Formato" is not shown.
 - Going to "Gráfico" and back keeps the formula typed.
 - **Preview:** the chart itself, whole, by `POST /dashboard/charts/preview`, asked at each choice. The preview of a number has no past months.
 - Without any chart to offer: "Não há gráficos para o que você pode ver agora."

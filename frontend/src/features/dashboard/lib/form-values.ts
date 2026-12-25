@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import type { ChartCard, ChartId, ReadyChart } from "../api/chart-types";
+import type { ChartCard, ReadyChart } from "../api/chart-types";
 import type { Card, CardFormat, CardWidth, Formula } from "../api/types";
-import { choiceToReady, NEW_CHOICE, readyToChoice, type ChartChoice } from "./chart-choice";
+import { missingChoice, NEW_CHOICE, readyToChoice, type ChartChoice } from "./chart-choice";
 import { toDocument, toPieces } from "./formula-text/document";
 import { printFormula } from "./formula-text/print";
 import type { FormulaPiece } from "./formula-text/tokens";
 import { MAX_TITLE } from "./limits";
-import { CHART_FIELDS, EDITOR } from "./texts";
+import { EDITOR } from "./texts";
 import { titleLength } from "./title";
 
 export type TypedFormula = { text: FormulaPiece[]; tree: Formula | null };
@@ -27,14 +27,14 @@ export type NumberLook = Pick<CardForm, "title" | "width" | "format">;
 export const DEFAULT_WIDTH: Record<CardForm["kind"], CardForm["width"]> = { number: "1", chart: "2" };
 const WIDTHS: Record<CardForm["width"], CardWidth> = { "1": 1, "2": 2, "3": 3 };
 
-export function newCardForm(kind: CardForm["kind"] = "number", chart: ChartId | null = null): CardForm {
+export function newCardForm(kind: CardForm["kind"] = "number", choice: ChartChoice = NEW_CHOICE): CardForm {
   return {
     title: "",
     width: DEFAULT_WIDTH[kind],
     format: "auto",
     formula: { text: ["="], tree: null },
     kind,
-    choice: { ...NEW_CHOICE, chart },
+    choice,
     model: null,
   };
 }
@@ -88,7 +88,8 @@ export const cardFormSchema = (goneOf: (choice: ChartChoice) => Partial<Record<k
     const refuse = (path: string[], message: string) => context.addIssue({ code: "custom", path, message });
     if (kind === "number") {
       if (formula.tree === null) refuse(["formula"], EDITOR.invalid);
-    } else if (!choice.chart) refuse(["choice", "chart"], CHART_FIELDS.none);
-    else if (!choiceToReady(choice)) refuse(["choice", "categoryId"], CHART_FIELDS.chooseCategory);
-    else for (const [name, message] of Object.entries(goneOf(choice))) refuse(["choice", name], message);
+      return;
+    }
+    const refused = { ...goneOf(choice), ...missingChoice(choice) };
+    for (const [name, message] of Object.entries(refused)) refuse(["choice", name], message);
   });

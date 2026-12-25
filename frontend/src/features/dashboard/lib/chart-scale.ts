@@ -47,5 +47,8 @@ export function shortValue(value: number, { unit, format }: FigureStyle = MONEY)
   const scale = SCALES.find(({ from }) => size >= from);
   const text = scale ? `${short.format(size / scale.from)}${SPACE}${scale.word}` : (size < 1 ? fraction : short).format(size);
   const sign = value < 0 ? MINUS_SIGN : "";
-  return unit === "brl" && format !== "number" ? `${sign}R$${SPACE}${text}` : `${sign}${text}`;
+  if (format === "number") return `${sign}${text}`;
+  if (unit === "sc") return `${sign}${text}${SPACE}sc`;
+  if (unit === "brl_per_sc") return `${sign}R$${SPACE}${text}/sc`;
+  return unit === "brl" ? `${sign}R$${SPACE}${text}` : `${sign}${text}`;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { BarsChart, BarsChartId, ColumnsChartId } from "../api/chart-types";
-import { aChartCard, aChartValue, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
+import type { BarsChart, BarsChartId, ChartChosen, ChartId, ColumnsChartId } from "../api/chart-types";
+import { aChartCard, aChartValue, aSampleValue, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
 import { chartModel, currentColumn } from "./chart-model";
 import { scaleOf, shortValue } from "./chart-scale";
 import { barName, chartSentence, chartSubtitle, columnName, noteTexts, restName, seriesName } from "./chart-text";
@@ -66,7 +66,7 @@ describe("the current column", () => {
 
 describe("the answer of a chart", () => {
   it.each(CHART_IDS)("reads the answer of %s", (id) => {
-    expect(isKnownChartValue(aChartCard(id), aChartValue(SAMPLE_CHARTS[id]))).toBe(true);
+    expect(isKnownChartValue(aChartCard(id), aSampleValue(id))).toBe(true);
   });
 
   it.each([
@@ -84,14 +84,14 @@ describe("the answer of a chart", () => {
   });
 
   it("does not read a chart this version does not know", () => {
-    const card = aChartCard("expenses_by_month", { ready: { chart: "stock_by_product" as never, options: {} } });
+    const card = aChartCard("expenses_by_month", { ready: { chart: "withdrawals_by_month" as never, options: {} } });
     expect(isKnownChartValue(card, aChartValue(SAMPLE_CHARTS.expenses_by_month))).toBe(false);
   });
 });
 
 describe("the answer of a chart in bars", () => {
   const read = (id: BarsChartId, change: Partial<Record<keyof BarsChart, unknown>>) =>
-    isKnownChartValue(aChartCard(id), aChartValue({ ...SAMPLE_BARS[id], ...change } as never));
+    isKnownChartValue(aChartCard(id), aSampleValue(id, { chart: { ...SAMPLE_BARS[id], ...change } as never }));
 
   it.each(BAR_IDS)("reads the answer of %s", (id) => {
     expect(read(id, {})).toBe(true);
@@ -119,6 +119,25 @@ describe("the answer of a chart in bars", () => {
   });
 });
 
+describe("the answer of a grain chart", () => {
+  const read = (id: ChartId, change: object, value: object = {}) => {
+    const { chart, ...answer } = aSampleValue(id);
+    return isKnownChartValue(aChartCard(id), { ...answer, chart: { ...chart, ...change }, ...value } as never);
+  };
+
+  it("is not read in another unit, or without its product", () => {
+    expect(read("own_stock_by_month", {}, { unit: "brl" })).toBe(false);
+    expect(read("own_stock_by_month", { chosen: { product: null, harvest: null } })).toBe(false);
+    expect(read("own_stock_by_month", { chosen: { product: { code: "hidden" }, harvest: { code: "hidden" } } })).toBe(true);
+  });
+
+  it("leaves products out only where the screen says so", () => {
+    expect(read("stock_by_harvest", { left_out: 2 })).toBe(false);
+    expect(read("stock_by_product", { without_price: [{ text: "Milho" }] })).toBe(false);
+    expect(read("stock_at_board_price", { bars: [], total: null, empty: true })).toBe(true);
+  });
+});
+
 describe("the scale", () => {
   it("ends at a round number and always has zero", () => {
     expect(scaleOf([412300, 388150])).toEqual({ high: 500000, low: 0, range: 500000 });
@@ -132,6 +151,8 @@ describe("the scale", () => {
     expect(shortValue(500000)).toBe(`R$${SPACE}500${SPACE}mil`);
     expect(shortValue(-1_500_000)).toBe(`−R$${SPACE}1,5${SPACE}mi`);
     expect(shortValue(0.0375, { unit: "none", format: "auto" })).toBe("0,038");
+    expect(shortValue(3500, { unit: "sc", format: "auto" })).toBe(`3,5${SPACE}mil${SPACE}sc`);
+    expect(shortValue(120, { unit: "brl_per_sc", format: "auto" })).toBe(`R$${SPACE}120/sc`);
   });
 });
 
@@ -145,6 +166,28 @@ describe("the texts of a chart", () => {
     expect(chartSubtitle(one, { account: "Banco Exemplo" })).toBe("Conta: Banco Exemplo · Últimos 12 meses");
     expect(chartSubtitle(one, {})).toBe("Conta: nome oculto · Últimos 12 meses");
     expect(chartSubtitle(aChartCard("expected_cash"), {})).toBeNull();
+  });
+
+  it("says the product and the harvest, also when the member can't see their names", () => {
+    const card = aChartCard("own_stock_by_month");
+    const product = { text: "Soja" };
+    const hidden = { code: "hidden" } as const;
+    const subtitle = (chosen: ChartChosen) => chartSubtitle(card, {}, chosen);
+    expect(subtitle({ product, harvest: null })).toBe("Soja · Todas as safras · Últimos 6 meses");
+    expect(subtitle({ product, harvest: { text: "Soja 2026/27" } })).toBe("Soja · Safra: Soja 2026/27 · Últimos 6 meses");
+    expect(subtitle({ product: hidden, harvest: hidden })).toBe(
+      "Produto: nome oculto · Safra: nome oculto · Últimos 6 meses",
+    );
+    expect(chartSubtitle(aChartCard("board_price_by_month"), {}, { product, harvest: null })).toBe("Soja · Últimos 6 meses");
+  });
+
+  it("says which stock it is, and how the scale counts", () => {
+    const card = aChartCard("own_stock_by_month");
+    expect(noteTexts(SAMPLE_CHARTS.own_stock_by_month, card, {})).toEqual(["Estoque da companhia, safra Soja 2026/27."]);
+    expect(noteTexts(SAMPLE_BARS.stock_by_product, card, {})).toEqual(["Estoque da companhia, todas as safras."]);
+    expect(noteTexts(SAMPLE_CHARTS.scale_movement_by_month, aChartCard("scale_movement_by_month"), {})).toEqual([
+      "Pelo peso final, sem as pesagens avulsas.",
+    ]);
   });
 
   it("sums the chart up in one sentence", () => {
@@ -184,6 +227,11 @@ describe("the texts of a chart", () => {
     expect(barName({ code: "no_partner" }, aChartCard("payable_by_supplier"))).toBe("Sem fornecedor informado");
     expect(barName({ code: "no_partner" }, aChartCard("receivable_by_client"))).toBe("Sem cliente informado");
     expect(barName({ code: "removed_partner" }, aChartCard("paid_by_supplier"))).toBe("Parceiro removido");
+    expect(barName({ code: "no_partner" }, aChartCard("sales_by_buyer"))).toBe("Sem comprador");
+    expect(barName({ code: "no_harvest" }, aChartCard("stock_by_harvest"))).toBe("Sem safra");
+    expect(barName({ code: "hidden" }, aChartCard("stock_by_product"))).toBe("nome oculto");
+    expect(restName(2, aChartCard("stock_by_harvest"))).toBe("Outras (2 safras)");
+    expect(restName(1, aChartCard("stock_at_board_price"))).toBe("Outros (1 produto)");
     expect(restName(1, aChartCard("paid_by_supplier"))).toBe("Outros (1 nome)");
     expect(restName(4, aChartCard("receivable_by_client"))).toBe("Outros (4 nomes)");
     expect(restName(1, expenses)).toBe("Outros (1 categoria)");
@@ -215,11 +263,13 @@ describe("a stored chart card", () => {
     ["another width", { width: 4 }],
     ["another field", { note: "x" }],
     ["another kind", { kind: "number" }],
-    ["a chart of a later version", { ready: { chart: "stock_by_product", options: {} } }],
+    ["a chart of a later version", { ready: { chart: "withdrawals_by_month", options: {} } }],
     ["no months", { ready: { chart: "money_in_and_out", options: {} } }],
     ["other months", { ready: { chart: "money_in_and_out", options: { months: 24 } } }],
     ["an option that the chart does not take", { ready: { chart: "expected_cash", options: { account_id: "a" } } }],
     ["another period", { ready: { chart: "expenses_by_category", options: { period: "last_year" } } }],
+    ["no product", { ready: { chart: "own_stock_by_month", options: { months: 6 } } }],
+    ["a harvest that the chart does not take", { ready: { chart: "stock_by_harvest", options: { product_id: "a", harvest: "b" } } }],
     ["no category", { ready: { chart: "category_by_month", options: { months: 6 } } }],
   ])("is not known with %s", (_, change) => {
     expect(read(change)).toBe(false);

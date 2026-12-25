@@ -18,7 +18,7 @@ import { useCatalog, useDashboard } from "../api/dashboard";
 import type { Catalog, Dashboard } from "../api/types";
 import { cardDraft } from "../lib/card-draft";
 import { cardToForm, newCardForm } from "../lib/form-values";
-import { availableCharts, type ReadableChoices } from "../lib/chart-choice";
+import { availableCharts, NEW_CHOICE, withFirstProduct, type ReadableChoices } from "../lib/chart-choice";
 import { cardTitle } from "../lib/known-card";
 import { isEditableCard } from "../lib/known-chart";
 import { DASHBOARD_PATH } from "../lib/paths";
@@ -86,7 +86,9 @@ function OpenedEditor({
   const draft = useMemo(() => cardDraft(userId, companyId, cardId), [userId, companyId, cardId]);
   const [start] = useState<CardFormStart | null>(() => {
     if (cardId === null) {
-      return { cardId: crypto.randomUUID(), isNew: true, saved: newCardForm(catalog.metrics.length > 0 ? "number" : "chart", availableCharts(catalog).at(0)), draft: draft.read() };
+      const choice = withFirstProduct({ ...NEW_CHOICE, chart: availableCharts(catalog).at(0) ?? null }, catalog);
+      const saved = newCardForm(catalog.metrics.length > 0 ? "number" : "chart", choice);
+      return { cardId: crypto.randomUUID(), isNew: true, saved, draft: draft.read() };
     }
     const stored = layout.cards.find((card) => card.id === cardId);
     const typed = draft.read();

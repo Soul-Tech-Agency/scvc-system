@@ -1,4 +1,4 @@
-# Money charts
+# Ready-made charts
 
 **Not a route.** The body of a chart card on the grid (`card.md` has the frame, the states and "Ver tudo"). **Backlog:** #80 G8 (by month) and G9 (bars). Rules: `docs/product/features/custom-dashboard-grid.md` ("Models by size", AC-97, AC-98), `docs/product/features/custom-dashboard.md` (AC-30 to AC-48) and `docs/adr/0030-custom-dashboard.md` (D13).
 
@@ -55,7 +55,16 @@ By category, by account and by person. The answer has at most eight bars, alread
 - A negative value goes to the other side of zero. Zero is a thin line; any other value has at least 6 px.
 - **People's pay.** "Sem os gastos com pessoal…" is above the bars and the total is "Total sem pessoal". An answer that has a bar of pay together with that notice, or in any chart but "Despesas por categoria", is not drawn.
 - **By person:** no name informed is "Sem fornecedor informado", or "Sem cliente informado" in "A receber por cliente". A partner that no longer exists is "Parceiro removido". The rest is "Outros ({n} nomes)".
-- An answer with bars left out of a total is not drawn: no money chart has them.
+- An answer with products left out is drawn only in the two charts that say so (below).
+
+## Grain and inputs
+
+- **Unit:** sacas ("1.450,50 sc"), R$, or R$ per saca ("R$ 123,00/sc"), also on the scale ("2,5 mil sc"). An answer in another unit is not drawn.
+- **Product and harvest** come first in the line under the title, from the answer: "Soja · Todas as safras · Últimos 6 meses", "Soja · Safra: Soja 2026/27 · …". "Resumido" names the harvest only when there is one. A name the member can't see is "Produto: nome oculto", "Safra: nome oculto".
+- **Estoque por produto:** eight products at most, then "Mais {n} produtos fora do gráfico.", with no "Outros" and no total, because sacas of two products are never added. "Maiores" counts them in "Mais {n}".
+- **Estoque pela lousa:** "Sem lousa, fora do gráfico: {produtos}." is above the bars in "Maiores" and below the total in "Barras". With no priced product at all, it takes the place of the empty text.
+- A sale without a buyer is "Sem comprador", stock without a harvest is "Sem safra".
+- A product or harvest removed since: "Produto ou safra não encontrado.", with "Editar card". A chart that the company's kind does not have: "Este dado não está disponível agora."
 
 ## Accessibility
 
@@ -75,4 +84,8 @@ The table of values is always there for a screen reader, after one sentence abou
 | Account whose name cannot be shown | Conta: nome oculto |
 | Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
 | Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
+| Names of the charts 26, 27, 29, 30 and 31 | Compras por produtor · Vendas por comprador · Movimento da balança por mês · Quebras de grão por mês · Compras de insumos por mês |
+| Their series | Entrada · Saída · Perdas · Insumos |
+| Series of stock and lousa | Estoque no fim do mês · Lousa no fim do mês |
+| Product whose name cannot be shown | Produto: nome oculto |
 | Sentence for the screen reader, bars | {título}, {período ou hoje}. Os valores estão na lista abaixo. |

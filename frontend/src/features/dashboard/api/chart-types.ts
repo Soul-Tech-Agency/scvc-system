@@ -14,6 +14,11 @@ export type BarsChartId = Extract<
   | "receivable_by_client"
   | "payable_by_supplier"
   | "payable_by_category"
+  | "stock_by_product"
+  | "stock_by_harvest"
+  | "stock_at_board_price"
+  | "purchases_by_producer"
+  | "sales_by_buyer"
 >;
 export type ColumnsChartId = Exclude<ChartId, BarsChartId>;
 export type ChartCard = Schemas["DashboardChartCardData"];
@@ -29,6 +34,7 @@ export type BarName = Schemas["DashboardChartNameData"];
 export type BarNameCode = Schemas["DashboardChartNameCodeData"];
 export type BarsChart = Schemas["DashboardBarsChartData"];
 export type ChartData = Schemas["DashboardChartData"];
+export type ChartChosen = ChartData["chosen"];
 export type ChartValue = Schemas["DashboardChartValueData"];
 export type ChartAnswer = Schemas["DashboardChartValueBody"];
 export type NumberHistory = Omit<ChartValue, "chart"> & { chart: ColumnsChart | null };

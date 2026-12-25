@@ -2,17 +2,26 @@ import { isYearMonth } from "@/lib/month";
 
 import type { BarNameCode, ChartCard, ChartColumn, ChartId, ChartNote, ChartPoint, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
 import type { Card, LayoutCard } from "../api/types";
-import { CHART_DEFINITIONS, columnCount, isKnownChart } from "./chart-model";
+import { CHART_DEFINITIONS, chartUnit, columnCount, isKnownChart, type BarsDefinition } from "./chart-model";
 import { hasOnly, isKnownCard } from "./known-card";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
 import { HISTORY_MONTHS, LAST_MONTH } from "./number-model";
 import { CHART, CHART_NOTES } from "./texts";
 
-const NOTES = { ...CHART_NOTES, offsets_included: "" } satisfies Record<ChartNote, string>;
-const NAME_CODES: Record<BarNameCode, true> = { personnel: true, no_partner: true, removed_partner: true };
+const NOTES = { ...CHART_NOTES, offsets_included: "", company_stock: "" } satisfies Record<ChartNote, string>;
+const NAME_CODES: Record<BarNameCode, true> = {
+  personnel: true,
+  no_partner: true,
+  removed_partner: true,
+  no_harvest: true,
+  hidden: true,
+};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const POINT_REASONS: Record<NonNullable<ChartPoint["reason"]>, true> = {
   no_account: true,
+  no_priced_purchase: true,
+  no_priced_sale: true,
+  no_board_price: true,
   division_by_zero: true,
   too_large: true,
 };
@@ -23,16 +32,18 @@ const MONTHS: readonly unknown[] = [6, 12];
 
 function areOptions(chart: ChartId, options: Fields): boolean {
   const definition = CHART_DEFINITIONS[chart];
-  const { months, period, account_id: accountId, category_id: categoryId } = options;
+  const { months, period, account_id: accountId, category_id: categoryId, product_id: productId, harvest } = options;
   const isColumns = definition.shape === "columns";
   const takesMonths = isColumns && definition.columns === null;
   const takesPeriod = !isColumns && definition.hasPeriod;
   const takesAccount = isColumns && definition.takesAccount === true;
   return (
-    hasOnly(options, ["months", "period", "account_id", "category_id"]) &&
+    hasOnly(options, ["months", "period", "account_id", "category_id", "product_id", "harvest"]) &&
     (takesMonths ? MONTHS.includes(months) : months === undefined) &&
     (takesPeriod ? isOneOf(CHART.period, period) : period === undefined) &&
     (accountId === undefined || (takesAccount && typeof accountId === "string")) &&
+    (definition.takesProduct ? typeof productId === "string" : productId === undefined) &&
+    (harvest === undefined || (definition.takesHarvest === true && typeof harvest === "string")) &&
     (chart === "category_by_month" ? typeof categoryId === "string" : categoryId === undefined)
   );
 }
@@ -96,21 +107,24 @@ function hasCode(bar: unknown, code: BarNameCode): boolean {
   return isObject(bar) && isObject(bar.name) && bar.name.code === code;
 }
 
+function isName(name: unknown): boolean {
+  return isObject(name) && (typeof name.text === "string" || isOneOf(NAME_CODES, name.code));
+}
+
 function isBar(bar: unknown): boolean {
-  return (
-    isObject(bar) &&
-    typeof bar.key === "string" &&
-    isObject(bar.name) &&
-    (typeof bar.name.text === "string" || isOneOf(NAME_CODES, bar.name.code)) &&
-    isDecimal(bar.value)
-  );
+  return isObject(bar) && typeof bar.key === "string" && isName(bar.name) && isDecimal(bar.value);
+}
+
+function isChosen(chosen: unknown, takesProduct: boolean): boolean {
+  if (!takesProduct) return true;
+  return isObject(chosen) && isName(chosen.product) && (chosen.harvest === null || isName(chosen.harvest));
 }
 
 function isPeriod(period: unknown): boolean {
   return isObject(period) && [period.from, period.to].every((day) => typeof day === "string" && DAY.test(day));
 }
 
-function areBars({ ready }: ChartCard, chart: Fields, hasPeriod: boolean): boolean {
+function areBars({ ready }: ChartCard, chart: Fields, { hasPeriod, leavesOut }: BarsDefinition): boolean {
   const { bars, rest, total, period, notes, left_out: leftOut, without_price: withoutPrice } = chart;
   const isPayrollHidden =
     (isListOf(notes, () => true) && notes.includes("payroll_hidden")) ||
@@ -123,9 +137,9 @@ function areBars({ ready }: ChartCard, chart: Fields, hasPeriod: boolean): boole
     (rest === null || (isObject(rest) && Number.isInteger(rest.count) && isDecimal(rest.value))) &&
     (total === null || (isObject(total) && isOneOf(CHART.total, total.kind) && isDecimal(total.value))) &&
     (hasPeriod ? isPeriod(period) && isOneOf(CHART.period, ready.options.period) : period === null) &&
-    leftOut === 0 &&
-    Array.isArray(withoutPrice) &&
-    withoutPrice.length === 0
+    (leftOut === 0 || (leavesOut === "smaller" && Number.isInteger(leftOut))) &&
+    isListOf(withoutPrice, isName) &&
+    (withoutPrice.length === 0 || leavesOut === "without_price")
   );
 }
 
@@ -136,13 +150,14 @@ export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean 
   const definition = CHART_DEFINITIONS[card.ready.chart];
   return (
     isObject(chart) &&
-    unit === "brl" &&
+    unit === chartUnit(card.ready.chart) &&
     chart.shape === definition.shape &&
     typeof chart.empty === "boolean" &&
     isListOf(chart.notes, (note) => isOneOf(NOTES, note)) &&
+    isChosen(chart.chosen, definition.takesProduct === true) &&
     (definition.shape === "columns"
       ? areColumns(chart, definition.series, columnCount(card.ready))
-      : areBars(card, chart, definition.hasPeriod))
+      : areBars(card, chart, definition))
   );
 }
 

@@ -5,6 +5,7 @@ import type {
   BarsChart,
   CategoryKind,
   ChartCard,
+  ChartChosen,
   ChartColumn,
   ChartData,
   ChartNames,
@@ -13,7 +14,7 @@ import type {
   ChartSeries,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "./chart-model";
-import { CARD, CHART, CHART_NOTES, OFFSETS, SERIES, WORDS } from "./texts";
+import { CARD, CHART, CHART_NOTES, COMPANY_STOCK, EMPTY_CHARTS, OFFSETS, SCALE_NOTE, SERIES, WORDS } from "./texts";
 
 const SHORT_NAME = 3;
 const LEFT_OUT: readonly ChartNote[] = [
@@ -22,21 +23,35 @@ const LEFT_OUT: readonly ChartNote[] = [
   "grain_and_withheld_left_out",
   "money_dated_ahead",
   "transfers_left_out",
+  "only_priced",
+  "todays_shareholders",
+  "farm_own_stock",
+  "company_stock",
 ];
+
+function nameText(name: BarName): string {
+  return "text" in name ? name.text : CHART.hiddenName;
+}
 
 function categoryKind({ ready }: ChartCard, names: ChartNames): CategoryKind | undefined {
   if (ready.chart === "category_by_month") return names.categoryKind;
   return ready.chart === "income_by_category" ? "income" : "expense";
 }
 
-export function noteTexts({ notes, empty }: Pick<ChartData, "notes" | "empty">, card: ChartCard, names: ChartNames): string[] {
+export function noteTexts(
+  { notes, empty, chosen }: Pick<ChartData, "notes" | "empty"> & Partial<Pick<ChartData, "chosen">>,
+  card: ChartCard,
+  names: ChartNames,
+): string[] {
   const kind = categoryKind(card, names);
-  return notes
+  const texts = notes
     .filter((note) => !empty || LEFT_OUT.includes(note))
     .flatMap((note) => {
-      if (note !== "offsets_included") return [CHART_NOTES[note]];
-      return [OFFSETS[kind ?? "unknown"]];
+      if (note === "offsets_included") return [OFFSETS[kind ?? "unknown"]];
+      if (note !== "company_stock") return [CHART_NOTES[note]];
+      return [chosen?.harvest ? COMPANY_STOCK.of(nameText(chosen.harvest)) : COMPANY_STOCK.all];
     });
+  return card.ready.chart === "scale_movement_by_month" ? [...texts, SCALE_NOTE] : texts;
 }
 
 export function headerOf({ ready }: ChartCard): string {
@@ -46,6 +61,7 @@ export function headerOf({ ready }: ChartCard): string {
 
 export function seriesName({ key, label }: Pick<ChartSeries, "key" | "label">, names: ChartNames): string {
   if (key === null) return label ?? "";
+  if ((key === "bought" || key === "sold") && names.figure?.unit === "brl_per_sc") return CHART.averageOf[key];
   if (key !== "category" || !names.categoryKind) return SERIES[key];
   return names.categoryKind === "income" ? CHART.received : CHART.paid;
 }
@@ -65,7 +81,10 @@ export function columnShortName(column: ChartColumn): string {
 
 export function missingText({ reason }: ChartPoint): string {
   if (reason === "division_by_zero") return CARD.divisionByZero;
-  return reason === "too_large" ? CARD.tooLarge : CHART.noAccount;
+  if (reason === "too_large") return CARD.tooLarge;
+  if (reason === "no_priced_purchase") return CHART.noPricedPurchase;
+  if (reason === "no_priced_sale") return CHART.noPricedSale;
+  return reason === "no_board_price" ? CHART.noBoardPrice : CHART.noAccount;
 }
 
 export function periodText({ ready }: ChartCard, { period }: BarsChart): string | null {
@@ -78,7 +97,21 @@ export function periodText({ ready }: ChartCard, { period }: BarsChart): string 
 export function barName(name: BarName, { ready }: ChartCard): string {
   if ("text" in name) return name.text;
   if (name.code !== "no_partner") return CHART.names[name.code];
+  if (ready.chart === "sales_by_buyer") return CHART.names.no_buyer;
   return ready.chart === "receivable_by_client" ? CHART.names.no_client : CHART.names.no_supplier;
+}
+
+export function withoutPriceText({ without_price: products }: BarsChart): string | null {
+  return products.length > 0 ? CHART.withoutPrice(products.map(nameText)) : null;
+}
+
+export function emptyText({ ready }: ChartCard, chart: ChartData): string {
+  return (chart.shape === "bars" && withoutPriceText(chart)) || EMPTY_CHARTS[ready.chart];
+}
+
+export function unavailableText({ ready }: ChartCard, reason: string | undefined): string {
+  if (reason === "not_served") return CARD.unavailable;
+  return CHART_DEFINITIONS[ready.chart].takesProduct ? CARD.notFound : CARD.recordGone;
 }
 
 export function restName(count: number, { ready }: ChartCard): string {
@@ -91,13 +124,23 @@ export function accountName({ options }: ChartCard["ready"], { account }: ChartN
   return WORDS.account(account ?? CHART.hiddenName);
 }
 
-export function chartSubtitle({ ready }: ChartCard, names: ChartNames): string | null {
+export function chosenWords({ ready }: ChartCard, { product, harvest }: ChartChosen, saysAll = true): string[] {
+  const { takesProduct, takesHarvest } = CHART_DEFINITIONS[ready.chart];
+  if (!takesProduct || !product) return [];
+  const words = ["text" in product ? product.text : WORDS.product(CHART.hiddenName)];
+  if (harvest) words.push(WORDS.fixedHarvest(nameText(harvest)));
+  else if (takesHarvest && saysAll) words.push(WORDS.allHarvests);
+  return words;
+}
+
+export function chartSubtitle(card: ChartCard, names: ChartNames, chosen?: ChartChosen): string | null {
+  const { ready } = card;
   const { months, account_id: accountId } = ready.options;
   if (!months) return null;
   const definition = CHART_DEFINITIONS[ready.chart];
   const takesAccount = definition.shape === "columns" && definition.takesAccount;
   const account = accountId ? accountName(ready, names) : WORDS.allAccounts;
-  return [takesAccount ? account : null, CHART.months(months)]
+  return [takesAccount ? account : null, ...(chosen ? chosenWords(card, chosen) : []), CHART.months(months)]
     .filter(Boolean)
     .join(" · ");
 }

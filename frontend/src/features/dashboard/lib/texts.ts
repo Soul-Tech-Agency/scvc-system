@@ -152,6 +152,8 @@ export const WORDS = {
   currentHarvest: (name: string) => `Safra atual: ${name}`,
   usedHarvests: (names: string) => `Safras usadas: ${names}`,
   fixedHarvest: (name: string) => `Safra: ${name}`,
+  allHarvests: "Todas as safras",
+  product: (name: string) => `Produto: ${name}`,
   own: "Do estoque da companhia",
   thirdParties: "Estoque de terceiros",
   kg: "Em quilos",
@@ -165,6 +167,9 @@ const NOTHING = "Nada neste período.";
 const NO_ACCOUNT = "Nenhuma conta cadastrada.";
 const NO_EXPENSE = "Nenhuma despesa paga neste período.";
 const NOTHING_OPEN = "Nada em aberto para receber ou pagar.";
+const NO_TRADE = "Nenhuma compra ou venda neste período.";
+const NO_STOCK = "Nenhum estoque neste período.";
+const NO_GRAIN = "Nenhum grão em estoque.";
 
 export const EMPTY_CHARTS: Record<ChartId, string> = {
   money_in_and_out: NO_MONEY_MOVED,
@@ -182,6 +187,21 @@ export const EMPTY_CHARTS: Record<ChartId, string> = {
   receivable_by_client: NOTHING_OPEN,
   payable_by_supplier: NOTHING_OPEN,
   payable_by_category: NOTHING_OPEN,
+  grain_trades_by_month: NO_TRADE,
+  own_stock_by_month: NO_STOCK,
+  stock_by_product: NO_GRAIN,
+  grain_trade_values_by_month: NO_TRADE,
+  grain_average_prices_by_month: NO_TRADE,
+  board_price_by_month: NOTHING,
+  third_party_stock_by_month: NO_STOCK,
+  stock_by_harvest: NO_GRAIN,
+  stock_at_board_price: NO_GRAIN,
+  farm_sales_by_month: NOTHING,
+  purchases_by_producer: NOTHING,
+  sales_by_buyer: NOTHING,
+  scale_movement_by_month: NOTHING,
+  grain_losses_by_month: NOTHING,
+  input_purchases_by_month: NOTHING,
 };
 
 export const CHART_TITLES: Record<ChartId, string> = {
@@ -200,6 +220,21 @@ export const CHART_TITLES: Record<ChartId, string> = {
   receivable_by_client: "A receber por cliente",
   payable_by_supplier: "A pagar por fornecedor",
   payable_by_category: "A pagar por categoria",
+  grain_trades_by_month: "Compras e vendas de grão por mês",
+  own_stock_by_month: "Estoque por mês",
+  stock_by_product: "Estoque por produto",
+  grain_trade_values_by_month: "Valor de compras e vendas por mês",
+  grain_average_prices_by_month: "Preço médio de compra e de venda por mês",
+  board_price_by_month: "Lousa por mês",
+  third_party_stock_by_month: "Estoque de terceiros por mês",
+  stock_by_harvest: "Estoque por safra",
+  stock_at_board_price: "Estoque pela lousa",
+  farm_sales_by_month: "Vendas de grão por mês",
+  purchases_by_producer: "Compras por produtor",
+  sales_by_buyer: "Vendas por comprador",
+  scale_movement_by_month: "Movimento da balança por mês",
+  grain_losses_by_month: "Quebras de grão por mês",
+  input_purchases_by_month: "Compras de insumos por mês",
 };
 
 export const CHART_FIELDS = {
@@ -251,6 +286,14 @@ export const SERIES: Record<SeriesKey, string> = {
   expenses: "Despesas pagas",
   category: "Valor",
   value: "Valor no fim do mês",
+  bought: "Compras",
+  sold: "Vendas",
+  stock: "Estoque no fim do mês",
+  price: "Lousa no fim do mês",
+  weighed_in: "Entrada",
+  weighed_out: "Saída",
+  lost: "Perdas",
+  inputs: "Insumos",
 };
 
 export const HISTORY = {
@@ -277,6 +320,10 @@ export const CHART = {
   delays: { "30": "Até 30 dias", "60": "31 a 60 dias", "90": "61 a 90 dias", over_90: "Mais de 90 dias" },
   hiddenName: "nome oculto",
   noAccount: "Sem conta neste mês",
+  noPricedPurchase: "Sem compra com preço",
+  noPricedSale: "Sem venda com preço",
+  noBoardPrice: "Sem lousa neste mês",
+  averageOf: { bought: "Compra", sold: "Venda" },
   received: "Recebido",
   paid: "Pago",
   period: {
@@ -289,14 +336,23 @@ export const CHART = {
     personnel: "Pessoal",
     no_supplier: "Sem fornecedor informado",
     no_client: "Sem cliente informado",
+    no_buyer: "Sem comprador",
     removed_partner: "Parceiro removido",
+    no_harvest: "Sem safra",
+    hidden: "nome oculto",
   },
   rest: {
     categories: (count: number) => (count === 1 ? "Outros (1 categoria)" : `Outros (${count} categorias)`),
     accounts: (count: number) => (count === 1 ? "Outras (1 conta)" : `Outras (${count} contas)`),
     people: (count: number) => (count === 1 ? "Outros (1 nome)" : `Outros (${count} nomes)`),
+    products: (count: number) => (count === 1 ? "Outros (1 produto)" : `Outros (${count} produtos)`),
+    harvests: (count: number) => (count === 1 ? "Outras (1 safra)" : `Outras (${count} safras)`),
   },
   more: (count: number) => `Mais ${count}`,
+  leftOut: (count: number) =>
+    count === 1 ? "Mais 1 produto fora do gráfico." : `Mais ${count} produtos fora do gráfico.`,
+  withoutPrice: (products: readonly string[]) =>
+    `Sem lousa, fora do gráfico: ${new Intl.ListFormat("pt-BR").format(products)}.`,
   total: { all: "Total", without_personnel: "Total sem pessoal" },
   byName: (title: string, when: string) => `${title}, ${when}. Os valores estão na lista abaixo.`,
   byMonth: (title: string, from: string, to: string) =>
@@ -311,7 +367,13 @@ export const OFFSETS: Record<CategoryKind | "unknown", string> = {
   income: "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.",
 };
 
-export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included">, string> = {
+export const COMPANY_STOCK = {
+  all: "Estoque da companhia, todas as safras.",
+  of: (harvest: string) => `Estoque da companhia, safra ${harvest}.`,
+};
+export const SCALE_NOTE = "Pelo peso final, sem as pesagens avulsas.";
+
+export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included" | "company_stock">, string> = {
   transfers_left_out: "Transferências entre as suas contas não entram.",
   one_account: "Com uma conta só, as transferências contam como entrada ou saída.",
   not_profit: "É o que entrou menos o que saiu das contas. Não é o lucro.",
@@ -322,6 +384,9 @@ export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included">, string>
   grain_and_withheld_left_out: "Compra de grão e impostos retidos não entram neste gráfico.",
   money_dated_ahead:
     "Há lançamento ou abertura de conta com data depois deste mês. Isso não entra neste gráfico.",
+  only_priced: "Só o que já tem preço.",
+  todays_shareholders: "Sem o grão dos sócios, pela lista de sócios de hoje.",
+  farm_own_stock: "Só o grão que saiu do estoque da própria fazenda.",
 };
 
 export const EDITOR = {

@@ -13,7 +13,7 @@ import type {
   NumberHistory,
   SeriesKey,
 } from "../api/chart-types";
-import { CHART_DEFINITIONS } from "../lib/chart-model";
+import { CHART_DEFINITIONS, chartUnit } from "../lib/chart-model";
 import type { Catalog } from "../api/types";
 import { aCatalog, aValue, cardId, IDS } from "./dashboard-factories";
 
@@ -33,6 +33,7 @@ export function aChartCard(chart: ChartId, change: Partial<ChartCard> = {}): Cha
         ...(definition.shape === "columns" && definition.columns === null ? { months: 6 } : {}),
         ...(definition.shape === "bars" && definition.hasPeriod ? { period: "this_month" as const } : {}),
         ...(chart === "category_by_month" ? { category_id: IDS.gone } : {}),
+        ...(definition.takesProduct ? { product_id: IDS.soy } : {}),
       },
     },
     ...change,
@@ -68,7 +69,16 @@ export function columnsChart(
   };
 }
 
+const SOY = { product: { text: "Soja" }, harvest: null };
 const HALF_YEAR = months("2026-07", 6);
+function withReasons(chart: ColumnsChart, reasons: readonly NonNullable<ChartPoint["reason"]>[]): ColumnsChart {
+  const series = chart.series.map((one, index) => ({
+    ...one,
+    points: one.points.map((point) => (point.value === null ? { value: null, reason: reasons[index] } : point)),
+  }));
+  return { ...chart, series };
+}
+
 const NEXT_MONTHS = months("2026-12", 6, false);
 
 export const SAMPLE_CHARTS: Record<ColumnsChartId, ColumnsChart> = {
@@ -117,6 +127,65 @@ export const SAMPLE_CHARTS: Record<ColumnsChartId, ColumnsChart> = {
     [["category", ["21400.00", "33800.00", "19750.00", "42600.00", "30100.00", "28300.00"]]],
     { notes: ["payroll_left_out", "offsets_included"] },
   ),
+  grain_trades_by_month: columnsChart(
+    HALF_YEAR,
+    [
+      ["bought", ["0.00", "0.00", "3500.00", "2000.00", "0.00", "1250.50"]],
+      ["sold", ["0.00", "0.00", "1400.00", "2500.00", "500.00", "900.00"]],
+    ],
+    { chosen: SOY },
+  ),
+  own_stock_by_month: columnsChart(HALF_YEAR, [["stock", ["0.00", "0.00", "2100.00", "1600.00", "1100.00", "1450.50"]]], {
+    chosen: { ...SOY, harvest: { text: "Soja 2026/27" } },
+    notes: ["company_stock"],
+  }),
+  grain_trade_values_by_month: columnsChart(
+    HALF_YEAR,
+    [
+      ["bought", ["0.00", "0.00", "385000.00", "228000.00", "0.00", "146308.50"]],
+      ["sold", ["0.00", "0.00", "168000.00", "242000.00", "61500.00", "112500.00"]],
+    ],
+    { chosen: SOY, notes: ["only_priced"] },
+  ),
+  grain_average_prices_by_month: withReasons(
+    columnsChart(
+      HALF_YEAR,
+      [
+        ["bought", [null, null, "110.00", "114.00", null, "117.00"]],
+        ["sold", [null, null, "120.00", "121.00", "123.00", "125.00"]],
+      ],
+      { chosen: SOY, notes: ["only_priced"] },
+    ),
+    ["no_priced_purchase", "no_priced_sale"],
+  ),
+  board_price_by_month: withReasons(
+    columnsChart(HALF_YEAR, [["price", [null, "108.00", "112.00", "115.00", "118.00", "118.50"]]], { chosen: SOY }),
+    ["no_board_price"],
+  ),
+  third_party_stock_by_month: columnsChart(
+    HALF_YEAR,
+    [["stock", ["420.00", "420.00", "980.50", "800.00", "640.00", "710.25"]]],
+    { chosen: SOY, notes: ["todays_shareholders"] },
+  ),
+  farm_sales_by_month: columnsChart(HALF_YEAR, [["sold", ["0.00", "300.00", "1200.00", "800.00", "0.00", "450.00"]]], {
+    chosen: SOY,
+    notes: ["farm_own_stock"],
+  }),
+  scale_movement_by_month: columnsChart(
+    HALF_YEAR,
+    [
+      ["weighed_in", ["180.00", "240.50", "3620.00", "2110.75", "95.00", "1310.00"]],
+      ["weighed_out", ["0.00", "310.00", "1390.00", "2480.00", "510.00", "880.40"]],
+    ],
+    { chosen: SOY },
+  ),
+  grain_losses_by_month: columnsChart(HALF_YEAR, [["lost", ["0.00", "12.50", "0.00", "34.20", "8.00", "0.00"]]], {
+    chosen: SOY,
+    notes: ["company_stock"],
+  }),
+  input_purchases_by_month: columnsChart(HALF_YEAR, [
+    ["inputs", ["18400.00", "96210.00", "142000.00", "0.00", "61500.00", "24000.00"]],
+  ]),
 };
 
 export function barsChart(
@@ -210,7 +279,52 @@ export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
     ],
     { total: { kind: "without_personnel", value: "20300.00" }, notes: ["payroll_left_out"] },
   ),
+  stock_by_product: barsChart(
+    [
+      ["Soja", "1450.50"],
+      ["Milho", "920.00"],
+      ["Sorgo", "310.00"],
+      ["Trigo", "120.00"],
+      ["Milheto", "80.00"],
+      ["Aveia", "40.00"],
+      ["Feijão", "12.00"],
+      ["Girassol", "-6.00"],
+    ],
+    { left_out: 3, notes: ["company_stock"] },
+  ),
+  stock_by_harvest: barsChart(
+    [
+      ["Soja 2026/27", "1100.00"],
+      ["Soja 2025/26", "300.50"],
+      [{ code: "no_harvest" }, "50.00"],
+    ],
+    { chosen: SOY, total: { kind: "all", value: "1450.50" }, notes: ["company_stock"] },
+  ),
+  stock_at_board_price: barsChart([["Soja", "171884.25"]], {
+    total: { kind: "all", value: "171884.25" },
+    without_price: [{ text: "Milho" }, { text: "Sorgo" }],
+    notes: ["company_stock"],
+  }),
+  purchases_by_producer: barsChart(
+    [
+      ["Produtor Exemplo", "900.50"],
+      [{ code: "removed_partner" }, "350.00"],
+    ],
+    { chosen: SOY, total: { kind: "all", value: "1250.50" }, period: DECEMBER },
+  ),
+  sales_by_buyer: barsChart(
+    [
+      ["Comprador Exemplo", "700.00"],
+      [{ code: "no_partner" }, "200.00"],
+    ],
+    { chosen: SOY, total: { kind: "all", value: "900.00" }, period: DECEMBER, notes: ["farm_own_stock"] },
+  ),
 };
+
+export function aSampleValue(chart: ChartId, change: Partial<ChartValue> = {}): ChartValue {
+  const samples: Record<ChartId, ChartData> = { ...SAMPLE_CHARTS, ...SAMPLE_BARS };
+  return aChartValue(samples[chart], { unit: chartUnit(chart), ...change });
+}
 
 export function aChartValue(chart: ChartData | null, change: Partial<ChartValue> = {}): ChartValue {
   return { ...aValue({ value: null }), chart, comparison: null, ...change };

@@ -1,5 +1,6 @@
 import { draftKey, draftSnapshot, readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 
+import { NEW_CHOICE } from "./chart-choice";
 import { newCardForm, type CardForm } from "./form-values";
 
 const VERSION = 2;
@@ -21,7 +22,8 @@ export function cardDraft(
   return {
     read() {
       const values = readDraft(key, VERSION)?.values as CardForm | undefined;
-      return values && Array.isArray(values.formula?.text) ? { ...newCardForm(), ...values } : null;
+      if (!values || !Array.isArray(values.formula?.text)) return null;
+      return { ...newCardForm(), ...values, choice: { ...NEW_CHOICE, ...values.choice } };
     },
     write(form) {
       writeDraft(key, {

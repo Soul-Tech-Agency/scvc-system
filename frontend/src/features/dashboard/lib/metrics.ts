@@ -1,4 +1,4 @@
-import type { Catalog, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
+import type { Catalog, CatalogHarvest, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
 
 type MetricGroup = "money" | "stock" | "contracts" | "position" | "board";
 
@@ -120,6 +120,12 @@ export function groupedMetrics(
   }));
   const others = metrics.filter((metric) => infoOf(metric.id) === null);
   return [...known, { id: "others", label: null, metrics: others }].filter((group) => group.metrics.length > 0);
+}
+
+export function harvestsOf(catalog: Catalog, crop: string | null): CatalogHarvest[] {
+  return catalog.harvests
+    .filter((harvest) => harvest.crop === crop)
+    .sort((one, other) => other.starts_on.localeCompare(one.starts_on));
 }
 
 export function findProduct(catalog: Catalog | undefined, id: string | null | undefined): CatalogProduct | null {

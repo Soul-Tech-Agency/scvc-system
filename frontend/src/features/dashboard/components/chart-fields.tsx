@@ -6,14 +6,17 @@ import { FieldLegend, FieldSet } from "@/components/ui/field";
 import type { Catalog } from "../api/types";
 import {
   availableCharts,
+  choiceHarvests,
   choiceFields,
   goneChoices,
+  grainProducts,
   type ChartChoice,
   type ReadableChoices,
 } from "../lib/chart-choice";
 import type { CardForm } from "../lib/form-values";
 import { BUILDER, CHART, CHART_FIELDS, CHART_TITLES, WORDS } from "../lib/texts";
 import { OptionSelect, type SelectOption } from "./builder-field";
+import { harvestLine } from "./measure-filters";
 
 const ALL = "all";
 
@@ -34,7 +37,7 @@ export function ChartFields({
   refusalOf: (name: FieldName) => string | undefined;
   onChange: (name: FieldName, value: string | null) => void;
 }) {
-  const { chart, accountId, categoryId } = choice;
+  const { chart, accountId, categoryId, productId, harvestId } = choice;
   const { errors } = useFormState({ control, name: "choice" });
   const available = availableCharts(catalog);
   const charts = chart && !available.includes(chart) ? [chart, ...available] : available;
@@ -64,8 +67,13 @@ export function ChartFields({
       />
     );
   };
-  const named = (options: readonly { id: string; name: string }[], chosen: string | null, canRead: boolean) => [
-    ...options.map(({ id, name }) => ({ value: id, label: name })),
+  const named = <Option extends { id: string; name: string }>(
+    options: readonly Option[],
+    chosen: string | null,
+    canRead: boolean,
+    describe?: (option: Option) => string,
+  ) => [
+    ...options.map((option) => ({ value: option.id, label: option.name, description: describe?.(option) })),
     ...(chosen !== null && !canRead && !options.some(({ id }) => id === chosen)
       ? [{ value: chosen, label: CHART.hiddenName }]
       : []),
@@ -75,6 +83,25 @@ export function ChartFields({
     <FieldSet className="min-w-0">
       <FieldLegend>{CHART_FIELDS.chart}</FieldLegend>
       {select("chart", CHART_FIELDS.which, charts.map((id) => ({ value: id, label: CHART_TITLES[id] })))}
+      {takes?.product
+        ? select(
+            "productId",
+            BUILDER.product,
+            named(grainProducts(catalog), productId, readable.products),
+            BUILDER.chooseProduct,
+          )
+        : null}
+      {takes?.harvest && (readable.harvests || harvestId !== null)
+        ? select(
+            "harvestId",
+            BUILDER.harvest,
+            [
+              { value: ALL, label: WORDS.allHarvests },
+              ...named(choiceHarvests(choice, catalog), harvestId, readable.harvests, harvestLine),
+            ],
+            BUILDER.chooseHarvest,
+          )
+        : null}
       {takes?.category
         ? select("categoryId", CHART_FIELDS.category, named(catalog.categories, categoryId, readable.categories), CHART_FIELDS.chooseCategory)
         : null}

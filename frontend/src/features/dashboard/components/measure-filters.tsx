@@ -7,7 +7,7 @@ import { FieldDescription } from "@/components/ui/field";
 import { formatCalendarPeriod } from "@/lib/formatters";
 
 import type { Catalog, CatalogHarvest, MetricParam } from "../api/types";
-import { catalogMetric, findProduct, metricParams, requiresProduct, takesOnlyGrain } from "../lib/metrics";
+import { catalogMetric, findProduct, harvestsOf, metricParams, requiresProduct, takesOnlyGrain } from "../lib/metrics";
 import {
   CURRENT_HARVEST,
   changeProduct,
@@ -29,16 +29,10 @@ const OWNERS = [
 
 const names = new Intl.ListFormat("pt-BR", { type: "conjunction" });
 
-function harvestLine(harvest: CatalogHarvest): string {
+export function harvestLine(harvest: CatalogHarvest): string {
   const period = formatCalendarPeriod(harvest.starts_on, harvest.ends_on);
   const season = harvestSeasonLabel(harvest);
   return season ? `${period} · ${season}` : period;
-}
-
-function harvestsOf(catalog: Catalog, crop: string | null): CatalogHarvest[] {
-  return catalog.harvests
-    .filter((harvest) => harvest.crop === crop)
-    .sort((one, other) => other.starts_on.localeCompare(one.starts_on));
 }
 
 function todayText(harvests: readonly CatalogHarvest[], season: SeasonChoice): string | null {
