@@ -39,12 +39,13 @@ function serveTitles() {
   serveCategories([aCategory(), aCategory({ id: INCOME_ID, name: "Venda de grão", kind: "income" })]);
   const sent: Sent[] = [];
   const saved = new Map<string, string>();
-  const world = { sent, saved, answers: true };
+  const world = { sent, saved, answers: true, resent: false };
   server.use(
     http.post("/titles", async ({ request, response }) => {
       const key = request.headers.get("Idempotency-Key");
       sent.push({ key, company: request.headers.get("X-Company-Id") });
       const body = JSON.stringify(await request.json());
+      if (world.resent) saved.set(String(key), body);
       const earlier = saved.get(String(key));
       if (earlier === undefined) saved.set(String(key), body);
       if (!world.answers) return HttpResponse.error();
@@ -164,6 +165,72 @@ describe("TitleCreatePage: sending again", () => {
     await press("Registrar como novo");
     expect(await screen.findByText("Conta a pagar registrada. Formulário limpo.")).toBeInTheDocument();
     expect(world.saved.size).toBe(2);
+  });
+
+  it("asks in a form opened again also after another lost answer in it", async () => {
+    const world = serveTitles();
+    const info = vi.spyOn(notify, "info");
+    const first = open();
+    await fill();
+    await loseAnswer(world);
+    first.unmount();
+
+    open();
+    await fill();
+    await loseAnswer(world);
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(info).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("asks when a first request was already saved, and keeps its key until 'Registrar como novo'", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    world.resent = true;
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    world.resent = false;
+    await press(SUBMIT);
+    await waitFor(() => expect(world.sent).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(world.saved.size).toBe(1);
+
+    await press("Registrar como novo");
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("forgets the lost answer once the next conta starts", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    await loseAnswer(world);
+    await press("Registrar e cadastrar outra");
+    await screen.findByText(`${ALREADY_SAVED} Formulário limpo.`);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    world.resent = true;
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("forgets the lost answer after 'Registrar como novo'", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    await loseAnswer(world);
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), " e outubro");
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REUSED));
+    world.resent = true;
+    await press("Registrar como novo");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("keeps the pending key of a conta a pagar apart from a conta a receber", async () => {

@@ -31,6 +31,7 @@ import {
   LOST_ANSWER_CODE,
   REGISTER_KEY_ERRORS,
   isEarlierRecordError,
+  isFirstAnswerLost,
   useRegisterKeys,
 } from "@/lib/api/register-key";
 import { isReleased } from "@/lib/api/upload-release";
@@ -335,12 +336,10 @@ function SettlementForm({
     ]);
   };
 
-  const keepOrRead = (code: string) => {
-    if (code === LOST_ANSWER_CODE) {
-      answerLost.current = true;
-      setKept(title);
-    }
-    if (isEarlierRecordError(code)) void refresh();
+  const keepOrRead = (error: ApiError) => {
+    if (isFirstAnswerLost(error)) answerLost.current = true;
+    if (error.code === LOST_ANSWER_CODE) setKept(title);
+    if (isEarlierRecordError(error.code)) void refresh();
   };
 
   const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
@@ -361,7 +360,7 @@ function SettlementForm({
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error)) {
-        keepOrRead(error.code);
+        keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
@@ -430,7 +429,7 @@ function SettlementForm({
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error)) {
-        keepOrRead(error.code);
+        keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });

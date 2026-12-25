@@ -104,7 +104,7 @@ export function useTransactions(
   });
 }
 
-function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
+export function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),

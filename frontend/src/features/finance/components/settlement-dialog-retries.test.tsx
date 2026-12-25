@@ -36,6 +36,7 @@ type Answer = "sent" | "dropped" | "dropped before saving";
 function serveSettlements(kind: "payable" | "receivable" = "payable") {
   const world = {
     answer: "sent" as Answer,
+    resent: false,
     version: 3,
     paid: 0,
     sent: [] as { key: string | null; company: string | null; body: Body }[],
@@ -57,6 +58,7 @@ function serveSettlements(kind: "payable" | "receivable" = "payable") {
     world.sent.push({ key, company: request.headers.get("X-Company-Id"), body });
     await world.wait;
     if (world.answer === "dropped before saving") return HttpResponse.error();
+    if (world.resent) world.saved.set(key, text);
     const earlier = world.saved.get(key);
     const reply = (status: number, json: unknown) =>
       world.answer === "sent" ? Response.json(json, { status }) : HttpResponse.error();
@@ -412,6 +414,62 @@ describe("SettlementDialog: sending again", () => {
     await closed();
     expect(world.paid).toBe(100_000);
     expect(uploads).toHaveLength(receipt ? 1 : 0);
+  });
+
+  it("asks in a dialog opened again also after another lost answer in it, without sending the comprovante", async () => {
+    const world = serveSettlements();
+    const uploads: string[] = [];
+    server.use(
+      http.post("/documents", async ({ request, response }) => {
+        uploads.push(await request.text());
+        return response.untyped(Response.json({ data: { id: "doc" } }, { status: 201 }));
+      }),
+    );
+    const info = vi.spyOn(notify, "info");
+    renderPage(<Row title={world.title()} />);
+    await lose(world, await openDialog());
+    await userEvent.keyboard("{Escape}");
+    await closed();
+
+    const dialog = await openDialog();
+    await attach(dialog);
+    await lose(world, dialog);
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(uploads).toEqual([]);
+    expect(info).not.toHaveBeenCalled();
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("asks when a first request was already saved, and keeps its key", async () => {
+    const world = serveSettlements();
+    renderPage(<Row title={world.title()} />);
+    const dialog = await openDialog();
+    world.resent = true;
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    world.resent = false;
+    await give(dialog);
+    await waitFor(() => expect(world.sent).toHaveLength(2));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveFocus());
+    expect(world.sent[1].key).toBe(world.sent[0].key);
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("forgets the lost answer after 'Registrar como novo'", async () => {
+    const world = serveSettlements();
+    const info = vi.spyOn(notify, "info");
+    renderPage(<Row title={world.title()} />);
+    const dialog = await openDialog();
+    await typeAmount(dialog, "50000");
+    await lose(world, dialog);
+    await typeAmount(dialog, "60000");
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    world.resent = true;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("answers a conflict to 'Registrar como novo' while the conta was not read again", async () => {

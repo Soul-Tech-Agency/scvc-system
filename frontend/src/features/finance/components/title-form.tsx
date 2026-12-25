@@ -31,8 +31,8 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
-  LOST_ANSWER_CODE,
   REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -319,7 +319,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
       });
     } catch (error) {
-      if (isApiError(error) && error.code === LOST_ANSWER_CODE) answerLost.current = true;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       handleError(error);
       if (outcome.refusedAfterLeaving(error)) return;
       throw error;

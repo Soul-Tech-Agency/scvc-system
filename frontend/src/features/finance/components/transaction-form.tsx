@@ -25,8 +25,8 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
-  LOST_ANSWER_CODE,
   REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -292,18 +292,19 @@ function TransactionForm() {
     another.current = false;
     lastAnother.current = again;
     if (blockers.length > 0) return;
-    let alreadySaved = false;
+    let alreadySaved: boolean;
     try {
       if (valid.kind === "transferencia") {
-        await transfer.mutateAsync({
+        ({ alreadySaved } = await transfer.mutateAsync({
           from: valid.account,
+          answerLost: answerLost.current,
           body: {
             to_account_id: valid.toAccount,
             amount: valid.amount,
             occurred_on: valid.date,
             description: valid.description,
           },
-        });
+        }));
       } else {
         ({ alreadySaved } = await register.mutateAsync({
           answerLost: answerLost.current,
@@ -317,7 +318,7 @@ function TransactionForm() {
         }));
       }
     } catch (error) {
-      if (isApiError(error) && error.code === LOST_ANSWER_CODE) answerLost.current = true;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (
         isApiError(error) &&
         (error.status === 404 || error.code === "conflict" || error.code === "category_kind_mismatch")
@@ -327,7 +328,7 @@ function TransactionForm() {
       if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
-    if (valid.kind !== "transferencia") answerLost.current = false;
+    answerLost.current = false;
     const done = KIND_TEXT[valid.kind].done;
     outcome.saved(alreadySaved, done);
     if (outcome.hasLeft()) return;

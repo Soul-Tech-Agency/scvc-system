@@ -28,6 +28,10 @@ export function isEarlierRecordError(code: unknown): boolean {
   );
 }
 
+export function isFirstAnswerLost(error: unknown): boolean {
+  return isApiError(error) && error.code === LOST_ANSWER_CODE && error.details.keyWasNew === true;
+}
+
 export function refuseUnexpectedRepeat<T extends { alreadySaved: boolean }>(saved: T, answerLost = false): T {
   if (!saved.alreadySaved || answerLost) return saved;
   throw new ApiError({ status: 422, code: ALREADY_SAVED_CODE, message: ALREADY_SAVED_MESSAGE });
@@ -83,13 +87,15 @@ async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>
     return result;
   } catch (error) {
     const lost = isLostAnswer(error);
-    if (lost || pending) use.unresolved += 1;
+    const alreadySaved = isApiError(error) && error.code === ALREADY_SAVED_CODE;
+    if (lost || pending || alreadySaved) use.unresolved += 1;
     else settle();
     if (!lost) throw error;
     throw new ApiError({
       status: isApiError(error) ? error.status : 0,
       code: use.renewed ? RENEWED_CODE : LOST_ANSWER_CODE,
       message: LOST_ANSWER_MESSAGE,
+      details: { keyWasNew: !pending },
     });
   }
 }

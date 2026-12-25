@@ -3,6 +3,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 import {
   ACCOUNT_ID,
   TITLE_ID,
+  aCashBox,
   aCategory,
   aSettlement,
   aTitle,
@@ -21,11 +22,11 @@ const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
 const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const TOTAL = 184_000;
 
-async function openPage(page: Page, path: string) {
+async function openPage(page: Page, path: string, accounts = [anAccount()]) {
   const world = { saved: new Map<string, string>(), paid: 0, version: 3 };
   const save = (request: Request, data: unknown): Reply => {
     const key = request.headers()["idempotency-key"] ?? "";
-    const body = request.postData() ?? "";
+    const body = `${request.url()} ${request.postData()}`;
     const earlier = world.saved.get(key);
     if (earlier === body) return { status: 200, body: { data } };
     if (earlier !== undefined) return { status: 422, body: errorBody("idempotency_key_reused", REUSED) };
@@ -53,7 +54,7 @@ async function openPage(page: Page, path: string) {
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory() } }),
@@ -61,9 +62,11 @@ async function openPage(page: Page, path: string) {
     "GET /titles/*": () => ({ status: 200, body: { data: title() } }),
     "POST /settlements": settle,
     "POST /transactions": (request) => save(request, aTransaction()),
+    "POST /accounts/*/transfer": (request) =>
+      save(request, { transfer_id: "t1", outgoing: aTransaction(), incoming: aTransaction() }),
   });
   let dropped = false;
-  await page.route(/\/(settlements|transactions)$/, async (route) => {
+  await page.route(/\/(settlements|transactions|transfer)$/, async (route) => {
     const request = route.request();
     if (request.method() !== "POST" || dropped) {
       await route.fallback();
@@ -149,4 +152,28 @@ test.describe("Sending a lançamento again after the answer was lost", () => {
     await expect(page.getByText("Saída registrada.")).toBeVisible();
     expect(world.saved.size).toBe(2);
   });
+});
+
+test("asks before a second transfer when the page was reloaded after the answer was lost", async ({ page }) => {
+  const world = await openPage(page, `/financeiro/lancamentos/novo?tipo=transferencia&conta=${ACCOUNT_ID}`, [
+    anAccount(),
+    aCashBox(),
+  ]);
+  const send = async () => {
+    await page.getByRole("combobox", { name: "Entra na conta" }).click();
+    await page.getByRole("option", { name: /^Caixa/ }).click();
+    await page.getByRole("textbox", { name: "Valor" }).fill("38,00");
+    await page.getByRole("button", { name: "Transferir" }).click();
+  };
+  await send();
+  await expectFocusedAlert(page, LOST);
+
+  await page.reload();
+  await send();
+  await expectFocusedAlert(page, ALREADY_SAVED);
+  expect(world.saved.size).toBe(1);
+
+  await page.getByRole("button", { name: "Registrar como novo" }).click();
+  await expect(page.getByText("Transferência registrada.")).toBeVisible();
+  expect(world.saved.size).toBe(2);
 });
