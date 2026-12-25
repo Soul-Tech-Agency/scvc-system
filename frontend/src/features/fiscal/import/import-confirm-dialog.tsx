@@ -75,10 +75,10 @@ export function ImportConfirmDialog({
           </Alert>
         ) : null}
         <DialogFooter className="max-sm:flex-col-reverse">
-          <Button type="button" variant="outline" disabled={running} onClick={onCancel} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={running} onClick={onCancel}>
             Voltar
           </Button>
-          <PendingButton type="button" pending={running} pendingLabel="Importando…" onClick={onConfirm} className="max-md:h-11">
+          <PendingButton type="button" pending={running} pendingLabel="Importando…" onClick={onConfirm}>
             {importButtonLabel(count)}
           </PendingButton>
         </DialogFooter>

@@ -552,7 +552,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           <Button
             type="button"
             variant="ghost"
-            className="text-destructive max-md:h-11"
+            className="text-destructive"
             disabled={busy}
             onClick={() => setDiscardOpen(true)}
           >
@@ -562,7 +562,6 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
             <Button
               type="button"
               variant="ghost"
-              className="max-md:h-11"
               onClick={() => (snapshot.running || anyDecision ? setLeaveOpen(true) : router.push(LIST_PATH))}
             >
               Sair
@@ -573,7 +572,6 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
               pendingLabel="Importando…"
               disabled={disabledImport}
               onClick={handlePress}
-              className="max-md:h-11"
             >
               {importButtonLabel(count)}
             </PendingButton>

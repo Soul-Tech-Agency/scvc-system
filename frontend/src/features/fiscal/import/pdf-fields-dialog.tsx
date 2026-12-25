@@ -315,10 +315,10 @@ function PdfFieldsDialogBody({
               </Alert>
             ) : null}
             <DialogFooter className="max-sm:flex-col-reverse">
-              <Button type="button" variant="outline" onClick={() => close(false)} className="max-md:h-11">
+              <Button type="button" variant="outline" onClick={() => close(false)}>
                 Cancelar
               </Button>
-              <PendingButton type="submit" pending={patch.isPending} pendingLabel="Salvando…" className="max-md:h-11">
+              <PendingButton type="submit" pending={patch.isPending} pendingLabel="Salvando…">
                 {networkProblem ? "Tentar de novo" : "Salvar os dados"}
               </PendingButton>
             </DialogFooter>
