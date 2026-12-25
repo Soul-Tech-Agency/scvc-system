@@ -912,6 +912,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(found["data"]["recipient_name"], "João da Silva");
+        assert!(found["data"]["recipient_id"].is_string());
         assert_eq!(found["data"]["issue"]["tax_rule_name"], rule["name"]);
         assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
         let (status, pdf) = api
@@ -2362,6 +2363,7 @@ mod tests {
         assert_eq!(data["environment"], "homologation");
         assert_eq!(data["expected_number"], 1);
         assert_eq!(data["buyer_name"], "João da Silva");
+        assert!(data["buyer_id"].is_string());
         assert_eq!(
             data["tax_rule"]["name"],
             "Venda a produtor rural dentro do estado"

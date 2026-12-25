@@ -32,6 +32,7 @@ mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;
 mod service_contracts;
+mod text_mask;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
@@ -301,6 +302,13 @@ async fn server() -> Server {
 }
 
 async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
+    server_over(fake, |_| ()).await
+}
+
+async fn server_over(
+    fake: impl FnOnce(String) -> Router,
+    offer: impl FnOnce(&mut crate::catalog::Catalog),
+) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let public_url = format!("http://127.0.0.1:{}/mcp", address.port());
@@ -316,7 +324,8 @@ async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
         })
     })
     .unwrap();
-    let state = crate::state(&config).unwrap();
+    let mut state = crate::state(&config).unwrap();
+    offer(&mut state.catalog);
     let router = crate::http::router(config, state, CancellationToken::new());
     tokio::spawn(async move {
         axum::serve(

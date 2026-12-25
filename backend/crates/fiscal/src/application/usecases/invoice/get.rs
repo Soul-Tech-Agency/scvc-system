@@ -122,7 +122,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_issued_note_comes_with_its_answers_rule_and_buyer_names() {
-        let world = world(ids(), |_| Options::default());
+        let ids = ids();
+        let world = world(ids, |_| Options::default());
         let issued = crate::application::usecases::invoice::issue::IssueInvoiceUseCase::new(
             world.deps.clone(),
         )
@@ -159,6 +160,7 @@ mod tests {
             response.labels.recipient(&response.data),
             Some("João da Silva")
         );
+        assert_eq!(response.labels.recipient_id(&response.data), Some(ids.2));
         assert!(response.labels.tax_rule(&response.data).is_some());
         assert!(
             response

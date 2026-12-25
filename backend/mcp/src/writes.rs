@@ -287,6 +287,9 @@ impl Assistant {
                 .get("body")
                 .filter(|body| body.is_object())
                 .ok_or_else(|| at("informe body como objeto."))?;
+            if privacy::carries_mark(item) {
+                return Err(at(privacy::MARKED));
+            }
             if is_employee_type(body) {
                 return Err(at(NO_EMPLOYEES));
             }
@@ -334,16 +337,29 @@ impl Assistant {
                         .as_str()
                         .and_then(|id| Uuid::parse_str(id).ok())
                         .ok_or_else(|| at("informe o id do registro."))?;
-                    let (current, body) = self
+                    let (current, removed, body) = self
                         .current(identity, tool, id, body, &employees)
                         .await
-                        .map_err(|failure| at(&failure.message))?;
+                        .map_err(|failure| ToolFailure {
+                            status: failure.status,
+                            message: at(&failure.message).message,
+                        })?;
+                    if privacy::replaces_mark(&body, &current) {
+                        return Err(at(privacy::MARKED));
+                    }
                     let before: Map<String, Value> = body
                         .as_object()
                         .into_iter()
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
-                        .map(|(key, _)| (key.clone(), shown_value(key, &current[key])))
+                        .map(|(key, _)| {
+                            let value = if removed.contains(key) {
+                                json!(privacy::MARK)
+                            } else {
+                                shown_value(key, &current[key])
+                            };
+                            (key.clone(), value)
+                        })
                         .collect();
                     let (method, _, _) =
                         operation(tool.update).ok_or_else(|| at("operação indisponível."))?;
@@ -375,8 +391,9 @@ impl Assistant {
             }
         }
         let mut shown = json!({ "items": shown });
+        privacy::check_preview(&shown, &employees).map_err(ToolFailure::new)?;
         let unchanged = shown.clone();
-        if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+        if privacy::minimize("", &mut shown).is_err() || shown != unchanged {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
         let issued = self
@@ -454,7 +471,7 @@ impl Assistant {
         id: Uuid,
         body: &Value,
         employees: &Employees,
-    ) -> Result<(Value, Value), ToolFailure> {
+    ) -> Result<(Value, Vec<String>, Value), ToolFailure> {
         if employees.mentioned_in(&Map::from_iter([("id".into(), id.to_string().into())])) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
@@ -475,6 +492,7 @@ impl Assistant {
         } else {
             "finance_title_get"
         };
+        let removed = employees.removed_fields(&current["data"]);
         privacy::apply(get, &mut current, employees).map_err(ToolFailure::new)?;
         let current = current["data"].take();
         let mut body = body.clone();
@@ -486,7 +504,7 @@ impl Assistant {
                 body["version"] = current["version"].clone();
             }
         }
-        Ok((current, body))
+        Ok((current, removed, body))
     }
 
     /// ADR 0031 D4: the one write of a stock batch, answered per movement.
@@ -648,9 +666,11 @@ impl Assistant {
         if let [item] = items.as_slice()
             && route(item) == ("POST".to_owned(), crate::stock::BATCH_PATH.to_owned())
         {
-            return self
+            let mut answer = self
                 .apply_stock(identity, confirmation, &batch, item, &employees)
-                .await;
+                .await?;
+            employees.mask(&mut answer["items"]);
+            return Ok(answer);
         }
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<Value> = None;
@@ -841,6 +861,7 @@ impl Assistant {
                     .cloned()
             })
             .collect();
+        results.iter_mut().for_each(|result| employees.mask(result));
         let outcome = crate::corrections::outcome(items, &results);
         let mut answer = json!({ "items": results });
         if let Some(outcome) = outcome {

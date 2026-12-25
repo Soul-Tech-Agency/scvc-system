@@ -12,7 +12,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
+use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, REFUSED, TOO_LARGE, TOO_MANY, ToolFailure};
 use crate::attach;
 use crate::catalog::{Catalog, Operation};
 use crate::enrichers;
@@ -500,6 +500,9 @@ impl Assistant {
         query_args: &Map<String, Value>,
         body: Option<&Value>,
     ) -> Result<Value, ToolFailure> {
+        if privacy::any_mark([path_args, query_args], body) {
+            return Err(ToolFailure::new(privacy::MARKED));
+        }
         let (path, _) = operation
             .build_request(path_args, query_args)
             .map_err(ToolFailure::new)?;
@@ -524,6 +527,7 @@ impl Assistant {
         let mut answer = self.state.api.post(identity, &path, body).await?.json()?;
         without_preview_tokens(&mut answer);
         privacy::check_preview(&answer, &employees).map_err(ToolFailure::new)?;
+        employees.mask(&mut answer);
         privacy::apply_full(&operation.id, &mut answer).map_err(ToolFailure::new)?;
         Ok(answer)
     }
@@ -867,6 +871,10 @@ impl Assistant {
                 None => return None,
             },
         };
+        let result = match result {
+            Err(failure) if company.is_some() => Err(self.masked_failure(&scoped, failure).await),
+            result => result,
+        };
         let result = result
             .map(|mut value| {
                 if let Some(company) = &company
@@ -891,6 +899,23 @@ impl Assistant {
 }
 
 impl Assistant {
+    /// The failure with its message masked, as an answer is; a generic one when the employees
+    /// cannot be read, unless that is the failure itself.
+    async fn masked_failure(&self, identity: &Identity, failure: ToolFailure) -> ToolFailure {
+        if matches!(
+            failure.status,
+            Some(StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS)
+        ) {
+            return failure;
+        }
+        let message = match self.employees(identity).await {
+            Ok(employees) => employees.masked(&failure.message),
+            Err(lookup) if lookup.message == failure.message => return failure,
+            Err(_) => REFUSED.to_owned(),
+        };
+        ToolFailure { message, ..failure }
+    }
+
     async fn left_the_connection(
         &self,
         identity: &Identity,

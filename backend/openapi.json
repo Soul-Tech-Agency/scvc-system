@@ -73427,6 +73427,14 @@
             ],
             "example": "004/2026"
           },
+          "contract_partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner `contract_partner_name` names."
+          },
           "contract_partner_name": {
             "type": [
               "string",
@@ -75389,6 +75397,14 @@
               "null"
             ],
             "example": "004/2026"
+          },
+          "contract_partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner `contract_partner_name` names."
           },
           "contract_partner_name": {
             "type": [
@@ -82687,6 +82703,14 @@
               "null"
             ]
           },
+          "recipient_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner `recipient_name` names."
+          },
           "recipient_name": {
             "type": [
               "string",
@@ -82929,6 +82953,7 @@
           "environment",
           "series",
           "expected_number",
+          "buyer_id",
           "buyer_name",
           "tax_rule",
           "document",
@@ -82937,6 +82962,10 @@
           "document_sha256"
         ],
         "properties": {
+          "buyer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "buyer_name": {
             "type": "string",
             "example": "João da Silva"
@@ -97488,6 +97517,14 @@
                   "null"
                 ],
                 "example": "007/2026"
+              },
+              "contract_partner_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The partner `contract_partner_name` names."
               },
               "contract_partner_name": {
                 "type": [

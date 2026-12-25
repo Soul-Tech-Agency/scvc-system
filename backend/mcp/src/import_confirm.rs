@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::enrichers::{Enriched, brl};
-use crate::privacy;
+use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 
 const CHANGED: &str = "O lote mudou depois da análise. Gere uma nova prévia.";
@@ -169,6 +169,7 @@ impl Assistant {
     pub(crate) async fn import_confirm(
         &self,
         identity: &Identity,
+        employees: &Employees,
         path_id: &Value,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
@@ -181,6 +182,7 @@ impl Assistant {
             .api
             .get_json(identity, &format!("/invoice-imports/{id}"))
             .await?;
+        employees.mask(&mut response);
         privacy::apply_full("fiscal_invoice_import_get", &mut response)
             .map_err(ToolFailure::new)?;
         describe(&response["data"], body)

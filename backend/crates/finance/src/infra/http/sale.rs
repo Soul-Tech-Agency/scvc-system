@@ -76,6 +76,8 @@ pub struct SaleAllocationData {
     contract_id: Uuid,
     #[schema(required = true, example = "007/2026")]
     contract_number: Option<String>,
+    /// The partner `contract_partner_name` names.
+    contract_partner_id: Option<Uuid>,
     #[schema(required = true, example = "Cerealista Boa Safra")]
     contract_partner_name: Option<String>,
     #[schema(required = true, example = "fixed")]
@@ -115,6 +117,9 @@ impl SaleAllocationData {
                     contract_number: contract
                         .and_then(|contract| contract.number())
                         .map(|number| number.as_str().to_string()),
+                    contract_partner_id: contract
+                        .map(|contract| contract.partner_id())
+                        .filter(|partner| labels.partner(*partner).is_some()),
                     contract_partner_name: contract
                         .and_then(|contract| labels.partner(contract.partner_id()))
                         .map(str::to_string),
