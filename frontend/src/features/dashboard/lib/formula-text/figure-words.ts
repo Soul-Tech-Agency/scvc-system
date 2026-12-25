@@ -66,7 +66,9 @@ export function figureInfo(
   return { text: words.filter(Boolean).join(" · "), problem };
 }
 
-export function leafKey({ metric, params }: MetricLeaf): string {
+export function leafKey(leaf: FigureLeaf): string {
+  if ("card" in leaf) return leaf.card;
+  const { metric, params } = leaf;
   return JSON.stringify([metric, Object.entries(params ?? {}).filter(([, value]) => value != null).sort()]);
 }
 
