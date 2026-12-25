@@ -1,0 +1,110 @@
+# Designed document editor: tables (V-8b) and images (V-8c)
+
+Part of `designed-editor.md`. **Covers:** AC-80 to AC-85, AC-89, AC-90. Limits come from `GET /printable-forms/limits`, never hard-coded; the numbers below are today's values. A new block goes after the block with the cursor; on an empty body, at the start.
+
+# Tables (V-8b)
+
+## Insert
+
+"Inserir tabela" opens a `Dialog` (bottom `Sheet` on phones):
+
+| Label | Type | Default | Message | API field |
+|---|---|---|---|---|
+| Colunas | integer `Input` | 2 | "Use de 1 a 6 colunas." | `columns` |
+| Linhas | integer `Input` | 3 | "Use de 1 a 60 linhas." | `rows` |
+| Primeira linha é cabeçalho | `Switch` | on | | `header_row` |
+
+"Cancelar" / "Inserir". The cursor lands in the first cell.
+
+**"Inserir quadro resumo"** inserts at the start of the body, with no dialog, a table of 2 columns (widths 1 and 2), header row "Item" / "Informação", in the style's look:
+
+Vendedor · CPF/CNPJ · Produto · Safra · Quantidade · Preço por saca · Valor total · Condição de pagamento · Período de entrega
+
+Each value cell holds the matching chip of the catalog. On a sale contract the first two rows use the Comprador. With "Nenhum registro" or "Um parceiro" the menu item is disabled with "O quadro resumo usa os dados de um contrato." It is an ordinary table afterwards. Toast: "Quadro resumo inserido."
+
+## In the cell
+
+Text, bold, italic, underline, line break (Enter or Shift+Enter), chips. No title, list, image or table inside a cell; those controls are disabled with "Não vale dentro de uma tabela." Alignment is per column.
+
+## Card "Tabela"
+
+| Label | Type | Default | API field |
+|---|---|---|---|
+| Aparência da tabela | `ToggleGroup` "Linhas", "Grade", "Faixas" | the style's | `look` |
+| Primeira linha é cabeçalho | `Switch` | | `header_row` |
+| Coluna {n}: largura | integer `Input` 1 to 12, with "{p}% da linha" beside it | 1 | `columns[].width` |
+| Coluna {n}: alinhamento | `Select` "Esquerda", "Centro", "Direita" | Esquerda | `columns[].align` |
+
+Width message: "Use um número de 1 a 12." Help: "A largura é a parte de cada coluna. 1 e 2 dão um terço e dois terços."
+
+Buttons: "Adicionar linha", "Adicionar coluna", "Remover linha", "Remover coluna" (the cursor's), "Mover para cima", "Mover para baixo", "Remover tabela" (`text-destructive`). No confirmation: "Desfazer" restores; toast "Tabela removida." with "Desfazer". The same actions are in a toolbar menu "Tabela", shown while the cursor is in a table.
+
+## Keyboard
+
+Tab and Shift+Tab move between cells. Tab on the last cell leaves the table to the block after it (Shift+Tab on the first, to the one before), where Tab leaves the editor as today: no trap, and Tab never adds rows. Arrows move by line across cells. The hint "Tab muda de célula." is in "Atalhos do teclado". Each cell is announced "Linha {r}, coluna {c}".
+
+## Limits and long content
+
+| Case | Message |
+|---|---|
+| 7th column | "A tabela pode ter no máximo 6 colunas." |
+| 61st row | "A tabela pode ter no máximo 60 linhas." |
+| 201st cell in a table | "A tabela pode ter no máximo 200 células." |
+| 401st cell in the document | "O documento pode ter no máximo 400 células de tabela." |
+| At publish, a column too narrow for a number, date or document | "Coluna estreita demais para {campo}. Aumente a largura." The problem link selects the table and focuses that column's width |
+| Last row or column | the remove button is disabled: "Para apagar tudo, use Remover tabela." |
+
+Disabled add buttons show the reason as visible text. A long word breaks inside its cell and the row grows.
+
+## Paste (AC-90)
+
+A pasted table becomes a table with only the text. Over the limits it is cut at the limit, with "A tabela colada passou do limite. Confira as últimas linhas e colunas." Merged cells are separated. After a paste that dropped something: "Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora." (replaces today's paste notice).
+
+# Images (V-8c)
+
+## Insert
+
+"Inserir imagem" opens a `Dialog` (bottom `Sheet` on phones), title "Inserir imagem", `Tabs` "Enviar imagem" and "Imagens já enviadas".
+
+**Enviar imagem**
+
+| Label | Type | Required | Default | Message | API field |
+|---|---|---|---|---|---|
+| Arquivo | `FileInput` of design system 6.17, `image/png,image/jpeg` | yes | | "Envie uma imagem PNG ou JPEG." · "A imagem deve ter no máximo 5 MB." (logo: 1 MB) · "A imagem deve ter no máximo 4096 × 4096 pixels." · "O arquivo está vazio." · "Não foi possível ler esta imagem." | `file` |
+| Nome da imagem | `Input`, up to 60 | yes | the file's name without extension, cut at 60 | "Escreva o nome da imagem." | `name` |
+
+Help: "Quem edita os modelos desta companhia poderá ver esta imagem. O Claude pode ler o nome, não a imagem." Button "Enviar e inserir" (pending "Enviando…", row of `upload-file-row` with progress). `POST /printable-forms/images` with `purpose`. Success: inserted, selected, toast "Imagem enviada." A failure keeps the file and the name with "Tentar de novo". 429: "Muitas tentativas. Tente novamente mais tarde." Busy: "O sistema está ocupado. Tente de novo em instantes."
+
+**Imagens já enviadas** (`GET /printable-forms/images?purpose=image`): grid of cards (thumbnail, name in up to two lines with the full name in `title`, size in pixels, date), search "Buscar imagem" by name, `RadioGroup` selection, "Usar esta imagem". Each card has a "…" menu with "Excluir imagem".
+
+| State | Shows |
+|---|---|
+| Loading | 8 `Skeleton` cards |
+| Empty | "Nenhuma imagem enviada" · "As imagens que você enviar para os modelos aparecem aqui." · "Enviar imagem" |
+| No search result | "Nenhuma imagem com esse nome." |
+| Error | "Não foi possível carregar as imagens." and "Tentar de novo" |
+| Thumbnail fails | `ImageOff` with the name |
+
+**Excluir imagem:** `ConfirmDialog`, "Excluir imagem {nome}?", "Excluir esta imagem para sempre? Nenhum modelo usa esta imagem. As cópias de segurança guardam o arquivo até vencerem.", "Cancelar" (focus) / "Excluir". `DELETE /printable-forms/images/{id}`. Success "Imagem excluída." 409: "Esta imagem está em um modelo e não pode ser excluída." 404: the list reloads.
+
+## Card "Imagem"
+
+| Label | Type | Default | Message | API field |
+|---|---|---|---|---|
+| Largura (mm) | integer `Input`, with pills "Pequena" (40), "Média" (80), "Largura toda" (160) | 80 | "A largura da imagem deve ficar entre 10 e 160 mm." | `width_mm` |
+| Alinhamento | `ToggleGroup` "Esquerda", "Centro", "Direita" | Centro | | `align` |
+
+Buttons "Trocar imagem", "Mover para cima", "Mover para baixo", "Remover imagem do documento" (toast with "Desfazer"; the file stays in the library). Help: "A proporção não muda. Se não couber no resto da página, a imagem vai inteira para a próxima." Desktop may add a corner handle to resize; the number is always the complete way. The image's `alt` on screen is its name.
+
+## Limits
+
+| Case | Message |
+|---|---|
+| 11th image | "O documento pode ter no máximo 10 imagens." ("Inserir imagem" disabled with this text) |
+| Over 6 MB together | "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor." |
+| Company at 200 | "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa." ("Enviar imagem" disabled with this text once the API says so) |
+| Image gone (deleted meanwhile) | the block shows a dashed box "Imagem não encontrada. Envie a imagem de novo." with "Trocar imagem" and "Remover imagem do documento" |
+
+## Reuse
+
+`Dialog`, `Sheet`, `Tabs`, `FileInput`, `upload-file-row`, `ConfirmDialog`, `RadioGroup`, `Empty`, `Skeleton`, `ToggleGroup`, the library pattern of `builder-header-logo.md` (specified there; this is its first build, so build it once for `logo` and `image`). Tables: `prosemirror-tables` 1.8.5 (ADR 0035 A3.8). New, local: `TableCard`, `InsertTableDialog`, `ImageCard`, `ImageLibraryDialog`.
