@@ -14,7 +14,7 @@ ADR 0025 S1-B (Decision 3; Delta 1 D1.1, D1.4 to D1.6; Delta 2 D2.2, D2.3; Delta
 
 The inter-company titles are ordinary titles otherwise: each company settles its own with an ordinary settlement (OQ-1/U-5 default). They name the other company instead of a partner (`counterpart_company_name`), and their partner never changes.
 
-**System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT (company_id, system_key) DO NOTHING`, then read back; "(sistema)" is appended when a live category already has the name), audited `finance.category.register_system` in that company (D4.5).
+**System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT DO NOTHING`, then read back, so two first payments at once share the one category; "(sistema)" is appended when a live category already has the name, which is never changed; a name taken at that same moment, or both names taken, is the generic 409 `conflict`), audited `finance.category.register_system` in that company (D4.5).
 
 ## Routes
 

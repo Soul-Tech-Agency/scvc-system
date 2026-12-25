@@ -29,6 +29,8 @@ export type CloseAccountKind = "bank" | "cash" | "card";
 
 type Schemas = components["schemas"];
 
+export type BillToClose = Schemas["CardBillToCloseData"];
+
 export type StatementLine = Schemas["StatementLineData"];
 
 export type SystemOrigin = "manual" | "settlement" | "transfer" | "intercompany";

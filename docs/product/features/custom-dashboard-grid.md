@@ -40,7 +40,7 @@ Each is at most one day of work, plus its review. **No slice drops, rewrites or 
 | **G7** | the formula bar: "=", + − * /, parentheses, names suggested, live result, errors at the place; the page with chips ends (AC-87 to AC-96) | screen | none | none: the same formula is stored |
 | **G8** | the money charts by month on the grid (AC-97, AC-98) | S2a's server adjusted to sizes; screen | none | adds chart cards |
 | **G9** | the money charts in bars (AC-97, AC-98) | screen | none | none beyond G8 |
-| **G10** | choosing the model; number with comparison or with a chart, for the accounts' balance only (AC-99, AC-100) | server (answer the past months), screen | none | adds the chosen model |
+| **G10** | choosing the model; number with comparison or with a chart, for the accounts' balance, and then the own stock and the lousa (AC-99, AC-100) | server (answer the past months), screen | none | adds the chosen model |
 | **G11** | functions on the server (AC-101 to AC-104) | server | none | adds the functions |
 | **G12** | functions in the bar | screen | none | as G11 |
 | **G13** | a formula that uses another card, on the server (AC-105 to AC-107) | server | none | adds the reference |
@@ -134,7 +134,7 @@ Size is width × height in cells. Each size shows **the richest model that fits*
 | Safras | 12 × 6 |
 | Charts | 12 × 8 |
 
-- **Comparison and chart in a number** exist only when **every** figure of the card has a value in past months that the server can answer (ADR 0030 D14.5): in G10, **only the accounts' balance**; the stock and the lousa come with S2b. A receivable total has only today's value, so the model isn't offered, and the size keeps "Número e explicação". The balance in past months also asks for `transaction:read`.
+- **Comparison and chart in a number** exist only when **every** figure of the card has a value in past months that the server can answer (ADR 0030 D14.5): the accounts' balance, the own stock and the lousa. The third parties' stock has none, because the list of sócios has no dates. A stock with one line per harvest has several values, so none either. A receivable total has only today's value, so the model isn't offered, and the size keeps "Número e explicação". The balance in past months also asks for `transaction:read`.
 - **Choosing.** The member may choose any model **that fits the current size**, in the element's menu; larger models appear there with the size they need, not selectable. Without a choice, the richest one is used. A chosen model that stops fitting gives way to the richest that fits, and comes back when it fits again.
 - **A small chart doesn't hide numbers from anyone:** the table of values is always there for the screen reader, and "Ver tudo" opens it for everybody. This changes AC-43, which asked for every value on the card with no tap.
 

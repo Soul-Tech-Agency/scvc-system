@@ -11,6 +11,7 @@ pub mod competence_reader;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod credit_card_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod expense_report_repository;

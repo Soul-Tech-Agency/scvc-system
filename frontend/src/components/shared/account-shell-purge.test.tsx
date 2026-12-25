@@ -24,7 +24,7 @@ const PURGE_AT = "2026-10-15T17:30:00Z";
 const SENTENCE = "Esta companhia será apagada em 15/10/2026 às 14:30.";
 
 function scheduled(purgeAt = PURGE_AT): Company["purge"] {
-  return { status: "scheduled", purge_at: purgeAt, requested_by: "u1", requested_by_name: "Luan Dias" };
+  return { status: "scheduled", purge_at: purgeAt, requested_by: "u1", requested_by_name: "Lauro Tavares" };
 }
 
 const member = { member_id: "m2", role: "restricted" as const, permissions: [], effective_permissions: [] };
@@ -264,7 +264,7 @@ describe("the shell's entries for removed companies and exports", () => {
     visit("/companhia");
     await screen.findByRole("heading", { name: "Página" });
 
-    await user.click(screen.getByRole("button", { name: "Luan" }));
+    await user.click(screen.getByRole("button", { name: "Lauro" }));
 
     expect(
       await screen.findByRole("menuitem", { name: "Dados exportados" }, { timeout: 5_000 }),
@@ -282,7 +282,7 @@ describe("the shell's entries for removed companies and exports", () => {
     expect(screen.queryByRole("button", { name: "Companhias removidas" })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
 
-    await user.click(screen.getByRole("button", { name: "Luan" }));
+    await user.click(screen.getByRole("button", { name: "Lauro" }));
     expect(await screen.findByRole("menuitem", { name: "Meu perfil" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Dados exportados" })).not.toBeInTheDocument();
   });

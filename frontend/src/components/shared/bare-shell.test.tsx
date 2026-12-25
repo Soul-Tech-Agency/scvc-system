@@ -5,7 +5,7 @@ import { BareShell } from "./bare-shell";
 
 function renderShell() {
   return render(
-    <BareShell userMenu={<button type="button">Luan</button>}>
+    <BareShell userMenu={<button type="button">Lauro</button>}>
       <h1>Escolher a companhia</h1>
     </BareShell>,
   );
@@ -21,7 +21,7 @@ describe("BareShell", () => {
 
     const header = screen.getByRole("banner");
     expect(header).toHaveTextContent("SCVC Sistemas");
-    expect(within(header).getByRole("button", { name: "Luan" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Lauro" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveAttribute("id", "conteudo");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -43,7 +43,7 @@ describe("BareShell", () => {
   it("lets the way back to a long company name shrink, keeping the whole name in its title", () => {
     const name = "Cooperativa Agroindustrial dos Produtores Rurais do Vale do Rio Grande";
     render(
-      <BareShell userMenu={<button type="button">Luan</button>} activeCompanyName={name}>
+      <BareShell userMenu={<button type="button">Lauro</button>} activeCompanyName={name}>
         <h1>Exportações</h1>
       </BareShell>,
     );

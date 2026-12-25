@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(response.data.brokerage.id(), scenario.dated.id());
         assert_eq!(
             response.labels.partner(kit.broker),
-            Some("Vinicius Corretor")
+            Some("Valdemar Corretor")
         );
     }
 

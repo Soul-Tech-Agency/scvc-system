@@ -12,6 +12,7 @@ type ListParams<TOperation extends keyof operations> = NonNullable<
 export type AccountListParams = ListParams<"finance_account_list">;
 export type RemovedAccountListParams = ListParams<"finance_account_removed_list">;
 export type CardListParams = ListParams<"finance_card_list">;
+export type CardBillListParams = ListParams<"finance_card_bill_list">;
 export type TransactionListParams = ListParams<"finance_transaction_list">;
 export type CategoryListParams = ListParams<"finance_category_list">;
 export type TitleListParams = ListParams<"finance_title_list"> & DocumentListParams;
@@ -58,6 +59,16 @@ export const removedAccountKeys = {
     [FINANCE_SCOPE, "accounts", "removed", companyId ?? null, params] as const,
 };
 export const cardKeys = resourceKeys<CardListParams>("cards");
+export type CardPurchaseParams = { amount: number; settled_on: string; installments: number };
+
+export const cardBillKeys = {
+  all: [FINANCE_SCOPE, "card-bills"] as const,
+  ofCard: (cardId: string, params: CardBillListParams) =>
+    [FINANCE_SCOPE, "card-bills", "list", cardId, params] as const,
+  detail: (id: string) => [FINANCE_SCOPE, "card-bills", "detail", id] as const,
+  ofPurchase: (cardId: string, params: CardPurchaseParams) =>
+    [FINANCE_SCOPE, "card-bills", "purchase", cardId, params] as const,
+};
 export const transactionKeys = resourceKeys<TransactionListParams>("transactions");
 export const categoryKeys = resourceKeys<CategoryListParams>("categories");
 export const titleKeys = resourceKeys<TitleListParams>("titles");

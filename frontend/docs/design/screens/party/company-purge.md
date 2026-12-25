@@ -106,7 +106,7 @@ After the code is accepted the page shows an `Alert` (`info`, `role="status"`, w
 | +--------------------------------------------------------------+ |
 | | (!) Pedido registrado                                        | |
 | |     A companhia será apagada em 15/10/2026 às 14:30.         | |
-| |     Pedido por Luan Dias.                                    | |
+| |     Pedido por Lauro Tavares.                                | |
 | +--------------------------------------------------------------+ |
 |                                                                  |
 | Até lá, a companhia funciona como sempre, e o que for registrado |

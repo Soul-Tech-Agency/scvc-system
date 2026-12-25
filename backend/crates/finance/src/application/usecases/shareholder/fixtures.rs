@@ -26,7 +26,7 @@ impl Shareholders {
         kit.partners
             .set(kit.company_id, marco, "Marco Antônio Martins Ramos");
         kit.partners.set(kit.company_id, carlos, "Carlos Ramos");
-        kit.members.set(kit.company_id, clerk, "Luan");
+        kit.members.set(kit.company_id, clerk, "Lauro");
         let mut settings = Settings::defaults(kit.company_id);
         settings.set_shareholders(vec![marco, carlos]);
         kit.store.seed(|state| state.settings.push(settings));

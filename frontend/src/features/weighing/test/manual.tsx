@@ -50,7 +50,7 @@ export function aManualInfo(overrides: Partial<ManualInfo> = {}): ManualInfo {
     reason_text: null,
     source_document: "8841",
     created_by_user_id: ME_ID,
-    created_by_name: "Luan Dias",
+    created_by_name: "Lauro Tavares",
     via_assistant: false,
     ...overrides,
   };
@@ -160,7 +160,7 @@ export function renderManual(
   }: { membership?: ActiveCompany["membership"]; searchParams?: string; onUrlUpdate?: OnUrlUpdateFunction } = {},
 ) {
   const queryClient = createTestQueryClient();
-  queryClient.setQueryData(accountKeys.me(), aUser({ id: ME_ID, name: "Luan Dias" }));
+  queryClient.setQueryData(accountKeys.me(), aUser({ id: ME_ID, name: "Lauro Tavares" }));
   return renderInCompany(
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       {ui}

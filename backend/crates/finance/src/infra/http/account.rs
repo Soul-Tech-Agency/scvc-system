@@ -110,6 +110,8 @@ pub struct AccountData {
     #[schema(example = 150_000)]
     balance: i64,
     has_transactions: bool,
+    /// The account of a credit card with bills, which changes only through its card (ADR 0053)
+    has_bills: bool,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -131,6 +133,7 @@ impl AccountData {
         account: &Account,
         balance: i64,
         has_transactions: bool,
+        has_bills: bool,
         close: &AccountCloseView,
     ) -> Self {
         let month = |month: NaiveDate| month.format("%Y-%m").to_string();
@@ -147,6 +150,7 @@ impl AccountData {
             opening_on: account.opening_on(),
             balance,
             has_transactions,
+            has_bills,
             created_at: account.created_at(),
             deleted_at: account.deleted_at(),
             statement_mode: close.statement_mode.as_str(),
@@ -163,6 +167,7 @@ impl From<&AccountView> for AccountData {
             &view.account,
             view.balance,
             view.has_transactions,
+            view.has_bills,
             &view.close,
         )
     }
@@ -188,9 +193,28 @@ pub struct AccountDetailBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AccountTotalsData {
+    /// Every account's balance added up, without the credit cards with bills
+    #[schema(example = 35_000_000)]
+    balance: i64,
+    /// What each credit card with bills owes, added up; a card in credit doesn't lower it
+    #[schema(example = 120_000)]
+    cards_owed: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountListMeta {
+    page: u32,
+    per_page: u32,
+    total: i64,
+    /// Of the whole company, not of the page
+    totals: AccountTotalsData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AccountListBody {
     data: Vec<AccountData>,
-    meta: PageMeta,
+    meta: AccountListMeta,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -313,7 +337,15 @@ pub async fn list(
         .await?;
     Ok(Json(AccountListBody {
         data: response.data.iter().map(AccountData::from).collect(),
-        meta: response.meta,
+        meta: AccountListMeta {
+            page: response.meta.page,
+            per_page: response.meta.per_page,
+            total: response.meta.total,
+            totals: AccountTotalsData {
+                balance: response.totals.balance,
+                cards_owed: response.totals.cards_owed,
+            },
+        },
     }))
 }
 
@@ -367,7 +399,7 @@ pub async fn get(
         (status = 403, description = "Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another account or card has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -412,7 +444,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -525,7 +557,7 @@ pub async fn restore(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A transaction was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`)", body = ErrorBody),
+        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -541,6 +573,7 @@ pub async fn purge(
         data: AccountData::new(
             &response.data,
             response.data.opening_balance(),
+            false,
             false,
             &AccountCloseView::default_for(response.data.kind()),
         ),

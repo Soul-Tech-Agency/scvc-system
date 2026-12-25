@@ -35,7 +35,16 @@ pub struct AccountView {
     pub account: Account,
     pub balance: i64,
     pub has_transactions: bool,
+    /// The account of a credit card with bills (ADR 0053).
+    pub has_bills: bool,
     pub close: AccountCloseView,
+}
+
+/// ADR 0053 D11: a card with bills counts by what it owes, never in the accounts' balance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccountTotals {
+    pub balance: i64,
+    pub cards_owed: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +74,8 @@ pub trait AccountRepository: Send + Sync {
         company_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError>;
+
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError>;
 
     async fn view_removed(
         &self,

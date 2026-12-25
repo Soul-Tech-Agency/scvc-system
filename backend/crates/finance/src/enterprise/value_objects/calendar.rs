@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 
@@ -34,6 +34,12 @@ pub fn format_date(date: NaiveDate) -> String {
 
 pub fn first_of_month(date: NaiveDate) -> NaiveDate {
     date.with_day(1).unwrap_or(date)
+}
+
+pub fn add_months(month: NaiveDate, months: u32) -> NaiveDate {
+    month
+        .checked_add_months(Months::new(months))
+        .unwrap_or(month)
 }
 
 pub fn format_month(date: NaiveDate) -> String {

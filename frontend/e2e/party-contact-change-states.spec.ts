@@ -7,7 +7,7 @@ import { waitForHydration } from "./support/hydration";
 import { tabTo } from "./support/keyboard";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
-const OLD_EMAIL = "luan@fazenda.com.br";
+const OLD_EMAIL = "lauro@fazenda.com.br";
 const OLD_PHONE = "+5514999991111";
 
 function isPhone(page: Page): boolean {

@@ -470,12 +470,12 @@ fn one_card() -> UseCaseError {
     security(("session" = [])),
     request_body = DashboardChartPreviewInput,
     responses(
-        (status = 200, description = "One chart, or the past months of one number card whose figures are all `finance.account_balance`, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for a number), `no_permission` and no chart", body = DashboardChartValueBody),
+        (status = 200, description = "One chart, or the past months of one number card whose figures are all `finance.account_balance`, `finance.board_price` or the `company`'s `inventory.stock` of one harvest or none, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for the past months of a balance), `no_permission` and no chart", body = DashboardChartValueBody),
         (status = 400, description = "Malformed request, an unknown field or chart id, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Both or neither of `card` and `card_id`, a number card with a figure that has no past months or with none (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, a number card with a figure that has no past months, with none or with a value for each harvest (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many charts at once (`busy`)", body = ErrorBody),
     )

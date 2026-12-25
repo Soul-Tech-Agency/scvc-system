@@ -20,6 +20,21 @@ function matches(pattern: string, path: string): string[] | null {
   return params;
 }
 
+function payablesFrom(titles: Handler | undefined): Handlers {
+  if (!titles) return {};
+  return {
+    "GET /payables": async (request, params) => {
+      const url = new URL(request.url());
+      url.searchParams.set("kind", "payable");
+      const asked: Request = Object.create(request, { url: { value: () => url.toString() } });
+      const reply = await titles(asked, params);
+      const body = reply.body as { data?: unknown } | undefined;
+      if (!Array.isArray(body?.data)) return reply;
+      return { ...reply, body: { ...body, data: body.data.map((title) => ({ type: "title", title, bill: null })) } };
+    },
+  };
+}
+
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
   const calls: string[] = [];
   await page.route(`${API_URL}/**`, async (route) => {
@@ -38,7 +53,7 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
     let reply: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
-    for (const [key, handler] of Object.entries(handlers)) {
+    for (const [key, handler] of Object.entries({ ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {
