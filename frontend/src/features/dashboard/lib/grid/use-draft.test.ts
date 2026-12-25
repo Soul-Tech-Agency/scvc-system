@@ -45,9 +45,9 @@ describe("the draft of the grid", () => {
   });
 
   it("resizes within the limits of the card and never over another", () => {
-    const small = run([take("a"), { type: "resize", kind: "number", to: { w: 1, h: 1 } }]);
+    const small = run([take("a"), { type: "place", kind: "number", to: { w: 1, h: 1 } }]);
     expect(seen(small)[0]).toEqual(["a", 0, 0, 3, 2]);
-    const large = run([take("a"), { type: "resize", kind: "number", to: { w: 30, h: 30 } }]);
+    const large = run([take("a"), { type: "place", kind: "number", to: { w: 30, h: 30 } }]);
     expect(seen(large)).toEqual([["a", 0, 0, 12, 4], ["b", 0, 4, 4, 2]]);
   });
 
@@ -86,7 +86,7 @@ describe("the draft of the grid", () => {
     for (let step = 0; step < 400; step += 1) {
       const kind = next(6);
       if (kind === 0) draft = changeDraft(draft, take(String(next(24))));
-      else if (kind === 1) draft = changeDraft(draft, { type: "resize", kind: "number", to: { w: 3 + next(10), h: 2 + next(3) } });
+      else if (kind === 1) draft = changeDraft(draft, { type: "place", kind: "number", to: { w: 3 + next(10), h: 2 + next(3) } });
       else draft = changeDraft(draft, move(directions[next(4)]));
       const cells = new Set<string>();
       let count = 0;

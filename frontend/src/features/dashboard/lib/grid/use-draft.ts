@@ -23,7 +23,7 @@ export type Draft = {
 type DraftAction =
   | { type: "take"; id: string }
   | { type: "move"; direction: Direction }
-  | { type: "resize"; kind: CardKind; to: Partial<Place> }
+  | { type: "place"; kind: CardKind; to: Partial<Place> }
   | { type: "drop" }
   | { type: "put_back" }
   | { type: "undo" };
@@ -50,7 +50,7 @@ export function moveGesture(start: Places, gesture: Gesture, direction: Directio
   }
 }
 
-export function resizeGesture(start: Places, gesture: Gesture, kind: CardKind, to: Partial<Place>): Gesture {
+export function placeGesture(start: Places, gesture: Gesture, kind: CardKind, to: Partial<Place>): Gesture {
   const { target, id } = gesture;
   const [place] = resizeCard([{ ...target, ...to, id }], id, kind, {});
   return settle(start, gesture, place);
@@ -74,8 +74,8 @@ export function changeDraft(draft: Draft, action: DraftAction): Draft {
     }
     case "move":
       return gesture ? { ...draft, gesture: moveGesture(dropped, gesture, action.direction) } : draft;
-    case "resize":
-      return gesture ? { ...draft, gesture: resizeGesture(dropped, gesture, action.kind, action.to) } : draft;
+    case "place":
+      return gesture ? { ...draft, gesture: placeGesture(dropped, gesture, action.kind, action.to) } : draft;
     case "drop":
       if (!gesture) return draft;
       if (isSamePlaces(gesture.places, dropped)) return { ...draft, gesture: null };

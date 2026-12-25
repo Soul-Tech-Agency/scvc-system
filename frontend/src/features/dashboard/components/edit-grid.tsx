@@ -19,7 +19,9 @@ import { cardName } from "../lib/known-card";
 import { CARD_MENU, EDIT_GRID, SIZES } from "../lib/texts";
 import { useLeaveGuard } from "../lib/use-leave-guard";
 import { useNextFocus } from "../lib/use-next-focus";
+import { placeStyle } from "./card-frame";
 import { DashboardGrid } from "./dashboard-grid";
+import { useDrag } from "./use-drag";
 
 const ARROWS = [
   { direction: "left", Icon: ArrowLeft },
@@ -77,19 +79,39 @@ export function EditGrid({
   const places = placesOf(draft);
   const changed = !isSamePlaces(places, draft.first);
   const guard = useLeaveGuard(changed);
-  const placed = readingOrder(places).flatMap((place) => {
-    const card = ordered.find(({ id }) => id === place.id);
-    return card ? [{ ...place, card }] : [];
+  const cardOf = (cardId: string) => ordered.find(({ id }) => id === cardId);
+
+  const take = (id: string) => {
+    change({ type: "take", id });
+    setAnnounced(id);
+  };
+
+  const { moving, dragProps } = useDrag({
+    places,
+    disabled: saving,
+    onTake: take,
+    onPlace: (id, to) => {
+      const card = cardOf(id);
+      if (card) change({ type: "place", kind: kindOf(card), to });
+    },
+    onDrop: () => change({ type: "drop" }),
+    onPutBack: () => change({ type: "put_back" }),
   });
+  const order = readingOrder(moving ? draft.dropped : places).map(({ id }) => id);
+  const placed = order.flatMap((id) => {
+    const [card, place] = [cardOf(id), places.find((item) => item.id === id)];
+    return card && place ? [{ ...place, card }] : [];
+  });
+  const landing = moving?.mode === "move" ? places.find(({ id }) => id === moving.id) : undefined;
 
   const takenId = gesture?.id;
   useEffect(() => {
-    if (!takenId) return;
+    if (!takenId || moving) return;
     document.getElementById(cardTitleId(takenId))?.closest("section")?.scrollIntoView({ block: "nearest" });
-  }, [takenId, places]);
+  }, [takenId, places, moving]);
 
   const describe = ({ id, x, y, w, h }: PlacedCard) => {
-    const card = ordered.find((item) => item.id === id);
+    const card = cardOf(id);
     return card ? EDIT_GRID.place(cardName(card, ordered), x + 1, y + 1, w, h) : "";
   };
   const announcedPlace = places.find((place) => place.id === announced);
@@ -110,23 +132,18 @@ export function EditGrid({
     if (changes.length === 1) focusNext(() => document.getElementById(handleId(last.id)));
   };
 
-  const take = (id: string) => {
-    change({ type: "take", id });
-    setAnnounced(id);
-  };
-
   const resize = (card: LayoutCard, direction: Direction) => {
-    if (gesture) change({ type: "resize", kind: kindOf(card), to: resizeStep(gesture.target, direction) });
+    if (gesture) change({ type: "place", kind: kindOf(card), to: resizeStep(gesture.target, direction) });
   };
 
   const resizeTo = (card: LayoutCard, columns: number) => {
     if (!gesture) return;
     const x = Math.min(gesture.target.x, COLUMNS - columns);
-    change({ type: "resize", kind: kindOf(card), to: { x, w: columns } });
+    change({ type: "place", kind: kindOf(card), to: { x, w: columns } });
   };
 
   const onHandleKey = (event: KeyboardEvent, card: LayoutCard) => {
-    if (gesture?.id !== card.id) return;
+    if (gesture?.id !== card.id || moving) return;
     const direction = KEYS[event.key];
     if (event.key === "Escape") change({ type: "put_back" });
     else if (!direction) return;
@@ -144,8 +161,10 @@ export function EditGrid({
         <Button
           type="button"
           id={handleId(card.id)}
+          data-card-handle=""
           variant="ghost"
           size="icon-sm"
+          className="cursor-grab touch-none"
           aria-label={EDIT_GRID.handle(name)}
           aria-pressed={isTaken && !isOpen}
           aria-describedby={helpId}
@@ -153,7 +172,7 @@ export function EditGrid({
           onClick={() => (isTaken ? change({ type: "drop" }) : take(card.id))}
           onKeyDown={(event) => onHandleKey(event, card)}
           onBlur={() => {
-            if (isTaken && !isOpen) change({ type: "drop" });
+            if (isTaken && !isOpen && !moving) change({ type: "drop" });
           }}
         >
           <GripVertical aria-hidden="true" />
@@ -289,7 +308,33 @@ export function EditGrid({
         fetching={fetching}
         failed={failed}
         controls={controls}
-      />
+        dragProps={dragProps}
+      >
+        {landing ? (
+          <div
+            aria-hidden="true"
+            data-landing=""
+            style={placeStyle(landing)}
+            className="rounded-xl border-2 border-dashed border-ring bg-secondary max-lg:hidden lg:col-(--col) lg:row-(--row)"
+          />
+        ) : null}
+        {placed.map(({ id, x, y, w, h }) => (
+          <div
+            key={id}
+            aria-hidden="true"
+            data-card-id={id}
+            style={placeStyle({ x, y, w, h })}
+            className="pointer-events-none relative max-lg:hidden lg:col-(--col) lg:row-(--row) *:pointer-events-auto *:absolute"
+          >
+            <span data-resize="right" className="inset-y-4 -right-1 w-2 cursor-ew-resize" />
+            <span data-resize="bottom" className="inset-x-4 -bottom-1 h-2 cursor-ns-resize" />
+            <span
+              data-resize="corner"
+              className="right-0 bottom-0 size-6 cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground"
+            />
+          </div>
+        ))}
+      </DashboardGrid>
       <p role="status" className="sr-only">
         {announcedPlace ? describe(announcedPlace) : ""}
       </p>

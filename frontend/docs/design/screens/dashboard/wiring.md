@@ -22,7 +22,7 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 | Slice | Ready | To do | Files | Waits for | Alone in a publish? | Hours |
 |---|---|---|---|---|---|---|
 | **G3b** "Editar" | **done**: `home.md`, "Editar" | nothing | `components/edit-grid.tsx`, `lib/grid/use-draft.ts`, `lib/use-leave-guard.ts` | G1 and G2 in production | only together with G3a | |
-| **G4** dragging | `cellAt`, `sizeAt` | pointer events, landing mark, handle for touch, page scroll at the edges, reduced motion | new `components/use-drag.ts`; `edit-grid.tsx` | G3b | yes | 2 |
+| **G4** dragging on the grid | **done**: `home.md`, "Editar". Dragging from the gallery comes with G5 | nothing | `components/use-drag.ts` | G3b | with G3b | |
 | **G5** gallery | `freePlace`, the pickers of today | the panel with groups and search, tap or drag, filters in the panel | new `components/gallery.tsx`; `edit-grid.tsx`, `measure-filters.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
 | **G6** phone | `phoneOrder` | add, change, remove, "Subir" and "Descer"; end "Organizar cards" | `edit-grid.tsx`, `dashboard-section.tsx`; remove `organize-panel.tsx` | D-2; G5 | yes | 1.5 (only showing: 1) |
 | **G7, G12, G14** in the grid | the bar in the page of the card; functions and other cards; the removal that names who uses the card | the bar in the panel of the gallery; the cards not saved yet in `board.unsaved` and in the `uses` of the preview; the removal inside "Editar"; the old addresses lead to "Editar" | `edit-grid.tsx`, `gallery.tsx`, `lib/use-live-result.ts` | G5; the servers of G11 and G13 | with G3b | 1.5 |

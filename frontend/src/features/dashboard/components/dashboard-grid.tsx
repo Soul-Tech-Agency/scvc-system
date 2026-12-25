@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,7 +20,7 @@ import { UnsupportedCard } from "./unsupported-card";
 
 const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-rows-[5rem] lg:grid-cols-12";
 const GRID_LINES =
-  "*:scroll-my-20 lg:bg-[linear-gradient(to_right,transparent_calc(100%-1rem),var(--background)_0),linear-gradient(var(--muted)_5rem,transparent_0)] lg:bg-size-[calc((100%+1rem)/12)_6rem]";
+  "[overflow-anchor:none] *:scroll-my-20 lg:select-none lg:[&>section]:cursor-grab lg:bg-[linear-gradient(to_right,transparent_calc(100%-1rem),var(--background)_0),linear-gradient(var(--muted)_5rem,transparent_0)] lg:bg-size-[calc((100%+1rem)/12)_6rem]";
 const SKELETON_CARDS = 3;
 
 export function DashboardGridSkeleton() {
@@ -106,8 +106,10 @@ export function DashboardGrid({
   fetching,
   failed,
   controls,
+  dragProps,
   onGone,
   onRemove,
+  children,
 }: {
   placed: readonly CardInPlace[];
   values: DashboardValues | undefined;
@@ -115,12 +117,14 @@ export function DashboardGrid({
   fetching: boolean;
   failed: boolean;
   controls?: (card: CardInPlace) => ReactNode;
+  dragProps?: HTMLAttributes<HTMLElement>;
   onGone?: () => void;
   onRemove?: (card: LayoutCard) => void;
+  children?: ReactNode;
 }) {
   const cards = placed.map(({ card }) => card);
   return (
-    <div className={cn(GRID, controls && GRID_LINES)} aria-busy={fetching || undefined}>
+    <div className={cn(GRID, controls && GRID_LINES)} aria-busy={fetching || undefined} {...dragProps}>
       {placed.map(({ card, ...place }) => {
         if (!isKnownCard(card)) {
           return (
@@ -158,6 +162,7 @@ export function DashboardGrid({
           />
         );
       })}
+      {children}
     </div>
   );
 }

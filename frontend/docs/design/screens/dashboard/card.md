@@ -44,7 +44,7 @@ From 1024 px the card has the cells of its place (`home.md`, "The grid") and sho
 | Número | from 3 × 2 | title, value, then the warning or the first line of the filters |
 | Número e explicação | from 4 × 2 | title, value, the warning, and the filters or the calculation in words; one line each with 2 rows, 3 more for each row beyond |
 | Safras | from 4 × 3 | one line per harvest, more as it grows |
-| A state (no permission, failed…) | any | the sentence, then its help; "Tentar de novo" always. With 3 columns, "Editar card" stays only in the ⋯ menu and in "Ver tudo" |
+| A state (no permission, failed…) | any | the sentence, then its help; "Tentar de novo" always. With 3 columns, "Editar card" stays only in the ⋯ menu and in "Ver tudo". In a card narrower than 7rem inside (3 columns with the text at 200%) the title has a row of its own, the icon leaves, the sentence takes two lines with "…", and "Tentar de novo" moves to "Ver tudo" |
 | A card this version does not know | the size it has | its title and its sentence |
 
 - **Nothing is cut in silence.** A line appears whole or not at all. When something doesn't fit, or a text is cut by its number of lines, the card shows "Ver tudo" (`Button` `link`, 24 px high, name "Ver tudo: {título}"), which opens a `Dialog` with the title and the whole content; focus returns to the button. If everything came to fit meanwhile, the button is gone and focus goes to the card's title. A screen reader reads the whole content in the card itself.

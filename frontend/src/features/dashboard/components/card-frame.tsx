@@ -20,7 +20,7 @@ function linesFor(h: number): number {
   return h <= 2 ? 1 : 1 + (h - 2) * 3;
 }
 
-function placeStyle({ x, y, w, h }: Place): CSSProperties {
+export function placeStyle({ x, y, w, h }: Place): CSSProperties {
   return {
     "--col": `${x + 1} / span ${w}`,
     "--row": `${y + 1} / span ${h}`,
@@ -57,6 +57,7 @@ export function CardFrame({
   return (
     <section
       ref={ref}
+      data-card-id={id}
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
       data-narrow={place ? place.w < NARROW_WIDTH : undefined}
@@ -83,7 +84,7 @@ export function CardFrame({
             {title}
           </h3>
           {menu ? (
-            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start">
+            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-mb-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start">
               {menu}
             </CardAction>
           ) : null}
@@ -99,9 +100,9 @@ export function CardFrame({
             {children}
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
-            <div className="flex shrink-0 flex-wrap items-center gap-x-3">
+            <div className="@container/action flex shrink-0 flex-wrap items-center gap-x-3">
               {action ? (
-                <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden">
+                <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden lg:@max-[7rem]/action:hidden">
                   {action}
                 </div>
               ) : null}
