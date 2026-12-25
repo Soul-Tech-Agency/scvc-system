@@ -95,6 +95,7 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
     opening_on: "2026-10-01",
     balance: 12_000_000,
     has_transactions: true,
+    has_bills: false,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
     statement_mode: "with_statement",
@@ -152,6 +153,7 @@ export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
     bank_account_id: ACCOUNT_ID,
     bank_account_name: "Sicredi Principal",
     version: 0,
+    credit: null,
     ...overrides,
   };
 }
