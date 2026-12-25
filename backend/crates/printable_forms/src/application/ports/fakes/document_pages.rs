@@ -4,13 +4,14 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::render_tree::RenderTree;
 
 #[derive(Debug, Default)]
 pub struct FakeDocumentPages {
     page_count: Mutex<Option<usize>>,
     failure: Mutex<Option<PagesFailure>>,
-    rendered: Mutex<Vec<RenderTree>>,
+    rendered: Mutex<Vec<DocumentTree>>,
 }
 
 impl FakeDocumentPages {
@@ -27,7 +28,15 @@ impl FakeDocumentPages {
     }
 
     pub fn rendered(&self) -> Vec<RenderTree> {
-        self.rendered.lock().unwrap().clone()
+        self.rendered
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|tree| match tree {
+                DocumentTree::First(tree) => tree.clone(),
+                DocumentTree::Designed(_) => panic!("rendered with the designed layout"),
+            })
+            .collect()
     }
 }
 
@@ -36,7 +45,7 @@ impl DocumentPages for FakeDocumentPages {
     async fn preview(
         &self,
         _company_id: Uuid,
-        tree: &RenderTree,
+        tree: &DocumentTree,
     ) -> Result<PreviewPages, PagesFailure> {
         if let Some(failure) = *self.failure.lock().unwrap() {
             return Err(failure);

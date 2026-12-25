@@ -1,0 +1,199 @@
+{
+  "format": 2,
+  "kind": "document",
+  "data_source": "none",
+  "partner_role": null,
+  "free_fields": [
+    {
+      "id": "f_localent",
+      "label": "Local de entrega",
+      "type": "short_text",
+      "max_chars": 60,
+      "required": false
+    }
+  ],
+  "style": {
+    "preset": "formal",
+    "accent": "#7A1F35",
+    "font": "liberation_serif",
+    "section": "ruled",
+    "spacing": "wide"
+  },
+  "body": [
+    {
+      "type": "paragraph",
+      "align": "justify",
+      "content": [
+        {
+          "type": "text",
+          "text": "Documento de exemplo da Cerealista Fictícia."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "align": "center",
+      "content": [
+        {
+          "type": "text",
+          "text": "CLÁUSULA PRIMEIRA"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "justify",
+      "content": [
+        {
+          "type": "text",
+          "text": "Preço: ",
+          "marks": [
+            "bold"
+          ]
+        },
+        {
+          "type": "text",
+          "text": "R$ 120,00 por saca, no total de R$ 120.000,00."
+        },
+        {
+          "type": "line_break"
+        },
+        {
+          "type": "text",
+          "text": "Entrega em ",
+          "marks": [
+            "italic"
+          ]
+        },
+        {
+          "type": "free_field",
+          "id": "f_localent"
+        },
+        {
+          "type": "text",
+          "text": ", CEP 75901-000."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Condições"
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "style": "numbered",
+      "align": "justify",
+      "items": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "Grão limpo e seco."
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "Pagamento em 30 dias.",
+              "marks": [
+                "underline"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "align": "center",
+      "content": [
+        {
+          "type": "text",
+          "text": "CLÁUSULA SEGUNDA"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "Entrega de fevereiro a março."
+        }
+      ]
+    },
+    {
+      "type": "page_break"
+    },
+    {
+      "type": "paragraph",
+      "align": "right",
+      "content": []
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "align": "left",
+      "content": [
+        {
+          "type": "text",
+          "text": "ANEXO"
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "style": "bulleted",
+      "align": "left",
+      "items": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "Romaneio."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signatures": {
+    "lines": [
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "VENDEDOR"
+          }
+        ],
+        "caption": [
+          {
+            "type": "text",
+            "text": "Pessoa Fictícia"
+          }
+        ]
+      },
+      {
+        "label": [
+          {
+            "type": "text",
+            "text": "COMPRADORA"
+          }
+        ],
+        "caption": []
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@
 ## Entities
 
 - `Template`: `id`, `company_id`, `kind` (never changes), `name` (`TemplateName`: trimmed, 1–60 characters, no control or invisible characters; `name_key` = `normalize_for_search`, or the lowercased text when that is empty), `archived_at`, `copied_from_id`.
-- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1, set at publish), `row_version` (draft concurrency).
+- `TemplateVersion`: `number`, `status` (`draft` or `published`), `definition` (`DocumentDefinition`), `layout_revision` (1 for `format: 1`, 2 for `format: 2`, set at publish from the definition being published), `row_version` (draft concurrency).
 - `DocumentDefinition.design` tells the format: absent is `format: 1`, present is `format: 2` (`DocumentDesign`: style, header, footer).
 - At most one draft per template; a published version never changes (database guard).
 
@@ -20,7 +20,15 @@
 - `check_any_level_one` runs level 1 on either format. It takes the ids of the company's images, and refuses any other image or logo. Limits are in `TemplateLimits::CURRENT.designed`; cells, header and footer count in the document's characters, and cells in its variables.
 - Incomplete, beyond the list above: a header without title, or with a template logo not chosen.
 - `convert_to_designed` turns `format: 1` into `format: 2` with the preset `classico` and changes nothing else.
-- `build_render_tree` draws the first layout only: a `format: 2` definition never comes out of it whole (`CutReason::OtherFormat`).
+- `StylePreset::style` and `table_look` hold the four ready-made styles.
+
+### The two layouts (ADR 0035 A3.1, A3.3)
+
+- `LayoutRevision::of(definition)` chooses the layout and `LayoutRevision::limits` its pages, page breaks and render budget. An issue whose version was stored with another revision than its format's is an internal error.
+- `build_document_tree` gives a `DocumentTree`: `First` (`RenderTree`, `tree_json.rs`, `document.typ`) or `Designed` (`DesignedTree`, `designed_tree_json.rs`, `document_v2.typ`). The first layout's program, serializer and faces are never edited, and its reference files never change.
+- The designed layout draws the style: accent on the titles, section look, spacing. "Em caixa" groups a Título and what follows it until the next Título, a page break or the signatures. "R$" and "CEP" are joined to their number with a no-break space.
+- **Not drawn yet:** tables, images, header and footer. They weigh in the budget (a cell 60 plus its text, an image 500, the header 200), and a tree that holds one is never whole (`CutReason::NotDrawnYet`). Every font prints as DejaVu Sans until the other faces are embedded: `families` in `document_v2.typ` is where they enter.
+- Reference files: `tests/golden/documents/revision_2/`, the definition and the tree of each ready-made style, from invented data.
 
 ## Usecases and routes
 

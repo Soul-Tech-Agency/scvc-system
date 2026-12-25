@@ -10,7 +10,7 @@ This file is the module's index: the rules every task here needs are below, and 
 
 ## Rules every task needs
 
-- A definition is data, never HTML or Typst source; nothing a user typed is evaluated. The only Typst program is `src/infra/render/document.typ`; it reads `sys.inputs` JSON only, and `assert_program_is_safe` guards it in a test.
+- A definition is data, never HTML or Typst source; nothing a user typed is evaluated. The only Typst programs are `document.typ` (frozen) and `document_v2.typ`, in `src/infra/render/`; they read `sys.inputs` JSON only, and `assert_program_is_safe` guards each in a test.
 - Every usecase calls `guard`: users only; assistants and integration keys get 403.
 - Every query filters by the actor's company; another company's template, document, contract or partner is 404.
 - Only `document_definition_json(&parsed)` is stored; stored definitions and snapshots are read forever (`backend/docs/production-data.md`, stored JSON): variable keys and enum values are only ever added.

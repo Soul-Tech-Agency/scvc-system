@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::document::{DocumentRenderer, IssueRender, RenderFailure, RenderWait};
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, IssuedPages};
 use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 pub(super) fn failure(failure: RenderFailure) -> PagesFailure {
     match failure {
@@ -19,7 +19,7 @@ impl DocumentPages for DocumentRenderer {
     async fn preview(
         &self,
         company_id: Uuid,
-        tree: &RenderTree,
+        tree: &DocumentTree,
     ) -> Result<PreviewPages, PagesFailure> {
         let permit = self
             .permit(company_id, RenderWait::Preview)
@@ -47,7 +47,7 @@ impl DocumentIssuer for DocumentRenderer {
     async fn render(
         &self,
         permit: IssuePermit,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number_text: &str,
         issued_form_id: Uuid,
         issued_at: DateTime<Utc>,

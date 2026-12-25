@@ -1,0 +1,253 @@
+use super::document_design::{DocumentDesign, DocumentStyle};
+use super::layout_revision::LayoutRevision;
+use super::render_tree::{
+    Bounded, CutReason, RenderBlock, RenderSignature, RenderTree, Run, block_weight, cut_block,
+    runs_weight, signatures_weight,
+};
+use super::template_limits::{DesignedLimits, RenderWeights, TemplateLimits};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesignedBlock {
+    Text(RenderBlock),
+    Image,
+    Table { rows: Vec<Vec<Vec<Run>>> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesignedTree {
+    style: DocumentStyle,
+    blocks: Vec<DesignedBlock>,
+    signatures: Option<Vec<RenderSignature>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentTree {
+    First(RenderTree),
+    Designed(DesignedTree),
+}
+
+impl DocumentTree {
+    pub fn revision(&self) -> LayoutRevision {
+        match self {
+            DocumentTree::First(_) => LayoutRevision::First,
+            DocumentTree::Designed(_) => LayoutRevision::Designed,
+        }
+    }
+}
+
+fn row_weight(row: &[Vec<Run>], limits: &DesignedLimits) -> u64 {
+    row.iter()
+        .map(|cell| limits.weights.table_cell + runs_weight(cell, &limits.render_budget.weights))
+        .sum()
+}
+
+impl DesignedBlock {
+    fn weight(&self, limits: &DesignedLimits) -> u64 {
+        match self {
+            DesignedBlock::Text(block) => block_weight(block, &limits.render_budget.weights),
+            DesignedBlock::Image => limits.weights.image,
+            DesignedBlock::Table { rows } => rows.iter().map(|row| row_weight(row, limits)).sum(),
+        }
+    }
+
+    fn cut(self, mut remaining: u64, limits: &DesignedLimits) -> Option<Self> {
+        let weights: &RenderWeights = &limits.render_budget.weights;
+        match self {
+            DesignedBlock::Text(block) => {
+                cut_block(&block, &mut remaining, weights).map(DesignedBlock::Text)
+            }
+            DesignedBlock::Image => None,
+            DesignedBlock::Table { rows } => {
+                let rows: Vec<_> = rows
+                    .into_iter()
+                    .take_while(|row| {
+                        let left = remaining.checked_sub(row_weight(row, limits));
+                        remaining = left.unwrap_or(0);
+                        left.is_some()
+                    })
+                    .collect();
+                (!rows.is_empty()).then_some(DesignedBlock::Table { rows })
+            }
+        }
+    }
+}
+
+impl DesignedTree {
+    pub fn bound(
+        design: &DocumentDesign,
+        blocks: Vec<DesignedBlock>,
+        signatures: Option<Vec<RenderSignature>>,
+    ) -> Bounded<DesignedTree> {
+        let limits = &TemplateLimits::CURRENT.designed;
+        let only_text = blocks
+            .iter()
+            .all(|block| matches!(block, DesignedBlock::Text(_)));
+        let drawn = only_text && design.header.is_none() && design.footer.is_none();
+        let mut cut = (!drawn).then_some(CutReason::NotDrawnYet);
+        let mut remaining = limits.render_budget.weighted_chars;
+        if design.header.is_some() {
+            remaining -= limits.weights.header;
+        }
+
+        let mut kept = Vec::with_capacity(blocks.len());
+        let mut breaks = 0;
+        let mut signatures = signatures;
+        for block in blocks {
+            if block == DesignedBlock::Text(RenderBlock::PageBreak) {
+                if breaks == limits.page_breaks {
+                    cut = Some(CutReason::PageBreaks);
+                    signatures = None;
+                    break;
+                }
+                breaks += 1;
+            }
+            match remaining.checked_sub(block.weight(limits)) {
+                Some(left) => {
+                    remaining = left;
+                    kept.push(block);
+                }
+                None => {
+                    kept.extend(block.cut(remaining, limits));
+                    cut = Some(CutReason::RenderBudget);
+                    signatures = None;
+                    break;
+                }
+            }
+        }
+        let signed = signatures.as_deref().map_or(0, |lines| {
+            signatures_weight(lines, &limits.render_budget.weights)
+        });
+        if signed > remaining {
+            cut = Some(CutReason::RenderBudget);
+            signatures = None;
+        }
+
+        Bounded::new(
+            DesignedTree {
+                style: design.style,
+                blocks: kept,
+                signatures,
+            },
+            cut,
+        )
+    }
+
+    pub fn style(&self) -> &DocumentStyle {
+        &self.style
+    }
+
+    pub fn blocks(&self) -> &[DesignedBlock] {
+        &self.blocks
+    }
+
+    pub fn signatures(&self) -> Option<&[RenderSignature]> {
+        self.signatures.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::services::fixtures::designed;
+    use crate::enterprise::value_objects::document_definition::Align;
+
+    const BUDGET: usize = 60_000;
+
+    fn text(characters: usize) -> Run {
+        Run::Text {
+            text: "ç".repeat(characters),
+            bold: false,
+            italic: false,
+            underline: false,
+            highlight: false,
+        }
+    }
+
+    fn paragraph(characters: usize) -> DesignedBlock {
+        DesignedBlock::Text(RenderBlock::Paragraph {
+            align: Align::Left,
+            runs: vec![text(characters)],
+        })
+    }
+
+    fn table(rows: usize) -> DesignedBlock {
+        DesignedBlock::Table {
+            rows: vec![vec![vec![text(40)]; 2]; rows],
+        }
+    }
+
+    fn bound(blocks: Vec<DesignedBlock>) -> Bounded<DesignedTree> {
+        DesignedTree::bound(&DocumentDesign::CLASSICO, blocks, None)
+    }
+
+    #[test]
+    fn text_is_whole_up_to_the_budget_and_cut_one_character_later() {
+        assert_eq!(bound(vec![paragraph(BUDGET - 80)]).cut_reason(), None);
+        let over = bound(vec![paragraph(BUDGET - 79)]);
+        assert_eq!(over.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(over.tree().blocks(), [paragraph(BUDGET - 80)]);
+    }
+
+    #[test]
+    fn cells_images_and_the_header_weigh_in_the_budget() {
+        let room = |used: usize| paragraph(BUDGET - 80 - used);
+        let with_header = DocumentDesign {
+            header: designed().design.unwrap().header,
+            ..DocumentDesign::CLASSICO
+        };
+        for (design, blocks, used) in [
+            (DocumentDesign::CLASSICO, vec![table(3)], 3 * 2 * (60 + 40)),
+            (DocumentDesign::CLASSICO, vec![DesignedBlock::Image], 500),
+            (with_header, Vec::new(), 200),
+        ] {
+            let reason = |last: DesignedBlock| {
+                let blocks = blocks.iter().cloned().chain([last]).collect();
+                DesignedTree::bound(&design, blocks, None).cut_reason()
+            };
+            assert_eq!(reason(room(used)), Some(CutReason::NotDrawnYet));
+            assert_eq!(reason(room(used - 1)), Some(CutReason::RenderBudget));
+        }
+    }
+
+    #[test]
+    fn a_table_over_the_budget_keeps_its_first_whole_rows() {
+        let bounded = bound(vec![paragraph(BUDGET - 80 - 450), table(3)]);
+        assert_eq!(bounded.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(bounded.tree().blocks()[1..], [table(2)]);
+    }
+
+    #[test]
+    fn the_tenth_page_break_cuts_the_tree() {
+        let page_break = || DesignedBlock::Text(RenderBlock::PageBreak);
+        assert_eq!(
+            bound((0..9).map(|_| page_break()).collect()).cut_reason(),
+            None
+        );
+        let over = bound((0..10).map(|_| page_break()).collect());
+        assert_eq!(over.cut_reason(), Some(CutReason::PageBreaks));
+        assert_eq!(over.tree().blocks().len(), 9);
+    }
+
+    #[test]
+    fn signatures_that_pass_the_budget_are_left_out() {
+        let lines = || {
+            Some(vec![RenderSignature {
+                label: vec![text(10)],
+                caption: Vec::new(),
+            }])
+        };
+        let bound = |characters: usize| {
+            DesignedTree::bound(
+                &DocumentDesign::CLASSICO,
+                vec![paragraph(characters)],
+                lines(),
+            )
+        };
+        let whole = bound(BUDGET - 80 - 210);
+        assert_eq!(whole.cut_reason(), None);
+        assert!(whole.tree().signatures().is_some());
+        let over = bound(BUDGET - 80 - 209);
+        assert_eq!(over.cut_reason(), Some(CutReason::RenderBudget));
+        assert_eq!(over.tree().signatures(), None);
+    }
+}

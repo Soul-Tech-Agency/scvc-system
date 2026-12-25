@@ -10,8 +10,8 @@ use crate::application::ports::document_pages::DocumentPages;
 use crate::application::usecases::template::{ISSUE, guard, pages_error};
 use crate::enterprise::format::brasilia_date;
 use crate::enterprise::services::document_snapshot::missing_labels;
-use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 
 pub struct PreviewIssueRequest {
     pub template_id: Uuid,
@@ -77,11 +77,10 @@ impl PreviewIssueUseCase {
             None,
             self.sources.fonts.as_ref(),
         )?;
-        let limits = TemplateLimits::CURRENT.document;
-        let bounded = build_render_tree(
+        let limits = LayoutRevision::of(&prepared.version.definition).limits();
+        let bounded = build_document_tree(
             &prepared.version.definition,
             RenderValues::Resolved(&values),
-            &limits,
         );
         let cut = bounded.cut_reason().is_some();
         let pages = self
@@ -172,5 +171,31 @@ mod tests {
             }
         ));
         assert_eq!(world.prints.record_reads(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_version_whose_stored_revision_is_not_its_format_s_is_an_internal_error() {
+        let world = World::new();
+        let id = world.template("Ficha", ac_72().into_designed(), false);
+        let pages = Arc::new(FakeDocumentPages::with_pages(1));
+        let usecase = PreviewIssueUseCase::new(
+            world.sources(),
+            pages.clone(),
+            Arc::new(FakeClock::at(noon())),
+        );
+        let error = usecase
+            .handle(
+                &issuing(&["partner:read"]),
+                PreviewIssueRequest {
+                    template_id: id,
+                    template_version: 1,
+                    record_id: Some(Uuid::from_u128(0x3A)),
+                    free_values: json!({}),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, UseCaseError::Repository(_)));
+        assert!(pages.rendered().is_empty());
     }
 }

@@ -1,8 +1,11 @@
+use crate::enterprise::value_objects::designed_tree::{DesignedBlock, DesignedTree, DocumentTree};
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::{
     BodyBlock, DOCUMENT_FORMAT, DocumentDefinition, FreeFieldId, Inline, Marks, PlainInline,
 };
+use crate::enterprise::value_objects::document_design::DocumentDesign;
 use crate::enterprise::value_objects::document_values::DocumentValues;
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::{
     Bounded, CutReason, RenderBlock, RenderSignature, RenderTree, Run,
 };
@@ -150,6 +153,57 @@ impl Builder<'_> {
             BodyBlock::Image(_) | BodyBlock::Table(_) => return None,
         })
     }
+
+    fn designed_block(&self, block: &BodyBlock) -> DesignedBlock {
+        match (self.block(block), block) {
+            (Some(text), _) => DesignedBlock::Text(text),
+            (None, BodyBlock::Table(table)) => DesignedBlock::Table {
+                rows: table
+                    .rows
+                    .iter()
+                    .map(|row| row.iter().map(|cell| self.inline(cell)).collect())
+                    .collect(),
+            },
+            (None, _) => DesignedBlock::Image,
+        }
+    }
+
+    fn signatures(&self) -> Option<Vec<RenderSignature>> {
+        self.definition.signatures.as_ref().map(|lines| {
+            lines
+                .iter()
+                .map(|line| RenderSignature {
+                    label: self.plain(&line.label),
+                    caption: self.plain(&line.caption),
+                })
+                .collect()
+        })
+    }
+}
+
+pub fn build_document_tree(
+    definition: &DocumentDefinition,
+    values: RenderValues<'_>,
+) -> Bounded<DocumentTree> {
+    match &definition.design {
+        None => build_render_tree(definition, values, &LayoutRevision::First.limits())
+            .map(DocumentTree::First),
+        Some(design) => build_designed_tree(definition, design, values).map(DocumentTree::Designed),
+    }
+}
+
+fn build_designed_tree(
+    definition: &DocumentDefinition,
+    design: &DocumentDesign,
+    values: RenderValues<'_>,
+) -> Bounded<DesignedTree> {
+    let builder = Builder { definition, values };
+    let blocks = definition
+        .body
+        .iter()
+        .map(|block| builder.designed_block(block))
+        .collect();
+    DesignedTree::bound(design, blocks, builder.signatures())
 }
 
 pub fn build_render_tree(
@@ -163,16 +217,7 @@ pub fn build_render_tree(
         .iter()
         .filter_map(|block| builder.block(block))
         .collect();
-    let signatures = definition.signatures.as_ref().map(|lines| {
-        lines
-            .iter()
-            .map(|line| RenderSignature {
-                label: builder.plain(&line.label),
-                caption: builder.plain(&line.caption),
-            })
-            .collect()
-    });
-    let bounded = RenderTree::bound(blocks, signatures, limits);
+    let bounded = RenderTree::bound(blocks, builder.signatures(), limits);
     if definition.format() == DOCUMENT_FORMAT {
         bounded
     } else {
@@ -442,6 +487,45 @@ mod tests {
                 Err(CutReason::OtherFormat)
             );
         }
+    }
+
+    #[test]
+    fn the_format_chooses_the_tree_and_what_is_not_drawn_is_not_whole() {
+        let old = build_document_tree(&ac_72(), RenderValues::Bracketed);
+        let expected = build_render_tree(&ac_72(), RenderValues::Bracketed, &LIMITS);
+        assert_eq!(
+            old.into_whole(),
+            expected.into_whole().map(DocumentTree::First)
+        );
+
+        let converted = build_document_tree(&ac_72().into_designed(), RenderValues::Bracketed);
+        let tree = converted.into_whole().unwrap();
+        assert_eq!(tree.revision(), LayoutRevision::Designed);
+        let DocumentTree::Designed(tree) = tree else {
+            panic!("the first layout");
+        };
+        assert_eq!(tree.blocks().len(), ac_72().body.len());
+
+        let table_and_header = build_document_tree(&designed(), RenderValues::Bracketed);
+        assert_eq!(table_and_header.cut_reason(), Some(CutReason::NotDrawnYet));
+        let DocumentTree::Designed(tree) = table_and_header.tree() else {
+            panic!("the first layout");
+        };
+        assert_eq!(
+            tree.blocks()[1],
+            DesignedBlock::Table {
+                rows: vec![
+                    vec![
+                        vec![plain("Vendedor", false)],
+                        vec![plain("Documento", false)]
+                    ],
+                    vec![
+                        vec![plain("[Vendedor › Nome]", true)],
+                        vec![plain("[Vendedor › CPF/CNPJ]", true)],
+                    ],
+                ]
+            }
+        );
     }
 
     fn contract_definition(chips: Vec<Inline>) -> DocumentDefinition {

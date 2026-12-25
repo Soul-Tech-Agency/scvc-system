@@ -4,7 +4,7 @@ use shared_kernel::typeset::RenderPermit;
 use uuid::Uuid;
 
 use super::document_pages::PagesFailure;
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 pub struct IssuePermit {
     pub(crate) permit: Option<RenderPermit>,
@@ -36,7 +36,7 @@ pub trait DocumentIssuer: Send + Sync {
     async fn render(
         &self,
         permit: IssuePermit,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number_text: &str,
         issued_form_id: Uuid,
         issued_at: DateTime<Utc>,

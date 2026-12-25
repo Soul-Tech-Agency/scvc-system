@@ -20,7 +20,7 @@ use crate::application::ports::print_sources::{
     CompanyPrintSource, ContractPrintSource, PartnerPrintSource,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
-use crate::application::usecases::template::{load_to_issue, not_found};
+use crate::application::usecases::template::{load_to_issue, not_found, render_failed};
 use crate::enterprise::entities::template::TemplateVersion;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
 use crate::enterprise::services::free_values::{CheckedFreeValues, check_free_values};
@@ -29,6 +29,7 @@ use crate::enterprise::services::record_permissions::{
 };
 use crate::enterprise::value_objects::document_definition::{DataSource, PartnerRole};
 use crate::enterprise::value_objects::document_values::DocumentValues;
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::print_sources::{CompanyPrint, ContractKind, RecordPrint};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
@@ -153,6 +154,9 @@ impl IssueSources {
         }
         if version.number != template_version {
             return Err(version_changed());
+        }
+        if version.layout_revision != Some(LayoutRevision::of(&version.definition).number()) {
+            return Err(render_failed());
         }
         Ok(version)
     }

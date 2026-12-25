@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::document_pages::PagesFailure;
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedPages {
@@ -16,7 +16,7 @@ pub struct CheckedPages {
 pub trait CheckRenderer: Send + Sync {
     async fn render(
         &self,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number: i64,
         document_id: Uuid,
         issued_at: DateTime<Utc>,
@@ -24,7 +24,7 @@ pub trait CheckRenderer: Send + Sync {
 
     async fn issue(
         &self,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number: i64,
         document_id: Uuid,
         issued_at: DateTime<Utc>,

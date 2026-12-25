@@ -21,9 +21,8 @@ use crate::application::repositories::issued_form_repository::{
 use crate::application::usecases::template::{ISSUE, guard, pages_error, render_busy};
 use crate::enterprise::format::{brasilia_date, document_number};
 use crate::enterprise::services::document_snapshot::search_text;
-use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 const STORAGE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_USED: &str = "Este pedido de emissão já foi usado em outro documento.";
@@ -141,13 +140,11 @@ impl IssueDocumentUseCase {
         if !prepared.free.required_missing.is_empty() {
             return Err(fix_fields(prepared.free.required_missing.clone()));
         }
-        let limits = TemplateLimits::CURRENT.document;
         let fonts = self.sources.fonts.as_ref();
         let checked = prepared.values(brasilia_date(self.clock.now()), None, fonts)?;
-        build_render_tree(
+        build_document_tree(
             &prepared.version.definition,
             RenderValues::Resolved(&checked),
-            &limits,
         )
         .into_whole()
         .map_err(|_| document_too_long(None))?;
@@ -176,10 +173,9 @@ impl IssueDocumentUseCase {
         let number = session.next_number().await.map_err(busy_on_contention)?;
         let issued_at = self.clock.now();
         let values = prepared.values(brasilia_date(issued_at), Some(number), fonts)?;
-        let tree = build_render_tree(
+        let tree = build_document_tree(
             &prepared.version.definition,
             RenderValues::Resolved(&values),
-            &limits,
         )
         .into_whole()
         .map_err(|_| document_too_long(None))?;

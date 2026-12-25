@@ -17,11 +17,9 @@ use crate::application::ports::font_coverage::FontCoverage;
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
 use crate::application::usecases::template::save_draft::not_a_document;
 use crate::enterprise::services::document_validation::TOO_MANY_PAGES_ON_PUBLISH;
-use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
-
-pub const LAYOUT_REVISION: i32 = 1;
 
 pub struct PublishTemplateRequest {
     pub id: Uuid,
@@ -94,8 +92,8 @@ impl PublishTemplateUseCase {
             .published_definitions(actor.company_id(), request.id)
             .await?;
         let mut details = publish_problems(&definition, &published);
-        let limits = TemplateLimits::CURRENT.document;
-        match build_render_tree(&definition, RenderValues::Bracketed, &limits).into_whole() {
+        let revision = LayoutRevision::of(&definition);
+        match build_document_tree(&definition, RenderValues::Bracketed).into_whole() {
             Err(_) => add_too_long(&mut details),
             Ok(tree) => {
                 let pages = self
@@ -103,7 +101,7 @@ impl PublishTemplateUseCase {
                     .preview(actor.company_id(), &tree)
                     .await
                     .map_err(|failure| pages_error(actor.company_id(), failure))?;
-                if pages.page_count > limits.pages as usize {
+                if pages.page_count > revision.limits().pages as usize {
                     add_too_long(&mut details);
                 }
             }
@@ -115,13 +113,13 @@ impl PublishTemplateUseCase {
         let publication = Publication {
             number: draft.number,
             expected_row_version: request.row_version,
-            layout_revision: LAYOUT_REVISION,
+            layout_revision: revision.number(),
             published_by: user,
             published_at: shared_kernel::now(),
         };
         let action = template_action(actor, "publish", &state.template).after(serde_json::json!({
             "number": draft.number,
-            "layout_revision": LAYOUT_REVISION,
+            "layout_revision": revision.number(),
             "data_source": definition.data_source.as_str(),
         }));
         repository
@@ -218,10 +216,7 @@ mod tests {
             Err(error) => panic!("{error:?}"),
         };
         let version = published.state.published.unwrap();
-        assert_eq!(
-            (version.number, version.layout_revision),
-            (1, Some(LAYOUT_REVISION))
-        );
+        assert_eq!((version.number, version.layout_revision), (1, Some(1)));
         assert!(published.state.draft.is_none());
         assert_eq!(repository.actions().len(), 1);
     }

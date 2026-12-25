@@ -75,6 +75,9 @@ pub struct DesignedLimits {
     pub table_rows: usize,
     pub table_cells: usize,
     pub document_cells: usize,
+    pub pages: u32,
+    pub page_breaks: usize,
+    pub render_budget: RenderBudget,
     pub weights: DesignedWeights,
 }
 
@@ -144,6 +147,19 @@ impl TemplateLimits {
             table_rows: 60,
             table_cells: 200,
             document_cells: 400,
+            pages: 10,
+            page_breaks: 9,
+            render_budget: RenderBudget {
+                weighted_chars: 60_000,
+                weights: RenderWeights {
+                    char: 1,
+                    line_break: 40,
+                    block: 80,
+                    list_item: 80,
+                    signature_line: 200,
+                    blank: 12,
+                },
+            },
             weights: DesignedWeights {
                 table_cell: 60,
                 image: 500,
@@ -250,6 +266,19 @@ mod tests {
                 table_rows: 60,
                 table_cells: 200,
                 document_cells: 400,
+                pages: 10,
+                page_breaks: 9,
+                render_budget: RenderBudget {
+                    weighted_chars: 60_000,
+                    weights: RenderWeights {
+                        char: 1,
+                        line_break: 40,
+                        block: 80,
+                        list_item: 80,
+                        signature_line: 200,
+                        blank: 12,
+                    },
+                },
                 weights: DesignedWeights {
                     table_cell: 60,
                     image: 500,

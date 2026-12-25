@@ -1,7 +1,9 @@
+pub mod designed_tree;
 pub mod document_catalog;
 pub mod document_definition;
 pub mod document_design;
 pub mod document_values;
+pub mod layout_revision;
 pub mod print_sources;
 pub mod render_tree;
 pub mod template_kind;

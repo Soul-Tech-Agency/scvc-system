@@ -1,0 +1,312 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use chrono::{TimeZone, Utc};
+use serde_json::{Value, json};
+use shared_kernel::typeset::testing::page_texts;
+use shared_kernel::typeset::{DEFAULT_CONCURRENCY, Rendered, Typesetter, assert_program_is_safe};
+use uuid::Uuid;
+
+use super::designed_tree_json::designed_tree_json;
+use super::document::{
+    DESIGNED_PROGRAM, DocumentRenderer, IssueRender, RenderWait, document_job, job_with_markers,
+};
+use crate::application::definition::json::{
+    document_definition_json, parse_any_definition, parse_document_definition,
+};
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
+use crate::enterprise::value_objects::document_definition::{
+    Align, BodyBlock, DocumentDefinition, HeadingLevel, Inline, Marks, PlainInline, SignatureLine,
+};
+use crate::enterprise::value_objects::document_design::{
+    DocumentDesign, SectionLook, Spacing, StylePreset,
+};
+
+fn golden_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/documents")
+}
+
+fn read_json(path: PathBuf) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn reference(preset: StylePreset, file: &str) -> Value {
+    read_json(golden_dir().join(format!("revision_2/{}.{file}.json", preset.as_str())))
+}
+
+fn first_layout_definition(case: &str) -> DocumentDefinition {
+    let source = read_json(golden_dir().join(format!("revision_1/{case}/definition.json")));
+    parse_document_definition(&source).unwrap()
+}
+
+fn tree(definition: &DocumentDefinition) -> DocumentTree {
+    build_document_tree(definition, RenderValues::Bracketed)
+        .into_whole()
+        .unwrap()
+}
+
+fn text(value: &str) -> Inline {
+    Inline::Text {
+        text: value.to_string(),
+        marks: Marks::default(),
+    }
+}
+
+fn paragraph(value: &str) -> BodyBlock {
+    BodyBlock::Paragraph {
+        align: Align::Left,
+        content: vec![text(value)],
+    }
+}
+
+fn title(value: &str) -> BodyBlock {
+    BodyBlock::Heading {
+        level: HeadingLevel::Title,
+        align: Align::Left,
+        content: vec![text(value)],
+    }
+}
+
+fn fillers(count: usize) -> Vec<BodyBlock> {
+    (0..count)
+        .map(|index| paragraph(&format!("Linha de enchimento número {index}.")))
+        .collect()
+}
+
+fn styled(body: Vec<BodyBlock>, change: impl FnOnce(&mut DocumentDesign)) -> DocumentDefinition {
+    let mut design = DocumentDesign::CLASSICO;
+    change(&mut design);
+    DocumentDefinition {
+        body,
+        design: Some(design),
+        ..DocumentDefinition::empty()
+    }
+}
+
+fn with_section(body: Vec<BodyBlock>, section: SectionLook) -> DocumentDefinition {
+    styled(body, |design| design.style.section = section)
+}
+
+fn typesetter() -> Typesetter {
+    Typesetter::new(DEFAULT_CONCURRENCY)
+        .unwrap()
+        .with_compile_cap(Duration::from_secs(120))
+}
+
+async fn rendered(tree: &DocumentTree) -> Rendered {
+    let typesetter = typesetter();
+    let permit = typesetter
+        .permit(Uuid::now_v7(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    let mut job = job_with_markers(tree, "Nº ____", true, true);
+    job.svg_pages = 10;
+    job.metadata_label = Some("block");
+    typesetter.render(permit, job).await.unwrap()
+}
+
+async fn issued(tree: &DocumentTree) -> IssueRender {
+    let renderer = DocumentRenderer::new(typesetter());
+    let permit = renderer
+        .permit(Uuid::now_v7(), RenderWait::Issue)
+        .await
+        .unwrap();
+    let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
+    renderer
+        .issue(permit, tree, "Nº 0001", Uuid::from_u128(71), at)
+        .await
+        .unwrap()
+}
+
+fn page_of(rendered: &Rendered, block: Value) -> i64 {
+    rendered
+        .metadata
+        .iter()
+        .find(|entry| entry["block"] == block)
+        .and_then(|entry| entry["page"].as_i64())
+        .unwrap()
+}
+
+#[test]
+fn the_designed_program_is_safe() {
+    assert_program_is_safe(&DESIGNED_PROGRAM);
+}
+
+#[test]
+fn each_ready_made_style_builds_its_reference_tree() {
+    for preset in StylePreset::ALL {
+        let source = reference(*preset, "definition");
+        let definition = parse_any_definition(&source).unwrap();
+        assert_eq!(document_definition_json(&definition), source);
+        assert_eq!(definition.design.as_ref().unwrap().style, preset.style());
+        let DocumentTree::Designed(tree) = tree(&definition) else {
+            panic!("{preset:?} in the first layout");
+        };
+        assert_eq!(
+            designed_tree_json(&tree),
+            reference(*preset, "tree"),
+            "{preset:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn each_ready_made_style_prints_every_text_in_its_accent_and_section_look() {
+    for preset in StylePreset::ALL {
+        let definition = parse_any_definition(&reference(*preset, "definition")).unwrap();
+        let tree = tree(&definition);
+        let pages = page_texts(document_job(&tree, "Nº 0001", true)).unwrap();
+        assert_eq!(pages.len(), 2, "{preset:?}");
+        for text in ["CLÁUSULA PRIMEIRA", "Grão limpo e seco.", "Página 1 de 2"] {
+            assert!(pages[0].contains(text), "{preset:?} {text}\n{}", pages[0]);
+        }
+        for text in ["ANEXO", "Romaneio.", "VENDEDOR", "Página 2 de 2"] {
+            assert!(pages[1].contains(text), "{preset:?} {text}\n{}", pages[1]);
+        }
+
+        let svg = rendered(&tree).await.svg_pages.concat();
+        let accent = preset.style().accent.hex().to_lowercase();
+        assert!(svg.contains(&format!("fill=\"{accent}\"")), "{preset:?}");
+        if preset.style().section != SectionLook::Plain {
+            assert!(svg.contains(&format!("stroke=\"{accent}\"")), "{preset:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_converted_document_keeps_the_page_of_every_block() {
+    for case in [
+        "text_formatting",
+        "lists",
+        "page_breaks",
+        "four_signatures",
+        "heading_moved_to_next_page",
+        "list_across_pages",
+        "paragraph_across_pages",
+        "signatures_moved_to_next_page",
+        "ten_pages",
+    ] {
+        let definition = first_layout_definition(case);
+        let first = rendered(&tree(&definition)).await;
+        let designed = rendered(&tree(&definition.into_designed())).await;
+        assert_eq!(first.page_count, designed.page_count, "{case}");
+        assert_eq!(first.metadata, designed.metadata, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn the_first_layout_is_the_same_after_the_designed_one_in_the_same_process() {
+    let definition = first_layout_definition("text_formatting");
+    let first = tree(&definition);
+    let before = issued(&first).await;
+    let designed = issued(&tree(&definition.into_designed())).await;
+    assert!(matches!(before, IssueRender::Pdf { .. }));
+    assert!(matches!(designed, IssueRender::Pdf { .. }));
+    assert!(issued(&first).await == before);
+}
+
+#[tokio::test]
+async fn the_same_designed_document_issues_the_same_bytes() {
+    let definition = parse_any_definition(&reference(StylePreset::Campo, "definition")).unwrap();
+    let tree = tree(&definition);
+    assert!(issued(&tree).await == issued(&tree).await);
+}
+
+#[tokio::test]
+async fn a_title_never_stays_alone_at_the_foot_of_a_page_in_any_section_look() {
+    for section in SectionLook::ALL {
+        let mut moved = false;
+        for count in 40..60 {
+            let mut body = fillers(count);
+            body.push(title("CLÁUSULA"));
+            body.push(paragraph("Texto que segue o título."));
+            let rendered = rendered(&tree(&with_section(body, *section))).await;
+            let heading = page_of(&rendered, json!(count));
+            assert_eq!(
+                heading,
+                page_of(&rendered, json!(count + 1)),
+                "{section:?} {count}"
+            );
+            moved |= heading == 2 && page_of(&rendered, json!(count - 1)) == 1;
+        }
+        assert!(moved, "{section:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_box_continues_on_the_next_page_and_leaves_the_signatures_whole() {
+    let mut body = vec![title("CLÁUSULA")];
+    body.extend(fillers(60));
+    let definition = DocumentDefinition {
+        signatures: Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("VENDEDOR".to_string())],
+            caption: Vec::new(),
+        }]),
+        ..styled(body, |design| design.style = StylePreset::Campo.style())
+    };
+    let rendered = rendered(&tree(&definition)).await;
+    assert_eq!(rendered.page_count, 2);
+    assert_eq!(page_of(&rendered, json!(0)), 1);
+    assert_eq!(page_of(&rendered, json!(60)), 2);
+    assert_eq!(page_of(&rendered, json!("signatures")), 2);
+    for page in &rendered.svg_pages {
+        assert!(page.contains("stroke=\"#1f6b3a\""));
+    }
+}
+
+#[tokio::test]
+async fn the_spacing_changes_how_much_fits_on_a_page() {
+    let mut last = 0;
+    for spacing in [Spacing::Compact, Spacing::Normal, Spacing::Wide] {
+        let definition = styled(vec![paragraph("a"); 600], |design| {
+            design.style.spacing = spacing
+        });
+        let pages = rendered(&tree(&definition)).await.page_count;
+        assert!(pages > last, "{spacing:?}: {pages} after {last}");
+        last = pages;
+    }
+}
+
+#[tokio::test]
+async fn more_pages_than_the_revision_admits_are_too_long() {
+    let definition = styled(vec![paragraph("a"); 740], |design| {
+        design.style.spacing = Spacing::Wide
+    });
+    let tree = tree(&definition);
+    let limit = tree.revision().limits().pages as usize;
+    let IssueRender::TooLong { page_count } = issued(&tree).await else {
+        panic!("issued");
+    };
+    assert!(page_count > limit, "{page_count}");
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
+    let mut one_box = vec![title("CLÁUSULA")];
+    one_box.push(paragraph(&"palavra ".repeat(6_200)));
+    let mut many_boxes = Vec::new();
+    for index in 0..320 {
+        many_boxes.push(title(&format!("{index}")));
+        many_boxes.push(paragraph("a"));
+    }
+    let mut one_long_box = vec![title("CLÁUSULA")];
+    one_long_box.extend((0..700).map(|_| paragraph("a")));
+    for (name, body) in [
+        ("one box", one_box),
+        ("many boxes", many_boxes),
+        ("one box of many paragraphs", one_long_box),
+    ] {
+        let tree = tree(&with_section(body, SectionLook::Boxed));
+        let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Preview)
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        let preview = renderer.preview(permit, &tree, "Nº ____").await;
+        println!("{name}: {:?}", started.elapsed());
+        assert!(preview.is_ok(), "{name}: {preview:?}");
+    }
+}

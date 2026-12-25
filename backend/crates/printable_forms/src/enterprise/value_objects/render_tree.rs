@@ -54,16 +54,28 @@ pub enum CutReason {
     RenderBudget,
     PageBreaks,
     OtherFormat,
+    NotDrawnYet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bounded {
-    tree: RenderTree,
+pub struct Bounded<T = RenderTree> {
+    tree: T,
     cut: Option<CutReason>,
 }
 
-impl Bounded {
-    pub fn tree(&self) -> &RenderTree {
+impl<T> Bounded<T> {
+    pub fn new(tree: T, cut: Option<CutReason>) -> Self {
+        Bounded { tree, cut }
+    }
+
+    pub fn map<U>(self, into: impl FnOnce(T) -> U) -> Bounded<U> {
+        Bounded {
+            tree: into(self.tree),
+            cut: self.cut,
+        }
+    }
+
+    pub fn tree(&self) -> &T {
         &self.tree
     }
 
@@ -78,7 +90,7 @@ impl Bounded {
         }
     }
 
-    pub fn into_whole(self) -> Result<RenderTree, CutReason> {
+    pub fn into_whole(self) -> Result<T, CutReason> {
         match self.cut {
             None => Ok(self.tree),
             Some(reason) => Err(reason),
@@ -94,11 +106,11 @@ fn run_weight(run: &Run, weights: &RenderWeights) -> u64 {
     }
 }
 
-fn runs_weight(runs: &[Run], weights: &RenderWeights) -> u64 {
+pub(super) fn runs_weight(runs: &[Run], weights: &RenderWeights) -> u64 {
     runs.iter().map(|run| run_weight(run, weights)).sum()
 }
 
-fn block_weight(block: &RenderBlock, weights: &RenderWeights) -> u64 {
+pub(super) fn block_weight(block: &RenderBlock, weights: &RenderWeights) -> u64 {
     match block {
         RenderBlock::Heading { runs, .. } | RenderBlock::Paragraph { runs, .. } => {
             weights.block + runs_weight(runs, weights)
@@ -114,7 +126,7 @@ fn block_weight(block: &RenderBlock, weights: &RenderWeights) -> u64 {
     }
 }
 
-fn signatures_weight(signatures: &[RenderSignature], weights: &RenderWeights) -> u64 {
+pub(super) fn signatures_weight(signatures: &[RenderSignature], weights: &RenderWeights) -> u64 {
     signatures
         .iter()
         .map(|line| {
@@ -159,7 +171,7 @@ fn take_runs(runs: &[Run], remaining: &mut u64, weights: &RenderWeights) -> (Vec
     (kept, false)
 }
 
-fn cut_block(
+pub(super) fn cut_block(
     block: &RenderBlock,
     remaining: &mut u64,
     weights: &RenderWeights,

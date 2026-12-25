@@ -9,7 +9,7 @@ use super::pages::failure;
 use crate::application::ports::check_renderer::{CheckRenderer, CheckedPages};
 use crate::application::ports::document_pages::{DocumentPages, PagesFailure};
 use crate::enterprise::format::document_number;
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 pub struct TypesetCheckRenderer {
     typesetter: Typesetter,
@@ -29,7 +29,7 @@ impl TypesetCheckRenderer {
 impl CheckRenderer for TypesetCheckRenderer {
     async fn render(
         &self,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number: i64,
         document_id: Uuid,
         issued_at: DateTime<Utc>,
@@ -65,7 +65,7 @@ impl CheckRenderer for TypesetCheckRenderer {
 
     async fn issue(
         &self,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number: i64,
         document_id: Uuid,
         issued_at: DateTime<Utc>,

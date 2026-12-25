@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewPages {
@@ -23,6 +23,6 @@ pub trait DocumentPages: Send + Sync {
     async fn preview(
         &self,
         company_id: Uuid,
-        tree: &RenderTree,
+        tree: &DocumentTree,
     ) -> Result<PreviewPages, PagesFailure>;
 }

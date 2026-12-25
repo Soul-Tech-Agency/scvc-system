@@ -108,6 +108,47 @@ pub struct DocumentStyle {
     pub spacing: Spacing,
 }
 
+impl StylePreset {
+    pub fn style(self) -> DocumentStyle {
+        let (accent, font, section, spacing) = match self {
+            StylePreset::Classico => return DocumentStyle::CLASSICO,
+            StylePreset::Moderno => (
+                AccentColor([31, 78, 140]),
+                DocumentFont::LiberationSans,
+                SectionLook::Ruled,
+                Spacing::Normal,
+            ),
+            StylePreset::Campo => (
+                AccentColor([31, 107, 58]),
+                DocumentFont::DejavuSans,
+                SectionLook::Boxed,
+                Spacing::Normal,
+            ),
+            StylePreset::Formal => (
+                AccentColor([122, 31, 53]),
+                DocumentFont::LiberationSerif,
+                SectionLook::Ruled,
+                Spacing::Wide,
+            ),
+        };
+        DocumentStyle {
+            preset: self,
+            accent,
+            font,
+            section,
+            spacing,
+        }
+    }
+
+    pub fn table_look(self) -> TableLook {
+        match self {
+            StylePreset::Classico => TableLook::Lines,
+            StylePreset::Moderno | StylePreset::Campo => TableLook::Bands,
+            StylePreset::Formal => TableLook::Grid,
+        }
+    }
+}
+
 impl DocumentStyle {
     pub const CLASSICO: DocumentStyle = DocumentStyle {
         preset: StylePreset::Classico,
@@ -216,6 +257,66 @@ mod tests {
         assert!((contrast("#FFFFFF") - 1.0).abs() < 0.001);
         assert!(contrast("#767676") >= 4.5);
         assert!(contrast("#777777") < 4.5);
+    }
+
+    #[test]
+    fn the_four_ready_made_styles_are_the_ones_of_the_screen() {
+        let styles: Vec<_> = StylePreset::ALL
+            .iter()
+            .map(|preset| {
+                let style = preset.style();
+                assert_eq!(style.preset, *preset);
+                assert!(style.accent.contrast_on_white() >= 4.5);
+                (
+                    preset.as_str(),
+                    style.accent.hex(),
+                    style.font.as_str(),
+                    style.section.as_str(),
+                    preset.table_look().as_str(),
+                    style.spacing.as_str(),
+                )
+            })
+            .collect();
+        let expected = [
+            (
+                "classico",
+                "#111111",
+                "dejavu_sans",
+                "plain",
+                "lines",
+                "normal",
+            ),
+            (
+                "moderno",
+                "#1F4E8C",
+                "liberation_sans",
+                "ruled",
+                "bands",
+                "normal",
+            ),
+            (
+                "campo",
+                "#1F6B3A",
+                "dejavu_sans",
+                "boxed",
+                "bands",
+                "normal",
+            ),
+            (
+                "formal",
+                "#7A1F35",
+                "liberation_serif",
+                "ruled",
+                "grid",
+                "wide",
+            ),
+        ];
+        assert_eq!(
+            styles,
+            expected.map(|(preset, accent, font, section, look, spacing)| {
+                (preset, accent.to_string(), font, section, look, spacing)
+            })
+        );
     }
 
     #[test]

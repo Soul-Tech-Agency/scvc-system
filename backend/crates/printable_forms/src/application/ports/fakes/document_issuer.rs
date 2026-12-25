@@ -6,13 +6,13 @@ use uuid::Uuid;
 
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, IssuedPages};
 use crate::application::ports::document_pages::PagesFailure;
-use crate::enterprise::value_objects::render_tree::RenderTree;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 #[derive(Debug, Default)]
 pub struct FakeDocumentIssuer {
     pub page_count: Mutex<Option<usize>>,
     pub busy: Mutex<bool>,
-    pub rendered: Mutex<Vec<(RenderTree, String)>>,
+    pub rendered: Mutex<Vec<(DocumentTree, String)>>,
 }
 
 impl FakeDocumentIssuer {
@@ -28,7 +28,7 @@ impl FakeDocumentIssuer {
         issuer
     }
 
-    pub fn rendered(&self) -> Vec<(RenderTree, String)> {
+    pub fn rendered(&self) -> Vec<(DocumentTree, String)> {
         self.rendered.lock().unwrap().clone()
     }
 }
@@ -45,7 +45,7 @@ impl DocumentIssuer for FakeDocumentIssuer {
     async fn render(
         &self,
         _permit: IssuePermit,
-        tree: &RenderTree,
+        tree: &DocumentTree,
         number_text: &str,
         issued_form_id: Uuid,
         _issued_at: DateTime<Utc>,

@@ -24,6 +24,7 @@ use crate::enterprise::format;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
 use crate::enterprise::services::free_values::check_free_values;
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::{Chip, DocumentDefinition};
 use crate::enterprise::value_objects::document_values::DocumentValues;
 use crate::enterprise::value_objects::print_sources::{
@@ -369,15 +370,17 @@ async fn run(job: Job) -> Rendered {
 
 async fn preview(tree: &RenderTree) -> PreviewPages {
     let pages: Box<dyn DocumentPages> = Box::new(DocumentRenderer::new(typesetter()));
-    pages.preview(Uuid::now_v7(), tree).await.unwrap()
+    let tree = DocumentTree::First(tree.clone());
+    pages.preview(Uuid::now_v7(), &tree).await.unwrap()
 }
 
 async fn issue(tree: &RenderTree) -> (Vec<u8>, usize) {
     let issuer: Box<dyn DocumentIssuer> = Box::new(DocumentRenderer::new(typesetter()));
     let permit = issuer.permit(Uuid::now_v7()).await.unwrap();
     let number_text = format::document_number(Some(NUMBER));
+    let tree = DocumentTree::First(tree.clone());
     match issuer
-        .render(permit, tree, &number_text, ISSUED_ID, issued_at())
+        .render(permit, &tree, &number_text, ISSUED_ID, issued_at())
         .await
         .unwrap()
     {

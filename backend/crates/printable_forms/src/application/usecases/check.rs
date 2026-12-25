@@ -14,15 +14,14 @@ use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::check_repository::{
     CheckRepository, StoredIssued, StoredVersion, VersionKey,
 };
-use crate::application::usecases::template::publish::LAYOUT_REVISION;
-use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::document_definition::{
     Chip, DocumentDefinition, FreeFieldType,
 };
 use crate::enterprise::value_objects::document_values::{
     DocumentValues, FrozenFreeField, ResolvedVariable,
 };
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 
 const VALUES: &str = include_str!("check_values.json");
 
@@ -87,9 +86,9 @@ fn snapshot_text(group: &Value, key: &str) -> Option<Option<String>> {
 }
 
 fn definition_of(version: &StoredVersion) -> Option<DocumentDefinition> {
-    (version.layout_revision == LAYOUT_REVISION)
-        .then(|| parse_document_definition(&version.definition).ok())
-        .flatten()
+    parse_document_definition(&version.definition)
+        .ok()
+        .filter(|definition| LayoutRevision::of(definition).number() == version.layout_revision)
 }
 
 impl CheckValues {
@@ -276,11 +275,8 @@ impl CheckTemplatesUseCase {
         ] {
             let rendered = match &resolved {
                 Some(resolved) => {
-                    let bounded = build_render_tree(
-                        &definition,
-                        RenderValues::Resolved(resolved),
-                        &TemplateLimits::CURRENT.document,
-                    );
+                    let bounded =
+                        build_document_tree(&definition, RenderValues::Resolved(resolved));
                     self.renderer
                         .render(
                             bounded.tree(),
@@ -333,12 +329,7 @@ impl CheckTemplatesUseCase {
         ) else {
             return Rerendered::NotChecked;
         };
-        let tree = build_render_tree(
-            &definition,
-            RenderValues::Resolved(&values),
-            &TemplateLimits::CURRENT.document,
-        )
-        .into_whole();
+        let tree = build_document_tree(&definition, RenderValues::Resolved(&values)).into_whole();
         let rendered = match &tree {
             Ok(tree) => self
                 .renderer
@@ -364,7 +355,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::enterprise::services::render_tree_builder::build_render_tree;
     use crate::enterprise::value_objects::document_definition::FreeFieldTypeKey;
+    use crate::enterprise::value_objects::template_limits::TemplateLimits;
     use crate::enterprise::value_objects::variable_key::VariableKey;
     use crate::infra::render::tree_json::tree_json;
 

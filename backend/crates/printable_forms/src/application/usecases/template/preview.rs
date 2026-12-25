@@ -10,8 +10,8 @@ use crate::application::definition::check::{
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
-use crate::enterprise::services::render_tree_builder::{RenderValues, build_render_tree};
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
+use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 
 pub struct PreviewDocumentRequest {
     pub definition: Value,
@@ -66,8 +66,8 @@ impl PreviewDocumentUseCase {
             DefinitionRoute::BuilderPreview,
             self.font_coverage.as_ref(),
         )?;
-        let limits = TemplateLimits::CURRENT.document;
-        let bounded = build_render_tree(&definition, RenderValues::Bracketed, &limits);
+        let limits = LayoutRevision::of(&definition).limits();
+        let bounded = build_document_tree(&definition, RenderValues::Bracketed);
         let cut = bounded.cut_reason().is_some();
         let pages = self
             .document_pages

@@ -4,16 +4,23 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
+use serde_json::Value;
 use shared_kernel::http::error_response;
 use shared_kernel::typeset::{Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter};
 use uuid::Uuid;
 
+use super::designed_tree_json::designed_tree_json;
 use super::tree_json::{meta_json, tree_json};
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::RenderTree;
-use crate::enterprise::value_objects::template_limits::TemplateLimits;
 
 pub const DOCUMENT_PROGRAM: Program =
     Program::new("printable_forms.document", include_str!("document.typ"));
+pub const DESIGNED_PROGRAM: Program = Program::new(
+    "printable_forms.document_v2",
+    include_str!("document_v2.typ"),
+);
 pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
 pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
@@ -92,22 +99,51 @@ pub struct DocumentRenderer {
     typesetter: Typesetter,
 }
 
-fn max_pages() -> usize {
-    TemplateLimits::CURRENT.document.pages as usize
+pub trait Printed: Sync {
+    fn revision(&self) -> LayoutRevision;
+    fn program(&self) -> (Program, Value);
+
+    fn max_pages(&self) -> usize {
+        self.revision().limits().pages as usize
+    }
 }
 
-pub fn document_job(tree: &RenderTree, number_text: &str, preview: bool) -> Job {
+impl Printed for RenderTree {
+    fn revision(&self) -> LayoutRevision {
+        LayoutRevision::First
+    }
+
+    fn program(&self) -> (Program, Value) {
+        (DOCUMENT_PROGRAM, tree_json(self))
+    }
+}
+
+impl Printed for DocumentTree {
+    fn revision(&self) -> LayoutRevision {
+        DocumentTree::revision(self)
+    }
+
+    fn program(&self) -> (Program, Value) {
+        match self {
+            DocumentTree::First(tree) => tree.program(),
+            DocumentTree::Designed(tree) => (DESIGNED_PROGRAM, designed_tree_json(tree)),
+        }
+    }
+}
+
+pub fn document_job(tree: &impl Printed, number_text: &str, preview: bool) -> Job {
     job_with_markers(tree, number_text, preview, false)
 }
 
 pub(crate) fn job_with_markers(
-    tree: &RenderTree,
+    tree: &impl Printed,
     number_text: &str,
     preview: bool,
     markers: bool,
 ) -> Job {
-    Job::new(DOCUMENT_PROGRAM)
-        .input("tree", tree_json(tree).to_string().into_bytes())
+    let (program, json) = tree.program();
+    Job::new(program)
+        .input("tree", json.to_string().into_bytes())
         .input(
             "meta",
             meta_json(number_text, preview, markers)
@@ -134,11 +170,11 @@ impl DocumentRenderer {
     pub async fn preview(
         &self,
         permit: RenderPermit,
-        tree: &RenderTree,
+        tree: &impl Printed,
         number_text: &str,
     ) -> Result<PreviewPages, RenderFailure> {
         let mut job = document_job(tree, number_text, true);
-        job.svg_pages = max_pages();
+        job.svg_pages = tree.max_pages();
         let rendered = self.typesetter.render(permit, job).await?;
         Ok(PreviewPages {
             pages: rendered.svg_pages,
@@ -149,7 +185,7 @@ impl DocumentRenderer {
     pub async fn issue(
         &self,
         permit: RenderPermit,
-        tree: &RenderTree,
+        tree: &impl Printed,
         number_text: &str,
         issued_form_id: Uuid,
         issued_at: DateTime<Utc>,
@@ -159,10 +195,10 @@ impl DocumentRenderer {
             ident: issued_form_id.to_string(),
             timestamp: issued_at.with_timezone(&Sao_Paulo).fixed_offset(),
         });
-        job.pdf_page_limit = Some(max_pages());
+        job.pdf_page_limit = Some(tree.max_pages());
         let rendered = self.typesetter.render(permit, job).await?;
         match rendered.pdf {
-            Some(pdf) if rendered.page_count <= max_pages() => Ok(IssueRender::Pdf {
+            Some(pdf) if rendered.page_count <= tree.max_pages() => Ok(IssueRender::Pdf {
                 pdf,
                 page_count: rendered.page_count,
             }),
