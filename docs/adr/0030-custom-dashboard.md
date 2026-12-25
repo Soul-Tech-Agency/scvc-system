@@ -193,7 +193,7 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 - Body limit 32 KB on `PUT` and `POST /dashboard/preview`; unknown fields 400, as elsewhere.
 - No route returns another member's data.
 - **Delta 5:** `GET /dashboard/values` leaves charts out, and the new `POST /dashboard/charts/preview` answers one chart (D13.3, D13.5).
-- **Delta 6:** the body of `PUT` goes to 36 KB (D14.1), the preview takes `uses` (D14.4), the charts' preview also answers the history of a number (D14.5), and `reason` gains `card_removed` and `card_not_usable`.
+- **Delta 6:** the bodies of `PUT` and of the preview go to 36 KB (D14.1), `POST /dashboard/suggestions` takes `replace` (every card replaced in one versioned write; nothing written when a source fails or nothing can be suggested), the preview takes `uses` (D14.4), the charts' preview also answers the history of a number (D14.5), and `reason` gains `card_removed` and `card_not_usable`.
 
 ## D7. Bounded evaluation (Ferrolho N-1, N-2, I-5..I-7)
 
@@ -614,7 +614,7 @@ Three optional fields on a card of any kind. `layout_schema` stays 1 (D13.2's re
 - **Presentation never makes a card unreadable.** A stored `grid`, `model` or `phone` that this version doesn't accept is kept, takes no part in the overlap check, and is **never answered**, by the `GET` or by a save: the screen sees it as absent, and replaces it only by sending a new one. The server doesn't check `model` against the list, so a new model needs no server change; the screen treats a name it doesn't know as automatic.
 - **An unsupported card** may be sent with `grid` and `phone`: only these two (and `width`) change in the stored card. Without this, a member couldn't move it out of another's way. The rest stays as stored. **Its kind's bounds don't apply,** since this version doesn't know them: only the grid's do (`x + w` at most 12, `h` 1 to 999), on reading and on saving, so a later version's tall card can still be moved.
 - The screen sends the cards in reading order, which is what an older version shows.
-- **Size.** The three fields add about 2 KB to 24 cards, so a dashboard near 32 KB could never save its first place. The body of `PUT /dashboard` goes to **36 KB**, in `dashboard` and in `dashboard_limit.rs`, **already in G2**: the version one may return to must accept a dashboard that G3 let grow. The table's 65,536 still covers it. The preview stays at 32 KB.
+- **Size.** The three fields add about 2 KB to 24 cards, so a dashboard near 32 KB could never save its first place. The body of `PUT /dashboard` goes to **36 KB**, in `dashboard` and in `dashboard_limit.rs`, **already in G2**: the version one may return to must accept a dashboard that G3 let grow. The table's 65,536 still covers it. The routes share one limit, so the preview's body goes to 36 KB too. Going back from G2 to the version before it, a dashboard above 32 KB is read as it is, but a save is refused until it fits.
 - **Audit and export:** a field this version accepts is not personal. One that is kept without being accepted stays personal, as all three are in G2.
 - **D-2 (waiting):** (a), the phone edits and has its own order. With (b), `phone` is never written.
 
