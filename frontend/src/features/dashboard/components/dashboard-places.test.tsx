@@ -201,6 +201,16 @@ describe("what doesn't fit", () => {
     expect(screen.getByRole("button", { name: "Ver tudo: Conta" })).toBeInTheDocument();
   });
 
+  it("measures again when a number shrinks after the card was measured", async () => {
+    let wide = 100;
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => wide);
+    const region = show({ x: 0, y: 0, w: 4, h: 2 });
+    expect(within(region).getByRole("button", { name: "Ver tudo: Conta" })).toBeInTheDocument();
+    wide = 0;
+    region.querySelector<HTMLElement>("[data-card-needs]")!.style.fontSize = "14px";
+    await waitFor(() => expect(within(region).queryByRole("button")).not.toBeInTheDocument());
+  });
+
   it("announces a text that is cut by its lines", () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
     show({ x: 0, y: 0, w: 4, h: 2 });

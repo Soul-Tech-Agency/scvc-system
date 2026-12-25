@@ -38,11 +38,17 @@ export function useOverflow(enabled: boolean) {
   useLayoutEffect(() => {
     const section = ref.current;
     if (!section || !enabled) return;
-    const observer = new ResizeObserver(() => setOverflows(isCut(section)));
+    const measure = () => setOverflows(isCut(section));
+    const observer = new ResizeObserver(measure);
+    const changes = new MutationObserver(measure);
+    changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
     section
       .querySelectorAll("[data-card-body], [data-card-item], [data-card-action], [data-card-clamp]")
       .forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      changes.disconnect();
+    };
   });
   return { ref, overflows: enabled && overflows };
 }
