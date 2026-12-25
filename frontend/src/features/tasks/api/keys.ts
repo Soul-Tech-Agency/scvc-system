@@ -37,6 +37,7 @@ export const taskKeys = {
   summary: (params: TaskSummaryParams) => [...taskKeys.summaries(), params] as const,
   details: () => [...taskKeys.all, "detail"] as const,
   detail: (id: string) => [...taskKeys.details(), id] as const,
+  steps: (id: string) => [...taskKeys.all, "steps", id] as const,
 };
 
 export const observationKeys = {

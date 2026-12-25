@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
+import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, toCalendarDate } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -51,6 +52,7 @@ import {
   type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
+import { TaskSteps } from "./task-steps";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGE_TEXTS = {
@@ -262,6 +264,7 @@ function TaskView({
   const canUpdate = useCan("task:update");
   const canCreateObservation = useCan("observation:create");
   const canSeeHistory = useCan("change_record:read");
+  const me = useMe();
   const [dialog, setDialog] = useState<StatusAction | null>(null);
   const [changed, setChanged] = useState(false);
   const [status, setStatus] = useState("");
@@ -340,6 +343,11 @@ function TaskView({
       <div className="flex flex-col gap-8 scroll-mb-24">
         <TaskDetails task={task} />
         {renderPurchases?.(task, setPurchases)}
+        <TaskSteps
+          taskId={task.id}
+          canWork={canUpdate || isResponsible(task)}
+          canManage={canUpdate || me.data?.id === task.requester.user_id}
+        />
         <TaskObservations task={task} canRecord={canRecord} />
       </div>
       {hasBar ? (

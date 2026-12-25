@@ -1,0 +1,289 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Info } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useForm } from "react-hook-form";
+
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { Form } from "@/components/shared/form";
+import { FormField } from "@/components/shared/form-field";
+import { SubmitButton } from "@/components/shared/submit-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
+import { formatDateTimeText } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { useReturnFocus } from "@/lib/use-return-focus";
+
+import { useChangeSteps, useTaskSteps, type StepChange, type TaskStep } from "../api/steps";
+import { TEXT_MAX } from "../lib/labels";
+import { personLabel } from "../lib/person-label";
+import { stepSchema, type StepInput, type StepValues } from "../schemas/step-schema";
+
+export const STEPS_TEXTS = {
+  title: "Passos",
+  add: "Novo passo",
+  rename: "Renomear",
+  renameTitle: "Renomear o passo",
+  up: "Mover para cima",
+  down: "Mover para baixo",
+  remove: "Remover",
+  removed: "Passo removido.",
+  irreversible: "Esta ação não pode ser desfeita.",
+};
+
+export function stepsLeftText(left: number): string {
+  return left === 1 ? "Falta 1 passo." : `Faltam ${left} passos.`;
+}
+
+export function StepsLeft({ taskId }: { taskId: string }) {
+  const left = useTaskSteps(taskId).data?.filter((step) => !step.done).length ?? 0;
+  if (left === 0) return null;
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription>{stepsLeftText(left)}</AlertDescription>
+    </Alert>
+  );
+}
+
+type Change = (change: StepChange) => Promise<unknown>;
+
+function useStepForm(text: string) {
+  return useForm<StepInput, unknown, StepValues>({
+    resolver: zodResolver(stepSchema),
+    mode: "onSubmit",
+    defaultValues: { text },
+  });
+}
+
+function AddStep({ onChange }: { onChange: Change }) {
+  const form = useStepForm("");
+  const added = useRef(false);
+  const { isSubmitting } = form.formState;
+
+  useEffect(() => {
+    if (isSubmitting || !added.current) return;
+    added.current = false;
+    form.setFocus("text");
+  }, [isSubmitting, form]);
+
+  return (
+    <Form
+      form={form}
+      warnOnLeave={false}
+      className="gap-2 sm:flex-row sm:items-end"
+      onSubmit={async ({ text }) => {
+        await onChange({ kind: "add", text });
+        form.reset({ text: "" });
+        added.current = true;
+      }}
+    >
+      <div className="min-w-0 flex-1">
+        <FormField
+          control={form.control}
+          name="text"
+          label={STEPS_TEXTS.add}
+          render={({ field, controlProps }) => (
+            <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} />
+          )}
+        />
+      </div>
+      <SubmitButton variant="outline" pendingLabel="Adicionando…" className="max-md:h-11">
+        Adicionar
+      </SubmitButton>
+    </Form>
+  );
+}
+
+function RenameForm({ step, onChange, onClose }: { step: TaskStep; onChange: Change; onClose: () => void }) {
+  const form = useStepForm(step.text);
+  return (
+    <Form
+      form={form}
+      warnOnLeave={false}
+      className="gap-4"
+      onSubmit={async ({ text }) => {
+        if (text !== step.text) await onChange({ kind: "update", id: step.id, body: { text } });
+        onClose();
+      }}
+    >
+      <FormField
+        control={form.control}
+        name="text"
+        label="Passo"
+        render={({ field, controlProps }) => (
+          <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} />
+        )}
+      />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+          {CANCEL_LABEL}
+        </Button>
+        <SubmitButton pendingLabel="Salvando…" className="max-sm:h-11">
+          Salvar
+        </SubmitButton>
+      </DialogFooter>
+    </Form>
+  );
+}
+
+function StepRow({ step, canWork, entries, onTick }: { step: TaskStep; canWork: boolean; entries: MenuEntry[]; onTick: (done: boolean) => void }) {
+  const id = useId();
+  const doneText = step.done_by && step.done_at ? `${personLabel(step.done_by)} · ${formatDateTimeText(step.done_at)}` : null;
+  return (
+    <li className="flex items-start gap-2">
+      <div className="flex min-h-11 min-w-0 flex-1 items-start gap-3 py-2.5">
+        <Checkbox
+          id={id}
+          checked={step.done}
+          disabled={!canWork}
+          aria-describedby={doneText ? `${id}-done` : undefined}
+          className="mt-0.5"
+          onCheckedChange={(checked) => onTick(checked === true)}
+        />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <label htmlFor={id} className={step.done ? "wrap-anywhere text-muted-foreground line-through" : "wrap-anywhere"}>
+            {step.text}
+          </label>
+          {doneText ? (
+            <span id={`${id}-done`} className="text-sm text-muted-foreground tabular-nums">
+              {doneText}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <ActionsMenu label={`Ações do passo ${step.text}`} entries={entries} />
+    </li>
+  );
+}
+
+export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canWork: boolean; canManage: boolean }) {
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const steps = useTaskSteps(taskId);
+  const change = useChangeSteps(taskId);
+  const refreshPermissions = useRefreshPermissionsOnForbidden();
+  const [renaming, setRenaming] = useState<TaskStep | null>(null);
+  const [removing, setRemoving] = useState<TaskStep | null>(null);
+  const [removed, setRemoved] = useState(false);
+  const returnFocus = useReturnFocus();
+  const rows = steps.data ?? [];
+
+  if (steps.data?.length === 0 && !canWork) return null;
+
+  const run: Change = async (next) => {
+    try {
+      return await change.mutateAsync(next);
+    } catch (error) {
+      refreshPermissions(error);
+      throw error;
+    }
+  };
+  const update = (id: string, body: Extract<StepChange, { kind: "update" }>["body"]) => {
+    run({ kind: "update", id, body }).catch((error: unknown) => {
+      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+    });
+  };
+  const entriesOf = (step: TaskStep, index: number): MenuEntry[] =>
+    canManage
+      ? [
+          { kind: "action", label: STEPS_TEXTS.rename, onSelect: () => setRenaming(step) },
+          ...(index > 0
+            ? [{ kind: "action" as const, label: STEPS_TEXTS.up, onSelect: () => update(step.id, { position: index }) }]
+            : []),
+          ...(index < rows.length - 1
+            ? [{ kind: "action" as const, label: STEPS_TEXTS.down, onSelect: () => update(step.id, { position: index + 2 }) }]
+            : []),
+          {
+            kind: "destructive",
+            label: STEPS_TEXTS.remove,
+            onSelect: () => {
+              setRemoved(false);
+              setRemoving(step);
+            },
+          },
+        ]
+      : [];
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
+          {STEPS_TEXTS.title}
+        </h2>
+        <p role="status" className="text-sm text-muted-foreground tabular-nums">
+          {rows.length > 0 ? `${rows.filter((step) => step.done).length} de ${rows.length}` : null}
+        </p>
+      </div>
+      {steps.isPending ? (
+        <div role="status" aria-busy="true" className="flex flex-col gap-3">
+          <span className="sr-only">Carregando…</span>
+          <Skeleton className="h-11" />
+          <Skeleton className="h-11" />
+        </div>
+      ) : steps.isError ? (
+        <ErrorAlert message={errorMessage(steps.error)} onRetry={() => void steps.refetch()} />
+      ) : (
+        <ol className="flex flex-col divide-y empty:hidden">
+          {rows.map((step, index) => (
+            <StepRow
+              key={step.id}
+              step={step}
+              canWork={canWork}
+              entries={entriesOf(step, index)}
+              onTick={(done) => update(step.id, { done })}
+            />
+          ))}
+        </ol>
+      )}
+      {canWork && !steps.isPending ? (
+        <div hidden={steps.isError}>
+          <AddStep onChange={run} />
+        </div>
+      ) : null}
+      <Dialog open={renaming !== null} onOpenChange={(open) => (open ? undefined : setRenaming(null))}>
+        <DialogContent
+          className="sm:max-w-md"
+          aria-describedby={undefined}
+          onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+          onSubmit={(event: FormEvent) => event.stopPropagation()}
+        >
+          <DialogHeader>
+            <DialogTitle>{STEPS_TEXTS.renameTitle}</DialogTitle>
+          </DialogHeader>
+          {renaming ? <RenameForm step={renaming} onChange={run} onClose={() => setRenaming(null)} /> : null}
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => (open ? undefined : setRemoving(null))}
+        title={removing ? `Remover o passo “${removing.text}”?` : ""}
+        description={STEPS_TEXTS.irreversible}
+        confirmLabel={STEPS_TEXTS.remove}
+        pendingLabel="Removendo…"
+        blockingCodes={{ conflict: null }}
+        onCloseAutoFocus={(event) => {
+          if (!removed) return;
+          event.preventDefault();
+          heading.current?.focus();
+        }}
+        onConfirm={async () => {
+          if (!removing) return;
+          await run({ kind: "remove", id: removing.id });
+          setRemoved(true);
+          notify.success(STEPS_TEXTS.removed);
+        }}
+      />
+    </section>
+  );
+}

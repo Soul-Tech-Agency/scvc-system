@@ -7,6 +7,7 @@ import type { components } from "@/lib/api/schema";
 type AreaData = components["schemas"]["AreaData"];
 type PersonData = components["schemas"]["PersonData"];
 type ObservationData = components["schemas"]["ObservationData"];
+type TaskStepData = components["schemas"]["TaskStepData"];
 type FiguresData = components["schemas"]["FiguresData"];
 type TaskSummaryData = TaskSummary;
 
@@ -92,6 +93,18 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     origin: { kind: "manual", observation_id: null },
     created_at: "2026-10-17T11:00:00Z",
     ...overrides,
+  };
+}
+
+export function aStep(text: string, done = false): TaskStepData {
+  return {
+    id: `step-${text}`,
+    text,
+    position: 1,
+    done,
+    done_by: done ? JOAO : null,
+    done_at: done ? "2026-10-17T11:32:00Z" : null,
+    created_at: "2026-10-17T11:00:00Z",
   };
 }
 
