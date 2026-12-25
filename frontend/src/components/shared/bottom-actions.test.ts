@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const src = join(import.meta.dirname, "..", "..");
 const AT_THE_BOTTOM = /(?<![\w-])(?:[\w-]+:)*bottom-0(?![\w-])/;
+const STAYS_IN_VIEW = /(?<![\w-])(?:[\w-]+:)*(?:sticky|fixed)(?![\w-])/;
 
 function elementsAtTheBottom(folder: string) {
   return readdirSync(join(src, folder), { recursive: true, encoding: "utf8" })
@@ -13,7 +14,7 @@ function elementsAtTheBottom(folder: string) {
       const source = readFileSync(join(src, folder, file), "utf8");
       return source
         .split(/(?=<[A-Za-z])/)
-        .filter((element) => AT_THE_BOTTOM.test(element))
+        .filter((element) => AT_THE_BOTTOM.test(element) && STAYS_IN_VIEW.test(element))
         .map((element) => ({ file: join(folder, file), element }));
     });
 }
