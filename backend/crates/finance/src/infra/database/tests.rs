@@ -4072,6 +4072,7 @@ mod contract_numbers {
 
     fn sale(pg: &Pg) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: "sale".to_string(),
             number: None,
             partner_id: pg.kit.buyer,
@@ -4661,6 +4662,7 @@ mod quality_standards {
 
     fn sale(pg: &Pg, items: Option<Vec<QualityItemInput>>) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: "sale".to_string(),
             number: None,
             partner_id: pg.kit.buyer,
@@ -5138,6 +5140,7 @@ mod brokerages {
             .handle(
                 &pg.owner(),
                 RegisterContractRequest {
+                    retry: None,
                     kind: "sale".to_string(),
                     number: None,
                     partner_id: pg.kit.buyer,
@@ -5493,6 +5496,7 @@ mod brokerages {
             .handle(
                 &pg.owner(),
                 RegisterContractRequest {
+                    retry: None,
                     kind: "sale".to_string(),
                     number: None,
                     partner_id: pg.kit.buyer,

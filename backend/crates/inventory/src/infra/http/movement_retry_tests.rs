@@ -42,12 +42,13 @@ struct Http {
 
 fn router_of(
     pool: &PgPool,
+    partners: FakePartnerDirectory,
     memberships: FakeMembershipDirectory,
     companies: FakeCompanyDirectory,
 ) -> Router {
     router(
         pool.clone(),
-        Arc::new(FakePartnerDirectory::default()),
+        Arc::new(partners),
         Arc::new(memberships),
         Arc::new(companies),
         Arc::new(FakeHarvestClosingDirectory::default()),
@@ -68,6 +69,7 @@ impl Http {
             pool: pool.clone(),
             router: router_of(
                 pool,
+                FakePartnerDirectory::default(),
                 FakeMembershipDirectory::default(),
                 FakeCompanyDirectory::default(),
             ),
@@ -459,13 +461,23 @@ async fn the_migration_goes_down_and_up_and_keeps_the_records(pool: PgPool) {
 async fn a_replay_shows_the_movement_without_the_read_permission_and_no_negative_balance(
     pool: PgPool,
 ) {
-    let http = Http::new(&pool).await;
-    let case = http.cases().await.remove(0);
+    let mut http = Http::new(&pool).await;
+    let joao = Uuid::now_v7();
+    http.router = router_of(
+        &pool,
+        FakePartnerDirectory::default().with(http.company_id, joao, "João da Silva"),
+        FakeMembershipDirectory::default(),
+        FakeCompanyDirectory::default(),
+    );
+    let mut case = http.cases().await.remove(1);
+    case.body["lines"][0]["owner_id"] = json!(joao);
+    case.body["confirm_negative_balance"] = json!(true);
     let (clerk, key) = (http.clerk(&case), Uuid::now_v7());
     let saved = http.saved(&case, &clerk, Some(key)).await;
 
     let again = http.repeated(&case, &clerk, key).await;
 
+    assert_eq!(saved["negative_balances"].as_array().unwrap().len(), 1);
     assert_eq!(again["data"]["id"], saved["data"]["id"]);
     assert_eq!(again["data"]["lines"], saved["data"]["lines"]);
     assert_eq!(again["negative_balances"], json!([]));
@@ -534,10 +546,16 @@ async fn a_transfer_between_companies_is_replayed_only_with_the_permission_in_bo
     let (allowed, barred) = (
         router_of(
             &pool,
+            FakePartnerDirectory::default(),
             FakeMembershipDirectory::default().allowing(farm, sender, "movement:create"),
             companies(),
         ),
-        router_of(&pool, FakeMembershipDirectory::default(), companies()),
+        router_of(
+            &pool,
+            FakePartnerDirectory::default(),
+            FakeMembershipDirectory::default(),
+            companies(),
+        ),
     );
     http.router = allowed;
     let entry = http.cases().await.remove(0);

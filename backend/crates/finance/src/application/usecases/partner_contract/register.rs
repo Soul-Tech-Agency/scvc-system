@@ -1,17 +1,19 @@
 use chrono::{Datelike, NaiveDate};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    CREATE, PartnerContractView, audited, ensure_number_free, is_conflict_on, is_eligible_seller,
-    not_shareholder, require_member,
+    CREATE, PartnerContractView, READ, audited, ensure_number_free, is_conflict_on,
+    is_eligible_seller, not_shareholder, require_member, view_one,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::{
-    LabelIds, Labels, Ports, Repositories, find_product, load_labels, require_partner, rule,
+    LabelIds, Labels, Ports, Repositories, attempt_of, find_product, load_labels, record_removed,
+    require_partner, rule,
 };
 use crate::enterprise::entities::partner_contract::{PartnerContract, PartnerContractTerms};
 use crate::enterprise::value_objects::calendar::today;
@@ -30,11 +32,14 @@ pub struct RegisterPartnerContractRequest {
     pub delivery_from: NaiveDate,
     pub delivery_until: NaiveDate,
     pub notes: Option<String>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterPartnerContractResponse {
     pub data: PartnerContractView,
     pub labels: Labels,
+    /// The contract an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterPartnerContractUseCase {
@@ -42,13 +47,19 @@ pub struct RegisterPartnerContractUseCase {
     ports: Ports,
 }
 
-fn registration(actor: &Actor, contract: &PartnerContract, suggested: bool) -> Changes {
+fn registration(
+    actor: &Actor,
+    contract: &PartnerContract,
+    suggested: bool,
+    attempt: Option<&Attempt>,
+) -> Changes {
     let mut changes = Changes::audited(audited(
         actor,
         "finance.partner_contract.create",
         None,
         contract,
     ));
+    changes.idempotency = attempt.map(|attempt| (attempt.clone(), contract.id()));
     changes
         .partner_contracts
         .push(Stored::New(contract.clone()));
@@ -88,6 +99,52 @@ impl RegisterPartnerContractUseCase {
     ) -> Result<RegisterPartnerContractResponse, UseCaseError> {
         require_member(actor, CREATE)?;
         let created_by = actor.caller().require_user()?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, created_by, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let contract = self
+                    .repositories
+                    .partner_contracts
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if !actor.has(READ) {
+                    if contract.version() != 0 {
+                        return Err(key_reused());
+                    }
+                    return self.respond_registered(actor, contract, true).await;
+                }
+                let (data, labels) = view_one(
+                    &self.repositories,
+                    &self.ports,
+                    actor.company_id(),
+                    contract,
+                )
+                .await?;
+                Ok(RegisterPartnerContractResponse {
+                    data,
+                    labels,
+                    replayed: true,
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        created_by: Uuid,
+        request: &RegisterPartnerContractRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterPartnerContractResponse, UseCaseError> {
         capped_money("price_per_sack", request.price_per_sack)?;
         let typed = request
             .number
@@ -127,7 +184,7 @@ impl RegisterPartnerContractUseCase {
         )
         .await?;
 
-        let mut attempt = 1;
+        let mut tries = 1;
         loop {
             let suggested = typed.is_none();
             match &typed {
@@ -147,18 +204,20 @@ impl RegisterPartnerContractUseCase {
             match self
                 .repositories
                 .unit_of_work
-                .commit(registration(actor, &contract, suggested))
+                .commit(registration(actor, &contract, suggested, attempt))
                 .await
             {
                 Err(error) if is_conflict_on(&error, "partner_contracts_seller") => {
                     self.check_seller(actor, contract.seller_id()).await?;
-                    if attempt >= NUMBER_ATTEMPTS {
+                    if tries >= NUMBER_ATTEMPTS {
                         return Err(error.into());
                     }
-                    attempt += 1;
+                    tries += 1;
                 }
-                Err(RepositoryError::Conflict(_)) if suggested && attempt < NUMBER_ATTEMPTS => {
-                    attempt += 1
+                Err(RepositoryError::Conflict(what))
+                    if suggested && what != CLAIMED && tries < NUMBER_ATTEMPTS =>
+                {
+                    tries += 1
                 }
                 Err(error) => match &typed {
                     Some(number) if is_conflict_on(&error, "partner_contracts_number_key") => {
@@ -170,6 +229,16 @@ impl RegisterPartnerContractUseCase {
             }
         }
 
+        self.respond_registered(actor, contract, false).await
+    }
+
+    /// The contract as its creation shows it, with no loads or attachments.
+    async fn respond_registered(
+        &self,
+        actor: &Actor,
+        contract: PartnerContract,
+        replayed: bool,
+    ) -> Result<RegisterPartnerContractResponse, UseCaseError> {
         let data = PartnerContractView {
             delivered: 0,
             seller_is_shareholder: true,
@@ -189,7 +258,11 @@ impl RegisterPartnerContractUseCase {
             },
         )
         .await?;
-        Ok(RegisterPartnerContractResponse { data, labels })
+        Ok(RegisterPartnerContractResponse {
+            data,
+            labels,
+            replayed,
+        })
     }
 }
 

@@ -334,6 +334,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterContractRequest {
+                        retry: None,
                         kind: "sale".to_string(),
                         number: None,
                         partner_id: kit.buyer,
