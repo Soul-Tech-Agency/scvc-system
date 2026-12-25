@@ -1,6 +1,6 @@
 # Dashboard, new model: grid, sizes and typed formulas
 
-**Status:** proposed 2026-12-25 from the user's words of that day; G1 and G2 depend on no open question; G3 on wait for [the questions](#open-questions), the designer and an amendment of ADR 0030 · **Backlog:** #80 · **Modules:** `dashboard`, frontend (`/painel`, `/`, navigation), `app` (wiring of S2a), `audit` and `data_export` (the stored layout they already carry) · **Company kinds:** every kind
+**Status:** proposed 2026-12-25 from the user's words of that day; G1 and G2 depend on no open question; G3 on wait for [the questions](#open-questions), the designer and the review of ADR 0030 D14 (proposed) · **Backlog:** #80 · **Modules:** `dashboard`, frontend (`/painel`, `/`, navigation), `app` (wiring of S2a), `audit` and `data_export` (the stored layout they already carry) · **Company kinds:** every kind
 
 Continues [custom-dashboard](custom-dashboard.md), which keeps the catalog, permissions, current harvest, units, audit, export, purges and what every chart counts. This file replaces how the dashboard starts, is arranged, is edited, and how a formula is written. Criteria go on from AC-60.
 
@@ -32,22 +32,28 @@ Each is at most one day of work, plus its review. **No slice drops, rewrites or 
 |---|---|---|---|---|
 | **G1** | "Resumo" is gone; "Dashboard" opens already filled (AC-61 to AC-68) | frontend; uses the suggestions route that exists | none | no new form; a dashboard **without cards** is filled as by "Começar com sugestões" |
 | **G2** | nothing visible: a card this version doesn't know no longer breaks the page (AC-69) | server and screen: S2-0 of ADR 0030 D13.2, plus reading and keeping the new fields below | none | **read only:** nothing writes them yet |
-| **G3** | "Editar": place and size on the grid with buttons and keyboard, "Salvar" and "Cancelar"; old cards already placed (AC-70 to AC-78) | server (accept a position), screen | none | adds a position, only when the member saves |
+| **G3a** | the grid, with the old cards already placed (AC-70, the opening in AC-71, the models of G3 by size); published only together with G3b | server (accept position, phone's order and model, for every later slice), screen | none | none |
+| **G3b** | "Editar": place and size with buttons and keyboard, "Salvar" and "Cancelar" (the save in AC-71, AC-72 to AC-78) | screen | none | adds a position, only when the member saves |
 | **G4** | drag and resize with the mouse, and with a finger on a tablet (AC-79 to AC-81) | screen | none | none |
 | **G5** | the gallery beside the grid: drag or tap a figure, set its filters there (AC-82 to AC-84) | screen | none | none |
-| **G6** | the phone: add, change, remove, and an order of its own (AC-85, AC-86) | server (accept the order), screen | none | adds the phone's order, only when saved there |
+| **G6** | the phone: add, change, remove, and an order of its own (AC-85, AC-86) | screen | none | adds the phone's order, only when saved there |
 | **G7** | the formula bar: "=", + − * /, parentheses, names suggested, live result, errors at the place; the page with chips ends (AC-87 to AC-96) | screen | none | none: the same formula is stored |
 | **G8** | the money charts by month on the grid (AC-97, AC-98) | S2a's server adjusted to sizes; screen | none | adds chart cards |
 | **G9** | the money charts in bars (AC-97, AC-98) | screen | none | none beyond G8 |
-| **G10** | choosing the model; number with comparison or with a chart (AC-99, AC-100) | server (accept the choice, answer the past months), screen | none | adds the chosen model |
+| **G10** | choosing the model; number with comparison or with a chart, for the accounts' balance only (AC-99, AC-100) | server (answer the past months), screen | none | adds the chosen model |
 | **G11** | functions on the server (AC-101 to AC-104) | server | none | adds the functions |
 | **G12** | functions in the bar | screen | none | as G11 |
 | **G13** | a formula that uses another card, on the server (AC-105 to AC-107) | server | none | adds the reference |
 | **G14** | the same, in the bar and in the removal of a card | screen | none | as G13 |
 
-Then S2b (grain charts), S2c (charts of the member's own calculation, now with the formula bar in each series; its widening of the size limit in ADR 0030 D13.6 is the first migration) and S2d, as in [custom-dashboard](custom-dashboard.md#s2-charts), one group of charts per day.
+**Order (ADR 0030 D14.7).** "G3" below means G3a and G3b. The server and the screen advance in parallel, and a screen waits only for its own server slice:
 
-**Publishing.** G1 and G2 may go out together. **G3 goes out only in a publish after G2's**, so the version one would return to already reads what G3 writes. The same holds for every slice that adds to the stored layout: the version published before must keep, untouched, what it does not know. A return to release 1 itself is safe until G3 is published, not after someone saved a position. The Architect confirms each one.
+- Server: G2, G3a, G8, G10, G11, G13. **G11 and G13 don't depend on G8 and may go first.**
+- Screen: G1, G3a, G3b, G4, G5, G6, G7, G8, G9, G10, G12, G14. The place of G7 before G8 and G9 waits for D-4. G12 and G14 need the bar of G7.
+
+Then S2b (grain charts, and the comparison and chart of a number for the stock and the lousa), S2c (charts of the member's own calculation, now with the formula bar in each series; its widening of the size limit in ADR 0030 D13.6 is the first migration) and S2d, as in [custom-dashboard](custom-dashboard.md#s2-charts), one group of charts per day.
+
+**Publishing.** G1 and G2 may go out together. **G3 goes out only in a publish after G2's**, so the version one would return to already reads what G3 writes. After G2, no later slice needs a publish of its own before it, because G2 already keeps whole what it doesn't know; a server slice goes out with its screen or before it. A return to release 1 itself is safe until G3 is published, not after someone saved a position.
 
 ## G1: never empty
 
@@ -68,7 +74,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 
 ## G2: nothing breaks
 
-- **AC-69** Given a stored dashboard with a card or a field that this version doesn't know, then the other cards work, that one shows that it can't be shown in this version, and saving, reordering or removing other cards keeps it exactly as stored. Today one unknown field makes the whole dashboard fail (`backend/crates/dashboard/src/infra/layout_json.rs:32`, `:48`). G2 is S2-0 (ADR 0030 D13.2) and also reads, keeps and sends back, without using them: a card's position and size, a card's chosen model, and the phone's order.
+- **AC-69** Given a stored dashboard with a card or a field that this version doesn't know, then the other cards work, that one shows that it can't be shown in this version, and saving, reordering or removing other cards keeps it exactly as stored, except its place: from G3 on, its position and size on the grid, and its order on the phone, may change, so it never blocks the others. Today one unknown field makes the whole dashboard fail (`backend/crates/dashboard/src/infra/layout_json.rs:32`, `:48`). G2 is S2-0 (ADR 0030 D13.2) and also reads, keeps and sends back, without using them: a card's position and size, a card's chosen model, and the phone's order.
 
 ## The grid
 
@@ -116,7 +122,7 @@ Size is width × height in cells. Each size shows **the richest model that fits*
 | | Número e comparação | 4 × 3 | the above, and the value at the end of last month, with the difference | G10 |
 | | Número e gráfico | 6 × 4 | the number of today, and columns of the last 6 months | G10 |
 | **Safras**: one line per harvest in progress | Lista | 4 × 3 | one line per harvest, with its value; more lines as it grows | G3 |
-| **Gráfico por mês** | Resumido | 4 × 3 | title, the current month's value of each series, small columns without an axis | G8 |
+| **Gráfico por mês** | Resumido | 4 × 3 | title, the current month's value of each series, small columns without an axis. A chart with no current month ("Contas vencidas por atraso") shows its first column, by name ("Até 30 dias") | G8 |
 | | Gráfico | 6 × 4 | columns with an axis and names, notes; 12 months need 8 cells of width | G8 |
 | | Gráfico e tabela | 8 × 6 | the chart and the table with every value | G8 |
 | **Gráfico em barras** (category, account, person) | Maiores | 4 × 3 | the first 3 bars in words, the total, and "Mais {n}" | G9 |
@@ -128,7 +134,7 @@ Size is width × height in cells. Each size shows **the richest model that fits*
 | Safras | 12 × 6 |
 | Charts | 12 × 8 |
 
-- **Comparison and chart in a number** exist only when **every** figure of the card has a value in past months (ADR 0030 D13.9): the accounts' balance, the stock, the lousa. A receivable total has only today's value, so the model isn't offered, and the size keeps "Número e explicação". The balance in past months also asks for `transaction:read`.
+- **Comparison and chart in a number** exist only when **every** figure of the card has a value in past months that the server can answer (ADR 0030 D14.5): in G10, **only the accounts' balance**; the stock and the lousa come with S2b. A receivable total has only today's value, so the model isn't offered, and the size keeps "Número e explicação". The balance in past months also asks for `transaction:read`.
 - **Choosing.** The member may choose any model **that fits the current size**, in the element's menu; larger models appear there with the size they need, not selectable. Without a choice, the richest one is used. A chosen model that stops fitting gives way to the richest that fits, and comes back when it fits again.
 - **A small chart doesn't hide numbers from anyone:** the table of values is always there for the screen reader, and "Ver tudo" opens it for everybody. This changes AC-43, which asked for every value on the card with no tap.
 
@@ -182,7 +188,8 @@ The formula bar appears for a "Conta", and for any number, which is a formula of
   | `=(2+3` | Falta fechar um parêntese. |
   | `=2+3)` | Há um parêntese fechado a mais. |
   | `=saldo+10` | Não conheço "saldo". Escolha um nome da lista. |
-  | `=SOMAR(1;2)` | A função SOMAR não existe aqui. Funções que você pode usar: {lista}. |
+  | `=SOMA(1;2)`, or any function, from G7 until G12 | Ainda não dá para usar funções. Faça a conta com + - * / e parênteses. |
+  | `=SOMAR(1;2)`, from G12 on | A função SOMAR não existe aqui. Funções que você pode usar: {lista}. |
   | `=1.000+2` or `=0.10*2` | Use vírgula para as casas decimais e não use ponto. |
   | `=[Saldo das contas][A pagar em aberto]` | Falta uma operação entre os dois números. |
   | `=10%*2` | Escreva 0,10 no lugar de 10%. |
@@ -215,7 +222,7 @@ Left out: SOMASE, PROCV and any function over a table, because a card has figure
 - **AC-101** `=SOMA(1;2;3)` is 6, `=MÉDIA(2;4)` is 3, `=SE(5>3;10;20)` is 10, `=ARRED(2,345;2)` is 2,35, `=ABS(-7)` is 7. `=SOMA(1,2)` is refused with "SOMA precisa de pelo menos dois números, separados por ponto e vírgula.", so a comma typed as a separator is noticed.
 - **AC-102** A formula reopens with the functions the member wrote, never turned into its equivalent.
 - **AC-103** **SE never hides and never tells.** A figure without permission, not available or that failed makes the whole card so, also in the side that wasn't chosen and in the condition; `SEERRO` never turns those into a number. A division by zero in the side not chosen doesn't matter.
-- **AC-104** SOMA, MÉDIA, MÍNIMO, MÁXIMO and the two sides of SE and SEERRO follow the units of a sum: the same unit stays, a mix warns. So does a comparison between different units. ABS and ARRED keep the unit. `ARRED` is the only rounding inside a calculation, because the member asked for it; the rest is rounded once, at the end (AC-10).
+- **AC-104** SOMA, MÉDIA, MÍNIMO, MÁXIMO and the two sides of SE and SEERRO follow the units of a sum: the same unit stays, a mix warns. So does a comparison between different units. **In MÍNIMO, MÁXIMO, SE, SEERRO and a comparison, a side made only of fixed numbers takes the other side's unit, with no warning:** `=MÁXIMO([Saldo das contas];0)` is in R$, and `[Estoque · …]>1000` compares sacas. When both sides of SE are fixed numbers, the result has no unit. In SOMA and MÉDIA a fixed number added to R$ or sacas still warns, as with + (AC-11). ABS and ARRED keep the unit. `ARRED` is the only rounding inside a calculation, because the member asked for it; the rest is rounded once, at the end (AC-10).
 
 ### Using another card (G13, G14)
 
@@ -271,16 +278,18 @@ If S2a's server is already approved with width 2 or 3, it isn't published before
 |---|---|---|---|---|
 | D-1 | Today's "Avisos" (contracts without a signed copy, purchase and sale contracts, incomplete partners) | (a) a fixed strip on top, as today: nobody hides a warning by accident, but it takes space; (b) elements the member moves and removes: more freedom, and a warning may be missed | (a) | no slice; G1 keeps (a) |
 | D-2 | Editing on the phone | (a) add, change, remove and order, with an order only for the phone; size only on the computer; (b) only look: simpler, but who has no computer couldn't change anything, and would lose the reordering of today | (a) | G6 |
-| D-3 | Empty spaces on the grid | (a) empty rows close by themselves: always tidy; (b) each card stays exactly where it was dropped, with holes: total freedom, and removing a card leaves a hole | (a) | G3 |
+| D-3 | Empty spaces on the grid | (a) empty rows close by themselves: always tidy; (b) each card stays exactly where it was dropped, with holes: total freedom, and removing a card leaves a hole | (a) | G3b |
 | D-4 | What comes after the grid and the gallery | (a) typed formulas, then the money charts; (b) the charts first, and formulas stay with today's page for some more days | (a): the formula is what the user complained about | the order of G7 to G9 |
 
 ## For the Architect (amendment of ADR 0030)
 
+Answered in ADR 0030 D14 (Delta 6, proposed on 2026-12-25).
+
 1. Where the position, the model, the phone's order, the functions and the reference live in the stored JSON, and whether `layout_schema` stays 1. The table accepts only 1 (`backend/crates/dashboard/migrations/20261224030000_create_dashboard_tables.up.sql:8`); a 2 would need a migration. By D13.2's reasoning, only adding fields doesn't need it.
 2. Whether a save goes on writing the old `width` and the reading order, so the version before still shows the dashboard in order.
 3. The server refuses overlaps, sizes out of bounds, circles and unknown functions, and doesn't trust the screen.
-4. Evaluating a reference by putting the other card's formula in its place, inside today's limits of 12 numbers, depth 12 and 48 readings, so no new limit is needed.
-5. Reading left to right as in AC-89 stores another shape than today's page of chips for a chain of × and ÷. The depth limit of 12 is enough for 12 numbers; the units may come out better (R$ ÷ sc × sc is R$).
+4. Evaluating a reference by putting the other card's formula in its place, inside the limits of 12 numbers, depth 24 (12 until G11, which raises it for the functions) and 48 readings.
+5. Reading left to right as in AC-89 stores another shape than today's page of chips for a chain of × and ÷. Without functions, a depth of 12 is enough for 12 numbers; the units may come out better (R$ ÷ sc × sc is R$).
 6. Whether "Número e comparação" and "Número e gráfico" use the route of one chart, and their count in the 48 readings.
 7. Whether dragging needs a library; none is installed (`frontend/package.json`). A new one goes through the license gate.
 
