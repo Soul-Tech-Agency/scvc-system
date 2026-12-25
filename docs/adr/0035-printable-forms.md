@@ -1033,7 +1033,7 @@ Each branch is at most one day, one owner per module at a time (A2.13's rules). 
 | V-3a | program | `document_v2.typ`, its tree, the revision chosen by format, style, section frames | V-1, V-2 |
 | V-3b | tables | tables, long words, the column check | V-3a |
 | V-3c | page | header, footer, `page_starts` | V-3a |
-| V-4 | routes | builder preview, publish and issue with revision 2; the command for it; `format: 2` still off in production (A3.10). A3.11's steps are handed to the user, and the lines must be equal before and after R-2's deploy | V-3b, V-3c, V-0b, V-0c |
+| V-4 | routes | builder preview, publish and issue with revision 2; the conversion route (A3.2); the command for it; `format: 2` still off in production (A3.10). A3.11's steps are handed to the user, and the lines must be equal before and after R-2's deploy | V-3b, V-3c, V-0b, V-0c |
 | V-5a **S** | images, sending | the kernel's function, upload, limits | V-0c; **R-1 in production** (it pins a crate the engine also uses) |
 | V-5b **S** | images, library | list, thumbnail, purge, export; deletion with its subscriber, and the shared lock and the id check on draft save and copy. Integration first: `PrintImageDeleted` in `shared_kernel` and its catalog, not `sensitive`, and the subscriber's registration in `app` | V-5a |
 | V-6 **S** | images in the engine | A3.6 | V-3a, V-5a |
