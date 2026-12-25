@@ -64,7 +64,7 @@ fn local_storage_root() -> PathBuf {
         .join(".local-storage")
 }
 
-fn file_storage(
+pub fn file_storage(
     settings: &FileStorageSettings,
 ) -> Result<Arc<dyn shared_kernel::storage::FileStorage>, BoxError> {
     match settings {

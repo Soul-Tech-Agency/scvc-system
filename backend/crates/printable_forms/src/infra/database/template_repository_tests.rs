@@ -619,3 +619,56 @@ async fn the_sql_partner_flag_matches_required_permissions(pool: PgPool) {
     assert_eq!(required[0], ["contract:read", "partner:read"]);
     assert_eq!(required[1], ["contract:read"]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_draft_this_release_cannot_read_blocks_neither_the_issue_nor_the_template(pool: PgPool) {
+    let repository = repository(pool.clone()).await;
+    let template = created(&repository, company(), "Ficha", ac_72()).await;
+    let id = template.id();
+    sqlx::query(
+        "UPDATE printable_forms.template_versions
+         SET status = 'published', layout_revision = 1, published_at = now(), published_by = $2
+         WHERE template_id = $1",
+    )
+    .bind(id)
+    .bind(user())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO printable_forms.template_versions
+           (company_id, template_id, number, kind, status, definition, row_version, updated_at,
+            updated_by)
+         VALUES ($1, $2, 2, 'document', 'draft', '{\"format\": 99, \"kind\": \"document\"}', 1,
+                 now(), $3)",
+    )
+    .bind(company())
+    .bind(id)
+    .bind(user())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let to_issue = repository
+        .find_to_issue(company(), id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(to_issue.published.unwrap().definition, ac_72());
+    let shown = repository
+        .find_to_show(company(), id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(shown.draft_unreadable);
+    assert!(shown.state.draft.is_none());
+    assert_eq!(shown.state.published.unwrap().number, 1);
+    assert!(repository.find(company(), id).await.is_err());
+    assert!(
+        repository
+            .find_to_issue(Uuid::from_u128(0xC1), id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

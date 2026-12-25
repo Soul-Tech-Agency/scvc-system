@@ -52,6 +52,18 @@ pub struct Publication {
     pub published_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishedTemplate {
+    pub template: Template,
+    pub published: Option<TemplateVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownTemplate {
+    pub state: TemplateState,
+    pub draft_unreadable: bool,
+}
+
 pub type MakeAction<'a> = &'a (dyn Fn(&Template, &Template) -> ActionPerformed + Send + Sync);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +80,18 @@ pub trait TemplateRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<TemplateState>, RepositoryError>;
+
+    async fn find_to_issue(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PublishedTemplate>, RepositoryError>;
+
+    async fn find_to_show(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShownTemplate>, RepositoryError>;
 
     async fn list(
         &self,

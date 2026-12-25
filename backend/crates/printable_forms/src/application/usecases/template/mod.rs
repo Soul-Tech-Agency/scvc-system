@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, TemplateRepository,
+    DRAFT_CHANGED, NAME_TAKEN, PublishedTemplate, TemplateRepository,
 };
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
 use crate::enterprise::services::record_permissions::required_permissions;
@@ -64,6 +64,7 @@ pub fn require_manage(actor: &Actor) -> Result<(), UseCaseError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateDetails {
     pub state: TemplateState,
+    pub draft_unreadable: bool,
     pub show_draft: bool,
     pub show_issued_count: bool,
 }
@@ -195,6 +196,17 @@ pub async fn load(
 ) -> Result<TemplateState, UseCaseError> {
     repository
         .find(actor.company_id(), id)
+        .await?
+        .ok_or_else(not_found)
+}
+
+pub async fn load_to_issue(
+    repository: &dyn TemplateRepository,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<PublishedTemplate, UseCaseError> {
+    repository
+        .find_to_issue(actor.company_id(), id)
         .await?
         .ok_or_else(not_found)
 }

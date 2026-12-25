@@ -4,6 +4,7 @@ use sqlx::postgres::PgQueryResult;
 use uuid::Uuid;
 
 const CREATE: i64 = 20261221120000;
+const TEMPLATE_IMAGES: i64 = 20261224180000;
 const TABLES: [&str; 5] = [
     "templates",
     "template_versions",
@@ -1798,4 +1799,452 @@ async fn the_page_count_boundaries_are_one_to_the_smallint_cap_and_never_null(po
     .execute(&fixture.pool)
     .await;
     assert_eq!(outcome(over), "database error Some(\"22003\")");
+}
+
+async fn image(fixture: &Fixture) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO printable_forms.logos
+           (id, company_id, file_id, media_type, width_px, height_px, size_bytes, sha256,
+            uploaded_by, uploaded_at)
+         VALUES ($1, $2, $1, 'image/png', 10, 10, 100, decode(repeat('ab', 32), 'hex'), $1, now())",
+    )
+    .bind(id)
+    .bind(fixture.company)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn image_exists(pool: &PgPool, image: Uuid) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM printable_forms.logos WHERE id = $1)")
+        .bind(image)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn delete_image(
+    pool: &PgPool,
+    isolation: &str,
+    setting: &str,
+    company: Uuid,
+    image: Uuid,
+) -> String {
+    let mut transaction = pool.begin().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SET TRANSACTION ISOLATION LEVEL {isolation}"
+    )))
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT set_config('printable_forms.deleting_logo', {setting}, true)"
+    )))
+    .bind(company.to_string())
+    .bind(image.to_string())
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    let result = outcome(
+        sqlx::query("DELETE FROM printable_forms.logos WHERE id = $1")
+            .bind(image)
+            .execute(&mut *transaction)
+            .await,
+    );
+    if result == "accepted" {
+        transaction.commit().await.unwrap();
+    }
+    result
+}
+
+const DELETING: &str = "$1 || ':' || $2 || ':' || txid_current()::text";
+
+fn with_logo(image: Uuid) -> Value {
+    json!({
+        "format": 2, "kind": "document", "data_source": "none",
+        "header": { "logo": { "source": "template", "logo_id": image } }
+    })
+}
+
+fn with_image_block(image: Uuid) -> Value {
+    json!({
+        "format": 2, "kind": "document", "data_source": "none",
+        "body": [{ "type": "image", "image_id": image }]
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_template_images_migration_keeps_every_row_and_goes_down_and_up(pool: PgPool) {
+    let migrator = sqlx::migrate!();
+    migrator.run_to(CREATE, &pool).await.unwrap();
+    let fixture = Fixture {
+        pool: pool.clone(),
+        company: Uuid::now_v7(),
+    };
+    let template = seed_every_table(&fixture).await;
+    let rows = |pool: PgPool| async move {
+        let mut found: Vec<String> = Vec::new();
+        for table in TABLES {
+            found.extend(
+                sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+                    "SELECT (to_jsonb(t) - 'name' - 'purpose' - 'edited_by_assistant')::text
+                     FROM printable_forms.{table} t WHERE '{table}' IN ('logos', 'template_versions')
+                     UNION ALL
+                     SELECT to_jsonb(t)::text
+                     FROM printable_forms.{table} t
+                     WHERE '{table}' NOT IN ('logos', 'template_versions')"
+                )))
+                .fetch_all(&pool)
+                .await
+                .unwrap(),
+            );
+        }
+        found
+    };
+    let before = rows(pool.clone()).await;
+    assert_eq!(before.len(), 5);
+
+    for _ in 0..2 {
+        migrator.run(&pool).await.unwrap();
+        assert_eq!(rows(pool.clone()).await, before);
+        let added: (Option<String>, Option<String>, bool) = sqlx::query_as(
+            "SELECT l.name, l.purpose, v.edited_by_assistant
+             FROM printable_forms.logos l, printable_forms.template_versions v",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(added, (None, None, false));
+        assert_eq!(
+            fixture
+                .run(
+                    "UPDATE printable_forms.template_versions SET edited_by_assistant = true
+                     WHERE template_id = $1",
+                    template,
+                )
+                .await,
+            "restricted"
+        );
+
+        migrator.undo(&pool, TEMPLATE_IMAGES - 1).await.unwrap();
+        assert_eq!(rows(pool.clone()).await, before);
+        let function: Option<String> =
+            sqlx::query_scalar("SELECT to_regproc('printable_forms.image_in_use')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(function, None);
+        assert_eq!(
+            fixture
+                .run(
+                    "DELETE FROM printable_forms.logos WHERE $1 IS NOT NULL",
+                    template
+                )
+                .await,
+            "restricted"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_image_refuses_a_blank_name_and_an_unknown_purpose(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    for (name, purpose, expected) in [
+        (None, None, "accepted"),
+        (Some("Fachada"), Some("image"), "accepted"),
+        (Some("Marca"), Some("logo"), "accepted"),
+        (Some("  "), Some("image"), "logos_name_check"),
+        (Some(""), Some("image"), "logos_name_check"),
+        (Some("Fachada"), Some("photo"), "logos_purpose_check"),
+    ] {
+        let id = Uuid::now_v7();
+        assert_eq!(
+            outcome(
+                sqlx::query(
+                    "INSERT INTO printable_forms.logos
+                       (id, company_id, file_id, media_type, width_px, height_px, size_bytes,
+                        sha256, uploaded_by, uploaded_at, name, purpose)
+                     VALUES ($1, $2, $1, 'image/png', 10, 10, 100,
+                             decode(repeat('ab', 32), 'hex'), $1, now(), $3, $4)",
+                )
+                .bind(id)
+                .bind(fixture.company)
+                .bind(name)
+                .bind(purpose)
+                .execute(&fixture.pool)
+                .await
+            ),
+            expected,
+            "{name:?} {purpose:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unused_image_is_deleted_only_with_its_own_setting_in_read_committed(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let unused = image(&fixture).await;
+    let other = image(&fixture).await;
+    let company = fixture.company;
+
+    for (isolation, setting) in [
+        ("READ COMMITTED", "left($1 || $2, 0)"),
+        ("READ COMMITTED", "$1 || ':' || $2"),
+        (
+            "READ COMMITTED",
+            "$1 || ':' || txid_current()::text || left($2, 0)",
+        ),
+        (
+            "READ COMMITTED",
+            "$1 || ':' || $2 || ':' || (txid_current() - 1)::text",
+        ),
+        ("REPEATABLE READ", DELETING),
+        ("SERIALIZABLE", DELETING),
+    ] {
+        assert_eq!(
+            delete_image(&fixture.pool, isolation, setting, company, unused).await,
+            "restricted",
+            "{isolation} {setting}"
+        );
+    }
+    assert_eq!(
+        delete_image(
+            &fixture.pool,
+            "READ COMMITTED",
+            DELETING,
+            Uuid::now_v7(),
+            unused
+        )
+        .await,
+        "restricted"
+    );
+
+    let mut transaction = fixture.pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT set_config('printable_forms.deleting_logo',
+                           $1 || ':' || $2 || ':' || txid_current()::text, true)",
+    )
+    .bind(company.to_string())
+    .bind(unused.to_string())
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    assert_eq!(
+        outcome(
+            sqlx::query("DELETE FROM printable_forms.logos WHERE company_id = $1")
+                .bind(company)
+                .execute(&mut *transaction)
+                .await
+        ),
+        "restricted"
+    );
+    drop(transaction);
+    assert!(image_exists(&fixture.pool, unused).await);
+
+    assert_eq!(
+        delete_image(&fixture.pool, "READ COMMITTED", DELETING, company, unused).await,
+        "accepted"
+    );
+    assert!(!image_exists(&fixture.pool, unused).await);
+    assert!(image_exists(&fixture.pool, other).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_deletion_setting_opens_no_update_and_no_other_table(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let template = seed_every_table(&fixture).await;
+    let image = image(&fixture).await;
+    let issued: Uuid = sqlx::query_scalar("SELECT id FROM printable_forms.issued_forms")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    for statement in [
+        "UPDATE printable_forms.logos SET name = 'x'",
+        "TRUNCATE printable_forms.logos",
+        "DELETE FROM printable_forms.issued_forms",
+        "DELETE FROM printable_forms.template_versions",
+    ] {
+        for subject in [image, template, issued] {
+            let mut transaction = fixture.pool.begin().await.unwrap();
+            sqlx::query(
+                "SELECT set_config('printable_forms.deleting_logo',
+                                   $1 || ':' || $2 || ':' || txid_current()::text, true)",
+            )
+            .bind(fixture.company.to_string())
+            .bind(subject.to_string())
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+            assert_eq!(
+                outcome(sqlx::query(statement).execute(&mut *transaction).await),
+                "restricted",
+                "{statement}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_image_in_any_version_of_the_company_is_never_deleted(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let mut index = 0;
+    for definition in [with_logo, with_image_block] {
+        for status in ["draft", "published"] {
+            for archived in [false, true] {
+                index += 1;
+                let used = image(&fixture).await;
+                let template = fixture
+                    .template("document", &format!("Modelo {index}"), archived)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    fixture
+                        .version(template, 1, "document", status, definition(used))
+                        .await,
+                    "accepted"
+                );
+                assert_eq!(
+                    delete_image(
+                        &fixture.pool,
+                        "READ COMMITTED",
+                        DELETING,
+                        fixture.company,
+                        used
+                    )
+                    .await,
+                    "restricted",
+                    "{status} archived={archived}"
+                );
+                assert!(image_exists(&fixture.pool, used).await);
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_companys_version_does_not_hold_an_image(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let other = other_company(&fixture);
+    let id = image(&fixture).await;
+    let template = other.template("document", "Contrato", false).await.unwrap();
+    other
+        .version(template, 1, "document", "draft", with_logo(id))
+        .await;
+    for (company, expected) in [(fixture.company, false), (other.company, true)] {
+        let used: bool = sqlx::query_scalar("SELECT printable_forms.image_in_use($1, $2)")
+            .bind(company)
+            .bind(id)
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
+        assert_eq!(used, expected);
+    }
+    assert_eq!(
+        delete_image(
+            &fixture.pool,
+            "READ COMMITTED",
+            DELETING,
+            fixture.company,
+            id
+        )
+        .await,
+        "accepted"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reference_committed_while_the_deletion_waits_is_seen(pool: PgPool) {
+    let fixture = Fixture::new(pool).await;
+    let id = image(&fixture).await;
+    let template = fixture
+        .template("document", "Contrato", false)
+        .await
+        .unwrap();
+    fixture
+        .version(template, 1, "document", "draft", document("none"))
+        .await;
+
+    let mut saving = fixture.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(1)")
+        .execute(&mut *saving)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE printable_forms.template_versions SET definition = $2 WHERE template_id = $1",
+    )
+    .bind(template)
+    .bind(with_logo(id))
+    .execute(&mut *saving)
+    .await
+    .unwrap();
+
+    let deleting_pool = fixture.pool.clone();
+    let company = fixture.company;
+    let deleting = tokio::spawn(async move {
+        let mut transaction = deleting_pool.begin().await.unwrap();
+        sqlx::query(
+            "SELECT set_config('printable_forms.deleting_logo',
+                               $1 || ':' || $2 || ':' || txid_current()::text, true)",
+        )
+        .bind(company.to_string())
+        .bind(id.to_string())
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(1)")
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+        outcome(
+            sqlx::query("DELETE FROM printable_forms.logos WHERE id = $1")
+                .bind(id)
+                .execute(&mut *transaction)
+                .await,
+        )
+    });
+    loop {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks
+                            WHERE locktype = 'advisory' AND NOT granted
+                              AND database = (SELECT oid FROM pg_database
+                                              WHERE datname = current_database()))",
+        )
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    saving.commit().await.unwrap();
+    assert_eq!(deleting.await.unwrap(), "restricted");
+    assert!(image_exists(&fixture.pool, id).await);
+}
+
+#[test]
+fn the_template_images_migration_only_adds() {
+    let create = include_str!("../../../migrations/20261221120000_create_printable_forms.up.sql");
+    let up = include_str!("../../../migrations/20261224180000_add_template_images.up.sql");
+    let down = include_str!("../../../migrations/20261224180000_add_template_images.down.sql");
+    assert!(up.starts_with("SET LOCAL lock_timeout = '5s';"));
+    for word in ["DROP ", "RENAME ", "ALTER COLUMN", "DISABLE"] {
+        assert!(!up.contains(word), "{word}");
+    }
+    let guard = |source: &'static str| {
+        let start = source.find("printable_forms.forbid_change()").unwrap();
+        let end = start + source[start..].find("END $$;").unwrap();
+        &source[start..end]
+    };
+    assert_eq!(guard(down), guard(create));
+    let start = guard(up)
+        .find("    IF TG_TABLE_NAME = 'logos' THEN")
+        .unwrap();
+    let end = start + guard(up)[start..].find("\n    END IF;\n").unwrap() + 13;
+    assert_eq!(
+        format!("{}{}", &guard(up)[..start], &guard(up)[end..]),
+        guard(create)
+    );
 }

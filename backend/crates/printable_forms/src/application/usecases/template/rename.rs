@@ -68,6 +68,7 @@ impl RenameTemplateUseCase {
         let state = load(repository, actor, request.id).await?;
         Ok(RenameTemplateResponse {
             data: TemplateDetails {
+                draft_unreadable: false,
                 state,
                 show_draft: true,
                 show_issued_count: true,

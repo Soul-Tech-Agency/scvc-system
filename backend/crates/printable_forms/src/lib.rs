@@ -5,8 +5,17 @@ mod enterprise;
 #[cfg_attr(not(test), expect(dead_code))]
 mod infra;
 
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use shared_kernel::UseCaseError;
+use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
-use sqlx::{Acquire, Postgres};
+use sqlx::{Acquire, PgPool, Postgres};
+
+use application::usecases::check::{CheckRequest, CheckTemplatesUseCase};
+use infra::database::check_repository::PgCheckRepository;
+use infra::render::check::TypesetCheckRenderer;
 
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::member_names::MemberNames;
@@ -39,6 +48,22 @@ pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::Grai
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
     Ok(())
+}
+
+pub async fn check_published_templates(
+    pool: PgPool,
+    typesetter: Typesetter,
+    pdfs: Option<Arc<dyn PdfStore>>,
+    until: DateTime<Utc>,
+    report: &mut (dyn FnMut(String) + Send),
+) -> Result<bool, UseCaseError> {
+    CheckTemplatesUseCase::new(
+        Arc::new(PgCheckRepository::new(pool)),
+        Arc::new(TypesetCheckRenderer::new(typesetter)),
+        pdfs,
+    )
+    .handle(CheckRequest { until }, report)
+    .await
 }
 
 #[cfg(test)]

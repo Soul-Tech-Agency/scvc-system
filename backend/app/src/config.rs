@@ -205,6 +205,11 @@ pub fn database_url_from_env() -> Result<String, ConfigError> {
     required(&|name: &str| std::env::var(name).ok(), "DATABASE_URL")
 }
 
+pub fn file_storage_from_env() -> Result<FileStorageSettings, ConfigError> {
+    let lookup = |name: &str| std::env::var(name).ok();
+    file_storage(&lookup, environment(&lookup)?)
+}
+
 fn optional(lookup: &impl Fn(&str) -> Option<String>, variable: &'static str) -> Option<String> {
     lookup(variable)
         .map(|value| value.trim().to_string())

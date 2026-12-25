@@ -607,6 +607,37 @@ async fn a_never_published_template_is_404_for_read_and_issue_and_200_for_manage
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_template_with_a_draft_this_release_cannot_read_opens_but_is_never_edited(pool: PgPool) {
+    let api = api(pool.clone()).await;
+    let id = api.publishable("Contrato").await;
+    let uri = format!("/printable-forms/templates/{id}");
+    let started = api
+        .call(As::Manager, Method::POST, &format!("{uri}/draft"), None)
+        .await;
+    assert!(started.status.is_success());
+    sqlx::query(
+        "UPDATE printable_forms.template_versions
+         SET definition = '{\"format\": 99, \"kind\": \"document\", \"data_source\": \"none\"}'
+         WHERE status = 'draft'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for who in [As::Manager, As::Reader, As::Issuer] {
+        let reply = api.call(who, Method::GET, &uri, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{who:?}");
+        assert_eq!(reply.data()["has_draft"], true);
+        assert_eq!(reply.data()["draft"], Value::Null);
+        assert_eq!(reply.data()["published"]["number"], 1);
+    }
+    let edited = api
+        .call(As::Manager, Method::POST, &format!("{uri}/draft"), None)
+        .await;
+    assert_eq!(edited.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_archived_template_is_200_for_read_and_issue_with_archived_true(pool: PgPool) {
     let api = api(pool).await;
     let id = api.publishable("Contrato").await;
@@ -1490,6 +1521,7 @@ fn the_answer_holds_a_stored_definition_as_it_was() {
             ..draft.clone()
         };
         let answer = serde_json::to_value(TemplateData::new(&TemplateDetails {
+            draft_unreadable: false,
             state: TemplateState {
                 template: Template::new(
                     Uuid::from_u128(6),
