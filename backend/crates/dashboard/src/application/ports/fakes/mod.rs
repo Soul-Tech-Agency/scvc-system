@@ -11,13 +11,14 @@ use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, Prod
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
 use super::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
-    FinanceFigures, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
-    TitlesTotals, TradesOfMonth,
+    FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
+    ReceivingCapacity, TitlesTotals, TradesOfMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
 use super::product_catalog::{Product, ProductCatalog};
 use super::stock_figures::{GrainStock, StockFigures, ThirdPartyGrain};
+use super::weighing_figures::{WeighedMonth, WeighingFigures};
 use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::MonthWindow;
 
@@ -54,6 +55,11 @@ pub struct Figures {
     pub board_months: Vec<Option<i64>>,
     pub stock_months: Vec<i128>,
     pub grain_stock: Vec<GrainStock>,
+    pub bought_by_producer: Vec<PartnerAmount>,
+    pub sold_by_buyer: Vec<PartnerAmount>,
+    pub input_purchases: Vec<MonthAmount>,
+    pub losses: Vec<MonthAmount>,
+    pub weighed: Vec<WeighedMonth>,
     pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
     pub owners_left_out: Vec<Uuid>,
     pub ends: Vec<DateTime<Utc>>,
@@ -345,6 +351,52 @@ impl FinanceFigures for FakeSources {
         .await
     }
 
+    async fn bought_by_producer(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, None));
+        });
+        self.answer("bought_by_producer", call, |figures| {
+            figures.bought_by_producer.clone()
+        })
+        .await
+    }
+
+    async fn sold_by_buyer(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, None));
+        });
+        self.answer("sold_by_buyer", call, |figures| {
+            figures.sold_by_buyer.clone()
+        })
+        .await
+    }
+
+    async fn input_purchases_by_month(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+        });
+        self.answer("input_purchases_by_month", call, |figures| {
+            figures.input_purchases.clone()
+        })
+        .await
+    }
+
     async fn trades_by_month(
         &mut self,
         call: SourceCall,
@@ -394,6 +446,23 @@ impl PartnerNames for FakeSources {
                 .collect()
         })
         .await
+    }
+}
+
+#[async_trait]
+impl WeighingFigures for FakeSources {
+    async fn weighed_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<WeighedMonth>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, None));
+        });
+        self.answer("weighed_by_month", call, |figures| figures.weighed.clone())
+            .await
     }
 }
 
@@ -470,6 +539,21 @@ impl StockFigures for FakeSources {
             figures.stock_months.clone()
         })
         .await
+    }
+
+    async fn losses_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, harvest_id));
+        });
+        self.answer("losses_by_month", call, |figures| figures.losses.clone())
+            .await
     }
 
     async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError> {

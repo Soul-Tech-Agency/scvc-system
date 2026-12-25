@@ -731,6 +731,31 @@ fn grain_charts(product: &str, harvest: &str) -> Vec<ChartCase> {
             json!({}),
             &["stock_balance:read", "board_price:read"],
         ),
+        (
+            "purchases_by_producer",
+            json!({ "product_id": product, "period": "this_year" }),
+            &["finance_report:read", "purchase:read"],
+        ),
+        (
+            "sales_by_buyer",
+            json!({ "product_id": product, "period": "this_year" }),
+            &["finance_report:read", "sale:read"],
+        ),
+        (
+            "scale_movement_by_month",
+            json!({ "product_id": product, "months": 6 }),
+            &["ticket:read"],
+        ),
+        (
+            "grain_losses_by_month",
+            json!({ "product_id": product, "harvest": harvest, "months": 6 }),
+            &["movement:read"],
+        ),
+        (
+            "input_purchases_by_month",
+            json!({ "months": 6 }),
+            &["input_purchase:read"],
+        ),
     ]
 }
 
@@ -1043,6 +1068,10 @@ async fn each_chart_answers_with_its_permissions_and_tells_nothing_without_one(p
         ("stock_by_product", "sc"),
         ("third_party_stock_by_month", "sc"),
         ("stock_by_harvest", "sc"),
+        ("purchases_by_producer", "sc"),
+        ("sales_by_buyer", "sc"),
+        ("scale_movement_by_month", "sc"),
+        ("grain_losses_by_month", "sc"),
         ("grain_average_prices_by_month", "brl_per_sc"),
         ("board_price_by_month", "brl_per_sc"),
     ];
@@ -1469,4 +1498,115 @@ async fn the_stock_charts_end_at_the_balances_of_the_numbers(pool: PgPool) {
         ))
         .await;
     assert_eq!(last_value(&lousa), "118.00");
+}
+
+#[sqlx::test]
+async fn the_grain_scale_loss_and_input_charts_read_each_modules_own_records(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    let category = desk.category("Insumos", "expense", false, None).await;
+    let partner = desk
+        .created(
+            "/partners",
+            json!({
+                "types": ["producer"], "name": "Segredo do produtor",
+                "phone": "(14) 97777-6666", "document": "390.533.447-05"
+            }),
+        )
+        .await;
+    let (purchase, sale, loss, input, scale, alias) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let ticket = Uuid::now_v7();
+    let (company, today) = (&desk.company, brasilia_today());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO finance.purchases
+           (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+           VALUES ('{purchase}', '{company}', '{partner}', '{soy}', 6000000, '{today}', 'pending', now());
+         INSERT INTO finance.purchase_items (purchase_id, line, quantity)
+           VALUES ('{purchase}', 1, 6000000);
+         INSERT INTO finance.sales
+           (id, company_id, movement_id, movement_kind, product_id, quantity, sold_on, occurred_at,
+            status, created_at)
+           VALUES ('{sale}', '{company}', '{sale}', 'exit', '{soy}', 1200000, '{today}', now(),
+                   'pending', now());
+         INSERT INTO finance.sale_items (sale_id, line, quantity) VALUES ('{sale}', 1, 1200000);
+         INSERT INTO finance.input_purchases
+           (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+           VALUES ('{input}', '{company}', '{partner}', '{today}', '{category}', 'registered', now());
+         INSERT INTO finance.input_purchase_items (input_purchase_id, line, product_id, quantity, cost)
+           VALUES ('{input}', 1, gen_random_uuid(), 1, 98765);
+         INSERT INTO inventory.movements
+           (id, company_id, kind, origin, reason, occurred_at, created_at)
+           VALUES ('{loss}', '{company}', 'loss', 'manual', 'Teste', now(), now());
+         INSERT INTO inventory.movement_lines
+           (movement_id, line, company_id, product_id, quantity, cost)
+           VALUES ('{loss}', 1, '{company}', '{soy}', -180000, 0);
+         INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+           VALUES ('{scale}', '{company}', 'Balança', gen_random_uuid(), now());
+         INSERT INTO weighing.product_aliases
+           (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+           VALUES ('{alias}', '{company}', '{scale}', '1', '', '{soy}', now());
+         INSERT INTO weighing.tickets
+           (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+            gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+            third_party, sent_fingerprint, created_at)
+           VALUES ('{ticket}', '{company}', '{scale}', '1', '1', 'outbound', 1000, 1600, 0, now(),
+                   now(), false, 'f', now());
+         INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ('{ticket}', '{alias}');"
+    )))
+    .execute(&api.pool)
+    .await
+    .unwrap();
+
+    let options = json!({ "product_id": soy, "period": "this_month" });
+    let bought = desk
+        .chart(&chart("purchases_by_producer", options.clone()))
+        .await;
+    let sold = desk.chart(&chart("sales_by_buyer", options)).await;
+    let months = json!({ "product_id": soy, "months": 6 });
+    let scale = desk
+        .chart(&chart("scale_movement_by_month", months.clone()))
+        .await;
+    let lost = desk.chart(&chart("grain_losses_by_month", months)).await;
+    let inputs = desk
+        .chart(&chart("input_purchases_by_month", json!({ "months": 6 })))
+        .await;
+
+    assert_eq!(
+        bought["chart"]["bars"][0]["name"],
+        json!({ "text": "Segredo do produtor" })
+    );
+    assert_eq!(bought["chart"]["total"]["value"], "100.00");
+    assert_eq!(
+        sold["chart"]["bars"][0]["name"],
+        json!({ "code": "no_partner" })
+    );
+    assert_eq!(sold["chart"]["total"]["value"], "20.00");
+    assert_eq!(points_of(&scale, "weighed_in").last(), Some(&"0.00"));
+    assert_eq!(points_of(&scale, "weighed_out").last(), Some(&"10.00"));
+    assert_eq!(points_of(&lost, "lost").last(), Some(&"3.00"));
+    assert_eq!(points_of(&inputs, "inputs").last(), Some(&"987.65"));
+
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &desk.token, &desk.company).await;
+    let member: Uuid = member.parse().unwrap();
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: desk.company.clone(),
+    };
+    for permission in ["finance_report:read", "purchase:read"] {
+        ana.allow_only(member, &[permission]).await;
+        let options = json!({ "product_id": soy, "period": "this_month" });
+        let hidden = ana.chart(&chart("purchases_by_producer", options)).await;
+        assert_hidden(&hidden);
+        assert!(!hidden.to_string().contains("Segredo"), "{hidden}");
+    }
 }

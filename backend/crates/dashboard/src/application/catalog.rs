@@ -124,6 +124,11 @@ impl ChartId {
             | Self::StockByHarvest => &["stock_balance:read"],
             Self::BoardPriceByMonth => &["board_price:read"],
             Self::StockAtBoardPrice => &["stock_balance:read", "board_price:read"],
+            Self::PurchasesByProducer => &["finance_report:read", "purchase:read"],
+            Self::SalesByBuyer => &["finance_report:read", "sale:read"],
+            Self::ScaleMovementByMonth => &["ticket:read"],
+            Self::GrainLossesByMonth => &["movement:read"],
+            Self::InputPurchasesByMonth => &["input_purchase:read"],
         }
     }
 

@@ -25,6 +25,7 @@ use crate::application::ports::finance_figures::{
     AccountMonth, CategoryKind, CategoryMonths, OpenSchedule, OpenSide, PartnerAmount, Position,
     Traded,
 };
+use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::formula::StockOwner;
@@ -259,7 +260,84 @@ pub async fn evaluate_chart(
             })
         }
         ReadyChart::StockAtBoardPrice => stock_at_board_price(reader, actor).await,
+        ReadyChart::PurchasesByProducer { product_id, period } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::of(reader.today(), period);
+            let bought = reader.bought_by_producer(product_id, window).await?;
+            let amounts = by_partner(reader, bought).await?;
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(amounts, SACKS, Some(window), Vec::new(), Totals::All)?
+            })
+        }
+        ReadyChart::SalesByBuyer { product_id, period } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::of(reader.today(), period);
+            let sold = reader.sold_by_buyer(product_id, window).await?;
+            let amounts = by_partner(reader, sold).await?;
+            let notes = match kind {
+                CompanyKind::Farm => vec![Note::FarmOwnStock],
+                CompanyKind::GrainMerchant => Vec::new(),
+            };
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(amounts, SACKS, Some(window), notes, Totals::All)?
+            })
+        }
+        ReadyChart::ScaleMovementByMonth { months, product_id } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::ending(reader.today(), months);
+            let weighed = reader.weighed_by_month(product_id, window).await?;
+            let side = |grams: fn(&WeighedMonth) -> i128| -> Vec<Point> {
+                let month = |weighed: &WeighedMonth| (weighed.month, grams(weighed));
+                by_month(window, weighed.iter().map(month), sacks)
+            };
+            let series = vec![
+                (SeriesKey::WeighedIn, side(|weighed| weighed.inbound)),
+                (SeriesKey::WeighedOut, side(|weighed| weighed.outbound)),
+            ];
+            let columns = past_months(window, reader.today());
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(columns, Vec::new(), Unit::Sack, series)
+            })
+        }
+        ReadyChart::GrainLossesByMonth(grain) => {
+            let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+            let window = MonthWindow::ending(reader.today(), grain.months);
+            let lost = reader
+                .losses_by_month(grain.product_id, grain.harvest, window)
+                .await?;
+            let lost = lost.iter().map(|month| (month.month, month.amount));
+            let series = vec![(SeriesKey::Lost, by_month(window, lost, sacks))];
+            let columns = past_months(window, reader.today());
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(columns, vec![Note::CompanyStock], Unit::Sack, series)
+            })
+        }
+        ReadyChart::InputPurchasesByMonth { months } => {
+            let window = MonthWindow::ending(reader.today(), months);
+            let bought = reader.input_purchases_by_month(window).await?;
+            let bought = bought.iter().map(|month| (month.month, month.amount));
+            let series = vec![(SeriesKey::Inputs, by_month(window, bought, money))];
+            let columns = past_months(window, reader.today());
+            Ok(drawn_columns(columns, Vec::new(), Unit::Brl, series))
+        }
     }
+}
+
+/// One point per month of the window; a month that was not read is zero.
+fn by_month(
+    window: MonthWindow,
+    read: impl Iterator<Item = (NaiveDate, i128)>,
+    shown: fn(i128) -> Result<Amount, ArithmeticError>,
+) -> Vec<Point> {
+    let read: HashMap<NaiveDate, i128> = read.collect();
+    window
+        .months()
+        .map(|month| Ok(shown(read.get(&month).copied().unwrap_or_default())?))
+        .collect()
 }
 
 fn named(actor: &Actor, permission: &str, name: String) -> BarName {

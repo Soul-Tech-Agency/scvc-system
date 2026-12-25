@@ -17,6 +17,7 @@ pub use application::ports::ticket_link_directory::TicketLinkDirectory;
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
+pub use application::queries::ticket::WeighedMonth;
 pub use application::queries::ticket::{
     MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
 };
@@ -27,7 +28,7 @@ pub use enterprise::value_objects::ticket_link::{
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
-    search_service_tickets,
+    find_weighed_by_month, search_service_tickets,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, manual_ticket_router, router};

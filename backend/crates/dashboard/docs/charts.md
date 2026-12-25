@@ -1,6 +1,6 @@
 # Ready-made charts
 
-ADR 0030 D13, slices S2a, S2b and the first four of S2d: 15 charts of money and 10 of grain. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a, S2b and part of S2d (22 to 27 and 29 to 31): 16 charts of money and 14 of grain. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
 
 ## Stored card
 
@@ -42,8 +42,13 @@ ADR 0030 D13, slices S2a, S2b and the first four of S2d: 15 charts of money and 
 | `stock_by_harvest` | `product_id` | `stock_balance:read` | `company_stock` |
 | `stock_at_board_price` | none | `stock_balance:read`, `board_price:read` | `company_stock` |
 | `farm_sales_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | `farm_own_stock` |
+| `purchases_by_producer` | `product_id`, `period` | `finance_report:read`, `purchase:read` | none |
+| `sales_by_buyer` | `product_id`, `period` | `finance_report:read`, `sale:read` | `farm_own_stock` in a farm |
+| `scale_movement_by_month` | `product_id`, `months` | `ticket:read` | none |
+| `grain_losses_by_month` | `product_id`, `harvest`, `months` | `movement:read` | `company_stock` |
+| `input_purchases_by_month` | `months` | `input_purchase:read` | none |
 
-Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties and the stock at the lousa are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
+Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties, the stock at the lousa, the purchases by producer and the scale are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
 ## Windows
 
@@ -74,6 +79,10 @@ Every chart serves both company kinds, except: the two trades and average prices
 - **Stock at a month's end:** today's balances less what moved after it. A reversal counts on the date of what it undoes, so a corrected month has only the correction. The month turns at midnight in Brasília, and the current month's point is the balance now.
 - **Third parties:** each partner and harvest above zero, so who owes grain lowers nothing. Today's sócios are in no month. The last point is the "de terceiros" of the numbers.
 - **Lousa:** the price in effect at the month's end, the current month's now; `no_board_price` before the first one. `stock_at_board_price` puts the products without a price in `without_price`, never as zero. With no priced product at all it is `empty` with `without_price` filled, and the screen still lists them.
+- **By producer and by buyer:** the purchases and sales of **Trades** in the period, one product, unpriced included; both add up to the months of `grain_trades_by_month`. A sale without a buyer is the bar `no_partner`.
+- **Scale:** the final weight by the second weighing, in and out, of the tickets the drying report counts: not removed, not a pesagem avulsa, with a final weight above zero and the product's code linked. A corrected ticket counts as corrected. It is not a purchase nor a sale.
+- **Losses:** the movements `Loss` of the company's own stock, in the month they happened. One that was reversed is in no month.
+- **Inputs:** the items' cost of the input purchases `Registered`, by `purchased_on`, those of a barter included, as in their list.
 - A balance of zero has no bar. What has no harvest is the bar `no_harvest`, with that key.
 
 ## Answer

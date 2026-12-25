@@ -7,8 +7,9 @@ use uuid::Uuid;
 use super::dashboard_chart_queries::{
     AccountBalance, AccountMonth, AccountMonths, CategoryMonths, OpenByDue, OpenSchedule,
     PartnerAmount, find_account_balances, find_account_months, find_board_prices_by_month,
-    find_categories_by_month, find_category_by_month, find_open_by_due, find_open_by_partner,
-    find_paid_by_partner, find_payable_by_category, find_trades_by_month,
+    find_bought_by_producer, find_categories_by_month, find_category_by_month,
+    find_input_purchases_by_month, find_open_by_due, find_open_by_partner, find_paid_by_partner,
+    find_payable_by_category, find_sold_by_buyer, find_trades_by_month,
 };
 use super::dashboard_queries::{
     HarvestTradeTotals, TradedTotals, find_account_balance_total, find_harvest_trade_totals,
@@ -24,6 +25,11 @@ use crate::application::usecases::category::report::{
     CategoryReportRequest, CategoryReportUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::input_purchase::list::{
+    ListInputPurchasesRequest, ListInputPurchasesUseCase,
+};
+use crate::application::usecases::purchase::list::{ListPurchasesRequest, ListPurchasesUseCase};
+use crate::application::usecases::sale::list::{ListSalesRequest, ListSalesUseCase};
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -1526,4 +1532,173 @@ async fn the_lousa_of_each_month_is_the_one_in_effect_at_its_end(pool: PgPool) {
     )
     .await;
     assert!(edge > 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_grain_by_producer_and_by_buyer_equals_the_lists_of_the_period(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let other = Uuid::now_v7();
+    seed(&pool, other, &kit, 120).await;
+    run(
+        &pool,
+        "UPDATE finance.sales SET buyer_id = NULL WHERE get_byte(uuid_send(id), 0) < 60",
+    )
+    .await;
+    let (from, until) = window(12);
+    let (first, last) = (Some(from), Some(until - Days::new(1)));
+    let product_id = kit.soybean.id;
+    let mut bought: BTreeMap<Option<Uuid>, i64> = BTreeMap::new();
+    let mut sold = bought.clone();
+    for status in ["pending", "priced"] {
+        let mut page = 1;
+        loop {
+            let purchases = ListPurchasesUseCase::new(repositories(&pool), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ListPurchasesRequest {
+                        page: Some(page),
+                        per_page: Some(100),
+                        producer_id: None,
+                        product_id: Some(product_id),
+                        harvest_id: None,
+                        status: Some(status.to_string()),
+                        from: first,
+                        to: last,
+                        contract_id: None,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            let sales = ListSalesUseCase::new(repositories(&pool), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ListSalesRequest {
+                        page: Some(page),
+                        per_page: Some(100),
+                        buyer_id: None,
+                        product_id: Some(product_id),
+                        harvest_id: None,
+                        status: Some(status.to_string()),
+                        from: first,
+                        to: last,
+                        contract_id: None,
+                        ticket_id: None,
+                        movement_id: None,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            if purchases.is_empty() && sales.is_empty() {
+                break;
+            }
+            for purchase in purchases {
+                *bought.entry(Some(purchase.producer_id())).or_default() += purchase.quantity();
+            }
+            for sale in sales {
+                *sold.entry(sale.buyer_id()).or_default() += sale.quantity();
+            }
+            page += 1;
+        }
+    }
+    let mut conn = pool.acquire().await.unwrap();
+
+    let producers = find_bought_by_producer(&mut conn, kit.company_id, product_id, from, until)
+        .await
+        .unwrap();
+    let buyers = find_sold_by_buyer(&mut conn, kit.company_id, product_id, from, until)
+        .await
+        .unwrap();
+
+    assert!(bought.len() > 5 && sold.len() > 5 && sold.contains_key(&None));
+    assert_eq!(sorted(&producers), sorted(&listed(&bought)));
+    assert_eq!(sorted(&buyers), sorted(&listed(&sold)));
+    let months = find_trades_by_month(&mut conn, kit.company_id, product_id, None, from, until)
+        .await
+        .unwrap();
+    let total = |partners: &[PartnerAmount]| -> i128 {
+        partners
+            .iter()
+            .map(|partner| i128::from(partner.amount))
+            .sum()
+    };
+    assert_eq!(
+        total(&producers),
+        months.values().map(|month| month.bought.quantity).sum()
+    );
+    assert_eq!(
+        total(&buyers),
+        months.values().map(|month| month.sold.quantity).sum()
+    );
+}
+
+fn listed(partners: &BTreeMap<Option<Uuid>, i64>) -> Vec<PartnerAmount> {
+    partners
+        .iter()
+        .map(|(partner_id, amount)| PartnerAmount {
+            partner_id: *partner_id,
+            amount: *amount,
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_input_purchases_of_each_month_equal_the_list(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let (from, until) = window(6);
+    for (company_id, category) in [
+        (kit.company_id, "Insumos"),
+        (Uuid::now_v7(), "Insumos de outra"),
+    ] {
+        let category = new_category(&pool, company_id, category, CategoryKind::Expense).await;
+        run(
+            &pool,
+            &format!(
+                "INSERT INTO finance.input_purchases
+                   (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+                 SELECT uid('{company_id}', 'input', n), '{company_id}', gen_random_uuid(),
+                        '{until}'::date - n * 3, '{category}',
+                        (ARRAY['registered', 'registered', 'canceled', 'reverted'])[1 + n % 4], now()
+                 FROM generate_series(1, 90) n;
+                 INSERT INTO finance.input_purchase_items
+                   (input_purchase_id, line, product_id, quantity, cost)
+                 SELECT uid('{company_id}', 'input', n), i, gen_random_uuid(), 10, n * 1000 + i
+                 FROM generate_series(1, 90) n CROSS JOIN generate_series(1, 2) i;"
+            ),
+        )
+        .await;
+    }
+    let mut conn = pool.acquire().await.unwrap();
+
+    let months = find_input_purchases_by_month(&mut conn, kit.company_id, from, until)
+        .await
+        .unwrap();
+
+    assert_eq!(months.len(), 6);
+    assert_eq!(months[0].0, from);
+    for (month, amount) in months {
+        let listed = ListInputPurchasesUseCase::new(repositories(&pool), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListInputPurchasesRequest {
+                    page: None,
+                    per_page: Some(100),
+                    supplier_id: None,
+                    product_id: None,
+                    status: Some("registered".to_string()),
+                    from: Some(month),
+                    to: Some(next_month(month) - Days::new(1)),
+                    in_barter: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert!(!listed.is_empty());
+        assert_eq!(
+            amount,
+            listed.iter().map(|purchase| purchase.total()).sum::<i64>()
+        );
+    }
 }

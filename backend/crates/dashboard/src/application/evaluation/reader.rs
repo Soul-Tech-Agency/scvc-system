@@ -12,12 +12,13 @@ use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
-    OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals,
-    TradesOfMonth,
+    MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
+    TitlesTotals, TradesOfMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
 use crate::application::ports::stock_figures::{GrainStock, ThirdPartyGrain};
+use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::MonthWindow;
 
@@ -442,6 +443,62 @@ impl SourceReader {
 
     pub async fn grain_stock(&mut self) -> Result<Vec<GrainStock>, Failure> {
         read!(self, "grain stock", grain_stock())
+    }
+
+    pub async fn bought_by_producer(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(
+            self,
+            "bought by producer",
+            bought_by_producer(product_id, window)
+        )
+    }
+
+    pub async fn sold_by_buyer(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "sold by buyer", sold_by_buyer(product_id, window))
+    }
+
+    pub async fn input_purchases_by_month(
+        &mut self,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "input purchases by month",
+            input_purchases_by_month(window)
+        )
+    }
+
+    pub async fn losses_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "losses by month",
+            losses_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn weighed_by_month(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<WeighedMonth>, Failure> {
+        read!(
+            self,
+            "weighed by month",
+            weighed_by_month(product_id, window)
+        )
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {

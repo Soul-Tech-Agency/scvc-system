@@ -74462,7 +74462,7 @@
             "items": {
               "$ref": "#/components/schemas/DashboardChartNameData"
             },
-            "description": "The products with stock and no price on the lousa, in no bar and not in the total."
+            "description": "The products with stock and no price on the lousa, in no bar and not in the total. They\ncome also with `empty`, and are still to be listed."
           }
         }
       },
@@ -75076,7 +75076,12 @@
           "third_party_stock_by_month",
           "stock_by_harvest",
           "stock_at_board_price",
-          "farm_sales_by_month"
+          "farm_sales_by_month",
+          "purchases_by_producer",
+          "sales_by_buyer",
+          "scale_movement_by_month",
+          "grain_losses_by_month",
+          "input_purchases_by_month"
         ]
       },
       "DashboardChartKindData": {
@@ -75363,7 +75368,11 @@
           "bought",
           "sold",
           "stock",
-          "price"
+          "price",
+          "weighed_in",
+          "weighed_out",
+          "lost",
+          "inputs"
         ]
       },
       "DashboardChartShapeData": {

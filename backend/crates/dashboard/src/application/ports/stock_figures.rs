@@ -6,7 +6,9 @@ use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use super::evaluation_sources::SourceCall;
+use super::finance_figures::MonthAmount;
 use crate::enterprise::value_objects::formula::StockOwner;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThirdPartyGrain {
@@ -63,4 +65,13 @@ pub trait StockFigures: Send {
     ) -> Result<Vec<i128>, UseCaseError>;
 
     async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError>;
+
+    /// The grams lost from the company's own stock.
+    async fn losses_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError>;
 }

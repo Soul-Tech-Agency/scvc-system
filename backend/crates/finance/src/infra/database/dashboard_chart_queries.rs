@@ -257,6 +257,31 @@ pub(super) const PAYABLE_BY_CATEGORY: &str = concat!(
      GROUP BY 1, 2"
 );
 
+pub(super) const BOUGHT_BY_PRODUCER: &str = concat!(
+    "SELECT p.producer_id, SUM(i.quantity)::bigint
+       ",
+    counted_purchases!(),
+    " AND p.product_id = $2 AND p.purchased_on >= $3 AND p.purchased_on < $4
+     GROUP BY 1"
+);
+
+pub(super) const SOLD_BY_BUYER: &str = concat!(
+    "SELECT s.buyer_id, SUM(i.quantity)::bigint
+       ",
+    counted_sales!(),
+    " AND s.product_id = $2 AND s.sold_on >= $3 AND s.sold_on < $4
+     GROUP BY 1"
+);
+
+pub(super) const INPUT_PURCHASES_BY_MONTH: &str =
+    "SELECT date_trunc('month', p.purchased_on)::date, SUM(i.cost)::bigint
+     FROM finance.input_purchases p
+     JOIN finance.input_purchase_items i ON i.input_purchase_id = p.id
+     WHERE p.company_id = $1 AND p.status = 'registered'
+       AND p.purchased_on >= $2 AND p.purchased_on < $3
+     GROUP BY 1
+     ORDER BY 1";
+
 pub(super) const TRADES_BY_MONTH: &str = concat!(
     "SELECT date_trunc('month', traded_on)::date, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
@@ -498,6 +523,60 @@ pub async fn find_board_prices_by_month(
         .bind(product_id)
         .bind(ends)
         .bind(now)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// The grams of a product bought from each producer, of the purchases `find_trades_by_month` counts.
+pub async fn find_bought_by_producer(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(BOUGHT_BY_PRODUCER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// The grams of a product sold to each buyer; `None` has the sales without one.
+pub async fn find_sold_by_buyer(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(SOLD_BY_BUYER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// The cents of the input purchases that stand, of each month with one.
+pub async fn find_input_purchases_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<(NaiveDate, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(INPUT_PURCHASES_BY_MONTH)
+        .persistent(false)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
         .fetch_all(conn)
         .await?)
 }

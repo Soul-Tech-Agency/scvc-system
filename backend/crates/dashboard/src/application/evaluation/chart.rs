@@ -65,6 +65,10 @@ pub enum SeriesKey {
     Sold,
     Stock,
     Price,
+    WeighedIn,
+    WeighedOut,
+    Lost,
+    Inputs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

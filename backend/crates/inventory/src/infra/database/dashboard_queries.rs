@@ -163,6 +163,43 @@ pub async fn find_third_party_stock_by_month(
         .await?)
 }
 
+/// The grams lost from the company's own stock in each month with a loss that stands. A loss that
+/// was reversed is in no month.
+pub async fn find_losses_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<(NaiveDate, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT date_trunc('month', m.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date,
+                (-SUM(l.quantity))::bigint
+         FROM inventory.movements m
+         JOIN inventory.movement_lines l ON l.movement_id = m.id AND l.company_id = m.company_id
+         WHERE m.company_id = $1 AND m.kind = 'loss'
+           AND m.occurred_at >= ($4::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND m.occurred_at < ($5::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND l.product_id = $2 AND l.owner_id IS NULL
+           AND ($3::uuid IS NULL OR l.harvest_id = $3)
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory.movements undo
+             WHERE undo.origin = 'reversal' AND undo.origin_id = m.id
+           )
+         GROUP BY 1
+         ORDER BY 1",
+    )
+    .persistent(false)
+    .bind(company_id)
+    .bind(product_id)
+    .bind(harvest_id)
+    .bind(from)
+    .bind(until)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The company's own stock now of each grain product not removed, by harvest, without the empty
 /// ones.
 pub async fn find_grain_stock(
@@ -353,6 +390,7 @@ mod tests {
     use std::sync::Arc;
 
     use shared_kernel::Actor;
+    use shared_kernel::value_objects::MovementKind;
     use sqlx::{Connection, PgPool};
 
     use super::*;
@@ -361,6 +399,9 @@ mod tests {
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::usecases::fixtures::{date, diesel, harvest, member, soybean};
     use crate::application::usecases::harvest::list::{ListHarvestsRequest, ListHarvestsUseCase};
+    use crate::application::usecases::movement::list::{
+        ListMovementsRequest, ListMovementsUseCase,
+    };
     use crate::application::usecases::stock_balance::list::{
         ListStockBalancesRequest, ListStockBalancesUseCase,
     };
@@ -372,6 +413,7 @@ mod tests {
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
     use crate::enterprise::value_objects::product::sub_items::FeedType;
     use crate::infra::database::harvest_repository::PgHarvestRepository;
+    use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::queries::{
         find_grain_balances, find_harvests, find_harvests_on, find_negative_partner_balances,
@@ -1174,9 +1216,9 @@ mod tests {
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO inventory.movements
-               (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+               (id, company_id, kind, origin, origin_id, reason, occurred_at, created_at)
              VALUES ($1, $2, $3, CASE WHEN $4::uuid IS NULL THEN 'manual' ELSE 'reversal' END,
-                     $4, $5, now())",
+                     $4, 'Teste', $5, now())",
         )
         .bind(id)
         .bind(moved.by)
@@ -1370,6 +1412,147 @@ mod tests {
             [0, 5_000, 5_800, 6_100],
             "the company's own grain is of no partner, also without a sócio"
         );
+    }
+
+    async fn losses(
+        pool: &PgPool,
+        product: &Product,
+        harvest_id: Option<Uuid>,
+    ) -> Vec<(NaiveDate, i64)> {
+        let mut conn = pool.acquire().await.unwrap();
+        let (from, until) = (date("2026-10-01"), date("2027-01-01"));
+        let company_id = product.company_id();
+        find_losses_by_month(&mut conn, company_id, product.id(), harvest_id, from, until)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_losses_of_each_month_are_the_ones_of_the_movement_list_that_stand(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let (soybean, current) = (&seed.soybean, Some(seed.current.id()));
+        let partner = Some(Uuid::now_v7());
+        let moved = |kind, undoes, on| Moved {
+            by: seed.company_id,
+            kind,
+            undoes,
+            on,
+        };
+        let mut undone = Uuid::nil();
+        for (kind, on, product, owner_id, harvest_id, quantity) in [
+            ("loss", "2026-10-01T03:00:00Z", soybean, None, current, -100),
+            ("loss", "2026-11-01T02:30:00Z", soybean, None, None, -20),
+            ("loss", "2026-11-01T03:00:00Z", soybean, None, current, -3),
+            ("loss", "2026-12-31T12:00:00Z", soybean, None, current, -7),
+            (
+                "loss",
+                "2026-10-01T02:59:59Z",
+                soybean,
+                None,
+                current,
+                -9_000,
+            ),
+            (
+                "loss",
+                "2027-01-01T03:00:00Z",
+                soybean,
+                None,
+                current,
+                -9_000,
+            ),
+            (
+                "loss",
+                "2026-11-05T12:00:00Z",
+                soybean,
+                partner,
+                current,
+                -9_000,
+            ),
+            (
+                "loss",
+                "2026-11-05T12:00:00Z",
+                &seed.corn,
+                None,
+                None,
+                -9_000,
+            ),
+            (
+                "exit",
+                "2026-11-05T12:00:00Z",
+                soybean,
+                None,
+                current,
+                -9_000,
+            ),
+            (
+                "adjustment",
+                "2026-11-05T12:00:00Z",
+                soybean,
+                None,
+                current,
+                -9_000,
+            ),
+            ("loss", "2026-11-06T12:00:00Z", soybean, None, current, -500),
+        ] {
+            let line = (product, owner_id, harvest_id, quantity);
+            undone = insert_movement(&pool, moved(kind, None, on), &[line]).await;
+        }
+        let reversal = moved("reversal", Some(undone), "2026-12-05T12:00:00Z");
+        insert_movement(&pool, reversal, &[(soybean, None, current, 500)]).await;
+        let foreign = Moved {
+            by: seed.foreign.company_id(),
+            kind: "loss",
+            undoes: None,
+            on: "2026-11-05T12:00:00Z",
+        };
+        insert_movement(&pool, foreign, &[(&seed.foreign, None, None, -9_000)]).await;
+
+        let found = losses(&pool, soybean, None).await;
+
+        assert_eq!(
+            found,
+            [
+                (date("2026-10-01"), 120),
+                (date("2026-11-01"), 3),
+                (date("2026-12-01"), 7)
+            ]
+        );
+        assert_eq!(losses(&pool, soybean, current).await[0].1, 100);
+        assert_eq!(losses(&pool, &seed.foreign, None).await.len(), 1);
+        for (month, lost) in found {
+            let start = at(&format!("{month}T03:00:00Z"));
+            let end = start.checked_add_months(chrono::Months::new(1)).unwrap();
+            let listed = ListMovementsUseCase::new(
+                Arc::new(PgMovementRepository::new(pool.clone())),
+                Arc::new(PgProductRepository::new(pool.clone())),
+                Arc::new(PgHarvestRepository::new(pool.clone())),
+                Arc::new(FakePartnerDirectory::default()),
+            )
+            .handle(
+                &member(seed.company_id, &["movement:read"]),
+                ListMovementsRequest {
+                    page: None,
+                    per_page: Some(100),
+                    product_id: Some(soybean.id()),
+                    owner_id: None,
+                    company_stock: true,
+                    harvest_id: None,
+                    without_harvest: false,
+                    kind: Some(MovementKind::Loss),
+                    used_in_harvest_id: None,
+                    origin: None,
+                    origin_id: None,
+                    from: Some(start),
+                    to: Some(end - chrono::Duration::microseconds(1)),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+            let standing = listed.iter().filter(|loss| loss.reversed_by_id().is_none());
+            let listed: i64 = standing.map(|loss| loss.first_line().quantity()).sum();
+            assert_eq!(lost, -listed, "{month}");
+        }
     }
 
     async fn ledger(pool: &PgPool, seed: &Seed) -> Uuid {
@@ -1653,6 +1836,9 @@ mod tests {
             .await
             .unwrap();
         find_third_party_stock_by_month(&mut snapshot, company_id, products[0], None, &ends, &[])
+            .await
+            .unwrap();
+        find_losses_by_month(&mut snapshot, company_id, products[0], None, today, today)
             .await
             .unwrap();
         counts.push(executions(&mut snapshot).await);

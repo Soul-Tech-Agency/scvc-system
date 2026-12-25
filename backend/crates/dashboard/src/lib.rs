@@ -13,13 +13,14 @@ pub use application::ports::evaluation_sources::{
 };
 pub use application::ports::finance_figures::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
-    CategoryOpen, FinanceFigures, OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount,
-    Position, ReceivingCapacity, TitlesTotals, Traded, TradesOfMonth,
+    CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSchedule, OpenSide,
+    PartnerAmount, Position, ReceivingCapacity, TitlesTotals, Traded, TradesOfMonth,
 };
 pub use application::ports::harvest_calendar::{Harvest, HarvestCalendar};
 pub use application::ports::partner_names::PartnerNames;
 pub use application::ports::product_catalog::{Product, ProductCatalog, ProductMeasure};
 pub use application::ports::stock_figures::{GrainStock, StockFigures, ThirdPartyGrain};
+pub use application::ports::weighing_figures::{WeighedMonth, WeighingFigures};
 pub use application::queries::company_dashboard::CompanyDashboard;
 pub use enterprise::value_objects::formula::StockOwner;
 pub use enterprise::value_objects::month_window::MonthWindow;

@@ -2111,7 +2111,10 @@ async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: 
             "own_stock_by_month",
             "stock_by_product",
             "stock_by_harvest",
-            "farm_sales_by_month"
+            "farm_sales_by_month",
+            "sales_by_buyer",
+            "grain_losses_by_month",
+            "input_purchases_by_month"
         ]
     );
     assert_eq!(

@@ -54,6 +54,11 @@ pub enum DashboardChartIdData {
     StockByHarvest,
     StockAtBoardPrice,
     FarmSalesByMonth,
+    PurchasesByProducer,
+    SalesByBuyer,
+    ScaleMovementByMonth,
+    GrainLossesByMonth,
+    InputPurchasesByMonth,
 }
 
 #[derive(ToSchema)]
@@ -351,6 +356,10 @@ pub enum DashboardChartSeriesKeyData {
     Sold,
     Stock,
     Price,
+    WeighedIn,
+    WeighedOut,
+    Lost,
+    Inputs,
 }
 
 impl From<SeriesKey> for DashboardChartSeriesKeyData {
@@ -370,6 +379,10 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
             SeriesKey::Sold => Self::Sold,
             SeriesKey::Stock => Self::Stock,
             SeriesKey::Price => Self::Price,
+            SeriesKey::WeighedIn => Self::WeighedIn,
+            SeriesKey::WeighedOut => Self::WeighedOut,
+            SeriesKey::Lost => Self::Lost,
+            SeriesKey::Inputs => Self::Inputs,
         }
     }
 }
@@ -549,7 +562,8 @@ pub struct DashboardBarsChartData {
     total: Option<DashboardChartTotalData>,
     /// Bars not drawn where they do not add up.
     left_out: usize,
-    /// The products with stock and no price on the lousa, in no bar and not in the total.
+    /// The products with stock and no price on the lousa, in no bar and not in the total. They
+    /// come also with `empty`, and are still to be listed.
     without_price: Vec<DashboardChartNameData>,
 }
 
