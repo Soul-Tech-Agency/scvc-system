@@ -39,6 +39,8 @@ export const taskKeys = {
   detail: (id: string) => [...taskKeys.details(), id] as const,
   timeline: (id: string) => [...taskKeys.all, "timeline", id] as const,
   steps: (id: string) => [...taskKeys.all, "steps", id] as const,
+  files: (id: string) => [...taskKeys.all, "files", id] as const,
+  filePreview: (id: string, fileId: string) => [...taskKeys.all, "file-preview", id, fileId] as const,
 };
 
 export const observationKeys = {

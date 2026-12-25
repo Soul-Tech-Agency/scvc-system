@@ -17,8 +17,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
-import { LOST_ANSWER_CODE, isLostAnswer } from "@/lib/api/register-key";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS } from "@/lib/api/register-key";
 import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -34,7 +34,6 @@ export const TIMELINE_TEXTS = {
   comment: "Comentar",
   write: "Escreva um comentário",
   added: "Comentário adicionado.",
-  maybeSent: "Não recebemos a resposta do servidor. O comentário pode ter sido enviado. Confira no histórico antes de enviar de novo.",
   edited: "Editado",
   edit: "Editar",
   editTitle: "Editar comentário",
@@ -45,7 +44,7 @@ export const TIMELINE_TEXTS = {
   see: "Ver",
 };
 
-const LOST_ANSWER_ALERT = { codes: { [LOST_ANSWER_CODE]: "alert" as const } };
+const COMMENT_ERRORS = { codes: REGISTER_KEY_ERRORS };
 
 type Save = (change: CommentChange) => Promise<void>;
 
@@ -71,7 +70,7 @@ function CommentForm({
     <Form
       form={form}
       className="gap-3"
-      apiErrors={LOST_ANSWER_ALERT}
+      apiErrors={COMMENT_ERRORS}
       onSubmit={async (values) => {
         await onSubmit(values.text);
         form.reset({ text });
@@ -111,6 +110,11 @@ function headline(entry: TimelineEntry, who: string | null): string {
     return to === "done"
       ? `${who} concluiu a tarefa`
       : `${who} mudou de ${TASK_STATUS_LABELS[from]} para ${TASK_STATUS_LABELS[to]}`;
+  }
+  if (entry.file) {
+    if (entry.kind === "file_removed") return `${who} removeu um arquivo`;
+    if (entry.file.kind === "photo") return `${who} adicionou uma foto`;
+    return entry.file.name ? `${who} adicionou o arquivo ${entry.file.name}` : `${who} adicionou um arquivo`;
   }
   if (entry.kind === "concluded") return TIMELINE_TEXTS.concluded;
   if (entry.kind === "observation") return `${who} registrou uma observação`;
@@ -236,10 +240,7 @@ export function TaskTimeline({
           label={TIMELINE_TEXTS.write}
           fieldRef={fieldRef}
           onSubmit={async (text) => {
-            await save({ text }).catch((error: unknown) => {
-              if (!isLostAnswer(error)) throw error;
-              throw new ApiError({ status: 0, code: LOST_ANSWER_CODE, message: TIMELINE_TEXTS.maybeSent });
-            });
+            await save({ text });
             notify.success(TIMELINE_TEXTS.added);
           }}
         >

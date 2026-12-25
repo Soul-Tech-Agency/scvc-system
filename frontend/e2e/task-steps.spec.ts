@@ -16,6 +16,7 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
     ...signedIn({ user: aUser({ id: ME_ID, name: "Ana Souza" }) }),
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => answer(),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
     "GET /tasks/*/timeline": () => ({ status: 200, body: { data: [anEntry()], next_cursor: null } }),
     "GET /purchase-requests": () => ({ status: 200, body: pageOf([]) }),
     "POST /tasks/*/steps": (request) => {

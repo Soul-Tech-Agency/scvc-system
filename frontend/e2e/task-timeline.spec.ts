@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { JOAO, ME_ID, aComment, aTask, anEntry, theComment } from "@/features/tasks/test/factories";
+import { JOAO, ME_ID, aComment, aFile, aTask, anEntry, theComment } from "@/features/tasks/test/factories";
 import { aUser, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -20,6 +20,7 @@ test("comments and corrects the comment by keyboard, at every width", { tag: "@v
     ...signedIn({ user: aUser({ id: ME_ID, name: "Ana Souza" }) }),
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [aFile({ name: `${"orcamento-".repeat(20)}.pdf` })] } }),
     "GET /tasks/*/timeline": () => ({ status: 200, body: { data: entries, next_cursor: null } }),
     "GET /purchase-requests": () => ({ status: 200, body: pageOf([]) }),
     "POST /tasks/*/comments": (request) => {

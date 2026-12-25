@@ -220,13 +220,35 @@ describe("TaskTimeline", () => {
     expect(screen.getByText("Quinta")).toBeInTheDocument();
   });
 
-  it("says a comment may have been sent when its answer is lost, and shows it", async () => {
+  it("tells what happened to the files, without a removed one's name (AC-27)", async () => {
+    const { section } = await open([
+      anEntry({ kind: "file_removed", id: "f1", author: EMPLOYEE_LUIZ, file: { kind: "pdf", name: null } }),
+      anEntry({ kind: "file_added", id: "f1", author: EMPLOYEE_LUIZ, file: { kind: "pdf", name: null } }),
+    ]);
+    expect(await section.findByText("Luiz Rocha (sem acesso) removeu um arquivo")).toBeInTheDocument();
+    expect(section.getByText("Luiz Rocha (sem acesso) adicionou um arquivo")).toBeInTheDocument();
+  });
+
+  it("names a file sent and says a photo was added", async () => {
+    const { section } = await open([
+      anEntry({ kind: "file_added", id: "f1", author: EMPLOYEE_LUIZ, file: { kind: "word", name: "orçamento.docx" } }),
+      anEntry({ kind: "file_added", id: "f2", author: EMPLOYEE_LUIZ, file: { kind: "photo", name: "image.jpg" } }),
+    ]);
+    expect(await section.findByText("Luiz Rocha (sem acesso) adicionou o arquivo orçamento.docx")).toBeInTheDocument();
+    expect(section.getByText("Luiz Rocha (sem acesso) adicionou uma foto")).toBeInTheDocument();
+  });
+
+  it("sends a comment again with the same key when its answer is lost, and it enters once", async () => {
     const { section, state } = await open([anEntry()]);
     await section.findByText("Tarefa criada");
+    const keys: (string | null)[] = [];
     server.use(
       http.post("/tasks/{id}/comments", async ({ request, response }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
         const { text = "" } = await request.json();
-        state.entries = [aComment("c1", text, {}, true), ...state.entries];
+        const written = aComment("c1", text, {}, true);
+        if (keys.length > 1) return response(200).json(wire({ data: theComment(written) }));
+        state.entries = [written, ...state.entries];
         return response.untyped(HttpResponse.error());
       }),
     );
@@ -235,11 +257,45 @@ describe("TaskTimeline", () => {
     await userEvent.click(section.getByRole("button", { name: "Comentar" }));
 
     expect(await section.findByRole("alert")).toHaveTextContent(
-      "O comentário pode ter sido enviado. Confira no histórico antes de enviar de novo.",
+      "Envie de novo: se já foi salvo, nada será duplicado.",
     );
     expect(section.getAllByRole("listitem")[0]).toHaveTextContent(/Entrega na terça/);
     expect(field).toHaveValue("Entrega na terça");
     expect(notify.success).not.toHaveBeenCalled();
+
+    await userEvent.click(section.getByRole("button", { name: "Comentar" }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(section.getAllByText("Entrega na terça")).toHaveLength(1);
+  });
+
+  it("sends another text with a new key after the first was saved with its answer lost", async () => {
+    const { section } = await open([anEntry()]);
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post("/tasks/{id}/comments", async ({ request, response }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        const { text = "" } = await request.json();
+        if (keys.length === 1) return response.untyped(HttpResponse.error());
+        if (keys[keys.length - 1] === keys[0]) {
+          const body = errorJson("idempotency_key_reused", "O registro anterior já foi salvo. Confira na lista antes de registrar outro.");
+          return response.untyped(HttpResponse.json(body, { status: 422 }));
+        }
+        return response(201).json(wire({ data: theComment(aComment("c2", text, {}, true)) }));
+      }),
+    );
+    const field = section.getByRole("textbox", { name: "Escreva um comentário" });
+    const send = section.getByRole("button", { name: "Comentar" });
+    await userEvent.type(field, "Terça");
+    await userEvent.click(send);
+    await section.findByText(/nada será duplicado/);
+    await userEvent.type(field, " cedo");
+    await userEvent.click(send);
+    expect(await section.findByText(/O registro anterior já foi salvo/)).toBeInTheDocument();
+    await userEvent.click(send);
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(keys).toHaveLength(3);
   });
 
   it("shows more on request, moves the focus to the first new one, and survives a failed page", async () => {
