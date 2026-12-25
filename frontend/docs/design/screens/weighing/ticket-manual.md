@@ -22,7 +22,7 @@ The page had no primary action ("a ticket is never created here"); it now has on
 
 | Part | Content |
 |---|---|
-| Button "Novo ticket manual" | `default`, icon `Plus`; at the right of the title (full width, 44 px, under the description on phones); shown only to the owner or a member with "Criar ticket manual" (`RequirePermission`); goes to `/balanca/tickets/novo`. It is the page's one primary button, so the link "Ver capacidade de recebimento" stays `outline` and comes after it in the tab order |
+| Button "Novo ticket manual" | `default`, icon `Plus`; at the right of the title (full width, 44 px, under the description on phones); shown only to the owner or a member with "Criar ticket manual" (`RequirePermission`); goes to `/balanca/tickets/novo`. It is the page's one primary button |
 | Description | unchanged ("Cada pesagem que a balança termina chega aqui sozinha…") plus, for a member who may create: "Para a carga que a balança não registrou, use Novo ticket manual." |
 
 ### The row
