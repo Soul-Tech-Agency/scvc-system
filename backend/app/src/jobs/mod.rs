@@ -13,6 +13,7 @@ mod invoice_files_move;
 mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
+mod request_keys;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
 mod scale_removals;
@@ -165,6 +166,7 @@ pub fn all(
         audit_partitions::job(),
         unconfirmed_users::job(),
         auth_clean_up::job(),
+        request_keys::job(),
         ticket_stock::job(),
         ticket_reposts::job(),
         scale_removals::job(),
@@ -384,6 +386,7 @@ mod tests {
                 ("audit_partitions", DAY),
                 ("unconfirmed_users", DAY),
                 ("auth_clean_up", DAY),
+                ("request_keys", DAY),
                 ("ticket_stock", MINUTE),
                 ("ticket_reposts", MINUTE),
                 ("scale_removals", MINUTE),

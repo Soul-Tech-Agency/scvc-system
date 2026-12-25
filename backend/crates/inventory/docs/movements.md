@@ -66,7 +66,7 @@ The lines of each kind:
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners in `CLAUDE.md`, and Transfer between companies in `docs/transfers-and-reversals.md`; a `Reversal` never comes in its request (see `docs/tickets-and-purchases.md` and `docs/transfers-and-reversals.md`), nor a `Purchase` transfer, which comes only from `finance` (see Purchases in `docs/tickets-and-purchases.md`); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost in `docs/stock-balances.md`); updates the balances in the same transaction (see Concurrency in `docs/integration.md`) |
+| register | owner or `movement:create` | origin `Manual`; see Movement, Stock and owners in `CLAUDE.md`, and Transfer between companies in `docs/transfers-and-reversals.md`; a `Reversal` never comes in its request (see `docs/tickets-and-purchases.md` and `docs/transfers-and-reversals.md`), nor a `Purchase` transfer, which comes only from `finance` (see Purchases in `docs/tickets-and-purchases.md`); for a product outside `Grain`, a manual `Entry` and an `Adjustment` increase carry the `cost` the user types (see Average cost in `docs/stock-balances.md`); updates the balances in the same transaction (see Concurrency in `docs/integration.md`); with an `Idempotency-Key`, the same request again answers the movement it saved (see Retries of a register) |
 | get / list | owner or `movement:read` | with its lines; see Transfer between companies in `docs/transfers-and-reversals.md` for what each company sees; `list` filters: `product_id`, `owner_id`, and `harvest_id` (in any line of the active company), `kind`, `used_in_harvest_id`, `origin` with `origin_id` (e.g., the movements of a ticket or of an input purchase), and a period by `occurred_at` |
 | post_ticket_stock | `System` only | `PostTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
 | reverse_ticket_stock | `System` only | `ReverseTicketStockUseCase`; see Tickets in `docs/tickets-and-purchases.md` |
@@ -77,6 +77,10 @@ The lines of each kind:
 | reverse_field_application_stock | `System` only | `ReverseFieldApplicationStockUseCase`, called by the `FieldApplicationReversalRequested` subscriber; see Field applications in `docs/tickets-and-purchases.md` |
 | register_harvest_surplus | `System` only | `RegisterHarvestSurplusUseCase`, called by the `HarvestClosed` subscriber; see A harvest's sobra técnica in `docs/tickets-and-purchases.md` |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
+
+## Retries of a register
+
+`POST /movements` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `inventory.write_idempotency` for 7 days. The same key and body again answers 200 with the movement it saved, and saves nothing: no other movement, balance change, action or event. `negative_balances` comes empty. The permission is checked first, and for a transfer between companies also in the destination company. A movement reversed since answers `idempotency_record_removed`. `POST /movements/batch` doesn't take the header.
 
 ## Routes
 

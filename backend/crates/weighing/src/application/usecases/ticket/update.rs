@@ -1733,6 +1733,7 @@ mod manual_tests {
                 .handle(
                     &owner(self.world.company_id),
                     RegisterManualTicketRequest {
+                        retry: None,
                         direction: "inbound".to_string(),
                         product_id: self.world.soybean,
                         partners: vec![(PartnerType::Producer, self.world.marco)],

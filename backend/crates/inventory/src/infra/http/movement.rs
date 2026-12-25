@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, AssistantConfirmation, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -278,6 +278,7 @@ pub struct RegisteredMovementBody {
 
 fn request_of(body: RegisterMovementBody) -> RegisterMovementRequest {
     RegisterMovementRequest {
+        retry: None,
         kind: body.kind,
         transfer_purpose: body.transfer_purpose,
         direction: body.direction.map(AdjustmentDirection::from),
@@ -480,32 +481,45 @@ pub struct MovementListQuery {
     operation_id = "inventory_movement_register",
     tag = "inventory",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per movement, sent again with every retry of the same request. For 7 days, the same key and body answer the movement the first request saved, and save nothing")),
     request_body(
         content = RegisterMovementBody,
         description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch)"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the movement the first request saved, with `negative_balances` empty; nothing is saved", body = RegisteredMovementBody),
         (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)", body = RegisteredMovementBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)", body = ErrorBody),
+        (status = 422, description = "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): InventoryState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterMovementBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterMovementBody>,
 ) -> Result<(StatusCode, Json<RegisteredMovementBody>), UseCaseError> {
     let response = usecases
         .register_movement
-        .handle(&actor, request_of(body))
+        .handle(
+            &actor,
+            RegisterMovementRequest {
+                retry,
+                ..request_of(body)
+            },
+        )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(RegisteredMovementBody {
             data: MovementData::new(&response.data, &response.labels),
             negative_balances: negative_balances_data(

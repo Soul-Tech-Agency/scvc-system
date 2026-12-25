@@ -9,7 +9,7 @@ use shared_kernel::{Actor, Caller};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use super::title_retry_tests::{Http, owner_posts, read, user};
+use super::title_retry_tests::{Http, owner_posts, permissions, read, user};
 use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
@@ -205,6 +205,66 @@ impl Case {
         assert_ne!(first["data"]["id"], second["data"]["id"]);
         assert_eq!(http.keys().await, 2);
     }
+
+    async fn a_key_is_replayed_after_its_month_closed(&self, http: &Http) {
+        let (clerk, key) = (self.clerk(http), Uuid::now_v7());
+        let saved = self.saved(http, &clerk, Some(key)).await;
+        close_every_month_of_2026(http).await;
+
+        let again = self.repeated(http, &clerk, key).await;
+
+        assert_eq!(again["data"]["id"], saved["data"]["id"]);
+        if http.count("SELECT count(*) FROM finance.accounts").await > 0 {
+            let (status, answer) = self.post(http, &clerk, None, &self.body).await;
+            assert!(status.is_client_error(), "{answer}");
+        }
+    }
+
+    /// Saves with one key as a user and an integration key of the same id, here and in another
+    /// company.
+    async fn the_same_key_elsewhere_saves_its_own_record(
+        &self,
+        http: &Http,
+        elsewhere: &Case,
+        other: &Http,
+    ) {
+        let (key, caller) = (Some(Uuid::now_v7()), Uuid::now_v7());
+        let granted = &[self.permission];
+        let company = http.kit.company_id;
+        let integration = Actor::integration(None, caller, company, permissions(granted));
+
+        let first = self.saved(http, &user(caller, company, granted), key).await;
+        let second = self.saved(http, &integration, key).await;
+        let third = elsewhere
+            .saved(other, &user(caller, other.kit.company_id, granted), key)
+            .await;
+
+        assert_ne!(first["data"]["id"], second["data"]["id"]);
+        assert_ne!(first["data"]["id"], third["data"]["id"]);
+        assert_eq!(http.keys().await, 3);
+    }
+}
+
+async fn close_every_month_of_2026(http: &Http) {
+    for sql in [
+        "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+         SELECT gen_random_uuid(), $1, month::date, gen_random_uuid(), now(), 'manual'
+         FROM generate_series('2026-01-01'::timestamp, '2026-12-01', '1 month') month",
+        "INSERT INTO finance.account_period_closes
+           (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+            compared_balance, compared_source, matched_lines)
+         SELECT gen_random_uuid(), $1, a.id, month::date, gen_random_uuid(), now(), 0, 0,
+                'counted', 0
+         FROM finance.accounts a,
+              generate_series('2026-01-01'::timestamp, '2026-12-01', '1 month') month
+         WHERE a.company_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(http.kit.company_id)
+            .execute(&http.pool)
+            .await
+            .unwrap();
+    }
 }
 
 macro_rules! retries {
@@ -219,6 +279,15 @@ macro_rules! retries {
                     super::$register(&http).await.$behaviour(&http).await;
                 }
             )*
+
+            #[sqlx::test(migrations = false)]
+            async fn the_same_key_elsewhere_saves_its_own_record(pool: PgPool) {
+                let (http, other) = (Http::new(&pool).await, Http::new(&pool).await);
+                let case = super::$register(&http).await;
+                let elsewhere = super::$register(&other).await;
+                case.the_same_key_elsewhere_saves_its_own_record(&http, &elsewhere, &other)
+                    .await;
+            }
         }
     };
     ($register:ident) => {
@@ -231,6 +300,7 @@ macro_rules! retries {
             a_request_that_rolled_back_leaves_its_key_free,
             without_the_header_equal_requests_are_two_records,
             the_same_key_of_another_user_saves_its_own_record,
+            a_key_is_replayed_after_its_month_closed,
         }
     };
 }
@@ -472,6 +542,34 @@ async fn a_replayed_fixation_prices_the_waiting_sales_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_equal_fixations_at_once_price_the_waiting_sales_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = fixation(&http).await;
+    delivered(&http, &case.body["contract_id"], 60).await;
+
+    let [replayed, saved] = case.at_once(&http, &case.body, &case.body).await;
+
+    assert_eq!(
+        (replayed.0, saved.0),
+        (StatusCode::OK, StatusCode::CREATED),
+        "{} {}",
+        replayed.1,
+        saved.1
+    );
+    assert_eq!(replayed.1["data"]["id"], saved.1["data"]["id"]);
+    assert_eq!(saved.1["data"]["used_quantity"], 60 * SACK);
+    assert_eq!(
+        http.count("SELECT count(*) FROM finance.fixations").await,
+        1
+    );
+    assert_eq!(
+        http.count("SELECT sum(amount)::bigint FROM finance.installments")
+            .await,
+        780_000
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_fixation_that_filled_its_contract_is_replayed_after_the_contract_closed(pool: PgPool) {
     let http = Http::new(&pool).await;
     let case = fixation_of(&http, 100).await;
@@ -662,6 +760,39 @@ async fn a_replayed_salary_cancels_the_automatic_one_once(pool: PgPool) {
     assert_eq!(record(&shown), record(&saved));
     assert_eq!(shown["salary_duplicate"], Value::Null);
     assert_eq!(case.rows(&http).await, before);
+    assert_eq!(
+        http.count(
+            "SELECT count(*) FROM outbox.events
+             WHERE event_type = 'ScheduledSalaryReplacedByManual'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_equal_salaries_at_once_cancel_the_automatic_one_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = employee_payment(&http).await;
+    let employee = case.body["employee_id"].as_str().unwrap().parse().unwrap();
+    launched(&http, employee).await;
+
+    let [replayed, saved] = case.at_once(&http, &case.body, &case.body).await;
+
+    assert_eq!(
+        (replayed.0, saved.0),
+        (StatusCode::OK, StatusCode::CREATED),
+        "{} {}",
+        replayed.1,
+        saved.1
+    );
+    assert_eq!(replayed.1["data"]["id"], saved.1["data"]["id"]);
+    assert_eq!(saved.1["salary_duplicate"]["outcome"], "canceled");
+    assert_eq!(
+        http.count("SELECT count(*) FROM finance.employee_payments")
+            .await,
+        2
+    );
     assert_eq!(
         http.count(
             "SELECT count(*) FROM outbox.events
@@ -866,6 +997,32 @@ async fn a_purchase_whose_price_or_taxes_changed_since_is_shown_only_to_who_read
         assert_eq!(shown["data"]["id"], saved["data"]["id"]);
         assert_ne!(shown["data"]["net_value"], saved["data"]["net_value"]);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_with_the_default_taxes_is_shown_to_who_creates_until_they_change(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let mut case = purchase(&http).await;
+    let body = case.body.as_object_mut().unwrap();
+    body.remove("withholding_tax_ids").unwrap();
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let again = case.repeated(&http, &clerk, key).await;
+    sqlx::query("UPDATE finance.withholding_taxes SET withheld_by_default = false")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+    let shown = case
+        .repeated(&http, &reader(&clerk, PURCHASE_READER), key)
+        .await;
+
+    assert_eq!(saved["data"]["withheld_value"], 19_560);
+    assert_eq!(again["data"]["id"], saved["data"]["id"]);
+    assert_eq!(again["data"]["withheld_value"], 19_560);
+    assert_eq!(refused, "idempotency_key_reused");
+    assert_eq!(shown["data"]["id"], saved["data"]["id"]);
 }
 
 #[sqlx::test(migrations = false)]

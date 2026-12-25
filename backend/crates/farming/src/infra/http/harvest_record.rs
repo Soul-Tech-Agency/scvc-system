@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -154,28 +154,31 @@ pub struct HarvestRecordListQuery {
     operation_id = "farming_harvest_record_register",
     tag = "farming",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per colheita, sent again with every retry of the same request. For 7 days, the same key and body answer the colheita the first request saved, and save nothing")),
     request_body = RegisterHarvestRecordBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the colheita the first request saved, as it is now; nothing is saved", body = HarvestRecordBody),
         (status = 201, description = "The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change", body = HarvestRecordBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `field_harvest:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The plantio changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)", body = ErrorBody),
+        (status = 422, description = "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): FarmingState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterHarvestRecordBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterHarvestRecordBody>,
 ) -> Result<(StatusCode, Json<HarvestRecordBody>), UseCaseError> {
     let response = usecases
         .register_harvest_record
         .handle(
             &actor,
             RegisterHarvestRecordRequest {
+                retry,
                 planting_id: body.planting_id,
                 harvested_on: body.harvested_on,
                 net_grams: body.net_grams,
@@ -186,10 +189,12 @@ pub async fn register(
             },
         )
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(HarvestRecordBody::new(&response.data)),
-    ))
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(HarvestRecordBody::new(&response.data))))
 }
 
 #[utoipa::path(

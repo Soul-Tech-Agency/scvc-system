@@ -7,6 +7,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
+| Request keys | daily | `sweep_write_idempotency` of `inventory`, `weighing` and `farming`: forgets the registers' idempotency keys older than 7 days (see `crates/shared_kernel/docs/register-retries.md`) |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket reposts | every minute, first five minutes after startup | `weighing`'s `RepostDueTicketsUseCase` (`repost_due_tickets`): reposts once, up to 100 a run, the producer tickets refused for `insufficient_stock` before the negative-balance rule (ADR 0013, D6); the delay keeps an old instance still consuming events during a rolling deploy from refusing them again |
 | Scale removals | every minute | `weighing`'s `resolve_scale_removals` with `FinanceTicketLinkDirectory`: the resolver of tickets deleted at the scale, then of tickets changed at the scale, then the redo pairing (ADR 0008 Delta 1; `crates/weighing/docs/scale-removals.md`) |

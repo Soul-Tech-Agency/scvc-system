@@ -65,6 +65,15 @@ pub fn key_reused() -> UseCaseError {
     .into()
 }
 
+/// The answer of a key whose record was removed since.
+pub fn record_removed() -> UseCaseError {
+    DomainError::Rule {
+        code: "idempotency_record_removed",
+        message: "Este registro já tinha sido salvo e depois foi removido.".to_string(),
+    }
+    .into()
+}
+
 /// What a key already saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
