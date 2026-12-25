@@ -683,3 +683,29 @@ fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistan
     }
     assert_eq!(count, 23);
 }
+
+#[sqlx::test]
+async fn the_designed_format_is_off_in_production_and_on_in_development(pool: PgPool) {
+    let api = Running::start(pool.clone()).await;
+    let desk = desk(&api).await;
+    let (status, production) = desk.call("GET", "/printable-forms/limits", None).await;
+    assert_eq!(status, StatusCode::OK, "{production}");
+    assert_eq!(production["data"]["designed_format"], false);
+
+    let development = build(
+        pool,
+        &config(Environment::Development),
+        &gateways(),
+        openapi::spec(),
+    )
+    .unwrap();
+    let request = Request::builder()
+        .uri("/printable-forms/limits")
+        .header("cookie", format!("session={}", desk.token))
+        .header("x-company-id", &desk.company)
+        .body(Body::empty())
+        .unwrap();
+    let response = development.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_of(response).await["data"]["designed_format"], true);
+}

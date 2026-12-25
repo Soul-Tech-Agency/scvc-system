@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, PublishedTemplate, TemplateRepository,
+    DRAFT_CHANGED, NAME_TAKEN, NEWER_FORMAT, PublishedTemplate, TemplateRepository,
 };
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
 use crate::enterprise::services::record_permissions::required_permissions;
@@ -37,6 +37,7 @@ pub const READ: &str = "printable_form:read";
 pub const NAME_IN_USE: &str = "Já existe um modelo com este nome.";
 pub const DRAFT_CHANGED_MESSAGE: &str =
     "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual.";
+pub const NEWER_FORMAT_MESSAGE: &str = "Este modelo foi feito em uma versão mais nova do sistema.";
 
 pub fn guard(actor: &Actor) -> Result<(), UseCaseError> {
     actor.caller().require_user()?;
@@ -164,6 +165,22 @@ pub async fn on_name_conflict(
     }
 }
 
+pub fn newer_format() -> UseCaseError {
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        NEWER_FORMAT,
+        NEWER_FORMAT_MESSAGE,
+    )
+    .into()
+}
+
+pub fn on_read_error(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(what) if what == NEWER_FORMAT => newer_format(),
+        other => other.into(),
+    }
+}
+
 pub fn on_draft_conflict(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(_) => draft_changed(),
@@ -197,7 +214,8 @@ pub async fn load(
 ) -> Result<TemplateState, UseCaseError> {
     repository
         .find(actor.company_id(), id)
-        .await?
+        .await
+        .map_err(on_read_error)?
         .ok_or_else(not_found)
 }
 
@@ -208,7 +226,8 @@ pub async fn load_to_issue(
 ) -> Result<PublishedTemplate, UseCaseError> {
     repository
         .find_to_issue(actor.company_id(), id)
-        .await?
+        .await
+        .map_err(on_read_error)?
         .ok_or_else(not_found)
 }
 

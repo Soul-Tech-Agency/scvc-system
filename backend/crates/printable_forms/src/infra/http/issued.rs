@@ -286,7 +286,7 @@ pub fn content_disposition(form: &IssuedForm) -> String {
         (status = 404, description = "Another company's template or record, or a contract of the other kind (`not_found`)", body = ErrorBody),
         (status = 409, description = "A newer version was published (`template_version_changed`)", body = ErrorBody),
         (status = 413, description = "Over 256 KB (`payload_too_large`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable` or `template_archived`", body = ErrorBody),
+        (status = 422, description = "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable`, `template_archived` or `template_newer_format`", body = ErrorBody),
         (status = 429, description = "The preview budget (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "The engine is busy (`render_busy`)", body = ErrorBody),
@@ -328,7 +328,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing issue or the record permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or one without a contract source (`not_found`)", body = ErrorBody),
-        (status = 422, description = "An archived template (`template_archived`)", body = ErrorBody),
+        (status = 422, description = "An archived template (`template_archived`) or one of a newer layout (`template_newer_format`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -371,7 +371,7 @@ pub async fn contracts(
         (status = 404, description = "Another company's template or record (`not_found`)", body = ErrorBody),
         (status = 409, description = "A newer version was published (`template_version_changed`)", body = ErrorBody),
         (status = 413, description = "Over 256 KB (`payload_too_large`)", body = ErrorBody),
-        (status = 422, description = "`invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted)", body = ErrorBody),
+        (status = 422, description = "`invalid`, `record_unavailable`, `template_archived`, `template_newer_format` or `document_too_long` (with `page_count` when counted)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "The engine or the storage is busy (`render_busy`); nothing stored, no number taken", body = ErrorBody),
     )

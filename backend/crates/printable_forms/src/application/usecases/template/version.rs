@@ -3,7 +3,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ISSUE, MANAGE, READ, not_found, require_any};
+use super::{ISSUE, MANAGE, READ, not_found, on_read_error, require_any};
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::TemplateVersion;
 
@@ -37,7 +37,8 @@ impl GetTemplateVersionUseCase {
         let version = self
             .template_repository
             .find_published(actor.company_id(), request.id, request.number)
-            .await?
+            .await
+            .map_err(on_read_error)?
             .ok_or_else(not_found)?;
         Ok(GetTemplateVersionResponse { data: version })
     }

@@ -52104,7 +52104,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted) */
+            /** @description `invalid`, `record_unavailable`, `template_archived`, `template_newer_format` or `document_too_long` (with `page_count` when counted) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -52755,6 +52755,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description A template of a newer layout (`template_newer_format`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -53075,7 +53084,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An archived template (`template_archived`) */
+            /** @description An archived template (`template_archived`) or one of a newer layout (`template_newer_format`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53170,7 +53179,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A bad name (`invalid`, with `field`) */
+            /** @description A bad name (`invalid`, with `field`) or a template of a newer layout (`template_newer_format`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53545,7 +53554,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` ("Corrija os campos marcados."), `record_unavailable` or `template_archived` */
+            /** @description `invalid` ("Corrija os campos marcados."), `record_unavailable`, `template_archived` or `template_newer_format` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53839,6 +53848,15 @@ export interface operations {
             };
             /** @description Another company's template, or not a published version (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A template of a newer layout (`template_newer_format`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

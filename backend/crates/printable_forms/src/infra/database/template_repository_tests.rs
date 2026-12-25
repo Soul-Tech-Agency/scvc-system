@@ -661,6 +661,7 @@ async fn a_draft_this_release_cannot_read_blocks_neither_the_issue_nor_the_templ
         .unwrap()
         .unwrap();
     assert!(shown.draft_unreadable);
+    assert!(shown.draft_newer);
     assert!(shown.state.draft.is_none());
     assert_eq!(shown.state.published.unwrap().number, 1);
     assert!(repository.find(company(), id).await.is_err());

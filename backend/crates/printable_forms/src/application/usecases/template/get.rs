@@ -3,7 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ISSUE, MANAGE, READ, TemplateDetails, not_found, require_any};
+use super::{
+    ISSUE, MANAGE, READ, TemplateDetails, newer_format, not_found, on_read_error, require_any,
+};
 use crate::application::repositories::template_repository::{ShownTemplate, TemplateRepository};
 
 pub struct GetTemplateRequest {
@@ -35,14 +37,19 @@ impl GetTemplateUseCase {
         let ShownTemplate {
             state,
             draft_unreadable,
+            draft_newer,
         } = self
             .template_repository
             .find_to_show(actor.company_id(), request.id)
-            .await?
+            .await
+            .map_err(on_read_error)?
             .ok_or_else(not_found)?;
         let manages = actor.has(MANAGE);
         if !manages && state.published.is_none() {
             return Err(not_found());
+        }
+        if draft_newer && state.published.is_none() {
+            return Err(newer_format());
         }
         Ok(GetTemplateResponse {
             data: TemplateDetails {

@@ -617,6 +617,18 @@ pub fn parse_accepted_definition(
     }
 }
 
+pub fn is_newer_format(value: &Value, designed_format: bool) -> bool {
+    let newest = if designed_format {
+        DESIGNED_FORMAT
+    } else {
+        DOCUMENT_FORMAT
+    };
+    value
+        .get("format")
+        .and_then(Value::as_u64)
+        .is_some_and(|format| format > newest)
+}
+
 pub fn parse_any_definition(value: &Value) -> Result<DocumentDefinition, Vec<PathMessage>> {
     parse(value, &[DOCUMENT_FORMAT, DESIGNED_FORMAT])
 }

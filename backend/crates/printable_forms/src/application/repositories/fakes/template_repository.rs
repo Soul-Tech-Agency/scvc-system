@@ -134,6 +134,7 @@ impl TemplateRepository for FakeTemplateRepository {
         Ok(self.find(company_id, id).await?.map(|state| ShownTemplate {
             state,
             draft_unreadable: false,
+            draft_newer: false,
         }))
     }
 

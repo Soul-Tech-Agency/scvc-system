@@ -961,6 +961,15 @@ async fn a_designed_template_is_previewed_published_and_issued_with_its_layout(p
 async fn without_the_designed_format_only_the_builder_preview_takes_it(pool: PgPool) {
     let accepting = world(pool.clone()).await;
     let template = accepting.template("Contrato", designed_contract()).await;
+    let copied = accepting
+        .call(
+            As::Owner,
+            Method::POST,
+            &format!("/printable-forms/templates/{template}/copy"),
+            None,
+        )
+        .await;
+    let draft = copied.data()["id"].as_str().unwrap().to_string();
     let world = world_accepting(pool, false).await;
 
     let limits = world
@@ -1004,14 +1013,50 @@ async fn without_the_designed_format_only_the_builder_preview_takes_it(pool: PgP
             format!("/printable-forms/templates/{template}/draft"),
             None,
         ),
+        (
+            Method::GET,
+            format!("/printable-forms/templates/{template}"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/printable-forms/templates/{template}/versions/1"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/printable-forms/templates/{draft}"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/printable-forms/templates/{template}/copy"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/printable-forms/templates/{draft}/copy"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/printable-forms/templates/{template}/contracts"),
+            None,
+        ),
     ] {
         let reply = world.call(As::Owner, method, &uri, body).await;
-        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{uri}");
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+        assert_eq!(reply.code(), "template_newer_format", "{uri}");
+        assert_eq!(
+            reply.json()["error"]["message"],
+            "Este modelo foi feito em uma versão mais nova do sistema."
+        );
     }
     let refused = world
         .issue(As::Owner, template, Some(uuid(4)), json!({}))
         .await;
-    assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.code(), "template_newer_format");
     assert_eq!(world.rows().await, 0);
 }
 

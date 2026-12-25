@@ -7,10 +7,12 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::application::definition::json::{document_definition_json, parse_accepted_definition};
+use crate::application::definition::json::{
+    document_definition_json, is_newer_format, parse_accepted_definition,
+};
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
-    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
+    DRAFT_CHANGED, MakeAction, NAME_TAKEN, NEWER_FORMAT, Publication, PublishedTemplate,
+    Reactivation, ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion, VersionStatus,
@@ -50,6 +52,9 @@ fn like_pattern(search: &str) -> String {
 }
 
 fn definition(value: &Value, designed_format: bool) -> Result<DocumentDefinition, RepositoryError> {
+    if is_newer_format(value, designed_format) {
+        return Err(conflict(NEWER_FORMAT));
+    }
     parse_accepted_definition(value, designed_format)
         .map_err(|_| unexpected("stored definition unreadable"))
 }
@@ -247,6 +252,7 @@ impl TemplateRepository for PgTemplateRepository {
         id: Uuid,
     ) -> Result<Option<TemplateState>, RepositoryError> {
         match self.find_to_show(company_id, id).await? {
+            Some(shown) if shown.draft_newer => Err(conflict(NEWER_FORMAT)),
             Some(shown) if shown.draft_unreadable => {
                 Err(unexpected("stored definition unreadable"))
             }
@@ -309,14 +315,17 @@ impl TemplateRepository for PgTemplateRepository {
         let mut published = None;
         let mut draft = None;
         let mut draft_unreadable = false;
+        let mut draft_newer = false;
         for row in versions {
             let is_draft = row.status == "draft";
             match row.into_version(self.designed_format) {
                 Ok(version) if is_draft => draft = Some(version),
                 Ok(version) => published = Some(version),
-                Err(_) if is_draft => {
+                Err(error) if is_draft => {
                     tracing::warn!(%company_id, template_id = %id, "the stored draft can't be read");
                     draft_unreadable = true;
+                    draft_newer =
+                        matches!(error, RepositoryError::Conflict(what) if what == NEWER_FORMAT);
                 }
                 Err(error) => return Err(error),
             }
@@ -329,6 +338,7 @@ impl TemplateRepository for PgTemplateRepository {
                 issued_count,
             },
             draft_unreadable,
+            draft_newer,
         }))
     }
 

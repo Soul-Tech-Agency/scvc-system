@@ -12,6 +12,7 @@ use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 pub const NAME_TAKEN: &str = "template_name";
 pub const DRAFT_CHANGED: &str = "template_draft";
+pub const NEWER_FORMAT: &str = "template_newer_format";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusFilter {
@@ -62,6 +63,7 @@ pub struct PublishedTemplate {
 pub struct ShownTemplate {
     pub state: TemplateState,
     pub draft_unreadable: bool,
+    pub draft_newer: bool,
 }
 
 pub type MakeAction<'a> = &'a (dyn Fn(&Template, &Template) -> ActionPerformed + Send + Sync);

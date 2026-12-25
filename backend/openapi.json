@@ -43806,7 +43806,7 @@
             }
           },
           "422": {
-            "description": "`invalid`, `record_unavailable`, `template_archived` or `document_too_long` (with `page_count` when counted)",
+            "description": "`invalid`, `record_unavailable`, `template_archived`, `template_newer_format` or `document_too_long` (with `page_count` when counted)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44667,6 +44667,16 @@
               }
             }
           },
+          "422": {
+            "description": "A template of a newer layout (`template_newer_format`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -45088,7 +45098,7 @@
             }
           },
           "422": {
-            "description": "An archived template (`template_archived`)",
+            "description": "An archived template (`template_archived`) or one of a newer layout (`template_newer_format`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45218,7 +45228,7 @@
             }
           },
           "422": {
-            "description": "A bad name (`invalid`, with `field`)",
+            "description": "A bad name (`invalid`, with `field`) or a template of a newer layout (`template_newer_format`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45689,7 +45699,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable` or `template_archived`",
+            "description": "`invalid` (\"Corrija os campos marcados.\"), `record_unavailable`, `template_archived` or `template_newer_format`",
             "content": {
               "application/json": {
                 "schema": {
@@ -46063,6 +46073,16 @@
           },
           "404": {
             "description": "Another company's template, or not a published version (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A template of a newer layout (`template_newer_format`)",
             "content": {
               "application/json": {
                 "schema": {

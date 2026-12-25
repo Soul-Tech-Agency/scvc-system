@@ -5,7 +5,7 @@ use shared_kernel::{Actor, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TemplateDetails, draft_changed, load, not_found, on_draft_conflict, pages_error,
+    TemplateDetails, draft_changed, load, not_found, on_draft_conflict, on_read_error, pages_error,
     require_manage, template_action,
 };
 use crate::application::definition::check::{
@@ -93,7 +93,8 @@ impl PublishTemplateUseCase {
         )?;
         let published = repository
             .published_definitions(actor.company_id(), request.id)
-            .await?;
+            .await
+            .map_err(on_read_error)?;
         let mut details = publish_problems(&definition, &published);
         let revision = LayoutRevision::of(&definition);
         match build_document_tree(&definition, RenderValues::Bracketed).into_whole() {

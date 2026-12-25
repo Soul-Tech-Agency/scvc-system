@@ -177,6 +177,7 @@ pub async fn create(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "None of manage, issue or read, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or never published for read or issue (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A template of a newer layout (`template_newer_format`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -488,7 +489,7 @@ pub async fn reactivate(
         (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template (`not_found`)", body = ErrorBody),
         (status = 409, description = "An active template holds the name (`template_name_in_use`)", body = ErrorBody),
-        (status = 422, description = "A bad name (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "A bad name (`invalid`, with `field`) or a template of a newer layout (`template_newer_format`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -527,6 +528,7 @@ pub async fn copy(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Neither read nor issue, an assistant or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's template, or not a published version (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A template of a newer layout (`template_newer_format`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
