@@ -23,7 +23,7 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | register a credit card | owner or `account:create` | creates its account of kind `card` with the same name; closing day, due day, the day the bills start (`controlled_from`), an optional limit, and what each bill already owed |
 | change or remove it | owner or `account:update` / `account:delete` | only by `/cards`; new days start at the bill after the current one; removed only with nothing owed |
 | pay a title with it | owner or `settlement:create` | `card_id` with `installments` (1 to 99) in `POST /settlements`; never dated before `controlled_from`; reversed only while none of its bills has a payment, and never corrected |
-| bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments |
+| bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments; without `payroll:read`, the line of a payroll title says "Pagamento de pessoal" |
 | payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
 | pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
 | undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |

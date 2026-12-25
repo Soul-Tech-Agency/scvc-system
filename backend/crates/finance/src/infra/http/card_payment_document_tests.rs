@@ -303,7 +303,14 @@ async fn a_payment_says_to_who_has_no_folha_that_its_documents_are_restricted(po
         assert_eq!(status, StatusCode::OK, "{answer}");
         answer["data"]["payments"][0]["documents_restricted"].clone()
     };
+    let described = async |granted: Option<&'static [&'static str]>| {
+        let (_, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        answer["data"]["lines"][0]["description"].clone()
+    };
     assert_eq!(restricted(Some(READS)).await, false);
+    assert_eq!(described(Some(READS)).await, "Energia");
 
     let title_id: Uuid = bought["title_id"].as_str().unwrap().parse().unwrap();
     sqlx::query(
@@ -317,6 +324,12 @@ async fn a_payment_says_to_who_has_no_folha_that_its_documents_are_restricted(po
 
     assert_eq!(restricted(Some(READS)).await, true);
     assert_eq!(restricted(None).await, false);
+    assert_eq!(described(Some(READS)).await, "Pagamento de pessoal");
+    assert_eq!(
+        described(Some(&["title:read", "payroll:read"])).await,
+        "Energia"
+    );
+    assert_eq!(described(None).await, "Energia");
     docs.attach(form(DocType::Comprovante, &[target(&paid)]), pdf("fatura"))
         .await;
     assert_eq!(restricted(Some(READS)).await, true);

@@ -340,6 +340,8 @@ macro_rules! select_bill_lines {
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
                 i.amount, s.title_id, s.id AS settlement_id,
+                EXISTS (SELECT 1 FROM finance.payroll_titles p
+                        WHERE p.company_id = $1 AND p.title_id = s.title_id) AS payroll,
                 e.reversed_at IS NOT NULL AS reversed, b.due_on
          FROM finance.card_installments i
          JOIN finance.card_entries e ON e.id = i.entry_id
@@ -362,6 +364,7 @@ struct LineRow {
     amount: i64,
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    payroll: bool,
     reversed: bool,
     due_on: NaiveDate,
 }
@@ -379,6 +382,7 @@ impl LineRow {
                 amount: self.amount,
                 title_id: self.title_id,
                 settlement_id: self.settlement_id,
+                payroll: self.payroll,
                 reversed: self.reversed,
             },
             self.due_on,
