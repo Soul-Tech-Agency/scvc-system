@@ -241,6 +241,19 @@ describe("a formula with functions and other cards", () => {
 });
 
 describe("the preview", () => {
+  it("asks for what is missing while the formula can't be read, and comes back with it", async () => {
+    fakeDashboard([aCard(1)]);
+    open(cardId(1));
+    await findFormula();
+    expect(await within(preview()).findByText("R$ 182.340,55")).toBeInTheDocument();
+    paste("+");
+    expect(preview()).toHaveTextContent("Preencha o que falta para ver o resultado.");
+    expect(preview()).not.toHaveTextContent("182.340,55");
+    expect(preview()).not.toHaveAttribute("aria-busy");
+    undo();
+    expect(await within(preview()).findByText("R$ 182.340,55")).toBeInTheDocument();
+  });
+
   it("ignores an answer that arrives after a newer question", async () => {
     const fake = fakeDashboard();
     fake.preview = (card) => ({ value: JSON.stringify(card?.formula) === JSON.stringify(BALANCE) ? "1.00" : "2.00" });
@@ -424,6 +437,30 @@ describe("editing a card", () => {
     await user.click(button("Salvar card"));
     await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
     expect(savedCards(fake)[0].formula).toEqual({ op: "add", args: [BALANCE, { op: "mul", args: [RECEIVABLE, { const: "2" }] }] });
+  });
+
+  it("reads the restored formula again, and never saves what it meant before", async () => {
+    const used = aCard(2, { title: "Outro" });
+    const fake = fakeDashboard([aCard(1, { title: "Caixa" }), used]);
+    const first = open(cardId(1));
+    await findFormula();
+    paste("+[Card: Outro]");
+    fireEvent.change(title(), { target: { value: "Caixa novo" } });
+    first.unmount();
+    const key = window.sessionStorage.key(0) ?? "";
+    const stored = JSON.parse(window.sessionStorage.getItem(key) ?? "");
+    expect(stored.values.formula.tree).toEqual({ op: "add", args: [BALANCE, { card: used.id }] });
+    stored.values.formula.text = ["=[Saldo das contas]+[Card: Outro]"];
+    window.sessionStorage.setItem(key, JSON.stringify(stored));
+    fake.dashboard = { version: 4, cards: [aCard(1, { title: "Caixa" }), { ...used, title: "Renomeado" }] };
+    const { user } = open(cardId(1));
+    expect(await screen.findByText("Recuperamos o que você digitou.")).toBeInTheDocument();
+    expect(title()).toHaveValue("Caixa novo");
+    expect(preview()).toHaveTextContent("Preencha o que falta para ver o resultado.");
+    await user.click(button("Salvar card"));
+    expect(await screen.findByText(/^Não conheço "Card: Outro"/)).toBeInTheDocument();
+    await waitFor(() => expect(formula()).toHaveFocus());
+    expect(fake.callsTo("save")).toHaveLength(0);
   });
 
   it("keeps what was typed over a change made elsewhere", async () => {

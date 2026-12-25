@@ -116,7 +116,7 @@ export function CardEditorForm({
     mode: "onTouched",
     shouldFocusError: false,
   });
-  const { control, reset, setValue, setFocus, formState } = form;
+  const { control, getValues, reset, setValue, setFocus, formState } = form;
   const { isDirty, submitCount, errors: formErrors } = formState;
   const [title, width, format, formula] = useWatch({ control, name: ["title", "width", "format", "formula"] });
   const { tree } = formula;
@@ -140,7 +140,7 @@ export function CardEditorForm({
   const heavyText = tooHeavy ?? previewRefusal(live.error, "cards");
 
   const openForm = useEffectEvent(() => {
-    if (start.draft) reset(start.draft, { keepDefaultValues: true });
+    if (start.draft) reset({ ...start.draft, formula: getValues("formula") }, { keepDefaultValues: true });
     setFocus(start.isNew ? "formula" : "title");
   });
   useEffect(() => openForm(), []);
@@ -295,7 +295,7 @@ export function CardEditorForm({
                   key={start.cardId}
                   ref={field.ref}
                   formula={start.saved.formula.tree}
-                  text={opening.formula.text}
+                  text={start.draft?.formula.text}
                   refusal={refusal}
                   disabled={formState.isSubmitting}
                   submitted={submitCount > 0}

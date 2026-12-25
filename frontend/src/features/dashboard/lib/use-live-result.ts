@@ -30,7 +30,7 @@ export function useLiveResult(formula: Formula | null, format: CardFormat, board
   const answer = preview.data;
   const isRemoved = answer && answer.state !== "no_permission" && asked && board && usesRemovedCard(asked, board.cards);
   return {
-    formula: asked,
+    formula: formula && asked,
     value: isRemoved ? removedCard(answer) : answer,
     updating,
     error: updating ? null : preview.error,

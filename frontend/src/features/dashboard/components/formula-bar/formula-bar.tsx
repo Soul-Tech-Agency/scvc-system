@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
@@ -102,6 +102,11 @@ export function FormulaBar({
       : parseFormula(toPieces(doc), { figures, catalog, board });
   const pieces = toPieces(state.doc);
   const read = readDocument(state.doc);
+
+  const reportOpening = useEffectEvent(() => {
+    if (text) onChange(read.ok ? read.formula : null, pieces);
+  });
+  useEffect(() => reportOpening(), []);
 
   const settle = useDebouncedCallback(setSettled, LIVE_RESULT_DELAY_MS);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);

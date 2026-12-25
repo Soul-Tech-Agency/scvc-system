@@ -330,7 +330,7 @@ describe("FormulaBar", () => {
     await user.type(due, "31022026");
     expect(due).toHaveValue("31/02/2026");
     expect(onChange).toHaveBeenLastCalledWith(null);
-    expect(within(result()).getByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(result()).toHaveTextContent("Preencha o que falta para ver o resultado.");
     await user.click(screen.getByRole("button", { name: "Filtros" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Data inválida. Use dd/mm/aaaa.");
     expect(figure("A receber em aberto · até 31/02/2026")).toBeInTheDocument();
