@@ -94,6 +94,11 @@ pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
 /// settlements, live or reversed, belongs to a non-barter offset.
 pub const TITLE_HAS_OFFSET_HISTORY: &str = "finance.title_has_offset_history";
 
+/// ADR 0053 D5: a payroll title's purge refused under the title lock because a card's bill had a
+/// purchase of it, reversed or not: the purchase is what keeps the bill's lines and documents
+/// restricted.
+pub const TITLE_HAS_CARD_HISTORY: &str = "finance.title_has_card_history";
+
 /// The conflict a commit answers when, under the lock of the purchase request a new expense names,
 /// another live expense already names it.
 pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
