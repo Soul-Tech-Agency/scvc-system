@@ -34748,7 +34748,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
             422: {
                 headers: {
                     [name: string]: unknown;

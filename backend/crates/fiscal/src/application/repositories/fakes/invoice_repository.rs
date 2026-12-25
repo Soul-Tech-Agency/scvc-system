@@ -479,6 +479,25 @@ impl InvoiceRepository for FakeInvoiceRepository {
         }))
     }
 
+    async fn highest_issued_number(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+    ) -> Result<Option<i64>, RepositoryError> {
+        let series = series.to_string();
+        Ok(self
+            .all()
+            .iter()
+            .filter(|invoice| {
+                invoice.company_id() == company_id
+                    && invoice.issue().map(|issue| issue.environment) == Some(environment)
+                    && invoice.series() == Some(series.as_str())
+            })
+            .filter_map(|invoice| invoice.number().parse().ok())
+            .max())
+    }
+
     async fn files(
         &self,
         company_id: Uuid,
