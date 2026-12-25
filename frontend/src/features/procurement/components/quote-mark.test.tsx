@@ -157,7 +157,7 @@ describe("the marked quote", () => {
     serveRequest(cameras({ mark: aMark({ reason: "Entrega antes" }) }));
     const recorded = servePost("unmark", cameras({ version: 4 }));
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: BUYER });
-    await userEvent.click(await screen.findByRole("button", { name: "Marcar compra na Loja A" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar compra (Loja A)" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveValue("Entrega antes");
     expect(dialog.getByText("Total com frete")).toBeInTheDocument();

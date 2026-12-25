@@ -42,7 +42,7 @@ Phone: full width with 16 px margins, every field full width at 44 px, the foote
 
 Correct: the same dialog with the title "Corrigir cotação", the fields filled, and only "Voltar" and "Salvar". There is no "Salvar e adicionar outra".
 
-Remove: a `simple` `ConfirmDialog` titled "Remover a cotação da {loja}?", text "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.", buttons "Voltar" and "Remover" (`destructive`; pending "Removendo…"). Removing the last quote adds to the text: "Este é o último: o pedido volta para Aguardando." (AC-13). Success: toast "Cotação removida."
+Remove: a `simple` `ConfirmDialog` titled "Remover a cotação ({loja})?", text "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.", buttons "Voltar" and "Remover" (`destructive`; pending "Removendo…"). Removing the last quote adds to the text: "Este é o último: o pedido volta para Aguardando." (AC-13). Success: toast "Cotação removida."
 
 ## Components
 
@@ -53,7 +53,7 @@ Remove: a `simple` `ConfirmDialog` titled "Remover a cotação da {loja}?", text
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Loja | `NameInput`, max 200 characters; suggestions from `GET /purchase-requests/store-names?search=` (the distinct names of the company's earlier quotes that contain the term, without case or accents, at most 20), so "constru" offers "Casa do Construtor" (AC-16); picking one fills the exact spelling, and a new name is just typed. Placeholder "Ex.: Casa do Construtor" | yes | empty; autofocus | "Informe a loja." | `store_name` |
-| Preço por unidade | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço do produto ou do serviço." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
+| Preço por unidade | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço por unidade." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
 | Mão de obra | `MoneyInput` with the same addon; an empty field counts as R$ 0,00 | one of the two | empty | the same message, shown under "Preço por unidade" once, not twice | `service_unit_price` (cents per unit) |
 
 - **A price left blank when correcting:** when the saved price was above zero and its field is empty, the field shows under it, with the warning icon and tied by `aria-describedby`, "Este campo ficou em branco e será salvo como R$ 0,00."; "Salvar" goes on working. The same for "Preço por unidade" and "Mão de obra". A typed R$ 0,00, a price saved as zero, and a new quote show nothing; with both prices empty or R$ 0,00 neither field shows it, because "Salvar" is refused with the message above.

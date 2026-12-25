@@ -253,7 +253,7 @@ function rowButton(
         size="sm"
         variant="outline"
         className={className}
-        aria-label={choose ? `Escolher ${quote.store_name}` : `Marcar compra na ${quote.store_name}`}
+        aria-label={choose ? `Escolher ${quote.store_name}` : `Marcar compra (${quote.store_name})`}
         onClick={() => open({ kind: "buy", face: choose ? "choose" : "buy", quote })}
       >
         {choose ? "Escolher loja" : "Marcar compra"}
@@ -267,7 +267,7 @@ function rowButton(
         size="sm"
         variant="outline"
         className={className}
-        aria-label={`Marcar compra na ${quote.store_name}`}
+        aria-label={`Marcar compra (${quote.store_name})`}
         onClick={() => open({ kind: "buy", face: "approved", quote: null })}
       >
         Marcar compra

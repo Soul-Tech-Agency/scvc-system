@@ -103,7 +103,7 @@ export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: Bu
   if (face === "choose-free") return "Escolher loja sem cotação";
   if (face === "choose" && request.task) return SEND_LABEL;
   if (face === "choose") return `Escolher ${storeOf(request, quote, face)}?`;
-  return `Marcar compra na ${storeOf(request, quote, face)}?`;
+  return `Marcar compra (${storeOf(request, quote, face)})?`;
 }
 
 function Summary({ request, quote, face }: { request: PurchaseRequest; quote: Quote | null; face: BuyFace }) {

@@ -33,7 +33,7 @@ The page decides the face from the request's status, whether it has quotes, and 
 
 ```
 +--------------------------------------------------------------+
-| Marcar compra na Loja C?                                     |
+| Marcar compra (Loja C)?                                     |
 | Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
 |                                                              |
 | Loja C                                          R$ 445,00    |
@@ -103,7 +103,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 **The notice sentence.** The system tells the approvers by WhatsApp, and by e-mail to whoever has one, when a store is chosen: the owners and the members with `purchase_approval:create`, **except whoever chose** (and nothing when nobody is left). The dialog says it will be sent and never that it arrived, and it does not promise what the screen cannot know: for a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "Quem aprova vai receber um aviso."; for a member who can, "Os outros que aprovam vão receber um aviso." The toast follows the same two forms ("Loja escolhida. Quem aprova vai receber um aviso." / "Loja escolhida. Os outros que aprovam vão receber um aviso.").
 
-"Marcar compra, loja aprovada": the title is "Marcar compra na Loja C?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
+"Marcar compra, loja aprovada": the title is "Marcar compra (Loja C)?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
 
 Phone: full width with 16 px margins, fields at 44 px, "Data da compra" and "Quem comprou" stacked, the footer stacked with the confirm on top.
 

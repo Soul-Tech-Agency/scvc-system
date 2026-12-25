@@ -286,7 +286,7 @@ Under the table, `text-sm text-muted-foreground`: "Total de cada loja: {quantida
 
 | Status | Button of each store |
 |---|---|
-| Em cotação or Não aprovado, approval off | "Marcar compra" (name "Marcar compra na {loja}") opens `choose-buy-dialog.md` in buy mode |
+| Em cotação or Não aprovado, approval off | "Marcar compra" (name "Marcar compra ({loja})") opens `choose-buy-dialog.md` in buy mode |
 | Em cotação or Não aprovado, approval on | "Escolher loja" (name "Escolher {loja}") opens it in choose mode |
 | Aprovado | "Marcar compra" on the approved store only; the others have none (the API would answer `choice_not_approved`) |
 | Aguardando aprovação, Comprado, Cancelado | none |
@@ -343,7 +343,7 @@ As documented (flat names): `id`, `number` (`012/2026`), `requested_on`, `item`,
 
 - `h1` "Pedido 012/2026" (`<title>` "Pedido 012/2026 · {APP_NAME}"); the status block title, "O pedido", "Cotações", and "A despesa" are `h2`; the pairs are `dl`; the table has a hidden `caption` "Cotações do pedido 012/2026" and `th scope="col"`; the column heads read "Preço por unidade, por saco" and "Preço da mão de obra, por saco".
 - "Menor preço", "Escolhida", "Aprovada", and "Comprada" are words with icons; "R$ 20,00 a mais" is text; no row is distinguished by color or background alone.
-- Every row button names its store ("Marcar compra na Loja B", "Escolher Loja B"); the menu button is named "Ações da cotação Loja B". The two "sem cotação" buttons say it in their names.
+- Every row button names its store ("Marcar compra (Loja B)", "Escolher Loja B"); the menu button is named "Ações da cotação Loja B". The two "sem cotação" buttons say it in their names.
 - A change of the cheapest store is announced politely after a quote is saved, corrected, or removed, when there are two quotes or more: "Menor preço: Loja B." (and "Menor preço: Loja A e Loja B." in a tie).
 - After an action the focus goes to the status block's heading (the block was redrawn); after a quote is added or corrected, to the row of that store (the heading of the table when it was removed); a closed dialog otherwise returns focus to its opener.
 - While the expense is awaited, the info `Alert` is a `role="status"`; its end is announced politely.

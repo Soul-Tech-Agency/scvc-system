@@ -24,7 +24,7 @@ export const MESSAGES = {
   futureBought: "A data da compra não pode ser futura.",
   boughtBy: "Informe quem comprou.",
   store: "Informe a loja.",
-  price: "Informe o preço do produto ou do serviço.",
+  price: "Informe o preço por unidade.",
   link: "Cole um endereço que comece com http:// ou https://.",
   amount: "Informe o valor da compra.",
   reason: "Informe por que não escolheu o menor preço.",

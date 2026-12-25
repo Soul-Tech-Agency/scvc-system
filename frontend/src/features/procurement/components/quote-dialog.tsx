@@ -603,7 +603,7 @@ export function RemoveQuoteDialog({
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
-      title={quote ? `Remover a cotação da ${quote.store_name}?` : ""}
+      title={quote ? `Remover a cotação (${quote.store_name})?` : ""}
       description={[
         "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.",
         last ? "Este é o último: o pedido volta para Aguardando." : null,

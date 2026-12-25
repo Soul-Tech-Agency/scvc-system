@@ -74,7 +74,7 @@ describe("QuoteDialog", () => {
     await user.clear(await product());
     expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(await screen.findByText("Informe o preço do produto ou do serviço.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe o preço por unidade.")).toBeInTheDocument();
     expect(screen.queryByText(BLANK)).not.toBeInTheDocument();
   });
 

@@ -122,7 +122,7 @@ describe("TaskQuotes", () => {
     const { onChange } = renderQuotes();
     await userEvent.click(await screen.findByRole("button", { name: "Transformar em compra" }));
     expect(onChange).toHaveBeenLastCalledWith({ nextStep: true });
-    const dialog = within(await screen.findByRole("dialog", { name: "Marcar compra na Loja A?" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Marcar compra (Loja A)?" }));
     expect(dialog.getByText("Há uma mais barata: Loja B, Modelo 2, R$ 1.800,00.")).toBeInTheDocument();
     expect(dialog.getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveValue("Entrega antes");
     await waitFor(() => expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana"));

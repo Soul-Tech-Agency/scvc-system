@@ -55,11 +55,11 @@ describe("a dialog open while someone else changes the request", () => {
 
   it.each([
     ["the task page", TASK, "Transformar em compra"],
-    ["the request page", REQUEST, "Marcar compra na Loja A"],
+    ["the request page", REQUEST, "Marcar compra (Loja A)"],
   ])("confirms the version of the total it shows, in the purchase of %s", async (_name, ui, button) => {
     const { queryClient } = renderPage(ui, { membership: BUYER });
     await userEvent.click(await screen.findByRole("button", { name: button }));
-    const dialog = await screen.findByRole("dialog", { name: "Marcar compra na Loja A?" });
+    const dialog = await screen.findByRole("dialog", { name: "Marcar compra (Loja A)?" });
     const recorded = servePost("buy", CONFLICT);
     current = dearer({ mark: aMark() });
     await act(() => queryClient.refetchQueries());
@@ -169,7 +169,7 @@ describe("a dialog open while someone else changes the request", () => {
     const remove = async () => {
       await userEvent.click(await screen.findByRole("button", { name: "Ações da cotação Loja A" }));
       await userEvent.click(await screen.findByRole("menuitem", { name: "Remover cotação" }));
-      return within(await screen.findByRole("alertdialog", { name: "Remover a cotação da Loja A?" }));
+      return within(await screen.findByRole("alertdialog", { name: "Remover a cotação (Loja A)?" }));
     };
     const dialog = await remove();
     current = dearer();

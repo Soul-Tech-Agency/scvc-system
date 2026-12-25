@@ -78,7 +78,7 @@ fn check_prices(product_unit_price: i64, service_unit_price: i64) -> Result<(), 
     if product_unit_price == 0 && service_unit_price == 0 {
         return Err(DomainError::Invalid {
             field: "product_unit_price",
-            message: "Informe o preço do produto ou do serviço.".to_string(),
+            message: "Informe o preço por unidade.".to_string(),
         });
     }
     Ok(())
@@ -327,7 +327,7 @@ mod tests {
             invalid(Quote::new(Some("Loja A"), 0, 0, Utc::now())),
             (
                 "product_unit_price",
-                "Informe o preço do produto ou do serviço.".to_string()
+                "Informe o preço por unidade.".to_string()
             )
         );
     }
