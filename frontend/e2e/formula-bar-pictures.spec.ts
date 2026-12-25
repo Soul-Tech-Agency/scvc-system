@@ -45,7 +45,7 @@ function layoutProblems(page: Page) {
       }
     }
     for (const element of document.querySelectorAll<HTMLElement>("main *")) {
-      if (element.closest(".sr-only, [aria-label='Prévia do card']") || getComputedStyle(element).textOverflow === "ellipsis" || element.closest("[role=combobox]") || element.scrollWidth <= element.clientWidth + 1) continue;
+      if (element.closest(".sr-only") || getComputedStyle(element).textOverflow === "ellipsis" || element.closest("[role=combobox]") || element.scrollWidth <= element.clientWidth + 1) continue;
       if (getComputedStyle(element).display !== "inline") found.push(`too wide: ${element.tagName} ${element.textContent?.slice(0, 30)}`);
     }
     return found;
@@ -78,6 +78,18 @@ const STATES: [string, string, (page: Page) => Promise<void>, { loading?: boolea
   }],
   ["7-hidden-name", "oculto", async () => {}],
   ["8-loading", "longa", async () => {}, { loading: true }],
+  ["a-cards", "cards", async () => {}],
+  ["b-cards-list", "vazia_cards", async (page) => { await toEnd(page); await type(page, "card"); }],
+  ["c-circle", "cards", async (page) => {
+    await toEnd(page);
+    await type(page, "+[Card: Usa este]");
+    await expect(page.getByText("Este card já depende de Usa este.")).toBeVisible();
+  }],
+  ["d-removed-card", "removido", async () => {}],
+  ["e-remove-dialog", "cards", async (page) => {
+    await page.getByRole("button", { name: "Remover card" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("3 contas usam este card");
+  }],
 ];
 
 test.describe("pictures @pictures", () => {
@@ -97,7 +109,7 @@ test.describe("pictures @pictures", () => {
           expect.soft(await layoutProblems(page)).toEqual([]);
           expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
           expect.soft(
-            (await wcagViolations(page, { exclude: /^[48]/.test(name) ? ["[aria-label='Prévia do card'] > div"] : [] })).filter(
+            (await wcagViolations(page)).filter(
               ({ rule }) => rule !== "scrollable-region-focusable",
             ),
           ).toEqual([]);
@@ -327,4 +339,36 @@ test("touch: a tap on a suggestion writes it, and a tap outside closes the list"
   await page.getByRole("heading", { name: "Exemplo com dados inventados" }).tap();
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await context.close();
+});
+
+test("a card is chosen by keyboard, copied, pasted, and never guessed", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/dashboard/preview")) sent.push(request.postData() ?? "");
+  });
+  await open(page, "vazia_cards");
+  await toEnd(page);
+  await type(page, "folga");
+  await expect(page.getByRole("option")).toHaveText([/^Card: Folga \(posição 2\) $/, /^Card: Folga \(posição 3\) R\$/]);
+  await page.keyboard.press("Enter");
+  await type(page, "/2");
+  const half = { op: "div", args: [{ card: "01960000-0000-4000-8000-000000000402" }, n("2")] };
+  await expect.poll(() => formula(page)).toEqual(half);
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  expect(JSON.parse(sent.at(-1) ?? "").uses.map((card: { title: string }) => card.title)).toEqual(["Folga"]);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await type(page, "=[Card: Caixa projetado (2026): soma de todas as contas; 50% à vista]*2");
+  const twice = { op: "mul", args: [{ card: "01960000-0000-4000-8000-000000000401" }, n("2")] };
+  await expect.poll(() => formula(page)).toEqual(twice);
+  await page.waitForTimeout(700);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+x");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(() => formula(page)).toEqual(twice);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await type(page, "=[Card: Folga]");
+  await expect(page.getByText("Há mais de um card com este título.")).toBeVisible();
+  expect(await formula(page)).toBeNull();
 });

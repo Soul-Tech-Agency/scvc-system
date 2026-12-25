@@ -6,8 +6,10 @@ import { Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Catalog, Formula, MetricLeaf } from "@/features/dashboard/api/types";
+import { RemoveCardDialog } from "@/features/dashboard/components/remove-card-dialog";
 import { FormulaBar } from "@/features/dashboard/components/formula-bar/formula-bar";
-import { aCatalog, BALANCE, IDS, PAYABLE, RECEIVABLE } from "@/features/dashboard/test/dashboard-factories";
+import { aCard, aCatalog, aValue, BALANCE, cardId, IDS, PAYABLE, RECEIVABLE } from "@/features/dashboard/test/dashboard-factories";
+import type { Board } from "@/features/dashboard/lib/references";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { aCompany } from "@/test/factories";
 
@@ -34,7 +36,23 @@ const LONG: Formula = {
     { fn: "if_error", args: [{ op: "div", args: [STOCK, n("60")] }, n("0")] },
   ],
 };
-const CASES: Record<string, { formula: Formula | null; catalog?: Catalog; accounts?: boolean }> = {
+const TITLE = "Caixa projetado [2026]: soma de todas as contas; 50% à vista";
+const BOARD: Board = {
+  cardId: cardId(9),
+  cards: [
+    aCard(1, { title: TITLE, formula: { op: "add", args: [BALANCE, RECEIVABLE] } }),
+    aCard(2, { title: "Folga", formula: { op: "sub", args: [{ card: cardId(1) }, PAYABLE] } }),
+    aCard(3, { title: "Folga", formula: { op: "div", args: [{ card: cardId(1) }, n("2")] } }),
+    aCard(4, { title: "Usa este", formula: { card: cardId(9) } }),
+    aCard(9, { title: "Este card" }),
+  ],
+  values: [1, 2, 3].map((position) => aValue({ id: cardId(position), value: `${position}2340.55` })),
+  unsaved: [cardId(2)],
+};
+const CASES: Record<string, { formula: Formula | null; catalog?: Catalog; accounts?: boolean; board?: Board }> = {
+  cards: { formula: { op: "div", args: [{ card: cardId(1) }, { card: cardId(3) }] }, board: BOARD },
+  vazia_cards: { formula: null, board: BOARD },
+  removido: { formula: { op: "add", args: [{ card: cardId(20) }, BALANCE] }, board: BOARD },
   vazia: { formula: null },
   longa: { formula: LONG },
   nomes: { formula: { op: "add", args: [ACCOUNT, STOCK] }, catalog: LONGEST },
@@ -46,8 +64,9 @@ const COMPANY = {
 };
 
 function Example() {
-  const { formula, catalog, accounts = true } = CASES[useSearchParams().get("caso") ?? "vazia"];
+  const { formula, catalog, accounts = true, board } = CASES[useSearchParams().get("caso") ?? "vazia"];
   const [current, setCurrent] = useState(formula);
+  const [removing, setRemoving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [bank] = useState(() => catalog ?? aCatalog());
   const [readable] = useState(() => ({ accounts, products: true, harvests: true }));
@@ -64,12 +83,23 @@ function Example() {
         format="auto"
         catalog={bank}
         readable={readable}
+        board={board}
         submitted={submitted}
         onChange={setCurrent}
       />
       <Button className="self-start" onClick={() => setSubmitted(true)}>
         Salvar
       </Button>
+      <Button variant="outline" className="self-start" onClick={() => setRemoving(true)}>
+        Remover card
+      </Button>
+      <RemoveCardDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        card={BOARD.cards[0]}
+        cards={BOARD.cards}
+        onConfirm={() => {}}
+      />
       <output data-testid="formula" className="sr-only">
         {JSON.stringify(current)}
       </output>
