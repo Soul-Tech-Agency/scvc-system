@@ -1,5 +1,7 @@
 import type { CategoryKind, ChartId, ChartNote, SeriesKey } from "../api/chart-types";
+import type { ChartModel } from "./chart-model";
 import { MAX_CARDS, MAX_NUMBERS, MAX_TITLE } from "./limits";
+import type { NumberModel } from "./number-model";
 
 export const RETRY = "Tentar de novo";
 export const ADD_CARD = "Adicionar card";

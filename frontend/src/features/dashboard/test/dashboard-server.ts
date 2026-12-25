@@ -4,7 +4,7 @@ import { createOpenApiHttp } from "openapi-msw";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import type { paths } from "@/lib/api/schema";
+import type { components, paths } from "@/lib/api/schema";
 import type { ChartData, ChartValue } from "../api/chart-types";
 import type { Card, CardValue, Catalog, Dashboard, LayoutCard, LayoutInput } from "../api/types";
 import { MAX_CARDS } from "../lib/limits";
@@ -18,6 +18,7 @@ export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue pa
 export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
 
 type Route = "layout" | "values" | "catalog" | "preview" | "chart" | "save" | "suggest";
+type ChartInput = LayoutCard | components["schemas"]["DashboardChartPreviewCardInput"];
 type Failure = { status: number; code: string; message: string; field?: string; times?: number };
 type Call = { route: Route; body?: unknown };
 
@@ -27,7 +28,7 @@ export type FakeDashboard = {
   catalog: Catalog;
   suggested: { cards: Card[]; truncated: boolean };
   preview: (card: Card | null, cardId: string | null) => Partial<CardValue>;
-  chart: (card: LayoutCard) => ChartValue;
+  chart: (card: ChartInput) => ChartValue;
   chartMeta: { version?: number; evaluated_at?: string };
   calls: Call[];
   fail: (route: Route, failure: Failure) => void;
@@ -41,7 +42,7 @@ const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEX
 const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O painel já tem cards." };
 const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
 
-function sampleChart(card: LayoutCard): ChartValue {
+function sampleChart(card: ChartInput): ChartValue {
   if (card.kind !== "chart") return aHistory("182340.55", "170000.00", { difference: "12340.55" });
   const samples: Record<string, ChartData> = { ...SAMPLE_CHARTS, ...SAMPLE_BARS };
   return aChartValue(samples[card.ready.chart]);

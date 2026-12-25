@@ -274,7 +274,7 @@ export function CardEditorForm({
       throw new HandledError();
     }
     if (saved.kind === "number") cache.storeValue(saved.id, live.updating || !live.value ? null : live.value);
-    for (const user of cardsUsing(saved.id, next)) cache.storeValue(user.id, null);
+    for (const user of cardsUsing(saved.id, cards)) cache.storeValue(user.id, null);
     draft.remove();
     requestCardFocus(saved.id);
     notify.success(EDITOR.saved);
