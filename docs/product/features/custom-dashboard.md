@@ -305,7 +305,7 @@ A columns-by-month chart whose series the member writes with S1's formula builde
 | Kind | Read as | Figures |
 |---|---|---|
 | What happened **in the month** | "(no mês)" | Entradas · Saídas · Despesas sem pessoal · Despesas com pessoal · Uma categoria · Comprado (sc) · Vendido (sc) · Valor comprado · Valor vendido · Preço médio de compra · Preço médio de venda; with S2d: Retiradas · Entrada na balança · Saída na balança · Perdas · Compras de insumos · Colheita |
-| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros · Lousa |
+| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros (without the sócios of today's list in every month, and the chart says so with chart 18's note) · Lousa |
 
 Each has the permission, kinds and choices of its ready-made chart. "Despesas sem pessoal" and "Despesas com pessoal" are two figures, so the same formula never gives two members different numbers. Contracts, uncovered position, receiving capacity, open and overdue totals, and the counts have only today's value: they aren't offered, and the builder says why in one sentence.
 

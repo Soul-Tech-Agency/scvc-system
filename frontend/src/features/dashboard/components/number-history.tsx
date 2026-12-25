@@ -138,6 +138,7 @@ export function WholeHistory({ card, figure, chart }: { card: Card; figure: Figu
         <ChartTable {...drawn} />
       </div>
       <DatedAhead chart={chart} />
+      <ChartLine>{HISTORY.corrected}</ChartLine>
     </>
   );
 }

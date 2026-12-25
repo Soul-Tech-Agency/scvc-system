@@ -195,6 +195,8 @@ describe("Número e gráfico", () => {
     const dialog = screen.getByRole("dialog", { name: "Caixa" });
     expect(text(dialog)).toContain("R$ 70.000,00");
     expect(within(dialog).getByRole("rowheader", { name: /nov\/26/ })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Os meses passados já contam as correções feitas até hoje.");
+    expect(region).not.toHaveTextContent("correções");
     expect(await seriousAxeViolations(dialog)).toEqual([]);
   });
 

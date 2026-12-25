@@ -1592,6 +1592,91 @@ async fn the_past_months_of_the_stock_and_the_lousa_end_at_the_numbers_of_today(
 }
 
 #[sqlx::test]
+async fn a_reversal_and_a_transfer_between_companies_are_in_the_past_months_of_the_stock(
+    pool: PgPool,
+) {
+    use chrono::Datelike;
+
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let mut desks = Vec::new();
+    for (name, document) in [
+        ("Matriz", "11.222.333/0001-81"),
+        ("Filial", "11.222.333/0002-62"),
+    ] {
+        let company = json!({ "name": name, "document": document, "kind": "farm" });
+        let (status, _, created) = api
+            .call("POST", "/companies", Some(&token), None, Some(company))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let desk = Desk {
+            api: &api,
+            token: token.clone(),
+            company: created["data"]["id"].as_str().unwrap().to_string(),
+        };
+        let diesel = desk
+            .created(
+                "/products",
+                json!({ "name": "Diesel", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }),
+            )
+            .await;
+        desks.push((desk, diesel));
+    }
+    let ((here, diesel), (there, other_diesel)) = (&desks[0], &desks[1]);
+    let last_month = brasilia_today() - chrono::Days::new(brasilia_today().day().into());
+    let last_month = format!("{last_month}T15:00:00Z");
+    let moved = async |kind: &str, quantity: i64| {
+        let lines = json!([{ "product_id": diesel, "quantity": quantity }]);
+        here.created(
+            "/movements",
+            json!({ "kind": kind, "occurred_at": last_month, "lines": lines }),
+        )
+        .await
+    };
+    moved("entry", 1_000_000).await;
+    let undone = moved("exit", 200_000).await;
+    for (at, quantity) in [(Some(&last_month), 100_000), (None, 300_000)] {
+        let mut transfer = json!({
+            "kind": "transfer",
+            "lines": [
+                { "product_id": diesel, "quantity": quantity },
+                { "company_id": there.company, "product_id": other_diesel, "quantity": quantity }
+            ]
+        });
+        if let Some(at) = at {
+            transfer["occurred_at"] = json!(at);
+        }
+        here.created("/movements", transfer).await;
+    }
+    let history = async |desk: &Desk<'_>, product: &str| {
+        let params = json!({ "product_id": product, "owner": "company" });
+        let body = json!({ "card": card("Diesel", "inventory.stock", params) });
+        let answer = desk
+            .ok("POST", "/dashboard/charts/preview", Some(body))
+            .await;
+        let found = answer["data"].clone();
+        let ends = points_of(&found, "value")[3..].join(" ");
+        (ends, found["value"].as_str().unwrap().to_string())
+    };
+
+    let expected = |ends: &str, value: &str| (ends.to_string(), value.to_string());
+    assert_eq!(
+        history(here, diesel).await,
+        expected("0.00 700.00 400.00", "400.00")
+    );
+    here.ok("POST", &format!("/movements/{undone}/reverse"), None)
+        .await;
+    assert_eq!(
+        history(here, diesel).await,
+        expected("0.00 900.00 600.00", "600.00")
+    );
+    assert_eq!(
+        history(there, other_diesel).await,
+        expected("0.00 100.00 400.00", "400.00")
+    );
+}
+
+#[sqlx::test]
 async fn the_grain_scale_loss_and_input_charts_read_each_modules_own_records(pool: PgPool) {
     let api = Running::start(pool).await;
     let desk = desk(&api).await;

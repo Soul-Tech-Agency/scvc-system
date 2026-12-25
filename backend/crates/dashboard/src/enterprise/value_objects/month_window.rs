@@ -4,7 +4,7 @@ use super::brasilia::brasilia_start;
 use super::ready_chart::{ChartPeriod, Months};
 
 /// Whole months, from the first day of one up to the first day of another, not included.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MonthWindow {
     pub from: NaiveDate,
     pub until: NaiveDate,

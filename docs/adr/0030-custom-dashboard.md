@@ -701,7 +701,7 @@ Offered only when **every** figure has a past value and there is at least one fi
 |---|---|---|
 | `finance.account_balance` | month's end; also asks for `transaction:read` | G10, with S2a's `account_months` |
 | `inventory.stock` of the company, `finance.board_price` | month's end, with S2b's statements | after S2b, with the permission of each number. A stock with one line per harvest has several values, and no history |
-| `inventory.stock` of third parties | none: the sócios left out are today's, and the list has no dates, so making a partner a sócio would change every past month | never. **Amended 2026-12-25:** it was planned with S2b. Chart 18 keeps showing it by month, with the note `todays_shareholders`, which a number has no room for |
+| `inventory.stock` of third parties | none: the sócios left out are today's, and the list has no dates, so making a partner a sócio would change every past month | not in this version, because the list of sócios has no dates. **Amended 2026-12-25:** it was planned with S2b. Chart 18 keeps showing it by month, with the note `todays_shareholders`, which a number has no room for |
 | the totals to receive and to pay, overdue, contracts, position, average prices, capacity, the counts | none: only today's is known | never |
 
 - The catalog's `reads` (D13.9) says this to the screen. It comes with **G10**, not S2c, and leaves out `month_end` when the member lacks the extra permission.
@@ -711,7 +711,7 @@ Offered only when **every** figure has a past value and there is at least one fi
 
 **Where the product's size table doesn't fit the answers:**
 - "Resumido" shows "the current month's value". `overdue_by_delay` has delay bands and no month, and `open_by_due_month` also has "Vencidos" and "Depois". Proposed: the current month where there is one, else the first column.
-- "Número e comparação" and "Número e gráfico" are offered in G10 for the balance alone.
+- "Número e comparação" and "Número e gráfico" were offered in G10 for the balance alone; since then, also for the own stock and the lousa (the table above).
 - "Maiores" works as written: `{n}` is the bars not shown plus `rest.count`, a count and not a sum of money.
 
 **Models** (`model`): `number`, `number_details`, `number_comparison`, `number_chart`, `harvest_list`, `chart_small`, `chart`, `chart_table`, `bars_top`, `bars`.

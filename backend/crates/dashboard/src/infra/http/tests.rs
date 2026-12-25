@@ -3389,6 +3389,29 @@ async fn the_companys_own_stock_answers_its_past_months_in_the_unit_of_the_card(
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_months_of_one_stock_and_one_lousa_are_read_once(pool: PgPool) {
+    let api = api(&pool).await;
+    let soy = api.world.soy;
+    api.world.sources.change(|figures| {
+        figures.stock_months = vec![60_000; 6];
+        figures.board_prices.insert(soy, 11_800);
+        figures.board_months = vec![Some(11_800); 6];
+    });
+    let stock = |unit: &str| own_stock(soy, json!({ "season": "first", "unit": unit }));
+    let lousa = metric("finance.board_price", json!({ "product_id": soy }));
+    let formula = op("add", &[stock("sc"), stock("kg"), lousa.clone(), lousa]);
+
+    let history = api.history(json!({ "card": card(formula) })).await;
+
+    assert_eq!(history["state"], "ok", "{history}");
+    let calls = api.world.sources.calls();
+    for source in ["own_stock_by_month", "board_prices_by_month"] {
+        let count = calls.iter().filter(|call| **call == source).count();
+        assert_eq!(count, 1, "{calls:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_stock_with_a_value_for_each_harvest_has_no_past_months(pool: PgPool) {
     let api = api(&pool).await;
     let lines = card(own_stock(api.world.soy, json!({})));
@@ -3441,12 +3464,24 @@ async fn the_past_months_need_the_permission_of_each_figure(pool: PgPool) {
         .change(|figures| figures.stock_months = vec![1_500; 6]);
     let stock = own_stock(api.world.diesel, json!({}));
     let both = op("div", &[balance(), stock.clone()]);
+    let soy = api.world.soy;
+    api.world.sources.change(|figures| {
+        figures.board_prices.insert(soy, 11_800);
+        figures.board_months = vec![Some(11_800); 6];
+    });
+    let lousa = metric("finance.board_price", json!({ "product_id": soy }));
+    let with_lousa = op("add", &[stock.clone(), lousa.clone()]);
+    let stock_and_lousa = &["stock_balance:read", "board_price:read"][..];
     let stock_only = &["stock_balance:read"][..];
     let without_entries = &["stock_balance:read", "account:read"][..];
     let all = &["stock_balance:read", "account:read", "transaction:read"][..];
 
     for (formula, permissions, state) in [
         (stock.clone(), stock_only, "ok"),
+        (lousa.clone(), &["board_price:read"][..], "ok"),
+        (lousa, stock_only, "no_permission"),
+        (with_lousa.clone(), stock_only, "no_permission"),
+        (with_lousa, stock_and_lousa, "ok"),
         (stock, &["movement:read"][..], "no_permission"),
         (both.clone(), stock_only, "no_permission"),
         (both.clone(), without_entries, "no_permission"),
