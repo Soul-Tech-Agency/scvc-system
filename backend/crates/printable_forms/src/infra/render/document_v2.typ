@@ -18,6 +18,15 @@
 #let ink = rgb(17, 17, 17)
 #let caption-color = rgb(85, 85, 85)
 #let highlight-fill = rgb(241, 247, 242)
+#let rule-color = rgb(187, 187, 187)
+#let band-fill = rgb(243, 243, 243)
+
+#let text-width = 160mm
+#let text-height = 247mm
+#let box-inset = 8pt
+#let narrowest-column = 11mm
+#let widest-glyph = 2.1
+#let most-spaced-bytes = 500
 
 #set text(
   font: families.at(tree.style.font),
@@ -43,45 +52,130 @@
 
 #let flag(flags, value) = calc.rem(calc.quo(flags, value), 2) == 1
 
-#let blank(flags, bold) = context {
-  let weight = if flag(flags, 1) or bold { "bold" } else { "regular" }
-  let style = if flag(flags, 2) { "oblique" } else { "normal" }
-  let width = measure(text(weight: weight, style: style, "000000000000")).width
-  box(width: width, height: 0.8em, stroke: (bottom: 0.5pt + ink))
+#let marked(flags, bold, body) = text(
+  weight: if flag(flags, 1) or bold { "bold" } else { "regular" },
+  style: if flag(flags, 2) { "oblique" } else { "normal" },
+  body,
+)
+
+#let blank(flags, bold, width, color) = context {
+  let full = measure(marked(flags, bold, "000000000000")).width
+  box(width: calc.min(full, width), height: 0.8em, stroke: (bottom: 0.5pt + color))
 }
 
-#let run-content(run, bold) = {
-  if type(run) == int {
-    linebreak()
-  } else if run.at(0) == none {
-    blank(run.at(1), bold)
-  } else {
-    let flags = run.at(1)
-    let body = text(
-      weight: if flag(flags, 1) or bold { "bold" } else { "regular" },
-      style: if flag(flags, 2) { "oblique" } else { "normal" },
-      run.at(0),
-    )
-    if flag(flags, 4) { body = underline(body) }
-    if flag(flags, 8) { body = highlight(fill: highlight-fill, body) }
-    body
+#let parts-of(run) = if type(run) == array and type(run.at(0)) == array { run.at(0) } else { () }
+
+#let wide-words(sequence, bold, width) = {
+  let lengths = (:)
+  for run in sequence {
+    for part in parts-of(run) {
+      if type(part) == array {
+        let word = str(part.at(1))
+        lengths.insert(word, lengths.at(word, default: 0) + part.at(0).len())
+      }
+    }
+  }
+  let room = width / text.size
+  let widths = (:)
+  for run in sequence {
+    for part in parts-of(run) {
+      if type(part) == array {
+        let word = str(part.at(1))
+        if lengths.at(word) * widest-glyph > room {
+          let piece = measure(marked(run.at(1), bold, part.at(0))).width
+          widths.insert(word, widths.at(word, default: 0pt) + piece)
+        }
+      }
+    }
+  }
+  let wide = widths.pairs().filter(((word, total)) => total > width).map(((word, total)) => word)
+  let spaced = wide.map(word => lengths.at(word)).sum(default: 0) <= most-spaced-bytes
+  wide.map(word => (word, spaced)).to-dict()
+}
+
+#let letter = regex("^[\\p{L}\\p{N}]")
+#let break-between(before, after, spaced) = if spaced and before.contains(letter) and after.contains(letter) {
+  h(0.001pt)
+} else {
+  "\u{200B}"
+}
+
+#let split-word(word, spaced) = {
+  if not spaced { return word.clusters().join("\u{200B}") }
+  let before = none
+  for cluster in word.clusters() {
+    if before != none { break-between(before, cluster, spaced) }
+    cluster
+    before = cluster
   }
 }
 
-#let runs(sequence, bold: false) = sequence.map(run => run-content(run, bold)).join()
+#let run-parts(run, bold, width, wide, last) = {
+  let parts = ()
+  for part in parts-of(run) {
+    if type(part) == str {
+      parts.push(part)
+      continue
+    }
+    let (piece, word) = (part.at(0), str(part.at(1)))
+    if word not in wide {
+      parts.push(piece)
+      continue
+    }
+    let spaced = wide.at(word)
+    let clusters = piece.clusters()
+    if last.at(0) == word { parts.push(break-between(last.at(1), clusters.first(), spaced)) }
+    last = (word, clusters.last())
+    let whole = part.len() > 2 and measure(marked(run.at(1), bold, piece)).width <= width
+    parts.push(if whole { piece } else { split-word(piece, spaced) })
+  }
+  (parts.join(), last)
+}
 
-#let line-runs(sequence, bold: false) = if sequence.len() == 0 { [~] } else { runs(sequence, bold: bold) }
+#let run-content(run, bold, inverse, body) = {
+  let flags = run.at(1)
+  let highlighted = flag(flags, 8)
+  let body = marked(flags, bold, if highlighted and inverse { text(fill: ink, body) } else { body })
+  if flag(flags, 4) { body = underline(body) }
+  if highlighted { body = highlight(fill: highlight-fill, body) }
+  body
+}
+
+#let run-line(sequence, bold, inverse, width, wide) = {
+  let last = (none, none)
+  for run in sequence {
+    if type(run) == int {
+      linebreak()
+    } else if run.at(0) == none {
+      blank(run.at(1), bold, width, if inverse { white } else { ink })
+    } else if type(run.at(0)) == str {
+      run-content(run, bold, inverse, run.at(0))
+    } else {
+      let (body, end) = run-parts(run, bold, width, wide, last)
+      last = end
+      run-content(run, bold, inverse, body)
+    }
+  }
+}
+
+#let runs(sequence, bold: false, inverse: false, width: text-width) = if sequence.any(run => parts-of(run).len() > 0) {
+  context run-line(sequence, bold, inverse, width, wide-words(sequence, bold, width))
+} else {
+  run-line(sequence, bold, inverse, width, (:))
+}
+
+#let line-runs(sequence, ..options) = if sequence.len() == 0 { [~] } else { runs(sequence, ..options) }
 
 #let markers = meta.at("markers", default: false)
 
 #let marker(index) = if markers { context [#metadata((block: index, page: here().page())) <block>] }
 
-#let paragraph(data) = {
+#let paragraph(data, width) = {
   set par(justify: data.align == "justify")
-  block(above: gap(6pt), below: gap(6pt), width: 100%, align(alignment(data.align))[#marker(data.index)#line-runs(data.runs)])
+  block(above: gap(6pt), below: gap(6pt), width: 100%, align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)])
 }
 
-#let heading-block(data) = {
+#let heading-block(data, width) = {
   let title = data.level == 1
   let ruled = title and section-look == "ruled"
   set text(size: if title { 14pt } else { 11.5pt }, fill: accent)
@@ -93,16 +187,24 @@
     width: 100%,
     stroke: if ruled { (bottom: 0.75pt + accent) } else { none },
     inset: if ruled { (bottom: 3pt) } else { 0pt },
-    align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, bold: true)],
+    align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, bold: true, width: width)],
   )
 }
 
-#let list-block(data) = {
+#let list-block(data, width) = {
   set par(justify: data.align == "justify")
-  let items = data.items.map(item => align(alignment(data.align), runs(item)))
+  let numbered = data.style == "numbered"
+  let label = if numbered { [#data.items.len().] } else { [•] }
+  let items = data.items.map(item => align(alignment(data.align), {
+    if item.any(run => parts-of(run).len() > 0) {
+      context runs(item, width: width - 6mm - measure(label).width)
+    } else {
+      runs(item)
+    }
+  }))
   block(above: gap(6pt), below: gap(6pt), width: 100%)[
     #marker(data.index)
-    #if data.style == "numbered" {
+    #if numbered {
       enum(numbering: "1.", indent: 0pt, body-indent: 6mm, spacing: gap(6pt), ..items)
     } else {
       list(marker: [•], indent: 0pt, body-indent: 6mm, spacing: gap(6pt), ..items)
@@ -110,28 +212,112 @@
   ]
 }
 
-#let text-block(data) = if data.type == "heading" {
-  heading-block(data)
+#let table-widths(columns, width) = {
+  let total = columns.map(column => column.width).sum()
+  let shares = columns.map(column => width * column.width / total)
+  let narrow = shares.filter(share => share < narrowest-column)
+  if narrow.len() == 0 { return shares }
+  let scale = (width - narrowest-column * narrow.len()) / (width - narrow.sum())
+  shares.map(share => if share < narrowest-column { narrowest-column } else { share * scale })
+}
+
+#let narrow-columns(data, widths, padding) = {
+  for value in data.widest {
+    let needed = measure(marked(value.flags, false, value.text)).width
+    if needed > widths.at(value.column) - padding * 2 {
+      [#metadata((narrow: value.path)) <block>]
+    }
+  }
+}
+
+#let table-block(data, width, height) = block(width: 100%, above: gap(8pt), below: gap(8pt), context {
+  set par(justify: false)
+  let padding = (x: 1.5mm, top: gap(4pt), bottom: gap(5.5pt))
+  let widths = table-widths(data.columns, width)
+  let filled = data.header_row and data.look != "lines"
+  let hairline = 0.5pt + rule-color
+
+  let cell-body(r, c) = {
+    let header = data.header_row and r == 0
+    let inverse = header and filled
+    set text(fill: if inverse { white } else if header { accent } else { ink })
+    set par(justify: data.columns.at(c).align == "justify")
+    line-runs(data.rows.at(r).at(c), bold: header, inverse: inverse, width: widths.at(c) - padding.x * 2)
+  }
+  let row-height(r) = calc.max(..range(widths.len()).map(c => measure(
+    width: widths.at(c),
+    block(width: 100%, inset: padding, cell-body(r, c)),
+  ).height))
+
+  let header-height = if data.header_row { row-height(0) } else { 0pt }
+  let repeated = data.header_row and header-height <= height / 3
+  let used = if repeated { header-height } else { 0pt }
+  let room = height - used - 2pt
+
+  let row(r) = {
+    let header = data.header_row and r == 0
+    let whole = row-height(r) <= room
+    range(widths.len()).map(c => table.cell(
+      breakable: not whole,
+      fill: if header and filled {
+        accent
+      } else if data.look == "bands" and calc.odd(r) != data.header_row {
+        band-fill
+      } else {
+        none
+      },
+      align: alignment(data.columns.at(c).align) + top,
+      stroke: if data.look == "grid" {
+        hairline
+      } else if header {
+        (bottom: 1pt + accent)
+      } else {
+        (bottom: hairline)
+      },
+      if r == 0 and c == 0 {
+        marker(data.index)
+        if markers { narrow-columns(data, widths, padding.x) }
+        cell-body(r, c)
+      } else {
+        cell-body(r, c)
+      },
+    ))
+  }
+
+  let rows = range(data.rows.len()).map(row)
+  table(
+    columns: widths,
+    inset: padding,
+    stroke: none,
+    ..if repeated { (table.header(repeat: true, ..rows.first()),) } else { rows.first() },
+    ..rows.slice(1).flatten(),
+  )
+})
+
+#let body-block(data, width, height) = if data.type == "heading" {
+  heading-block(data, width)
 } else if data.type == "list" {
-  list-block(data)
+  list-block(data, width)
+} else if data.type == "table" {
+  table-block(data, width, height)
 } else {
-  paragraph(data)
+  paragraph(data, width)
 }
 
 #let section-block(data) = block(
   width: 100%,
   above: gap(12pt),
   below: gap(12pt),
-  inset: 8pt,
+  inset: box-inset,
   stroke: 0.75pt + accent,
-  data.blocks.map(text-block).join(),
+  data.blocks.map(item => body-block(item, text-width - box-inset * 2, text-height - box-inset * 2)).join(),
 )
 
-#let signature-slot(line-data) = block(width: 100%)[
+#let signature-slot(line-data, width) = block(width: 100%)[
   #v(28pt)
   #line(length: 100%, stroke: 0.5pt + ink)
-  #align(center, text(size: 8.5pt, runs(line-data.label, bold: true)))
-  #align(center, text(size: 7pt, runs(line-data.caption)))
+  #align(center, text(size: 8.5pt, runs(line-data.label, bold: true, width: width)))
+  #align(center, text(size: 7pt, runs(line-data.caption, width: width)))
 ]
 
 #for data in tree.blocks {
@@ -140,15 +326,16 @@
   } else if data.type == "section" {
     section-block(data)
   } else {
-    text-block(data)
+    body-block(data, text-width, text-height)
   }
 }
 
 #if tree.signatures != none {
   let lines = tree.signatures
+  let width = (text-width - 20pt * (lines.len() - 1)) / lines.len()
   block(breakable: false, above: 24pt, width: 100%)[
     #marker("signatures")
-    #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(signature-slot))
+    #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(line-data => signature-slot(line-data, width)))
     #marker("signatures_end")
   ]
 }

@@ -7,6 +7,7 @@ use crate::enterprise::value_objects::designed_tree::DocumentTree;
 pub struct PreviewPages {
     pub pages: Vec<String>,
     pub page_count: usize,
+    pub narrow_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

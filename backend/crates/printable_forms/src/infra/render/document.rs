@@ -89,6 +89,7 @@ impl RenderFailure {
 pub struct PreviewPages {
     pub pages: Vec<String>,
     pub page_count: usize,
+    pub narrow_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,12 +177,20 @@ impl DocumentRenderer {
         tree: &impl Printed,
         number_text: &str,
     ) -> Result<PreviewPages, RenderFailure> {
-        let mut job = document_job(tree, number_text, true);
+        let designed = tree.revision() == LayoutRevision::Designed;
+        let mut job = job_with_markers(tree, number_text, true, designed);
         job.svg_pages = tree.max_pages();
+        job.metadata_label = designed.then_some("block");
         let rendered = self.typesetter.render(permit, job).await?;
         Ok(PreviewPages {
             pages: rendered.svg_pages,
             page_count: rendered.page_count,
+            narrow_columns: rendered
+                .metadata
+                .iter()
+                .filter_map(|entry| entry["narrow"].as_str())
+                .map(str::to_string)
+                .collect(),
         })
     }
 

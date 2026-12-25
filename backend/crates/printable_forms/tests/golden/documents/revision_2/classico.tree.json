@@ -152,13 +152,28 @@
     {
       "label": [
         [
-          "VENDEDOR",
+          [
+            [
+              "VENDEDOR",
+              0
+            ]
+          ],
           0
         ]
       ],
       "caption": [
         [
-          "Pessoa Fictícia",
+          [
+            [
+              "Pessoa",
+              0
+            ],
+            " ",
+            [
+              "Fictícia",
+              1
+            ]
+          ],
           0
         ]
       ]
@@ -166,7 +181,12 @@
     {
       "label": [
         [
-          "COMPRADORA",
+          [
+            [
+              "COMPRADORA",
+              0
+            ]
+          ],
           0
         ]
       ],

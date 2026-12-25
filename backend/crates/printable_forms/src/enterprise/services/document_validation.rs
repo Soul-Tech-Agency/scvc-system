@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::{
     Chip, DataSource, DocumentDefinition, FreeFieldId, FreeFieldType, Inline, PartnerRole,
     PlainInline, plain_text_chars,
@@ -35,6 +36,7 @@ pub const ACCENT_TOO_LIGHT: &str =
 pub const IMAGE_NOT_FOUND: &str = "Imagem não encontrada. Envie a imagem de novo.";
 pub const HEADER_TITLE_EMPTY: &str = "Escreva o título do cabeçalho.";
 pub const HEADER_LOGO_EMPTY: &str = "Escolha o logotipo do cabeçalho.";
+const REMOVED_FIELD: &str = "este campo";
 const MIN_ACCENT_CONTRAST: f64 = 4.5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +59,27 @@ pub fn unprintable_offset(text: &str, covers: &dyn Fn(&str) -> Option<usize>) ->
         (Some(control), Some(uncovered)) => Some(control.min(uncovered)),
         (control, uncovered) => control.or(uncovered),
     }
+}
+
+pub fn narrow_columns(definition: &DocumentDefinition, paths: &[String]) -> Vec<PathMessage> {
+    definition
+        .chips()
+        .into_iter()
+        .filter(|(path, _)| paths.contains(path))
+        .map(|(path, chip)| {
+            let label = match chip {
+                Chip::Variable(key) => DocumentCatalog::CURRENT
+                    .variable(key)
+                    .map(|variable| variable.label),
+                Chip::FreeField(id) => definition.free_field(id).map(|field| field.label.as_str()),
+            };
+            let label = label.unwrap_or(REMOVED_FIELD);
+            PathMessage::new(
+                path,
+                format!("Coluna estreita demais para {label}. Aumente a largura."),
+            )
+        })
+        .collect()
 }
 
 pub fn check_level_one(

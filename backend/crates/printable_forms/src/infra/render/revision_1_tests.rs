@@ -772,6 +772,7 @@ async fn one_changed_value_in_the_program_changes_the_output() {
             &PreviewPages {
                 pages: rendered.svg_pages,
                 page_count: rendered.page_count,
+                narrow_columns: Vec::new(),
             },
         );
         assert_eq!(pinned.ends_with(&lines), from == to, "{to}");

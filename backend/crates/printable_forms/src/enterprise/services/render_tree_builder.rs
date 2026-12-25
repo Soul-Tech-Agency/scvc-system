@@ -1,9 +1,12 @@
-use crate::enterprise::value_objects::designed_tree::{DesignedBlock, DesignedTree, DocumentTree};
+use super::widest_value::{widest_of_free_field, widest_of_variable};
+use crate::enterprise::value_objects::designed_tree::{
+    DesignedBlock, DesignedTable, DesignedTree, DocumentTree, WidestValue,
+};
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::{
     BodyBlock, DOCUMENT_FORMAT, DocumentDefinition, FreeFieldId, Inline, Marks, PlainInline,
 };
-use crate::enterprise::value_objects::document_design::DocumentDesign;
+use crate::enterprise::value_objects::document_design::{DocumentDesign, TableBlock};
 use crate::enterprise::value_objects::document_values::DocumentValues;
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::{
@@ -154,16 +157,51 @@ impl Builder<'_> {
         })
     }
 
-    fn designed_block(&self, block: &BodyBlock) -> DesignedBlock {
+    fn widest_values(&self, index: usize, table: &TableBlock) -> Vec<WidestValue> {
+        let mut widest = Vec::new();
+        for (r, row) in table.rows.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                for (j, node) in cell.iter().enumerate() {
+                    let (text, marks) = match node {
+                        Inline::Variable { key, marks } => (widest_of_variable(*key), marks),
+                        Inline::FreeField { id, marks } => {
+                            let field = self.definition.free_field(id);
+                            let text =
+                                field.and_then(|field| widest_of_free_field(field.field_type));
+                            (text, marks)
+                        }
+                        Inline::Text { .. } | Inline::LineBreak => continue,
+                    };
+                    widest.extend(text.map(|text| WidestValue {
+                        path: format!("body.{index}.rows.{r}.{c}.content.{j}"),
+                        column: c,
+                        text,
+                        bold: marks.bold || (table.header_row && r == 0),
+                        italic: marks.italic,
+                    }));
+                }
+            }
+        }
+        widest
+    }
+
+    fn designed_block(&self, index: usize, block: &BodyBlock) -> DesignedBlock {
         match (self.block(block), block) {
             (Some(text), _) => DesignedBlock::Text(text),
-            (None, BodyBlock::Table(table)) => DesignedBlock::Table {
+            (None, BodyBlock::Table(table)) => DesignedBlock::Table(DesignedTable {
+                look: table.look,
+                header_row: table.header_row,
+                columns: table.columns.clone(),
+                widest: match self.values {
+                    RenderValues::Bracketed => self.widest_values(index, table),
+                    RenderValues::Resolved(_) => Vec::new(),
+                },
                 rows: table
                     .rows
                     .iter()
                     .map(|row| row.iter().map(|cell| self.inline(cell)).collect())
                     .collect(),
-            },
+            }),
             (None, _) => DesignedBlock::Image,
         }
     }
@@ -201,7 +239,8 @@ fn build_designed_tree(
     let blocks = definition
         .body
         .iter()
-        .map(|block| builder.designed_block(block))
+        .enumerate()
+        .map(|(index, block)| builder.designed_block(index, block))
         .collect();
     DesignedTree::bound(design, blocks, builder.signatures())
 }
@@ -232,6 +271,7 @@ mod tests {
     use crate::enterprise::services::fixtures::*;
     use crate::enterprise::services::free_values::CheckedFreeValues;
     use crate::enterprise::value_objects::document_definition::{Align, DataSource, FreeFieldType};
+    use crate::enterprise::value_objects::document_design::{TableColumn, TableLook};
     use crate::enterprise::value_objects::document_values::FreeValue;
     use crate::enterprise::value_objects::print_sources::{ContractPrint, RecordPrint};
     use crate::enterprise::value_objects::template_limits::TemplateLimits;
@@ -506,14 +546,30 @@ mod tests {
         };
         assert_eq!(tree.blocks().len(), ac_72().body.len());
 
-        let table_and_header = build_document_tree(&designed(), RenderValues::Bracketed);
-        assert_eq!(table_and_header.cut_reason(), Some(CutReason::NotDrawnYet));
-        let DocumentTree::Designed(tree) = table_and_header.tree() else {
+        let image_and_header = build_document_tree(&designed(), RenderValues::Bracketed);
+        assert_eq!(image_and_header.cut_reason(), Some(CutReason::NotDrawnYet));
+        let DocumentTree::Designed(tree) = image_and_header.tree() else {
             panic!("the first layout");
         };
         assert_eq!(
             tree.blocks()[1],
-            DesignedBlock::Table {
+            DesignedBlock::Table(DesignedTable {
+                look: TableLook::Bands,
+                header_row: true,
+                columns: vec![
+                    TableColumn {
+                        width: 1,
+                        align: Align::Left
+                    };
+                    2
+                ],
+                widest: vec![WidestValue {
+                    path: "body.1.rows.1.1.content.0".to_string(),
+                    column: 1,
+                    text: "WW.WWW.WWW/WWWW-00".to_string(),
+                    bold: false,
+                    italic: false,
+                }],
                 rows: vec![
                     vec![
                         vec![plain("Vendedor", false)],
@@ -524,7 +580,7 @@ mod tests {
                         vec![plain("[Vendedor › CPF/CNPJ]", true)],
                     ],
                 ]
-            }
+            })
         );
     }
 

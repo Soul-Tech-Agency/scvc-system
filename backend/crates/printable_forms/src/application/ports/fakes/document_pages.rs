@@ -11,6 +11,7 @@ use crate::enterprise::value_objects::render_tree::RenderTree;
 pub struct FakeDocumentPages {
     page_count: Mutex<Option<usize>>,
     failure: Mutex<Option<PagesFailure>>,
+    narrow_columns: Vec<String>,
     rendered: Mutex<Vec<DocumentTree>>,
 }
 
@@ -19,6 +20,13 @@ impl FakeDocumentPages {
         let pages = FakeDocumentPages::default();
         *pages.page_count.lock().unwrap() = Some(page_count);
         pages
+    }
+
+    pub fn with_narrow_columns(paths: &[&str]) -> Self {
+        FakeDocumentPages {
+            narrow_columns: paths.iter().map(ToString::to_string).collect(),
+            ..FakeDocumentPages::default()
+        }
     }
 
     pub fn failing(failure: PagesFailure) -> Self {
@@ -57,6 +65,7 @@ impl DocumentPages for FakeDocumentPages {
                 .map(|page| format!("<svg>{page}</svg>"))
                 .collect(),
             page_count,
+            narrow_columns: self.narrow_columns.clone(),
         })
     }
 }

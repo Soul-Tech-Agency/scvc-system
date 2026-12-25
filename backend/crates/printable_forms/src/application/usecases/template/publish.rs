@@ -16,7 +16,7 @@ use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
 use crate::application::usecases::template::save_draft::not_a_document;
-use crate::enterprise::services::document_validation::TOO_MANY_PAGES_ON_PUBLISH;
+use crate::enterprise::services::document_validation::{TOO_MANY_PAGES_ON_PUBLISH, narrow_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -104,6 +104,7 @@ impl PublishTemplateUseCase {
                 if pages.page_count > revision.limits().pages as usize {
                     add_too_long(&mut details);
                 }
+                details.extend(narrow_columns(&definition, &pages.narrow_columns));
             }
         }
         if !details.is_empty() {
@@ -219,6 +220,36 @@ mod tests {
         assert_eq!((version.number, version.layout_revision), (1, Some(1)));
         assert!(published.state.draft.is_none());
         assert_eq!(repository.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_column_too_narrow_for_its_field_is_answered_with_the_field_name() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, ac_72())],
+            false,
+        );
+        let (usecase, _) = usecase(
+            &repository,
+            FakeDocumentPages::with_narrow_columns(&["body.3.content.1"]),
+            CompanyKind::Farm,
+        );
+        let details = refusal(
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+        );
+        assert_eq!(
+            details,
+            [(
+                "body.3.content.1".to_string(),
+                "Coluna estreita demais para Produto. Aumente a largura.".to_string()
+            )]
+        );
+        assert!(repository.state(id).unwrap().published.is_none());
     }
 
     #[tokio::test]

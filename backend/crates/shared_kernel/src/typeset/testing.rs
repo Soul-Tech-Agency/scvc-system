@@ -25,22 +25,45 @@ pub fn render_png(job: Job, pixel_per_pt: f64) -> Result<Vec<Vec<u8>>, TypesetEr
     pages
 }
 
-pub fn page_texts(job: Job) -> Result<Vec<String>, TypesetError> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSpan {
+    pub top: f64,
+    pub left: f64,
+    pub right: f64,
+    pub text: String,
+}
+
+pub fn page_spans(job: Job) -> Result<Vec<Vec<TextSpan>>, TypesetError> {
     let document = compile_document(&job)?;
-    let texts = document
+    let spans = document
         .pages()
         .iter()
         .map(|page| {
             let mut runs = Vec::new();
             collect_runs(&page.frame, 0.0, 0.0, &mut runs);
-            join_lines(runs)
+            runs
         })
         .collect();
     typst::comemo::evict(EVICT_MAX_AGE);
-    Ok(texts)
+    Ok(spans)
 }
 
-fn collect_runs(frame: &Frame, x: f64, y: f64, runs: &mut Vec<(f64, f64, String)>) {
+pub fn page_texts(job: Job) -> Result<Vec<String>, TypesetError> {
+    let pages = page_spans(job)?;
+    Ok(pages
+        .into_iter()
+        .map(|spans| {
+            join_lines(
+                spans
+                    .into_iter()
+                    .map(|span| (span.top, span.left, span.text))
+                    .collect(),
+            )
+        })
+        .collect())
+}
+
+fn collect_runs(frame: &Frame, x: f64, y: f64, runs: &mut Vec<TextSpan>) {
     for (point, item) in frame.items() {
         let left = x + point.x.to_pt();
         let top = y + point.y.to_pt();
@@ -51,7 +74,12 @@ fn collect_runs(frame: &Frame, x: f64, y: f64, runs: &mut Vec<(f64, f64, String)
                 top + group.transform.ty.to_pt(),
                 runs,
             ),
-            FrameItem::Text(text) => runs.push((top, left, text.text.to_string())),
+            FrameItem::Text(text) => runs.push(TextSpan {
+                top,
+                left,
+                right: left + text.width().to_pt(),
+                text: text.text.to_string(),
+            }),
             _ => {}
         }
     }

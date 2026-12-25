@@ -4,7 +4,7 @@ use std::time::Duration;
 use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use shared_kernel::typeset::testing::page_texts;
+use shared_kernel::typeset::testing::{TextSpan, page_spans, page_texts};
 use shared_kernel::typeset::{DEFAULT_CONCURRENCY, Rendered, Typesetter, assert_program_is_safe};
 use uuid::Uuid;
 
@@ -18,11 +18,18 @@ use crate::application::definition::json::{
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::{
-    Align, BodyBlock, DocumentDefinition, HeadingLevel, Inline, Marks, PlainInline, SignatureLine,
+    Align, BodyBlock, DocumentDefinition, HeadingLevel, Inline, ListStyle, Marks, PlainInline,
+    SignatureLine,
 };
 use crate::enterprise::value_objects::document_design::{
-    DocumentDesign, SectionLook, Spacing, StylePreset,
+    DocumentDesign, DocumentFont, SectionLook, Spacing, StylePreset, TableBlock, TableColumn,
+    TableLook,
 };
+use crate::enterprise::value_objects::variable_key::VariableKey;
+
+const LEFT_EDGE: f64 = 25.0 / 25.4 * 72.0;
+const RIGHT_EDGE: f64 = 185.0 / 25.4 * 72.0;
+const NAME: &str = "Maria Aparecida ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGH de Souza e Silva Comércio de Grãos Fictício Limitada";
 
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/documents")
@@ -367,6 +374,282 @@ async fn more_pages_than_the_revision_admits_are_too_long() {
         panic!("issued");
     };
     assert!(page_count > limit, "{page_count}");
+}
+
+fn table(look: TableLook, widths: &[u32], rows: Vec<Vec<Vec<Inline>>>) -> TableBlock {
+    TableBlock {
+        look,
+        header_row: true,
+        columns: widths
+            .iter()
+            .map(|width| TableColumn {
+                width: *width,
+                align: Align::Left,
+            })
+            .collect(),
+        rows,
+    }
+}
+
+fn cells(values: &[&str]) -> Vec<Vec<Inline>> {
+    values.iter().map(|value| vec![text(value)]).collect()
+}
+
+fn squeezed(spans: &[TextSpan]) -> String {
+    let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+    text.split_whitespace().collect()
+}
+
+fn spans(definition: &DocumentDefinition) -> Vec<Vec<TextSpan>> {
+    page_spans(document_job(&tree(definition), "Nº 0001", false)).unwrap()
+}
+
+#[test]
+fn the_header_row_is_repeated_on_every_page_in_every_look() {
+    for look in TableLook::ALL {
+        let mut rows = vec![cells(&["Item", "Informação"])];
+        rows.extend((0..60).map(|index| cells(&[&format!("Linha {index}"), "Valor da linha"])));
+        let definition = styled(vec![BodyBlock::Table(table(*look, &[1, 2], rows))], |_| {});
+        let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+        assert!(pages.len() > 1, "{look:?}");
+        for page in &pages {
+            assert!(
+                page.starts_with("Item Informação\nLinha "),
+                "{look:?}\n{page}"
+            );
+        }
+        for index in 0..60 {
+            let line = format!("Linha {index} Valor da linha");
+            let found = pages.iter().flat_map(|page| page.lines());
+            assert_eq!(
+                found.filter(|found| **found == line).count(),
+                1,
+                "{look:?} {index}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_long_word_passes_the_margins_of_the_page() {
+    for font in DocumentFont::ALL {
+        for look in TableLook::ALL {
+            let rows = vec![cells(&["Nome", NAME, "Outro"]), cells(&["a", NAME, "b"])];
+            let list = BodyBlock::List {
+                style: ListStyle::Numbered,
+                align: Align::Left,
+                items: vec![vec![text(&NAME.replace(' ', "").repeat(2))]],
+            };
+            let line = SignatureLine {
+                label: vec![PlainInline::Text("VENDEDORA".repeat(4))],
+                caption: vec![PlainInline::Text(NAME.to_string())],
+            };
+            let definition = DocumentDefinition {
+                signatures: Some(vec![line; 4]),
+                ..styled(
+                    vec![
+                        title(&NAME.replace(' ', "")),
+                        paragraph(&NAME.replace(' ', "")),
+                        list,
+                        BodyBlock::Table(table(*look, &[2, 1, 2], rows)),
+                    ],
+                    |design| {
+                        design.style = StylePreset::Campo.style();
+                        design.style.font = *font;
+                    },
+                )
+            };
+            for span in spans(&definition).iter().flatten() {
+                assert!(
+                    span.left > LEFT_EDGE - 0.1 && span.right < RIGHT_EDGE + 0.1,
+                    "{font:?} {look:?} {span:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_word_wraps_inside_a_narrow_cell_with_every_character() {
+    for font in DocumentFont::ALL {
+        let rows = vec![cells(&["a", NAME, "b"])];
+        let block = TableBlock {
+            header_row: false,
+            ..table(TableLook::Grid, &[2, 1, 2], rows)
+        };
+        let definition = styled(vec![BodyBlock::Table(block)], |design| {
+            design.style.font = *font;
+        });
+        let page = spans(&definition).remove(0);
+        let last_cell = page.iter().find(|span| span.text == "b").unwrap().left;
+        let column = LEFT_EDGE + (RIGHT_EDGE - LEFT_EDGE) * 2.0 / 5.0;
+        let name: Vec<TextSpan> = page
+            .into_iter()
+            .filter(|span| span.left > column && span.left < last_cell - 0.1 && span.top < 700.0)
+            .collect();
+        assert!(name.iter().all(|span| span.right < last_cell), "{font:?}");
+        assert_eq!(squeezed(&name), NAME.replace(' ', ""), "{font:?}");
+    }
+}
+
+#[test]
+fn ordinary_values_come_out_as_they_were_typed_in_a_paragraph_and_in_a_cell() {
+    let values = [
+        "Maria Aparecida de Souza",
+        "529.982.247-25",
+        "12.345.678/0001-95",
+        "Rua das Flores, 120, Centro",
+        "R$ 99.999,00",
+    ];
+    for font in DocumentFont::ALL {
+        for value in values {
+            let rows = vec![cells(&["Campo", "Valor"]), cells(&["x", value])];
+            let definition = styled(
+                vec![
+                    paragraph(value),
+                    BodyBlock::Table(table(TableLook::Lines, &[1, 1], rows)),
+                ],
+                |design| design.style.font = *font,
+            );
+            let text = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+            assert_eq!(text[0].matches(value).count(), 2, "{font:?}\n{}", text[0]);
+            assert!(!text[0].contains('\u{200b}'));
+        }
+    }
+}
+
+#[test]
+fn a_row_that_fits_on_a_page_is_never_split() {
+    let tall = |index: usize| {
+        let lines = (0..6).flat_map(|line| [text(&format!("r{index}l{line}")), Inline::LineBreak]);
+        vec![vec![text(&format!("Linha {index}"))], lines.collect()]
+    };
+    let mut rows = vec![cells(&["Item", "Informação"])];
+    rows.extend((0..30).map(tall));
+    let definition = styled(
+        vec![BodyBlock::Table(table(TableLook::Bands, &[1, 1], rows))],
+        |_| {},
+    );
+    let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+    assert!(pages.len() > 2);
+    for index in 0..30 {
+        let found = pages
+            .iter()
+            .filter(|page| (0..6).any(|line| page.contains(&format!("r{index}l{line}"))));
+        assert_eq!(found.count(), 1, "row {index}");
+    }
+}
+
+#[test]
+fn a_row_taller_than_a_page_continues_on_the_next_one() {
+    let tall = (0..120).flat_map(|line| [text(&format!("linha{line}.")), Inline::LineBreak]);
+    let rows = vec![
+        cells(&["Item", "Informação"]),
+        vec![vec![text("Itens")], tall.collect()],
+        cells(&["Depois", "Fim"]),
+    ];
+    let definition = styled(
+        vec![BodyBlock::Table(table(TableLook::Grid, &[1, 2], rows))],
+        |_| {},
+    );
+    let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+    assert!(pages.len() > 2, "{}", pages.len());
+    let printed = pages.concat();
+    for line in 0..120 {
+        assert!(printed.contains(&format!("linha{line}.")), "{line}");
+    }
+    assert!(pages.last().unwrap().contains("Depois Fim"));
+}
+
+#[tokio::test]
+async fn the_preview_names_the_fields_whose_widest_value_does_not_fit_the_column() {
+    let variable = |key| {
+        vec![Inline::Variable {
+            key,
+            marks: Marks::default(),
+        }]
+    };
+    let narrow = |widths: &'static [u32]| {
+        let mut row = vec![
+            variable(VariableKey::CompanyDocument),
+            variable(VariableKey::DateToday),
+            variable(VariableKey::CompanyName),
+        ];
+        row.extend(vec![Vec::new(); widths.len() - row.len()]);
+        let rows = vec![vec![Vec::new(); widths.len()], row];
+        styled(
+            vec![
+                title("Quadro"),
+                BodyBlock::Table(table(TableLook::Lines, widths, rows)),
+            ],
+            |_| {},
+        )
+    };
+    let renderer = DocumentRenderer::new(typesetter());
+    for (widths, expected) in [
+        (&[2_u32, 1, 1][..], &[][..]),
+        (&[1, 1, 1, 1, 1], &["body.1.rows.1.0.content.0"]),
+        (
+            &[1, 1, 1, 1, 1, 12],
+            &["body.1.rows.1.0.content.0", "body.1.rows.1.1.content.0"],
+        ),
+    ] {
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Preview)
+            .await
+            .unwrap();
+        let preview = renderer
+            .preview(permit, &tree(&narrow(widths)), "Nº ____")
+            .await
+            .unwrap();
+        assert_eq!(preview.narrow_columns, expected, "{widths:?}");
+    }
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_cases_of_tables_and_long_words_render_under_the_compile_cap() {
+    let grid = |rows: usize, columns: usize, value: &str| {
+        BodyBlock::Table(TableBlock {
+            header_row: true,
+            ..table(
+                TableLook::Grid,
+                &vec![1; columns],
+                vec![vec![vec![text(value)]; columns]; rows],
+            )
+        })
+    };
+    for (name, body) in [
+        (
+            "400 cells",
+            vec![grid(33, 6, "palavra comum em uma célula"); 2],
+        ),
+        ("400 long words", vec![grid(33, 6, &"W".repeat(75)); 2]),
+        ("one word", vec![paragraph(&"W".repeat(59_000))]),
+        (
+            "many long words",
+            vec![paragraph(&format!("{} ", "W".repeat(480)).repeat(120))],
+        ),
+        (
+            "many texts of one long word",
+            vec![paragraph(&"W".repeat(480)); 105],
+        ),
+        (
+            "many ordinary words",
+            vec![paragraph(&"desenvolvimentista ".repeat(3_100))],
+        ),
+    ] {
+        let tree = tree(&with_section(body, SectionLook::Boxed));
+        let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Preview)
+            .await
+            .unwrap();
+        let started = std::time::Instant::now();
+        let preview = renderer.preview(permit, &tree, "Nº ____").await;
+        println!("{name}: {:?}", started.elapsed());
+        assert!(preview.is_ok(), "{name}: {preview:?}");
+    }
 }
 
 #[tokio::test]
