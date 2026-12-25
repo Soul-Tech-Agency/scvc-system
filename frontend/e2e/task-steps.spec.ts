@@ -24,8 +24,12 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
     },
     "PATCH /tasks/*/steps/*": (request) => {
       const body = request.postDataJSON() as { position?: number; done?: boolean };
-      const last = steps[steps.length - 1];
-      steps = body.position ? [last, ...steps.slice(0, -1)] : steps.map((step) => (step === last ? aStep(step.text, true) : step));
+      const id = decodeURIComponent(new URL(request.url()).pathname.split("/").at(-1) ?? "");
+      const others = steps.filter((step) => step.id !== id);
+      const own = steps.filter((step) => step.id === id);
+      steps = body.position
+        ? [...others.slice(0, body.position - 1), ...own, ...others.slice(body.position - 1)]
+        : steps.map((step) => (step.id === id ? aStep(step.text, body.done) : step));
       return answer();
     },
   });
@@ -50,6 +54,6 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
   expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Comprar");
+  await expect(page.getByRole("checkbox").nth(1)).toHaveAccessibleName("Comprar");
   await expect(page.getByRole("button", { name: "Ações do passo Comprar" })).toBeFocused();
 });

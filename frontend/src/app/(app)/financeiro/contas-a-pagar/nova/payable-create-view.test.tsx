@@ -258,13 +258,13 @@ describe("PayableCreateView", () => {
   });
 
   const STALE = "Atualize o pedido e tente de novo.";
-  const refusing = (now: PurchaseRequest) => {
+  const refusing = (now: PurchaseRequest, reread = () => serveRequest(now)) => {
     const answers = [
       () => HttpResponse.json(errorJson("purchase_request_changed", STALE), { status: 422 }),
       () => HttpResponse.json({ data: aTitle() }, { status: 201 }),
     ];
     return setup(() => {
-      serveRequest(now);
+      reread();
       return (answers.shift() as () => Response)();
     });
   };
@@ -282,6 +282,24 @@ describe("PayableCreateView", () => {
     await userEvent.click(submit());
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${REQUEST}?despesa=lancada`));
     expect(bodies).toMatchObject([{ purchase_request_version: bought().version }, { purchase_request_version: 9 }]);
+  });
+
+  it("sends no version once the request can no longer be read, so the next press goes through", async () => {
+    serveRequest(bought());
+    const bodies = refusing(bought(), () =>
+      server.use(
+        mswHttp.get(`${API_URL}/purchase-requests/request-20`, () =>
+          HttpResponse.json(errorJson("forbidden", "Você não tem permissão para esta ação."), { status: 403 }),
+        ),
+      ),
+    );
+    open();
+    await fill();
+    await userEvent.click(submit());
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await userEvent.click(submit());
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies).toMatchObject([{ purchase_request_version: bought().version }, { purchase_request_version: null }]);
   });
 
   it("shows the purchase the page had not seen when the API says it changed", async () => {

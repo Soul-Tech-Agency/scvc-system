@@ -29,7 +29,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
 - **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
-- **Steps** are checkboxes; the new step field keeps the focus after "Adicionar".
+- **Steps** are checkboxes; the new step field keeps the focus after "Adicionar". A rename or a move sends what the screen showed; when it changed meanwhile, nothing is saved, the API's message shows and the list is read again. Who may put the steps in order keeps the block after removing the last one.
 - **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
 - **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending gets no answer, the block reloads before the form can be sent again.
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
@@ -68,6 +68,8 @@ Approved by the user with the design. What is not here already exists in the sys
 | Já preenchido com a cotação escolhida. | Lançar despesa | Aviso no alto do formulário |
 | Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |
 | Falta 1 passo. / Faltam {n} passos. | Concluir | Aviso, não impede |
+| Não foi possível saber quantos passos faltam. · Tentar de novo | Concluir | A leitura dos passos falhou; não impede |
+| Passo {n} de {total} | Passos | Só para o leitor de tela, depois de mover um passo |
 | O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
 | Verificando se esta tarefa tem pedido de compra aberto… | Concluir e Cancelar | Enquanto lê os pedidos abertos |
 | Não foi possível saber se esta tarefa tem pedido de compra aberto. · Tentar de novo | Concluir e Cancelar | A leitura falhou; não impede. Quem não pode ver os pedidos não vê aviso |

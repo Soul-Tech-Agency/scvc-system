@@ -19,6 +19,11 @@ function toSteps({ data }: TaskStepListBody): TaskStep[] {
   return data.map((step) => ({ ...step, done_by: step.done_by ? responsibleSchema.parse(step.done_by) : null }));
 }
 
+function moved(steps: TaskStep[], id: string, position: number): TaskStep[] {
+  const others = steps.filter((step) => step.id !== id);
+  return [...others.slice(0, position - 1), ...steps.filter((step) => step.id === id), ...others.slice(position - 1)];
+}
+
 async function fetchTaskSteps(taskId: string, signal: AbortSignal): Promise<TaskStep[]> {
   return toSteps(dataOf(await api.GET("/tasks/{id}/steps", { params: { path: { id: taskId } }, signal })));
 }
@@ -54,11 +59,13 @@ export function useChangeSteps(taskId: string) {
     mutationFn: (change: StepChange) => changeSteps(taskId, change),
     onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey });
-      if (change.kind !== "update" || change.body.done === undefined) return;
-      const { done } = change.body;
-      queryClient.setQueryData<TaskStep[]>(queryKey, (steps) =>
-        steps?.map((step) => (step.id === change.id ? { ...step, done: done === true } : step)),
-      );
+      if (change.kind !== "update") return;
+      const { done, position } = change.body;
+      queryClient.setQueryData<TaskStep[]>(queryKey, (steps) => {
+        if (!steps) return steps;
+        if (position) return moved(steps, change.id, position);
+        return typeof done === "boolean" ? steps.map((step) => (step.id === change.id ? { ...step, done } : step)) : steps;
+      });
     },
     onSuccess: (steps) => {
       if (isLast()) queryClient.setQueryData(queryKey, steps);

@@ -5,7 +5,7 @@ import { isApiError } from "@/lib/api/api-error";
 export type ExpensePreset = {
   requestId: string;
   requestHref: string;
-  version: number;
+  version: number | null;
   reread: () => Promise<unknown>;
   notice: ReactNode;
   description: string;

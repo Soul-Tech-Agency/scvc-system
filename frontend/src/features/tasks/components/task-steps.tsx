@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Info } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useForm } from "react-hook-form";
 
@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -38,14 +38,39 @@ export const STEPS_TEXTS = {
   remove: "Remover",
   removed: "Passo removido.",
   irreversible: "Esta ação não pode ser desfeita.",
+  unknown: "Não foi possível saber quantos passos faltam.",
 };
+
+export function stepPlaceText(place: number, total: number): string {
+  return `Passo ${place} de ${total}`;
+}
 
 export function stepsLeftText(left: number): string {
   return left === 1 ? "Falta 1 passo." : `Faltam ${left} passos.`;
 }
 
 export function StepsLeft({ taskId }: { taskId: string }) {
-  const left = useTaskSteps(taskId).data?.filter((step) => !step.done).length ?? 0;
+  const steps = useTaskSteps(taskId);
+  if (!steps.data && steps.errorUpdateCount > 0) {
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <p>{STEPS_TEXTS.unknown}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="text-foreground max-sm:h-11"
+            onClick={() => void steps.refetch()}
+          >
+            Tentar de novo
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  const left = steps.data?.filter((step) => !step.done).length ?? 0;
   if (left === 0) return null;
   return (
     <Alert variant="info" role="status">
@@ -55,7 +80,7 @@ export function StepsLeft({ taskId }: { taskId: string }) {
   );
 }
 
-type Change = (change: StepChange) => Promise<unknown>;
+type Change = (change: StepChange) => Promise<TaskStep[]>;
 
 function useStepForm(text: string) {
   return useForm<StepInput, unknown, StepValues>({
@@ -112,7 +137,12 @@ function RenameForm({ step, onChange, onClose }: { step: TaskStep; onChange: Cha
       warnOnLeave={false}
       className="gap-4"
       onSubmit={async ({ text }) => {
-        if (text !== step.text) await onChange({ kind: "update", id: step.id, body: { text } });
+        try {
+          if (text !== step.text) await onChange({ kind: "update", id: step.id, body: { text, seen_text: step.text } });
+        } catch (error) {
+          if (!isApiError(error) || error.code !== "conflict") throw error;
+          notify.error(errorMessage(error));
+        }
         onClose();
       }}
     >
@@ -175,10 +205,11 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
   const [renaming, setRenaming] = useState<TaskStep | null>(null);
   const [removing, setRemoving] = useState<TaskStep | null>(null);
   const [removed, setRemoved] = useState(false);
+  const [place, setPlace] = useState("");
   const returnFocus = useReturnFocus();
   const rows = steps.data ?? [];
 
-  if (steps.data?.length === 0 && !canWork) return null;
+  if (steps.data?.length === 0 && !canWork && !canManage) return null;
 
   const run: Change = async (next) => {
     try {
@@ -188,20 +219,28 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
       throw error;
     }
   };
-  const update = (id: string, body: Extract<StepChange, { kind: "update" }>["body"]) => {
-    run({ kind: "update", id, body }).catch((error: unknown) => {
-      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
-    });
+  const showError = (error: unknown) => {
+    if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+  };
+  const move = (step: TaskStep, from: number, to: number) => {
+    setPlace("");
+    run({
+      kind: "update",
+      id: step.id,
+      body: { position: to, seen_position: from, seen_neighbour_id: rows[to - 1].id },
+    })
+      .then((list) => setPlace(stepPlaceText(list.findIndex(({ id }) => id === step.id) + 1, list.length)))
+      .catch(showError);
   };
   const entriesOf = (step: TaskStep, index: number): MenuEntry[] =>
     canManage
       ? [
           { kind: "action", label: STEPS_TEXTS.rename, onSelect: () => setRenaming(step) },
           ...(index > 0
-            ? [{ kind: "action" as const, label: STEPS_TEXTS.up, onSelect: () => update(step.id, { position: index }) }]
+            ? [{ kind: "action" as const, label: STEPS_TEXTS.up, onSelect: () => move(step, index + 1, index) }]
             : []),
           ...(index < rows.length - 1
-            ? [{ kind: "action" as const, label: STEPS_TEXTS.down, onSelect: () => update(step.id, { position: index + 2 }) }]
+            ? [{ kind: "action" as const, label: STEPS_TEXTS.down, onSelect: () => move(step, index + 1, index + 2) }]
             : []),
           {
             kind: "destructive",
@@ -224,6 +263,9 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
           {rows.length > 0 ? `${rows.filter((step) => step.done).length} de ${rows.length}` : null}
         </p>
       </div>
+      <p role="status" className="sr-only">
+        {place}
+      </p>
       {steps.isPending ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-3">
           <span className="sr-only">Carregando…</span>
@@ -240,7 +282,7 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
               step={step}
               canWork={canWork}
               entries={entriesOf(step, index)}
-              onTick={(done) => update(step.id, { done })}
+              onTick={(done) => void run({ kind: "update", id: step.id, body: { done } }).catch(showError)}
             />
           ))}
         </ol>

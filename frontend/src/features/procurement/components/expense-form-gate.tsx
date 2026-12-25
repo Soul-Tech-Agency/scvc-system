@@ -75,11 +75,12 @@ function presetOf(
   live: PurchaseRequest,
   kind: ExpenseKind,
   reread: () => Promise<unknown>,
+  readable: boolean,
 ): ExpensePreset {
   return {
     requestId: request.id,
     requestHref: requestHref(request.id),
-    version: live.version,
+    version: readable ? live.version : null,
     reread,
     notice: <RequestNotice request={request} live={live} kind={kind} />,
     description: expenseDescription(request),
@@ -125,11 +126,11 @@ function WithRequest({ id, kind, title, children }: { id: string; kind: ExpenseK
     const live = request.data ?? opened;
     const changed = awaitsExpense(live) && purchaseKey(live) !== purchaseKey(opened);
     return children({
-      ...presetOf(opened, live, kind, request.refetch),
+      ...presetOf(opened, live, kind, request.refetch, !forbidden),
       change: changed
         ? {
             text: purchaseText(live),
-            preset: presetOf(live, live, kind, request.refetch),
+            preset: presetOf(live, live, kind, request.refetch, !forbidden),
             kept: kept === purchaseKey(live),
             take: () => setOpened(live),
             keep: () => setKept(purchaseKey(live)),
