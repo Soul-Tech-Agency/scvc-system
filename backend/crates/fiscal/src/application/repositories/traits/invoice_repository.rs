@@ -123,6 +123,13 @@ pub trait InvoiceRepository: Send + Sync {
         series: i32,
     ) -> Result<bool, RepositoryError>;
 
+    async fn highest_issued_number(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+    ) -> Result<Option<i64>, RepositoryError>;
+
     async fn details(
         &self,
         company_id: Uuid,
