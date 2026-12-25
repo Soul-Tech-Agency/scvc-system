@@ -7,10 +7,11 @@ import { cn } from "@/lib/utils";
 import type { Card, CardValue, Catalog } from "../api/types";
 import { formatFigure, productUnitOf, type Figure } from "../lib/figure";
 import { CARD } from "../lib/texts";
-import { useIsNarrow } from "../lib/use-overflow";
+import { useWidth } from "../lib/use-overflow";
 
 const CHARACTER_WIDTH = 0.62;
 const SMALLEST_TEXT = 12;
+const LARGEST_TEXT = "1.875rem";
 const LINE_TEXT = 14;
 
 function FigureText({ figure, short }: { figure: Figure; short: boolean }) {
@@ -32,14 +33,17 @@ function widthOf({ text, isTooLarge }: Figure, fontSize: number): number {
 }
 
 function FigureNumber({ figure }: { figure: Figure }) {
-  const { ref, narrow } = useIsNarrow<HTMLParagraphElement>();
+  const { ref, width } = useWidth<HTMLParagraphElement>();
+  const needs = widthOf(figure, SMALLEST_TEXT);
+  const narrow = width !== null && width < needs;
   const shown = figure.isTooLarge ? TOO_LARGE_VALUE_TEXT : narrow ? figure.short : figure.text;
+  const fitting = width === null ? LARGEST_TEXT : `${width / (shown.length * CHARACTER_WIDTH)}px`;
   return (
     <p
       ref={ref}
       data-card-item=""
-      data-card-needs={widthOf(figure, SMALLEST_TEXT)}
-      style={{ fontSize: `clamp(${SMALLEST_TEXT}px, calc(100cqw / ${shown.length * CHARACTER_WIDTH}), 1.875rem)` }}
+      data-card-needs={needs}
+      style={{ fontSize: `clamp(${SMALLEST_TEXT}px, ${fitting}, ${LARGEST_TEXT})` }}
       className={cn("leading-9 font-semibold tabular-nums", !figure.isTooLarge && "whitespace-nowrap")}
     >
       <FigureText figure={figure} short={narrow} />
@@ -48,17 +52,18 @@ function FigureNumber({ figure }: { figure: Figure }) {
 }
 
 function FigureLine({ name, figure }: { name: string; figure: Figure }) {
-  const { ref, narrow } = useIsNarrow<HTMLLIElement>();
+  const { ref, width } = useWidth<HTMLLIElement>();
+  const needs = widthOf(figure, LINE_TEXT);
   return (
     <li
       ref={ref}
       data-card-item=""
-      data-card-needs={widthOf(figure, LINE_TEXT)}
-      className="flex w-full shrink-0 flex-wrap items-baseline justify-between gap-x-4 border-b py-2 first:pt-0 last:border-b-0 last:pb-0"
+      data-card-needs={needs}
+      className="flex w-full shrink-0 flex-wrap items-baseline justify-between gap-x-4 border-b py-2 first:pt-0 last:border-b-0"
     >
       <span className="text-sm wrap-anywhere">{name}</span>
       <span className="ml-auto font-medium whitespace-nowrap tabular-nums">
-        <FigureText figure={figure} short={narrow} />
+        <FigureText figure={figure} short={width !== null && width < needs} />
       </span>
     </li>
   );

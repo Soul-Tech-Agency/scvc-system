@@ -90,7 +90,7 @@ function readCards(page: Page) {
     sections.map((section) => {
       const { left, top, right, bottom } = section.getBoundingClientRect();
       const cutItems = [...section.querySelectorAll<HTMLElement>("[data-card-item]")].map((item) => {
-        const region = item.closest(".\\@container")!.getBoundingClientRect();
+        const region = item.closest("[data-card-content]")!.getBoundingClientRect();
         const box = item.getBoundingClientRect();
         const isInside = box.right <= region.right + 1 && box.bottom <= region.bottom + 1;
         return { isInside, isOutside: region.height < 1 || box.left >= region.right - 1, isWide: item.scrollWidth > item.clientWidth + 1 };
@@ -106,6 +106,13 @@ function readCards(page: Page) {
         bottom: Math.round(bottom),
         halfShown: cutItems.filter((item) => !item.isInside && !item.isOutside).length,
         tooWide: cutItems.filter((item) => item.isWide).length,
+        numbers: [...section.querySelectorAll<HTMLElement>("p[data-card-needs]")].map((number) => {
+          const text = number.querySelector("[aria-hidden]")?.textContent ?? number.textContent;
+          return {
+            size: Number.parseFloat(getComputedStyle(number).fontSize),
+            fits: Math.max(12, Math.min(30, number.clientWidth / (text.length * 0.62))),
+          };
+        }),
         smallest: Math.min(
           ...[...section.querySelectorAll("p, li span")].map((text) => Number.parseFloat(getComputedStyle(text).fontSize)),
         ),
@@ -123,6 +130,9 @@ function expectSound(cards: Seen, width: number) {
     expect(card.halfShown, `${card.title}: a line shown by half`).toBe(0);
     expect(card.tooWide, `${card.title}: a text wider than the card`).toBe(0);
     expect(card.offersAll, `${card.title}: what is hidden is announced`).toBe(card.hides);
+    for (const { size, fits } of card.numbers) {
+      expect(Math.abs(size - fits), `${card.title}: a number of ${size} px where ${fits} fits`).toBeLessThan(1);
+    }
     expect(card.smallest, `${card.title}: a text too small`).toBeGreaterThanOrEqual(12);
     if (width < 1024) expect(card.hides, `${card.title}: nothing hidden`).toBe(false);
     for (const other of cards.slice(index + 1)) {
@@ -170,7 +180,9 @@ test.describe("the dashboard's grid (G3a)", () => {
               expect(widthOf(title), title).toBeCloseTo(cells > 6 ? one * 2 + 16 : one, -1);
             }
           }
-          expect(await readCards(page)).toHaveLength(8);
+          await page.screenshot({ fullPage: true });
+          expectSound(await readCards(page), width);
+          expect(cards).toHaveLength(8);
           expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
           expect(await wcagViolations(page)).toEqual([]);
           expect(calls.filter((call) => /^(PUT|POST) \/dashboard/.test(call))).toEqual([]);

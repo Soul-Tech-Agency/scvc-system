@@ -91,7 +91,7 @@ The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Row
 - **Empty cells and empty rows stay as stored.** Closing the empty rows waits for the user (D-3). **Open for "Editar" (G3b):** with rows closing by themselves, one step of "Mover para baixo" shows no change until the card passes the one below, so the step should jump past that neighbour; and a series of steps is always computed from the places at its start, or the card pushes its neighbour forever.
 - **The last row is 999.** A card pushed below it, or with no place left after it, goes to the first free place from the top.
 - **Order:** the cards are in the DOM by row, then by column, so what is read and what Tab follows is what is seen, on every width.
-- **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of its own rows (at most 3), and nothing is hidden.
+- **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of 144 px, and nothing is hidden.
 - **A card with a place** makes "Organizar cards" leave the ⋯ menu: the stored order no longer moves anything.
 - A save sends the cards in reading order, with the places they came with.
 

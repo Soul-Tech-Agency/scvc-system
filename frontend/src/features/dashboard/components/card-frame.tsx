@@ -15,18 +15,15 @@ import { useOverflow } from "../lib/use-overflow";
 export const CLAMPED = { "data-card-item": "", "data-card-clamp": "", className: "lg:line-clamp-(--lines)" };
 const HALF_WIDTH = 6;
 const NARROW_WIDTH = 4;
-const TALLEST_RESERVED = 3;
 
 function linesFor(h: number): number {
   return h <= 2 ? 1 : 1 + (h - 2) * 3;
 }
 
 function placeStyle({ x, y, w, h }: Place): CSSProperties {
-  const reserved = Math.min(h, TALLEST_RESERVED);
   return {
     "--col": `${x + 1} / span ${w}`,
     "--row": `${y + 1} / span ${h}`,
-    "--reserved": `${reserved * 5 + reserved - 1}rem`,
     "--lines": linesFor(h),
     "--state-lines": linesFor(h) + 2,
   } as CSSProperties;
@@ -63,7 +60,7 @@ export function CardFrame({
       style={place ? placeStyle(place) : undefined}
       className={cn(
         "group/place min-w-0",
-        place && "max-lg:min-h-(--reserved) lg:col-(--col) lg:row-(--row) lg:min-h-0",
+        place && "max-lg:min-h-36 lg:col-(--col) lg:row-(--row) lg:min-h-0",
         place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
       )}
     >
@@ -85,9 +82,10 @@ export function CardFrame({
         </CardHeader>
         <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "opacity-60")}>
           <div
+            data-card-content=""
             className={cn(
-              "@container flex flex-col *:w-full *:shrink-0",
-              place && "lg:min-h-0 lg:flex-1 lg:flex-wrap lg:overflow-clip",
+              "flex flex-col *:w-full *:shrink-0",
+              place && "lg:min-h-0 lg:flex-wrap lg:overflow-clip",
             )}
           >
             {children}
@@ -124,7 +122,7 @@ export function CardFrame({
               <DialogHeader>
                 <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
               </DialogHeader>
-              <div className="@container flex flex-col text-sm">{children}</div>
+              <div className="flex flex-col text-sm">{children}</div>
               {action ? <div>{action}</div> : null}
             </DialogContent>
           </Dialog>

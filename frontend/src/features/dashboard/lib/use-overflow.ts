@@ -4,17 +4,17 @@ function isNarrow(number: HTMLElement): boolean {
   return number.clientWidth > 0 && number.clientWidth < Number(number.dataset.cardNeeds);
 }
 
-export function useIsNarrow<T extends HTMLElement>() {
+export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [narrow, setNarrow] = useState(false);
+  const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const number = ref.current;
-    if (!number) return;
-    const observer = new ResizeObserver(() => setNarrow(isNarrow(number)));
-    observer.observe(number);
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth || null));
+    observer.observe(element);
     return () => observer.disconnect();
-  });
-  return { ref, narrow };
+  }, []);
+  return { ref, width };
 }
 
 function isCut(section: HTMLElement): boolean {
@@ -26,7 +26,7 @@ function isCut(section: HTMLElement): boolean {
   const clamped = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")];
   return (
     needed > body.clientHeight - action ||
-    items.some((item) => item.scrollWidth > item.clientWidth) ||
+    items.some((item) => item.scrollWidth > item.clientWidth + 1) ||
     clamped.some((text) => text.scrollHeight > text.clientHeight + 1) ||
     [...body.querySelectorAll<HTMLElement>("[data-card-needs]")].some(isNarrow)
   );
