@@ -93,19 +93,8 @@ function StateBody({ card, value, catalog }: { card: Card; value: CardValue; cat
   return <StateLines icon={STATE_ICONS[value.state] ?? TriangleAlert} main={main} help={help} />;
 }
 
-function Words({
-  card,
-  value,
-  catalog,
-  cards,
-}: {
-  card: Card;
-  value: CardValue | undefined;
-  catalog?: Catalog;
-  cards?: readonly LayoutCard[];
-}) {
-  const { readout, lines } = filterWords(card, value, catalog, cards);
-  return [readout, ...lines].filter(Boolean).map((line) => (
+function Words({ lines }: { lines: readonly string[] }) {
+  return lines.map((line) => (
     <p key={line} {...CLAMPED} className={cn(CLAMPED.className, "text-sm wrap-anywhere text-muted-foreground")}>
       {line}
     </p>
@@ -208,10 +197,13 @@ export function DashboardCard({
     }
     return stateAction(shown.state, { card, canEdit, onRetry, retrying });
   };
+  const { readout, lines } = filterWords(card, value, catalog, cards);
+  const words = [readout, ...lines].filter((line) => line !== null && line !== "");
+  const isBare = place !== undefined && card.model === "number" && !mayHaveLines(card);
   const today = (
     <>
       {shown?.state === "ok" ? <CardFigure card={card} value={shown} catalog={catalog} cards={cards} /> : null}
-      <Words card={card} value={value} catalog={catalog} cards={cards} />
+      <Words lines={words} />
     </>
   );
 
@@ -235,7 +227,9 @@ export function DashboardCard({
                 </>
               ),
             }
-          : undefined
+          : isBare && shown?.state === "ok" && words.length > (units ? 0 : 1)
+            ? { always: true, content: today }
+            : undefined
       }
     >
       {isIncomplete ? (
@@ -258,7 +252,7 @@ export function DashboardCard({
         </p>
       ) : null}
       {!isIncomplete && !isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
-        <Words card={card} value={value} catalog={catalog} cards={cards} />
+        <Words lines={isBare ? words.slice(0, units ? 0 : 1) : words} />
       ) : null}
       {hasHistory && shown ? (
         <>

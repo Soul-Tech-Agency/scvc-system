@@ -25,16 +25,18 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { useCatalog } from "../api/dashboard";
 import type { ChartCard } from "../api/chart-types";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard, LayoutInput } from "../api/types";
+import { chartModel, chartModelSizes } from "../lib/chart-model";
 import { cardTitleId } from "../lib/focus-card";
 import { chartProblem, filterProblem, galleryGroups, titleProblem } from "../lib/gallery";
-import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard } from "../lib/grid/geometry";
+import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard, type Size } from "../lib/grid/geometry";
 import { cardsInPlace, firstSize, inPhoneOrder, kindOf, type CardInPlace } from "../lib/grid/placed-cards";
 import { cardsOf, changeDraft, isSameCards, isSamePlaces, placesOf, useDraft } from "../lib/grid/use-draft";
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isEditableCard, isKnownChartCard, isSameChart } from "../lib/known-chart";
 import { MAX_CARDS } from "../lib/limits";
+import { hasPastValues, numberModel, numberModelSizes } from "../lib/number-model";
 import { cardsUsing } from "../lib/references";
-import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
+import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
 import { useDraftValues } from "../lib/use-draft-values";
 import { useLeaveGuard } from "../lib/use-leave-guard";
@@ -161,7 +163,7 @@ export function EditGrid({
   });
   const opened = ordered.find(({ id }) => id === openedId);
   const openedCard = opened && isEditableCard(opened) ? opened : null;
-  const catalogQuery = useCatalog(hasGallery || openedCard !== null);
+  const catalogQuery = useCatalog(hasGallery || openedCard !== null || panel !== null);
   const isFull = ordered.length >= MAX_CARDS;
 
   const problemOf = (card: Card | ChartCard) => {
@@ -333,7 +335,7 @@ export function EditGrid({
     onSave(
       onGrid.map(({ card, x, y, w, h }) => {
         const before = stored.find(({ id }) => id === card.id);
-        const isAutomatic = isKnownChartCard(card) && !card.model && before?.kind === "chart" && Boolean(before.model);
+        const isAutomatic = isEditableCard(card) && !card.model && before && before.kind !== "unsupported" && before.model;
         return {
           ...card,
           ...(isEditableCard(card) && before?.title !== card.title ? { title: card.title.trim() } : {}),
@@ -379,7 +381,47 @@ export function EditGrid({
     event.preventDefault();
   };
 
-  const controls = ({ card, w }: PlacedCard & { card: LayoutCard }) => {
+  const modelsOf = (card: LayoutCard, place: Size) => {
+    if (isKnownChartCard(card)) return { sizes: chartModelSizes(card.ready), shown: chartModel(place, card.ready, card.model) };
+    if (!isKnownCard(card) || kindOf(card) === "harvests") return null;
+    const hasHistory = hasPastValues(card, catalog, ordered);
+    return { sizes: numberModelSizes(hasHistory), shown: numberModel(place, hasHistory, card.model) };
+  };
+
+  const chooseModel = (card: Card | ChartCard, model: string, richest: string) => {
+    change({ type: "edit", card: { ...card, model: model === richest ? undefined : model } });
+    take(card.id);
+  };
+
+  const modelField = (card: Card | ChartCard, place: Size) => {
+    const models = modelsOf(card, place);
+    if (!models) return null;
+    const fits = (least: Size) => place.w >= least.w && place.h >= least.h;
+    const richest = models.sizes.find(fits)?.model ?? models.shown;
+    return (
+      <fieldset className="flex flex-col gap-2 max-lg:hidden">
+        <legend className="mb-2 font-medium">{EDIT_GRID.model}</legend>
+        {models.sizes.map(({ model, ...least }) => (
+          <Button
+            key={model}
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={model === models.shown}
+            aria-disabled={!fits(least) || undefined}
+            className="h-auto min-h-8 flex-wrap justify-start whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:bg-secondary"
+            onClick={() => {
+              if (fits(least)) chooseModel(card, model, richest);
+            }}
+          >
+            {MODELS[model]} {fits(least) ? null : <span className="font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
+          </Button>
+        ))}
+      </fieldset>
+    );
+  };
+
+  const controls = ({ card, w, h }: PlacedCard & { card: LayoutCard }) => {
     const name = cardName(card, ordered);
     const isOpen = panel === card.id;
     const isTaken = takenId === card.id;
@@ -505,6 +547,7 @@ export function EditGrid({
                 ))}
               </div>
             </fieldset>
+            {isEditableCard(card) ? modelField(card, { w, h }) : null}
             {isEditableCard(card) ? (
               <Button
                 type="button"

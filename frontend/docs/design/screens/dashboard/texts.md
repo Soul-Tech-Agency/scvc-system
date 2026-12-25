@@ -53,6 +53,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Edit status | {título}, coluna {n}, linha {n}, {largura} por {altura} | spec |
 | Edit discard | Descartar as alterações? · O que você mudou no dashboard não será salvo. · Voltar · Descartar | the second: approve |
 | Edit, list of elements | Adicionar · Buscar número ou gráfico · Fórmula · Fechar · Nenhum número ou gráfico encontrado. · group "Compras e vendas" · "gráfico" at the right of a chart | |
+| Edit, model | Modelo · precisa de {largura} por {altura} | spec |
 | Edit, charts | Detalhes do gráfico | |
 | Edit, panel of an element | Detalhes do número | approve (suggested in place of "Filtros") |
 | Edit, choice missing | Falta escolher o produto em {título}. | the user's list in the spec |

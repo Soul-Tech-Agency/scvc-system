@@ -1,6 +1,7 @@
 import type { ChartCard, ChartColumn, ChartId, SeriesKey } from "../api/chart-types";
 import type { FigureUnit } from "../api/types";
 import type { Place } from "./grid/geometry";
+import type { ModelSize } from "./number-model";
 
 export type ChartModel = "chart_small" | "chart" | "chart_table" | "bars_top" | "bars";
 
@@ -86,15 +87,24 @@ export function columnCount({ chart, options }: ChartCard["ready"]): number {
   return definition.shape === "columns" ? (definition.columns ?? options.months ?? 0) : 0;
 }
 
-export function chartModels({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] {
+export function chartModelSizes(ready: ChartCard["ready"]): ModelSize<ChartModel>[] {
   if (CHART_DEFINITIONS[ready.chart].shape === "bars") {
-    return w >= 6 && h >= 5 ? ["bars", "bars_top"] : ["bars_top"];
+    return [
+      { model: "bars", w: 6, h: 5 },
+      { model: "bars_top", w: 4, h: 3 },
+    ];
   }
-  const models: ChartModel[] = ["chart_small"];
-  if (columnCount(ready) > MANY_COLUMNS && w < WIDTH_FOR_MANY) return models;
-  if (w >= 6 && h >= 4) models.unshift("chart");
-  if (w >= 8 && h >= 6) models.unshift("chart_table");
-  return models;
+  return [
+    { model: "chart_table", w: 8, h: 6 },
+    { model: "chart", w: columnCount(ready) > MANY_COLUMNS ? WIDTH_FOR_MANY : 6, h: 4 },
+    { model: "chart_small", w: 4, h: 3 },
+  ];
+}
+
+export function chartModels({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] {
+  const sizes = chartModelSizes(ready);
+  const models = sizes.filter((least) => w >= least.w && h >= least.h);
+  return (models.length > 0 ? models : sizes.slice(-1)).map(({ model }) => model);
 }
 
 export function chartModel(place: Size, ready: ChartCard["ready"], chosen?: string): ChartModel {

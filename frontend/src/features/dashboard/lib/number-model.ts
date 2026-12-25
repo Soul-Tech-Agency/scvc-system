@@ -4,6 +4,7 @@ import { isCardLeaf, isMetric, leavesOf } from "./leaves";
 import { catalogMetric } from "./metrics";
 import { reachedFrom } from "./references";
 
+export type ModelSize<Model> = Size & { model: Model };
 export type NumberModel = "number" | "number_details" | "number_comparison" | "number_chart";
 
 const WITH_PAST_VALUES = "finance.account_balance";
@@ -35,12 +36,22 @@ export function hasPastValues(
   );
 }
 
+export function numberModelSizes(hasHistory: boolean): ModelSize<NumberModel>[] {
+  return [
+    ...(hasHistory
+      ? [
+          { model: "number_chart", w: 6, h: 4 } as const,
+          { model: "number_comparison", w: 4, h: 3 } as const,
+        ]
+      : []),
+    { model: "number_details", w: 4, h: 2 },
+    { model: "number", w: 3, h: 2 },
+  ];
+}
+
 export function numberModels({ w, h }: Size, hasHistory: boolean): NumberModel[] {
-  const models: NumberModel[] = ["number"];
-  if (w >= 4) models.unshift("number_details");
-  if (hasHistory && w >= 4 && h >= 3) models.unshift("number_comparison");
-  if (hasHistory && w >= 6 && h >= 4) models.unshift("number_chart");
-  return models;
+  const models = numberModelSizes(hasHistory).filter((least) => w >= least.w && h >= least.h);
+  return models.length > 0 ? models.map(({ model }) => model) : ["number"];
 }
 
 export function numberModel(size: Size, hasHistory: boolean, chosen?: string): NumberModel {

@@ -118,6 +118,8 @@ export const EDIT_GRID = {
     up: "Mover para cima",
     down: "Mover para baixo",
   },
+  model: "Modelo",
+  needs: (width: number, height: number) => `precisa de ${width} por ${height}`,
   resizes: { left: "Mais estreito", right: "Mais largo", up: "Mais baixo", down: "Mais alto" },
   discardTitle: "Descartar as alterações?",
   discardDescription: "O que você mudou no dashboard não será salvo.",
