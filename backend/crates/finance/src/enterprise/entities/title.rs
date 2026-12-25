@@ -1654,4 +1654,68 @@ mod tests {
         assert_eq!(title_status(&partial, 400), partial.status().as_str());
         assert_ne!(title_status(&partial, 400), "not_charged");
     }
+
+    fn code<T: std::fmt::Debug>(result: Result<T, DomainError>) -> &'static str {
+        match result.unwrap_err() {
+            DomainError::Rule { code, .. } => code,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_installment_owed_to_a_person_keeps_its_amount_and_its_title() {
+        let mut title = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![
+                installment("2026-01-10", 9_000),
+                installment("2026-02-10", 9_000),
+            ],
+        );
+        let person = Uuid::now_v7();
+        title.reimburse(1, person, date("2026-01-10")).unwrap();
+
+        assert_eq!(title.open_amount(), 18_000);
+        assert_eq!(code(title.grow(1)), "title_has_settlements");
+        assert_eq!(code(title.shrink(1)), "title_has_settlements");
+        assert!(!title.can_adjust(-1) && !title.can_adjust(1) && title.can_adjust(0));
+        assert_eq!(
+            code(title.revalue(vec![installment("2026-01-10", 1)])),
+            "title_has_settlements"
+        );
+        assert_eq!(
+            code(title.replace_installments(vec![
+                installment("2026-01-10", 10_000),
+                installment("2026-02-10", 8_000),
+            ])),
+            "title_has_settlements"
+        );
+        title
+            .replace_installments(vec![
+                installment("2026-01-15", 9_000),
+                installment("2026-02-15", 9_000),
+            ])
+            .unwrap();
+        assert_eq!(
+            title.installments()[0].reimbursement().unwrap().partner_id,
+            person
+        );
+        assert_eq!(title.installments()[1].reimbursement(), None);
+
+        title.undo_reimbursement(1).unwrap();
+        title.grow(1).unwrap();
+    }
+
+    #[test]
+    fn a_payroll_payment_and_a_tax_guide_are_never_owed_to_a_person() {
+        for origin in [
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+        ] {
+            let mut title = title(origin, vec![installment("2026-01-10", 9_000)]);
+            assert_eq!(
+                code(title.reimburse(1, Uuid::now_v7(), date("2026-01-10"))),
+                "reimbursement_origin_excluded"
+            );
+        }
+    }
 }
