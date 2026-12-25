@@ -4,9 +4,9 @@ use super::testing::{migrate, reapply_after, revert_after};
 
 const CARDS: &str = "20261224100000";
 const UP: &str =
-    include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.up.sql");
+    include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.up.sql");
 const DOWN: &str =
-    include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.down.sql");
+    include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.down.sql");
 
 const COMPANY: &str = "00000000-0000-0000-0000-0000000000c1";
 

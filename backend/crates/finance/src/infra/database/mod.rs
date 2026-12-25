@@ -340,14 +340,14 @@ pub(crate) mod testing {
             ),
         ),
         (
-            "20261224130000",
-            include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.up.sql"),
-            include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.down.sql"),
+            "20261226100000",
+            include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.up.sql"),
+            include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.down.sql"),
         ),
         (
-            "20261224130100",
-            include_str!("../../../migrations/20261224130100_validate_credit_card_checks.up.sql"),
-            include_str!("../../../migrations/20261224130100_validate_credit_card_checks.down.sql"),
+            "20261226100100",
+            include_str!("../../../migrations/20261226100100_validate_credit_card_checks.up.sql"),
+            include_str!("../../../migrations/20261226100100_validate_credit_card_checks.down.sql"),
         ),
     ];
 
