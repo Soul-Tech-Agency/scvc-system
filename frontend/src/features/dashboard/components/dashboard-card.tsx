@@ -22,7 +22,7 @@ import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
 import { drawnMonths, HistoryLines, WholeHistory } from "./number-history";
-import { UnsupportedBody } from "./unsupported-card";
+import { STATE_TEXT, UnsupportedBody } from "./unsupported-card";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
   no_permission: Lock,
@@ -61,9 +61,9 @@ export function StateLines({
 }) {
   return (
     <>
-      <div data-card-item="" className="flex items-start gap-2">
+      <div data-card-item="" className="@container/state flex items-start gap-2">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <p data-card-clamp="" className="lg:line-clamp-(--state-lines)">
+        <p data-card-clamp="" className={STATE_TEXT}>
           {main}
         </p>
       </div>

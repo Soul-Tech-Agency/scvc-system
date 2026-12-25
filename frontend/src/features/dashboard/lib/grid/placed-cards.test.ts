@@ -59,6 +59,14 @@ describe("cardsInPlace", () => {
     ]);
   });
 
+  it.each([
+    ["a chart", { ...anUnsupportedCard(1), kind: "chart" }, [8, 3]],
+    ["a number with an unknown function", { ...titled("A"), formula: { fn: "median", args: [ONE_SEASON] } }, [4, 2]],
+    ["a card of an unknown kind", anUnsupportedCard(1), [8, 2]],
+  ])("places %s with the smallest size of its kind", (_, card, size) => {
+    expect(placesOf([card as LayoutCard])[0].slice(3)).toEqual(size);
+  });
+
   it("keeps the cells of a card that this version doesn't know", () => {
     const card = { ...anUnsupportedCard(9), grid: { x: 10, y: 1, w: 2, h: 11 } };
     expect(placesOf([titled("A"), card])).toEqual([

@@ -6,11 +6,14 @@ import type { Place } from "../lib/grid/geometry";
 import { CARD } from "../lib/texts";
 import { CardFrame } from "./card-frame";
 
+export const STATE_TEXT =
+  "min-w-0 flex-1 hyphens-auto wrap-anywhere lg:line-clamp-(--state-lines) lg:@max-[7rem]/state:line-clamp-[calc(var(--state-lines)-1)]";
+
 export function UnsupportedBody() {
   return (
-    <div data-card-item="" className="flex items-start gap-2">
+    <div data-card-item="" className="@container/state flex items-start gap-2">
       <CircleHelp aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <p data-card-clamp="" className="lg:line-clamp-(--state-lines)">
+      <p data-card-clamp="" className={STATE_TEXT}>
         {CARD.unsupported}
       </p>
     </div>

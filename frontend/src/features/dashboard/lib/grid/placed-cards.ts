@@ -13,8 +13,9 @@ export function mayHaveLines({ formula }: Pick<Card, "formula">): boolean {
 }
 
 export function kindOf(card: LayoutCard): CardKind {
-  if (!isKnownCard(card)) return "unknown";
-  return mayHaveLines(card) ? "harvests" : "number";
+  const kind: string = card.kind;
+  if (isKnownCard(card)) return mayHaveLines(card) ? "harvests" : "number";
+  return kind === "chart" || kind === "number" ? kind : "unknown";
 }
 
 export type CardInPlace = PlacedCard & { card: LayoutCard };

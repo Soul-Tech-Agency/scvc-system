@@ -36,6 +36,8 @@ const KEYS: Partial<Record<string, Direction>> = {
 };
 const SIZE_COLUMNS = COLUMNS / SIZES.length;
 
+export const SAVE_EDIT_ID = "salvar-dashboard";
+
 function handleId(cardId: string): string {
   return `card-${cardId}-mover`;
 }
@@ -245,6 +247,7 @@ export function EditGrid({
       <div className="flex flex-wrap items-center gap-2">
         <PendingButton
           type="button"
+          id={SAVE_EDIT_ID}
           size="sm"
           className="max-md:h-11"
           pending={saving}

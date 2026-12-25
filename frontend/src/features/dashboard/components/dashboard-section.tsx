@@ -47,7 +47,7 @@ import { focusElement, useNextFocus, type FindTarget } from "../lib/use-next-foc
 import { ConflictDialog } from "./conflict-dialog";
 import { DashboardGrid, DashboardGridSkeleton } from "./dashboard-grid";
 import { ADD_CARD_ID, DashboardToolbar, EDIT_GRID_ID } from "./dashboard-toolbar";
-import { EditGrid } from "./edit-grid";
+import { EditGrid, SAVE_EDIT_ID } from "./edit-grid";
 import { EmptyPanel, type EmptyPanelState } from "./empty-panel";
 import { OrganizePanel } from "./organize-panel";
 import { RemoveCardDialog } from "./remove-card-dialog";
@@ -99,6 +99,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const section = useRef<HTMLElement>(null);
   const afterDialog = useRef<FindTarget | null>(null);
+  const goesBackToEdit = useRef(false);
   const focusNext = useNextFocus();
   const findHeading: FindTarget = () => document.getElementById(HEADING_ID);
   const findMenu: FindTarget = () =>
@@ -436,8 +437,18 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           setEditError(null);
           setConflict(null);
         }}
-        onBack={conflict?.edit ? () => setConflict(null) : undefined}
-        onClosed={() => focusElement(findHeading())}
+        onBack={
+          conflict?.edit
+            ? () => {
+                goesBackToEdit.current = true;
+                setConflict(null);
+              }
+            : undefined
+        }
+        onClosed={() => {
+          focusElement(goesBackToEdit.current ? document.getElementById(SAVE_EDIT_ID) : findHeading());
+          goesBackToEdit.current = false;
+        }}
       />
     </section>
   );

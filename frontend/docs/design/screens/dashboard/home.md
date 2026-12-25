@@ -174,8 +174,8 @@ Cards · Organizando
 - **Status** (polite) after taking, each step, putting back and undoing: "{título}, coluna {n}, linha {n}, {largura} por {altura}".
 - **"Desfazer"** returns the last change, one at a time; after the first change is undone, focus goes to that card's handle.
 - **"Salvar":** one `PUT /dashboard` with every card in reading order, each with its `grid`; everything else goes as it came. Then the normal mode, with focus on "Editar".
-- **"Cancelar"** with changes, or a link to another page: `ConfirmDialog` "Descartar as alterações?". Closing the tab uses the browser's warning. Without changes, nothing is asked and nothing is written.
-- **409:** the dialog of Conflict adds "Se você recarregar, esta edição será perdida.", with "Voltar" (the edit stays on the screen) and "Recarregar". **422:** an `Alert` with the API's message. **Any other failure:** an `Alert` with "Tentar de novo", and the edit stays.
+- **"Cancelar"** with changes, a link to another page, or the company menu (another company, "Criar companhia", "Companhias removidas"): `ConfirmDialog` "Descartar as alterações?". Closing the tab uses the browser's warning. **Limit:** the browser's Back button doesn't ask, as in every form of the project, and an edit not saved is lost there. Without changes, nothing is asked and nothing is written.
+- **409:** the dialog of Conflict adds "Se você recarregar, esta edição será perdida.", with "Voltar" (the edit stays on the screen, focus on "Salvar") and "Recarregar". **422:** an `Alert` with the API's message. **Any other failure:** an `Alert` with "Tentar de novo", and the edit stays.
 - **A window that gets narrower** keeps the edit and the toolbar; the buttons of each card come back at 1024 px.
 
 ## Voltar ao dashboard pronto (reset)

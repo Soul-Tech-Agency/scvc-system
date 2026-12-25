@@ -115,7 +115,8 @@ function readCards(page: Page) {
           const text = number.querySelector("[aria-hidden]")?.textContent ?? number.textContent;
           return {
             size: Number.parseFloat(getComputedStyle(number).fontSize),
-            fits: Math.max(12, Math.min(30, number.clientWidth / (text.length * 0.62))),
+            fits: number.clientWidth / (text.length * 0.62),
+            isCut: number.scrollWidth > number.clientWidth + 1,
           };
         }),
         smallest: Math.min(
@@ -130,12 +131,14 @@ function readCards(page: Page) {
 
 type Seen = Awaited<ReturnType<typeof readCards>>;
 
-function expectSound(cards: Seen, width: number) {
+function expectSound(cards: Seen, width: number, scale = 1) {
   cards.forEach((card, index) => {
     expect(card.halfShown, `${card.title}: a line shown by half`).toBe(0);
     expect(card.tooWide, `${card.title}: a text wider than the card`).toBe(0);
     expect(card.offersAll, `${card.title}: what is hidden is announced`).toBe(card.hides);
-    for (const { size, fits } of card.numbers) {
+    for (const { size, fits: room, isCut } of card.numbers) {
+      const fits = Math.max(12, Math.min(30 * scale, room));
+      expect(isCut, `${card.title}: a number cut`).toBe(false);
       expect(Math.abs(size - fits), `${card.title}: a number of ${size} px where ${fits} fits`).toBeLessThan(1);
     }
     expect(card.smallest, `${card.title}: a text too small`).toBeGreaterThanOrEqual(12);
@@ -371,12 +374,27 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     }
   });
 
+  for (const width of [1280, 1440]) {
+    test(`cuts no number and no sentence into another at ${width} px with the text at 200%`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, PLACED);
+      await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+        return document.fonts.ready;
+      });
+      await expect(async () => expectSound(await readCards(page), width, 2)).toPass({ timeout: 5000 });
+      await page.screenshot({ fullPage: true, path: info.outputPath(`text-200-${width}.png`) });
+    });
+  }
+
   test("can be used with the text at 200%", async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await edit(page);
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
+    await expect(async () => expectSound(await readCards(page), 1440, 2)).toPass({ timeout: 5000 });
     await page.screenshot({ fullPage: true, path: info.outputPath("text-200.png") });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     for (const { title = "" } of PLACED) {

@@ -3,12 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { toast, Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { seriousAxeViolations } from "@/test/axe";
 import { resetNavigation, router } from "@/test/navigation";
+import { aCompany } from "@/test/factories";
 import { renderInCompany } from "@/test/render";
 
 import type { LayoutCard, LayoutInput } from "../api/types";
-import { aCard, anUnsupportedCard, cardId, IDS } from "../test/dashboard-factories";
+import { aChartCard } from "../test/chart-factories";
+import { aCard, anUnsupportedCard, BALANCE, cardId, IDS } from "../test/dashboard-factories";
 import { fakeDashboard, HEAVY_TEXT } from "../test/dashboard-server";
 import { DashboardPage } from "./dashboard-page";
 
@@ -161,6 +164,38 @@ describe("Editar", () => {
     expect(sent).toEqual({ ...anUnsupportedCard(3), grid: sent?.grid });
   });
 
+  it.each([
+    ["a chart", { ...aChartCard("money_in_and_out"), id: cardId(3), title: "Novo", width: 1 }, { w: 4, h: 3 }],
+    ["a function it doesn't know", { ...aCard(3, { title: "Novo" }), formula: { fn: "median", args: [BALANCE] } }, { w: 3, h: 2 }],
+  ])("saves %s without a place inside the limits of its kind", async (_, unknown, smallest) => {
+    const { fake, user } = await edit([aCard(1, { title: "Saldo" }), unknown as LayoutCard]);
+    await hold(user, "Novo", "{Shift>}{ArrowLeft}{ArrowLeft}{ArrowUp}{ArrowUp}{/Shift}{ArrowRight}{Enter}");
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    const sent = (fake.callsTo("save")[0].body as LayoutInput).cards.find(({ id }) => id === cardId(3));
+    expect(sent).toEqual({ ...unknown, grid: { x: 5, y: 0, ...smallest } });
+  });
+
+  it("drops the card when the focus leaves its handle", async () => {
+    const { user } = await edit();
+    await hold(user, "Saldo", "{ArrowDown}");
+    await user.tab();
+    expect(handle("Saldo")).toHaveAttribute("aria-pressed", "false");
+    handle("Saldo").focus();
+    await user.keyboard("{Escape}");
+    expect(button("Salvar")).toBeEnabled();
+    await user.click(button("Desfazer"));
+    expect(screen.getByText("Saldo, coluna 1, linha 1, 4 por 2")).toBeInTheDocument();
+  });
+
+  it("shows the page without permission when the API refuses the save", async () => {
+    const { fake, user } = await edit();
+    await hold(user, "Saldo", "{ArrowDown}{Enter}");
+    fake.fail("save", { status: 403, code: "forbidden", message: "Sem permissão." });
+    await user.click(button("Salvar"));
+    expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+
   it("asks before the changes are lost", async () => {
     const { fake, user } = await edit();
     await hold(user, "Saldo", "{ArrowDown}{Enter}");
@@ -188,6 +223,41 @@ describe("Editar", () => {
     expect(router.push).toHaveBeenCalledWith("/contratos");
   });
 
+  it("asks before the company is switched, only with changes", async () => {
+    fakeDashboard(OLD());
+    const [active, other] = [aCompany(), aCompany({ id: "c2", name: "Outra companhia" })];
+    const onChoose = vi.fn();
+    renderInCompany(
+      <>
+        <CompanySwitcher companies={[active, other]} active={active} onChoose={onChoose} />
+        <DashboardPage />
+      </>,
+    );
+    const user = userEvent.setup();
+    const choose = async () => {
+      await user.click(screen.getByTitle(active.name));
+      await user.click(await screen.findByRole("button", { name: /Outra companhia/ }));
+    };
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    await screen.findByRole("button", { name: "Salvar" });
+    await hold(user, "Saldo", "{ArrowDown}{Enter}");
+    await choose();
+    let dialog = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(onChoose).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    expect(button("Salvar")).toBeEnabled();
+    await choose();
+    dialog = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    await user.click(within(dialog).getByRole("button", { name: "Descartar" }));
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith(other);
+
+    await user.click(button("Cancelar"));
+    await user.click(await screen.findByRole("button", { name: "Descartar" }));
+    await screen.findByRole("button", { name: "Editar" });
+    await choose();
+    expect(onChoose).toHaveBeenCalledTimes(2);
+  });
+
   it("overwrites nothing when another tab saved first, and keeps the edit to be consulted", async () => {
     const { fake, user } = await edit();
     await hold(user, "Saldo", "{ArrowDown}{Enter}");
@@ -199,7 +269,7 @@ describe("Editar", () => {
     await user.click(within(dialog).getByRole("button", { name: "Voltar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(titles()).toContain("Saldo");
-    expect(button("Salvar")).toBeEnabled();
+    await waitFor(() => expect(button("Salvar")).toHaveFocus());
     expect(fake.dashboard.cards).toEqual(other);
 
     await user.click(button("Salvar"));

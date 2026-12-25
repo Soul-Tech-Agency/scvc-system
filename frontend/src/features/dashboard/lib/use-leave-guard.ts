@@ -1,6 +1,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { askBeforeLeaving } from "@/lib/leaving";
+
 import { useLeaveWarning } from "./use-leave-warning";
 
 function leavingAddress(event: MouseEvent): string | null {
@@ -14,7 +16,7 @@ function leavingAddress(event: MouseEvent): string | null {
 
 export function useLeaveGuard(active: boolean) {
   const router = useRouter();
-  const [address, setAddress] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ leave: () => void } | null>(null);
   useLeaveWarning(active);
 
   useEffect(() => {
@@ -24,17 +26,19 @@ export function useLeaveGuard(active: boolean) {
       if (!next) return;
       event.preventDefault();
       event.stopPropagation();
-      setAddress(next);
+      setAsked({ leave: () => router.push(next) });
     };
     document.addEventListener("click", ask, true);
-    return () => document.removeEventListener("click", ask, true);
-  }, [active]);
+    const forget = askBeforeLeaving((leave) => setAsked({ leave }));
+    return () => {
+      document.removeEventListener("click", ask, true);
+      forget();
+    };
+  }, [active, router]);
 
   return {
-    asking: address !== null,
-    stay: () => setAddress(null),
-    leave: () => {
-      if (address) router.push(address);
-    },
+    asking: asked !== null,
+    stay: () => setAsked(null),
+    leave: () => asked?.leave(),
   };
 }

@@ -18,7 +18,7 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 ```
 
 - `Card` with `CardHeader` (the title, `h3`, `text-sm font-medium`, whole below 1024 px and up to two lines on the grid, and the ⋯ `DropdownMenu`) and `CardContent`. No card inside a card, no shadow, a border (`design-system.md` 1).
-- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks to the width of its card, on one line, down to 12 px. Below that it is shortened with one decimal place ("R$ 1,2 tri", "9,9 bi", "3 mi", "182,3 mil"); the whole number stays for screen readers and in "Ver tudo". A line of a harvest does the same when its value is wider than the card.
+- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks to the width of its card, on one line, down to 12 px. Below that it is shortened with one decimal place ("R$ 1,2 tri", "9,9 bi", "3 mi", "182,3 mil"); the whole number stays for screen readers and in "Ver tudo". With larger text (200%) the short number goes on shrinking down to 12 px, and when not even that fits "…" takes its place, with "Ver tudo": a number is never cut. A line of a harvest does the same when its value is wider than the card.
 - **The filters in words** (`text-sm text-muted-foreground`, one to three short lines, from the stored formula and the catalog's names), the member's reminder of what the number is:
 
 | Filter | Words |
