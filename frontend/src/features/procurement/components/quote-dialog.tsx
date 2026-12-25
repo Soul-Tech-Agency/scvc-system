@@ -43,19 +43,21 @@ import {
 } from "../api/purchase-requests";
 import { PURCHASE_UNITS, TEXT_MAX, lowestAnnouncement, perUnit, quantityText, requestSummary } from "../lib/labels";
 import { quoteTotal } from "../lib/quote-total";
+import type { RequestChange } from "../lib/request-changes";
+import { useFrozenRequest } from "../lib/use-frozen-request";
 import { quoteSchema, type QuoteInput, type QuoteValues } from "../schemas/procurement-schemas";
-import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
+import { BACK_LABEL, CONFLICT_SHOWN, ChangedAlert, StaleAlert, useStaleError } from "./stale-alert";
 
-export type QuoteRequest = Pick<PurchaseRequest, "id" | "number" | "item" | "quantity" | "unit" | "version">;
 export type QuoteTask = { id: string; title: string };
 export type Unanswered = "saved" | "not_saved" | "unknown";
 
 const LONG_TEXT_MAX = 2000;
 
-const QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = { fallback: "toast" };
+const QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = { fallback: "toast", codes: CONFLICT_SHOWN };
 
 const FIRST_QUOTE_ERRORS: ApiErrorOptions<QuoteInput> = {
   fallback: "toast",
+  codes: CONFLICT_SHOWN,
   fields: {
     quantity: "amount",
     unit: "amount",
@@ -79,7 +81,7 @@ function typedQuantity(value: QuoteInput["quantity"]): string | null {
   return typeof value === "string" && /[1-9]/.test(value) ? value : null;
 }
 
-function defaultsOf(request: QuoteRequest | null, quote: Quote | null, task: QuoteTask | null): QuoteInput {
+function defaultsOf(request: PurchaseRequest | null, quote: Quote | null, task: QuoteTask | null): QuoteInput {
   return {
     item: request?.item ?? task?.title ?? "",
     amount: { quantity: request?.quantity ?? null, unit: request?.unit ?? null },
@@ -294,40 +296,44 @@ function newQuoteBody(values: QuoteValues) {
 }
 
 type FormProps = {
-  request: QuoteRequest | null;
+  request: PurchaseRequest | null;
   quote: Quote | null;
+  changes: readonly RequestChange[];
   marked: boolean;
   task: QuoteTask | null;
   onUnanswered?: (body: RegisterPurchaseRequestBody) => Promise<Unanswered>;
   onDone: (saved: PurchaseRequest | null, focusStore: string | null) => void;
+  onKept: (saved: PurchaseRequest) => void;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh: (keep: boolean) => void;
 };
 
-function QuoteForm({ request, quote, marked, task, onUnanswered, onDone, onClose, onRefresh }: FormProps) {
+function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone, onKept, onClose, onRefresh }: FormProps) {
   const registerRequest = useRegisterPurchaseRequest();
   const register = useRegisterQuote(request?.id ?? "");
   const update = useUpdateQuote(request?.id ?? "");
   const me = useMe();
   const canSuggest = useCan("quote:read");
-  const stale = useStaleError({ notFoundToast: true, onNotFound: onRefresh });
+  const stale = useStaleError({ notFoundToast: true, onNotFound: () => onRefresh(false), version: request?.version, keepsForm: true });
   const again = useRef(false);
   const [status, setStatus] = useState("");
-  const [version, setVersion] = useState(request?.version ?? 0);
   const [unanswered, setUnanswered] = useState<{ body: RegisterPurchaseRequestBody; message: string } | null>(null);
   const totalId = useId();
   const form = useForm<QuoteInput, unknown, QuoteValues>({
     resolver: zodResolver(quoteSchema),
     mode: "onTouched",
     defaultValues: defaultsOf(request, quote, task),
+    values: defaultsOf(request, quote, task),
+    resetOptions: { keepDirtyValues: true },
   });
   const [amount, product, service] = useWatch({ control: form.control, name: ["amount", "product_unit_price", "service_unit_price"] });
   const unit = amount.unit ? perUnit(amount.unit) : undefined;
   const priced = cents(product) > 0 || cents(service) > 0;
 
+  const requestId = request?.id;
   useEffect(() => {
-    form.setFocus(request ? "store_name" : "item");
-  }, [form, request]);
+    form.setFocus(requestId ? "store_name" : "item");
+  }, [form, requestId]);
 
   const reload = async (body: RegisterPurchaseRequestBody, error: unknown): Promise<boolean> => {
     const outcome = (await onUnanswered?.(body)) ?? "unknown";
@@ -358,14 +364,14 @@ function QuoteForm({ request, quote, marked, task, onUnanswered, onDone, onClose
   };
 
   const onSubmit = async (values: QuoteValues) => {
-    if (quote) {
+    if (request && quote) {
       const body = changesOf(quote, values);
       if (Object.keys(body).length === 0) {
         onClose();
         return;
       }
       await stale.run(async () => {
-        const saved = await update.mutateAsync({ quoteId: quote.id, body: { ...body, version } });
+        const saved = await update.mutateAsync({ quoteId: quote.id, body: { ...body, version: request.version } });
         notify.success(marked && saved.mark === null ? MARK_FELL : "Cotação corrigida.");
         onDone(saved, quote.id);
       });
@@ -378,13 +384,13 @@ function QuoteForm({ request, quote, marked, task, onUnanswered, onDone, onClose
     const keepOpen = again.current;
     again.current = false;
     await stale.run(async () => {
-      const saved = await register.mutateAsync({ ...newQuoteBody(values), version });
+      const saved = await register.mutateAsync({ ...newQuoteBody(values), version: request.version });
       if (!keepOpen) {
         notify.success(task ? "Cotação adicionada." : "Cotação registrada.");
         onDone(saved, saved.quotes?.at(-1)?.id ?? null);
         return;
       }
-      setVersion(saved.version);
+      onKept(saved);
       const lowest = lowestAnnouncement(saved.quotes ?? []);
       setStatus([`Cotação da ${values.store_name} registrada. Formulário limpo.`, lowest].filter(Boolean).join(" "));
       form.reset(defaultsOf(request, null, task));
@@ -469,7 +475,8 @@ function QuoteForm({ request, quote, marked, task, onUnanswered, onDone, onClose
       <p role="status" className="sr-only">
         {status}
       </p>
-      <StaleAlert message={stale.message} onRefresh={onRefresh} />
+      <ChangedAlert changes={changes} />
+      <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
       {unanswered ? (
         <ErrorAlert
           message={unanswered.message}
@@ -508,8 +515,8 @@ function QuoteForm({ request, quote, marked, task, onUnanswered, onDone, onClose
 }
 
 export function QuoteDialog({
-  request,
-  quote = null,
+  request: live,
+  quote: liveQuote = null,
   marked = false,
   task = null,
   open,
@@ -519,7 +526,7 @@ export function QuoteDialog({
   onRefresh,
   onCloseAutoFocus,
 }: {
-  request: QuoteRequest | null;
+  request: PurchaseRequest | null;
   quote?: Quote | null;
   marked?: boolean;
   task?: QuoteTask | null;
@@ -531,6 +538,7 @@ export function QuoteDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const { request, quote, changes, keepWithNext, adopt } = useFrozenRequest(live, liveQuote, open);
   const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -548,12 +556,15 @@ export function QuoteDialog({
           <QuoteForm
             request={request}
             quote={quote}
+            changes={changes}
             marked={marked}
             task={task}
             onUnanswered={onUnanswered}
+            onKept={adopt}
             onClose={close}
-            onRefresh={() => {
-              close();
+            onRefresh={(keep) => {
+              if (keep) keepWithNext();
+              else close();
               onRefresh();
             }}
             onDone={(saved, quoteId) => {
@@ -568,8 +579,8 @@ export function QuoteDialog({
 }
 
 export function RemoveQuoteDialog({
-  request,
-  quote,
+  request: live,
+  quote: liveQuote,
   open,
   onOpenChange,
   onRemoved,
@@ -584,6 +595,7 @@ export function RemoveQuoteDialog({
   onRefresh: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
+  const { request, quote } = useFrozenRequest(live, liveQuote, open);
   const remove = useRemoveQuote(request.id);
   const last = (request.quotes?.length ?? 0) === 1;
   return (
@@ -603,7 +615,7 @@ export function RemoveQuoteDialog({
       cancelLabel={BACK_LABEL}
       codes={["conflict", "purchase_request_choice_made", "purchase_request_bought", "purchase_request_canceled"]}
       onError={(error) => {
-        if (isApiError(error) && error.status === 404) onRefresh();
+        if (isApiError(error) && (error.status === 404 || error.code === "conflict")) onRefresh();
       }}
       onConfirm={async () => {
         if (!quote) return;

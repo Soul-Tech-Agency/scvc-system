@@ -19,25 +19,28 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useMark, type PurchaseRequest, type Quote } from "../api/purchase-requests";
 import { TEXT_MAX, cheaperText, requestSummary } from "../lib/labels";
+import type { RequestChange } from "../lib/request-changes";
+import { useFrozenRequest } from "../lib/use-frozen-request";
 import { optionalText } from "../schemas/procurement-schemas";
-import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
+import { BACK_LABEL, CONFLICT_SHOWN, ChangedAlert, StaleAlert, useStaleError } from "./stale-alert";
 
 const markSchema = z.object({ reason: optionalText });
 type MarkValues = z.input<typeof markSchema>;
 
-const API_ERRORS: ApiErrorOptions<MarkValues> = { fallback: "toast" };
+const API_ERRORS: ApiErrorOptions<MarkValues> = { fallback: "toast", codes: CONFLICT_SHOWN };
 
 type Props = {
   request: PurchaseRequest;
   quote: Quote;
+  changes: readonly RequestChange[];
   onDone?: (saved: PurchaseRequest) => void;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh: (keep: boolean) => void;
 };
 
-function MarkForm({ request, quote, onDone, onClose, onRefresh }: Props) {
+function MarkForm({ request, quote, changes, onDone, onClose, onRefresh }: Props) {
   const mark = useMark(request.id);
-  const stale = useStaleError();
+  const stale = useStaleError({ version: request.version, keepsForm: true });
   const form = useForm<MarkValues>({
     resolver: zodResolver(markSchema),
     defaultValues: { reason: request.mark?.quote_id === quote.id ? (request.mark.reason ?? "") : "" },
@@ -84,7 +87,8 @@ function MarkForm({ request, quote, onDone, onClose, onRefresh }: Props) {
         </>
       ) : null}
       <p className="text-sm text-muted-foreground">Escolher não compra nada. Dá para mudar até a compra.</p>
-      <StaleAlert message={stale.message} onRefresh={onRefresh} />
+      <ChangedAlert changes={changes} />
+      <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
           {BACK_LABEL}
@@ -98,8 +102,8 @@ function MarkForm({ request, quote, onDone, onClose, onRefresh }: Props) {
 }
 
 export function MarkDialog({
-  request,
-  quote,
+  request: live,
+  quote: liveQuote,
   open,
   onOpenChange,
   onDone,
@@ -115,6 +119,7 @@ export function MarkDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const { request, quote, changes, keepWithNext } = useFrozenRequest(live, liveQuote, open);
   const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -132,10 +137,12 @@ export function MarkDialog({
           <MarkForm
             request={request}
             quote={quote}
+            changes={changes}
             onDone={onDone}
             onClose={close}
-            onRefresh={() => {
-              close();
+            onRefresh={(keep) => {
+              if (keep) keepWithNext();
+              else close();
               onRefresh();
             }}
           />

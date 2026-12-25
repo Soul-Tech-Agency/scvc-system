@@ -35,6 +35,7 @@ import {
   type Quote,
 } from "../api/purchase-requests";
 import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
+import { useFrozenRequest } from "../lib/use-frozen-request";
 import { MESSAGES, pastDate } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
 
@@ -340,8 +341,8 @@ function BuyForm({
 }
 
 export function ChooseBuyDialog({
-  request,
-  quote = null,
+  request: live,
+  quote: liveQuote = null,
   face,
   open,
   onOpenChange,
@@ -359,6 +360,7 @@ export function ChooseBuyDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const { request, quote } = useFrozenRequest(live, liveQuote, open);
   const me = useMe();
   const close = () => onOpenChange(false);
   return (

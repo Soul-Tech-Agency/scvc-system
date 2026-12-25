@@ -19,7 +19,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const BLANK = "Este campo ficou em branco e será salvo como R$ 0,00.";
 
 function renderDialog(quote: Quote | null) {
-  renderPage(<QuoteDialog request={quoting()} quote={quote} open onOpenChange={() => {}} onRefresh={() => {}} />, {
+  renderPage(<QuoteDialog request={quoting(quote ? { quotes: [quote] } : {})} quote={quote} open onOpenChange={() => {}} onRefresh={() => {}} />, {
     membership: BUYER,
   });
 }

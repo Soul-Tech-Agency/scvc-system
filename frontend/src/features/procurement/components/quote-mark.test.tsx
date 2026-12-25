@@ -180,8 +180,15 @@ describe("the marked quote", () => {
     expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Escolher esta" }));
     expect(await dialog.findByText("Este registro foi alterado por outra pessoa.")).toBeInTheDocument();
+    serveRequest(cameras({ version: 9, quotes: CAMERA_QUOTES.map((quote) => (quote.id === "cam-b" ? { ...quote, total: 190000 } : quote)) }));
+    const recorded = servePost("mark", cameras({ version: 10 }));
     await userEvent.click(dialog.getByRole("button", { name: "Atualizar" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await dialog.findByText("O pedido mudou. O que você digitou continua aqui.")).toBeInTheDocument();
+    expect(dialog.getAllByText("R$ 1.900,00").length).toBeGreaterThan(0);
+    expect(dialog.queryByText("Este registro foi alterado por outra pessoa.")).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+    await userEvent.click(dialog.getByRole("button", { name: "Escolher esta" }));
+    await waitFor(() => expect(recorded.bodies).toEqual([{ quote_id: "cam-b", version: 9 }]));
   });
 
   it("gives no action to who only reads the prices", async () => {
