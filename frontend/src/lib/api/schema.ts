@@ -26957,7 +26957,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The credit card or the category doesn't exist in the company, or was removed (`not_found`) */
+            /** @description The credit card or the category doesn't exist in the company, or the category was removed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -26975,7 +26975,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the charge was reversed since (`idempotency_record_removed`) */
+            /** @description The card was removed (`card_removed`; `not_found` without `account:read` and `title:read`), a date before it started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the charge was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27174,7 +27174,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than what is left of the purchase (`card_refund_over_purchase`), a date before the purchase (`invalid`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
+            /** @description The card was removed (`card_removed`; `not_found` without `account:read` and `title:read`), more than what is left of the purchase (`card_refund_over_purchase`), a date before the purchase (`invalid`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

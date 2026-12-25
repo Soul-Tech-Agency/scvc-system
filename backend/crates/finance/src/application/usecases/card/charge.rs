@@ -6,7 +6,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{before_start, bill_touches, bills_of, credit_card, entry_json, shown};
+use super::{before_start, bill_touches, bills_of, card_to_enter, entry_json, shown};
 use crate::application::repositories::traits::credit_card_repository::EntryView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::transaction::transaction_json;
@@ -73,7 +73,7 @@ impl RegisterChargeUseCase {
     ) -> Result<Uuid, UseCaseError> {
         capped_money("amount", request.amount)?;
         let company_id = actor.company_id();
-        let (lock, card) = credit_card(&self.repositories, company_id, request.card_id).await?;
+        let (lock, card) = card_to_enter(&self.repositories, actor, request.card_id).await?;
         let category = self
             .repositories
             .categories

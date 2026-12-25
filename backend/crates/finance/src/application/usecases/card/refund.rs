@@ -7,7 +7,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::charge::CardEntryResponse;
-use super::{before_start, bill_touches, bills_of, credit_card, entry_json, shown};
+use super::{before_start, bill_touches, bills_of, card_to_enter, entry_json, shown};
 use crate::application::repositories::traits::credit_card_repository::{
     REFUND_OVER_PURCHASE, RefundChange,
 };
@@ -98,8 +98,9 @@ impl RegisterRefundUseCase {
     ) -> Result<Uuid, UseCaseError> {
         capped_money("amount", request.amount)?;
         let company_id = actor.company_id();
-        let (lock, card) = credit_card(&self.repositories, company_id, request.card_id).await?;
-        let refunded = self.refunded(actor, request).await?;
+        self.check_payroll(actor, request).await?;
+        let (lock, card) = card_to_enter(&self.repositories, actor, request.card_id).await?;
+        let refunded = self.refunded(company_id, request).await?;
         if request.refunded_on < card.controlled_from() {
             return Err(before_start(&card));
         }
@@ -162,12 +163,31 @@ impl RegisterRefundUseCase {
         Ok(id)
     }
 
-    async fn refunded(
+    /// Before any other answer, which could tell the amount or the card of a payroll expense.
+    async fn check_payroll(
         &self,
         actor: &Actor,
         request: &RegisterRefundRequest,
+    ) -> Result<(), UseCaseError> {
+        let Some(entry_id) = request.entry_id.filter(|_| !sees_payroll(actor)) else {
+            return Ok(());
+        };
+        let view = self
+            .repositories
+            .credit_cards
+            .entry(actor.company_id(), entry_id)
+            .await?;
+        if view.is_some_and(|view| view.payroll) {
+            return Err(UseCaseError::NotFound("card_entry"));
+        }
+        Ok(())
+    }
+
+    async fn refunded(
+        &self,
+        company_id: Uuid,
+        request: &RegisterRefundRequest,
     ) -> Result<Refunded, UseCaseError> {
-        let company_id = actor.company_id();
         match (request.entry_id, request.category_id) {
             (Some(entry_id), None) => {
                 let view = self
@@ -176,7 +196,6 @@ impl RegisterRefundUseCase {
                     .entry(company_id, entry_id)
                     .await?
                     .filter(|view| view.entry.card_id == request.card_id)
-                    .filter(|view| !view.payroll || sees_payroll(actor))
                     .ok_or(UseCaseError::NotFound("card_entry"))?;
                 let origin = match (view.entry.kind, view.origin, view.entry.transaction_id) {
                     (CardEntryKind::Purchase, Some(TransactionOrigin::Settlement(id)), _) => {

@@ -1260,3 +1260,41 @@ async fn the_dashboards_charts_count_a_card_purchase_once_and_lower_its_refund(p
     assert_eq!(total, 2_000, "the purchase less the credit of the refund");
     assert_eq!(open.by_month.values().sum::<i64>(), total);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_card_takes_no_charge_and_no_refund_and_says_so_to_who_sees_it(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let category = api.category("Energia").await;
+    let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let entry = api.entry_of(&bought).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    api.pay(&bill, payment(&bank, 1_000, 1_000, "2026-02-05"))
+        .await;
+    let (status, _) = api.owner(Method::DELETE, &at("cards", &card), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let bodies = [
+        ("charges", charge_body(&category, 5, "2026-01-21")),
+        ("refunds", refund_body(&entry, 5, "2026-01-21")),
+    ];
+    let clerk: Option<&[&str]> = Some(&["transaction:create"]);
+    let reader: Option<&[&str]> = Some(&["transaction:create", "title:read"]);
+    let other = api.another_company();
+    let answer = async |api: &Api, granted: Option<&[&str]>, (route, body): &(&str, Value)| {
+        let uri = format!("{}/{route}", at("cards", &card));
+        code(api.keyed(granted, &uri, Uuid::now_v7(), body).await)
+    };
+
+    for body in &bodies {
+        assert_eq!(answer(&api, None, body).await, refused("card_removed"));
+        assert_eq!(answer(&api, reader, body).await, refused("card_removed"));
+        assert_eq!(answer(&api, clerk, body).await, not_found());
+        assert_eq!(answer(&other, None, body).await, not_found());
+    }
+
+    api.make_energy_payroll().await;
+    assert_eq!(answer(&api, reader, &bodies[1]).await, not_found());
+    assert_eq!(
+        answer(&api, None, &bodies[1]).await,
+        refused("card_removed")
+    );
+}

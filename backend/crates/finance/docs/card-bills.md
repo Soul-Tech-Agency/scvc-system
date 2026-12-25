@@ -73,7 +73,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
 | `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
 | `card_removed` | 422 | O cartão desta fatura foi removido. O pagamento não pode ser desfeito. |
-| `card_removed` | 422 | O cartão desta fatura foi removido. Nada mais muda nela. (proposed) |
+| `card_removed` | 422 | O cartão desta fatura foi removido. Nada mais muda nela. (proposed) A charge and a refund answer it only to who has `account:read` or `title:read`; the others get 404 |
 | `card_refund_over_purchase` | 422 | O reembolso passa do valor da compra. |
 | `card_purchase_has_refund` | 422 | Esta compra tem reembolso. Estorne o reembolso antes. (proposed) |
 | `card_bill_open` | 422 | Esta fatura ainda não fechou. Só o que falta de uma fatura fechada vai para a próxima. (proposed) |
