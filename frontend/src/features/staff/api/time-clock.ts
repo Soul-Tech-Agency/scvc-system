@@ -3,6 +3,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { TIMEOUT_CODE, TIMEOUT_MESSAGE, ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { addDays } from "../lib/time";
@@ -109,14 +110,23 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
 
 const PUNCH_TIMEOUT = 15_000;
 
-type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined };
+const REGISTER_PUNCH_PATH = "/time-punches";
 
-async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap): Promise<RegisteredPunch> {
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; sameTap: boolean };
+
+async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
   try {
     const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
-    return dataOf(await api.POST("/time-punches", { body, headers: companyHeaders(companyId), signal: controller.signal })).data;
+    return dataOf(
+      await api.POST(REGISTER_PUNCH_PATH, {
+        body,
+        params: { header: { "Idempotency-Key": key } },
+        headers: companyHeaders(companyId),
+        signal: controller.signal,
+      }),
+    ).data;
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
     throw error;
@@ -127,8 +137,13 @@ async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap): Promise
 
 export function useRegisterPunch() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_PUNCH_PATH);
   return useMutation({
-    mutationFn: registerPunch,
+    mutationFn: (tap: PunchOfTheTap) => {
+      const { send, renew } = keyOf(undefined, tap.companyId);
+      if (!tap.sameTap) renew();
+      return send((key) => registerPunch(tap, key));
+    },
     onSuccess: (saved, { companyId }) => {
       queryClient.setQueriesData<OwnTimeSheetBody>({ queryKey: timeKeys.ownSheets(companyId) }, (sheet) =>
         sheet ? { ...sheet, meta: { ...sheet.meta, last_punch_id: saved.id } } : sheet,
@@ -138,11 +153,29 @@ export function useRegisterPunch() {
   });
 }
 
+export function addPunchPath(employeeId: string): string {
+  return `/employees/${employeeId}/time-punches`;
+}
+
 export function useAddPunch(employeeId: string) {
-  return useTimeMutation(
-    async (body: { punched_at: string; reason: string }) =>
-      dataOf(await api.POST("/employees/{id}/time-punches", { params: { path: { id: employeeId } }, body })).data,
-  );
+  const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(addPunchPath(employeeId));
+  const refresh = () => queryClient.invalidateQueries({ queryKey: staffKeys.all });
+  return useMutation({
+    mutationFn: ({ answerLost, ...body }: { punched_at: string; reason: string; answerLost: boolean }) =>
+      send(async (key) => {
+        const result = await api.POST("/employees/{id}/time-punches", {
+          params: { path: { id: employeeId }, header: { "Idempotency-Key": key } },
+          body,
+          headers: companyHeaders(companyId),
+        });
+        return refuseUnexpectedRepeat({ punch: dataOf(result).data, alreadySaved: result.response.status === 200 }, answerLost);
+      }),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+    },
+  });
 }
 
 export function useChangePunch() {

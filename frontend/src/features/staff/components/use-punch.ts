@@ -1,7 +1,8 @@
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
-import { NETWORK_ERROR_CODE, errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { isEarlierRecordError, isLostAnswer } from "@/lib/api/register-key";
 import { minutesBetween } from "@/lib/api/server-time";
 import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
@@ -40,14 +41,13 @@ function isOffline(): boolean {
 }
 
 function isUncertain(error: unknown, offline: boolean): boolean {
-  if (!isApiError(error)) return true;
-  if (error.code === NETWORK_ERROR_CODE) return !offline;
-  return error.status >= 500;
+  if (isApiError(error) && error.status === 0) return !offline;
+  return isLostAnswer(error);
 }
 
 function failureOf(error: unknown): Result {
   if (isApiError(error) && error.code === PUNCHES_CHANGED) return { kind: "failed", title: error.message, text: "" };
-  if (isApiError(error) && error.code === NETWORK_ERROR_CODE) return { kind: "failed", title: NOT_REGISTERED, text: NETWORK_PUNCH };
+  if (isApiError(error) && error.status === 0) return { kind: "failed", title: NOT_REGISTERED, text: NETWORK_PUNCH };
   if (isApiError(error) && error.code === "not_an_employee") return { kind: "failed", title: error.message, text: "" };
   return { kind: "failed", title: NOT_REGISTERED, text: errorMessage(error) };
 }
@@ -173,10 +173,11 @@ export function usePunch(onNotAnEmployee: () => void) {
     const offline = isOffline();
     const tappedAt = Date.now();
     const earlier = unconfirmed ?? readPunchMark(ownerOf(target));
+    const sameTap = unconfirmed !== null && minutesSince(unconfirmed, tappedAt) < FIVE_MINUTES;
     setOutcome(null);
     keepPunchMark(ownerOf(target), { sentAt: tappedAt, lastPunchId, saved: null });
     try {
-      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId });
+      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, sameTap });
       keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
       settle({ kind: "registered", punch: saved });
       await readAgain(target);
@@ -186,6 +187,12 @@ export function usePunch(onNotAnEmployee: () => void) {
         else clearPunchMark(ownerOf(target));
       }
       if (isApiError(error) && isHandledByTheShell(error)) return;
+      if (isApiError(error) && isEarlierRecordError(error.code)) {
+        clearPunchMark(ownerOf(target));
+        settle(NOT_CONFIRMED);
+        await readAgain(target);
+        return;
+      }
       if (isUncertain(error, offline)) {
         const after = await readAgain(target);
         const arrived = after ? arrivedPunch(before, after, lastPunchId, Date.now() - tappedAt) : null;

@@ -308,6 +308,127 @@ describe("EmployeeHome", () => {
     expect(calls()).toBe(2);
   });
 
+  describe("the key of the punch", () => {
+    const saved = (status: number) =>
+      HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status });
+
+    function start(replies: (() => Response)[]) {
+      serveOwnEmployee(anEmployee());
+      serveSheet(aSheet({ days: [aDay("2026-10-16", [morning])] }), "2026-10-16T19:00:00Z");
+      const sent: { key: string | null; company: string | null }[] = [];
+      server.use(
+        rawHttp.post(`${API_URL}/time-punches`, ({ request }) => {
+          sent.push({ key: request.headers.get("Idempotency-Key"), company: companyOf(request) });
+          return (replies[sent.length - 1] ?? (() => saved(201)))();
+        }),
+      );
+      return sent;
+    }
+
+    async function tap() {
+      const button = await screen.findByRole("button", { name: "Registrar ponto" });
+      await screen.findByLabelText("Saída às 11:30");
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+    }
+
+    it.each([
+      ["no answer", () => HttpResponse.error(), false],
+      ["no answer and a reload", () => HttpResponse.error(), true],
+      ["a 5xx", () => HttpResponse.json(errorBody("internal", "Erro interno."), { status: 500 }), false],
+    ])("goes again in the tap that follows %s, and the saved punch shows once", async (_, lost, reload) => {
+      const sent = start([lost, () => saved(200)]);
+      const first = renderPage(<EmployeeHome />);
+      await tap();
+      await screen.findByText("Não deu para confirmar o ponto.");
+      if (reload) {
+        first.unmount();
+        renderPage(<EmployeeHome />);
+      }
+      vi.setSystemTime(new Date("2026-10-16T19:04:00Z"));
+      await tap();
+
+      expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+      expect(sent).toHaveLength(2);
+      expect(sent[0].key).toBeTruthy();
+      expect(sent[1]).toEqual(sent[0]);
+      expect(sent[0].company).toBe(activeCompany.id);
+    });
+
+    it("is another one 5 minutes after the punch that had no answer", async () => {
+      const sent = start([() => HttpResponse.error()]);
+      renderPage(<EmployeeHome />);
+      await tap();
+      await screen.findByText("Não deu para confirmar o ponto.");
+      vi.setSystemTime(new Date("2026-10-16T19:05:00Z"));
+      await tap();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].key).not.toBe(sent[0].key);
+    });
+
+    it("is another one in Registrar outro after a saved punch", async () => {
+      const sent = start([
+        () => {
+          const now = aPair("2026-10-16T19:00:00Z", null, { in_progress: true });
+          serveSheet(aSheet({ days: [aDay("2026-10-16", [morning, now])] }), "2026-10-16T19:00:30Z");
+          return saved(201);
+        },
+      ]);
+      renderPage(<EmployeeHome />);
+      await tap();
+      await screen.findByLabelText("Entrada às 16:00");
+      await tap();
+      await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Registrar outro" }));
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].key).not.toBe(sent[0].key);
+    });
+
+    it.each(["idempotency_record_removed", "idempotency_key_reused"])(
+      "asks to check the list after %s, and the next tap has another",
+      async (code) => {
+        const sent = start([
+          () => HttpResponse.error(),
+          () => HttpResponse.json(errorBody(code, "Toque em Registrar outro."), { status: 422 }),
+        ]);
+        renderPage(<EmployeeHome />);
+        await tap();
+        await screen.findByText("Não deu para confirmar o ponto.");
+        await tap();
+        await waitFor(() => expect(sent).toHaveLength(2));
+        expect(await screen.findByText("Não deu para confirmar o ponto.")).toBeInTheDocument();
+        expect(screen.queryByText(/Toque em Registrar outro/)).not.toBeInTheDocument();
+        await tap();
+
+        await screen.findByText("Ponto registrado às 16:00.");
+        expect(sent[1].key).toBe(sent[0].key);
+        expect(sent[2].key).not.toBe(sent[0].key);
+      },
+    );
+
+    it("is another one for who signs in after Sair", async () => {
+      const sent = start([() => HttpResponse.error()]);
+      const first = renderPage(
+        <>
+          <EmployeeHome />
+          <SignOut />
+        </>,
+      );
+      await tap();
+      await screen.findByText("Não deu para confirmar o ponto.");
+      await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+      first.unmount();
+      openSessionGate();
+      expect(Object.keys(window.sessionStorage).filter((name) => name.startsWith("chave_envio:"))).toEqual([]);
+
+      renderPage(<EmployeeHome />);
+      await tap();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].key).not.toBe(sent[0].key);
+    });
+  });
+
   it("sends the last punch of a list loaded after the one just confirmed", async () => {
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
