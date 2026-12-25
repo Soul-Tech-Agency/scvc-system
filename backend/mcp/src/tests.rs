@@ -34,6 +34,7 @@ mod salary_settlements;
 mod salary_settlements_qa;
 mod service_contracts;
 mod text_mask;
+mod text_search;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
@@ -308,7 +309,7 @@ async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
 
 async fn server_over(
     fake: impl FnOnce(String) -> Router,
-    offer: impl FnOnce(&mut crate::catalog::Catalog),
+    offer: impl FnOnce(&mut crate::tools::State),
 ) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -326,7 +327,7 @@ async fn server_over(
     })
     .unwrap();
     let mut state = crate::state(&config).unwrap();
-    offer(&mut state.catalog);
+    offer(&mut state);
     let router = crate::http::router(config, state, CancellationToken::new());
     tokio::spawn(async move {
         axum::serve(

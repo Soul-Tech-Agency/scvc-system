@@ -25,6 +25,7 @@ export function aPreview(overrides: Partial<NotChargedPreview> = {}): NotCharged
       kind: "receivable",
       origin: "manual",
       description: "Manutenção L200",
+      partner_id: "0c000000-0000-4000-8000-000000000041",
       partner_name: "Parceiro A",
       issued_on: "2026-11-02",
       amount: 140_500,

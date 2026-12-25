@@ -75103,6 +75103,7 @@
           "kind",
           "number",
           "status",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -75116,6 +75117,13 @@
               "null"
             ],
             "example": "004/2026"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -75272,6 +75280,7 @@
         "required": [
           "id",
           "number",
+          "partner_id",
           "partner_name",
           "product_name",
           "harvest_name",
@@ -75303,6 +75312,13 @@
               "string",
               "null"
             ]
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -85581,6 +85597,7 @@
           "kind",
           "origin",
           "description",
+          "partner_id",
           "partner_name",
           "issued_on",
           "amount",
@@ -85613,6 +85630,13 @@
           "origin": {
             "type": "string",
             "example": "manual"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -86308,6 +86332,7 @@
         "required": [
           "mark_id",
           "title_id",
+          "payee_id",
           "payee_name",
           "description",
           "last_settled_on",
@@ -86346,6 +86371,13 @@
             "type": "integer",
             "format": "int64",
             "example": 4000000
+          },
+          "payee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "payee_name": {
             "type": [
@@ -99801,6 +99833,7 @@
           "title_id",
           "title_kind",
           "title_description",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -99813,6 +99846,13 @@
             "format": "int64",
             "description": "Cents: amount + interest - discount",
             "example": 5000000
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -101680,6 +101720,7 @@
           "amount_cents",
           "origin",
           "description",
+          "partner_id",
           "partner_name",
           "counterpart_account_id",
           "counterpart_account_name",
@@ -101724,6 +101765,13 @@
             "type": "string",
             "description": "`manual`, `settlement`, `transfer` or `intercompany`",
             "example": "settlement"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -104081,6 +104129,7 @@
         "required": [
           "kind",
           "description",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -104090,6 +104139,13 @@
           "kind": {
             "type": "string",
             "example": "receivable"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [

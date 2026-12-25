@@ -1692,6 +1692,7 @@ mod tests {
                 rejected: crate::limits::Rejected::default(),
                 directory: crate::limits::Directory::default(),
                 work: crate::shutdown::Work::default(),
+                search_time: crate::api::TIMEOUT,
             }),
         }
     }

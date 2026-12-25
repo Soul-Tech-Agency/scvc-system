@@ -184,6 +184,10 @@ async fn the_owner_previews_registers_and_reverses_over_http(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(preview["data"]["open_after"], 20_500);
+    assert_eq!(
+        preview["data"]["title"]["partner_id"],
+        http.kit.buyer.to_string()
+    );
     assert_eq!(preview["data"]["purpose"], "not_charged");
     assert_eq!(preview["data"]["installments"][0]["closes"], 100_000);
     assert_eq!(preview["data"]["installments"][1]["closes"], 20_000);

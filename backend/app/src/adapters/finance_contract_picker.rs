@@ -92,6 +92,7 @@ impl printable_forms::ContractPicker for FinanceContractPicker {
                 .map(|pick| ContractPick {
                     id: pick.id,
                     number: pick.number,
+                    partner_id: Some(pick.partner_id).filter(|id| partners.contains_key(id)),
                     partner_name: partners.get(&pick.partner_id).cloned(),
                     product_name: products.get(&pick.product_id).cloned(),
                     harvest_name: harvests.get(&pick.harvest_id).cloned(),

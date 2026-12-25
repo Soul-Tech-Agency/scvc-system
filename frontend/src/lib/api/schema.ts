@@ -8664,6 +8664,8 @@ export interface components {
             kind: string;
             /** @example 004/2026 */
             number: string | null;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example Agro Comércio */
             partner_name: string | null;
             /**
@@ -8720,6 +8722,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             number: string | null;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
             product_name: string | null;
             /** Format: int64 */
@@ -12078,6 +12082,8 @@ export interface components {
             open_amount: number;
             /** @example manual */
             origin: string;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
         };
         /** @description Who reversed a "Não cobrar", when, and why */
@@ -12301,6 +12307,8 @@ export interface components {
              * @example 4000000
              */
             paid_amount: number;
+            /** Format: uuid */
+            payee_id: string | null;
             /**
              * @description `null` = Sem favorecido
              * @example Copel
@@ -16809,6 +16817,8 @@ export interface components {
              * @example 5000000
              */
             net: number;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example RK */
             partner_name: string | null;
             /** Format: date */
@@ -17461,6 +17471,8 @@ export interface components {
              * @example settlement
              */
             origin: string;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
             /** Format: uuid */
             title_id: string | null;
@@ -18146,6 +18158,8 @@ export interface components {
             description: string;
             /** @example receivable */
             kind: string;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example RK */
             partner_name: string | null;
         };

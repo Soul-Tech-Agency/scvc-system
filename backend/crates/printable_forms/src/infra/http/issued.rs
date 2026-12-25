@@ -107,6 +107,8 @@ pub struct ContractPickData {
     #[schema(required = true)]
     number: Option<String>,
     #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true)]
     partner_name: Option<String>,
     #[schema(required = true)]
     product_name: Option<String>,
@@ -125,6 +127,7 @@ impl From<PickedContract> for ContractPickData {
         Self {
             id: pick.id,
             number: pick.number,
+            partner_id: pick.partner_id,
             partner_name: pick.partner_name,
             product_name: pick.product_name,
             harvest_name: pick.harvest_name,

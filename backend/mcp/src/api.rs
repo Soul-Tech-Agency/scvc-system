@@ -289,12 +289,13 @@ impl From<ApiError> for ToolFailure {
             ApiError::TooLarge => Self::new(TOO_LARGE),
             ApiError::Unreachable(error) => {
                 tracing::error!(error = %error.without_url(), "api unreachable");
-                Self::new("O sistema não respondeu. Tente novamente em instantes.")
+                Self::new(UNANSWERED)
             }
         }
     }
 }
 
+pub const UNANSWERED: &str = "O sistema não respondeu. Tente novamente em instantes.";
 pub const TOO_LARGE: &str = "Peça uma página menor.";
 pub const REFUSED: &str = "O sistema não conseguiu atender o pedido.";
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";

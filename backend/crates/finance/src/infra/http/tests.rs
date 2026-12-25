@@ -1834,6 +1834,42 @@ async fn the_category_report_sums_what_is_due_and_done(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_title_search_without_payroll_titles_needs_only_title_read(pool: PgPool) {
+    let api = api(&pool).await;
+    let energy = api.category("Energia").await;
+    let salaries = api.category("Salários").await;
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/categories/{salaries}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for category in [&salaries, &energy] {
+        api.created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Acerto de março",
+                "category_id": category,
+                "installments": [{ "due_on": "2026-03-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+    }
+    for permissions in [&["title:read"][..], &["title:read", "payroll:read"]] {
+        for (uri, total) in [
+            ("/titles?q=acerto&page=1&per_page=100", 2),
+            ("/titles?q=acerto&payroll=false&page=1&per_page=100", 1),
+        ] {
+            let (status, body) = api.call(Some(permissions), Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["meta"]["total"], total, "{permissions:?} {uri}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_expense_report_answers_amounts_by_permission(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api
@@ -8259,6 +8295,10 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(list["data"][0]["grain_value_missing"], false);
     let owes = &detail["data"]["shareholder_owes"];
     assert_eq!(owes["paid_bills"]["total"], 30_000);
+    assert_eq!(
+        owes["paid_bills"]["items"][0]["payee_id"],
+        json!(api.supplier)
+    );
     assert_eq!(
         owes["paid_bills"]["items"][0]["payee_name"],
         "Posto Estrada"

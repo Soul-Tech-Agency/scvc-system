@@ -43,11 +43,11 @@ function openPage(kind: "contrato" | "baixa", route: string, reply: () => Respon
   const base = { id: TARGET, state: "ok" as const, message: null, limit: 10, documents_count: 0, partner_ids: [] };
   const target: AttachTargetItem =
     kind === "contrato"
-      ? { ...base, offset: null, label: { kind: "sale", number: "004/2026", status: "open", partner_name: "Agro Comércio" } }
+      ? { ...base, offset: null, label: { kind: "sale", number: "004/2026", status: "open", partner_id: "p2", partner_name: "Agro Comércio" } }
       : {
           ...base,
           offset: false,
-          label: { net: 5000000, settled_on: "2026-10-03", installment_number: 1, title_id: "t1", title_kind: "receivable", title_description: "Venda soja", partner_name: "RK" },
+          label: { net: 5000000, settled_on: "2026-10-03", installment_number: 1, title_id: "t1", title_kind: "receivable", title_description: "Venda soja", partner_id: "p1", partner_name: "RK" },
         };
   server.use(
     rawHttp.get(URL_OF("/companies"), () =>

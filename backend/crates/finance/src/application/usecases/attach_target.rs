@@ -151,6 +151,7 @@ pub enum TargetLabelData {
     Title {
         kind: String,
         description: String,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
     Settlement {
@@ -160,12 +161,14 @@ pub enum TargetLabelData {
         title_id: Uuid,
         title_kind: String,
         title_description: String,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
     Contract {
         kind: String,
         number: Option<String>,
         status: &'static str,
+        partner_id: Option<Uuid>,
         partner_name: Option<String>,
     },
 }
@@ -339,6 +342,7 @@ impl ListAttachTargetsUseCase {
                 } else {
                     "open"
                 },
+                partner_id: None,
                 partner_name: None,
             }),
         };
@@ -362,11 +366,23 @@ impl ListAttachTargetsUseCase {
         }
         let names = self.partners.names(company_id, &ids).await?;
         for (target, partner) in entries.iter_mut() {
-            let name = partner.and_then(|id| names.get(&id).cloned());
+            let named = partner.and_then(|id| names.get(&id).map(|name| (id, name.clone())));
             match &mut target.label {
-                Some(TargetLabelData::Title { partner_name, .. })
-                | Some(TargetLabelData::Settlement { partner_name, .. })
-                | Some(TargetLabelData::Contract { partner_name, .. }) => *partner_name = name,
+                Some(TargetLabelData::Title {
+                    partner_id,
+                    partner_name,
+                    ..
+                })
+                | Some(TargetLabelData::Settlement {
+                    partner_id,
+                    partner_name,
+                    ..
+                })
+                | Some(TargetLabelData::Contract {
+                    partner_id,
+                    partner_name,
+                    ..
+                }) => (*partner_id, *partner_name) = named.unzip(),
                 None => {}
             }
         }
@@ -452,11 +468,13 @@ fn entry_of(
             title_id: info.title_id,
             title_kind: label.title_kind.clone(),
             title_description: label.title_description.clone(),
+            partner_id: None,
             partner_name: None,
         },
         _ => TargetLabelData::Title {
             kind: label.title_kind.clone(),
             description: label.title_description.clone(),
+            partner_id: None,
             partner_name: None,
         },
     };

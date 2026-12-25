@@ -61,6 +61,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         rejected: Rejected::default(),
         directory: Directory::default(),
         work: Work::default(),
+        search_time: api::TIMEOUT,
     })
 }
 

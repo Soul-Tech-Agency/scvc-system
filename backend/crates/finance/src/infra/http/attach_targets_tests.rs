@@ -151,6 +151,7 @@ async fn a_title_answers_ok_with_its_words_and_the_link(pool: PgPool) {
     assert_eq!(target["partner_ids"][0], docs.kit.supplier.to_string());
     assert_eq!(target["label"]["kind"], "payable");
     assert_eq!(target["label"]["description"], "Conta");
+    assert_eq!(target["label"]["partner_id"], docs.kit.supplier.to_string());
     assert_eq!(
         target["label"]["partner_name"],
         names[&docs.kit.supplier].as_str()
@@ -222,6 +223,7 @@ async fn a_settlement_answers_its_figures_and_a_reversed_one_blocks_the_link(poo
     assert_eq!(target["label"]["settled_on"], "2026-10-12");
     assert_eq!(target["label"]["installment_number"], 1);
     assert_eq!(target["label"]["title_id"], title.id().to_string());
+    assert_eq!(target["label"]["partner_id"], docs.kit.supplier.to_string());
     assert_eq!(target["label"]["title_kind"], "payable");
     assert_eq!(
         data(&ok)["types"],
@@ -535,6 +537,8 @@ async fn a_contract_answers_ok_full_or_not_found_and_removed_files_do_not_count(
     assert_eq!(target["offset"], Value::Null);
     assert_eq!(target["label"]["kind"], "sale");
     assert_eq!(target["label"]["number"], "004/2026");
+    assert_eq!(target["label"]["partner_id"], docs.kit.producer.to_string());
+    assert!(target["label"]["partner_name"].is_string());
     assert_eq!(target["label"]["status"], "open");
     assert_eq!(target["partner_ids"][0], docs.kit.producer.to_string());
     assert_eq!(data(&ok)["types"], serde_json::json!([]));
